@@ -35,6 +35,7 @@ Project files, relative to the repository root.
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
+- `docs/evidence/P00/acceptance.md`
 - `docs/evidence/P00/matrix.md`
 - `docs/evidence/P00/p00-q.md`
 - `docs/evidence/P00/p01-plan.md`
