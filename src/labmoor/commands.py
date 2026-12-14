@@ -10,6 +10,7 @@ from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
 from .state import authorize, observe, record_path, transfer
+from .transport import KEEPALIVE_POLICY
 
 
 def configure(parser: argparse.ArgumentParser) -> None:
@@ -105,7 +106,10 @@ def onboard(a: argparse.Namespace, root: Path, hosts: list[Host]) -> Record:
             )
         else:
             h = import_ssh(a.file, a.alias, a.id, a.name or a.id, a.mode)
-        return save(root, h, a.confirm)
+        result = save(root, h, a.confirm)
+        if a.operation == "import-ssh":
+            result["keepalive_policy_override"] = KEEPALIVE_POLICY
+        return result
     h = find(hosts, a.host)
     if a.operation == "revoke":
         record_path(root, h, "permit").unlink(missing_ok=True)

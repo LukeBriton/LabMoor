@@ -36,6 +36,9 @@ def test_fixed_invocation(tmp_path):
     options = {args[i + 1] for i, p in enumerate(args) if p == "-o"}
     assert {
         "BatchMode=yes",
+        "TCPKeepAlive=yes",
+        "ServerAliveInterval=0",
+        "ServerAliveCountMax=3",
         "StrictHostKeyChecking=yes",
         "ForwardAgent=no",
         "ForwardX11=no",
@@ -213,3 +216,18 @@ def test_linux_metadata_links(tmp_path):
     assert _probe.metadata(home, "link/pyvenv.cfg") == ""
     assert list(_probe.package_names(home, "env")) == ["torch-2.0.dist-info"]
     assert list(_probe.package_names(home, "link")) == []
+
+
+def test_client_environment_allowlist(monkeypatch):
+    monkeypatch.setenv("ProgramData", "synthetic-public-data")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "confidential")
+    monkeypatch.setenv("SSH_ASKPASS", "confidential")
+    monkeypatch.setenv("SYNTHETIC_TOKEN", "confidential")
+    source = (
+        "import os; "
+        "assert not any(k in os.environ for k in "
+        "('SSH_AUTH_SOCK','SSH_ASKPASS','SYNTHETIC_TOKEN')); "
+        "print(os.environ.get('ProgramData','absent'))"
+    )
+    expected = b"synthetic-public-data" if sys.platform == "win32" else b"absent"
+    assert transport.bounded(child(source), b"{}").strip() == expected

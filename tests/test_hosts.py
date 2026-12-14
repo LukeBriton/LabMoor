@@ -10,8 +10,8 @@ import pytest
 
 from labmoor import state, transport
 from labmoor.cli import main
-from labmoor.inventory import Host, import_ssh, inventory, save
-from labmoor.private import Problem, encode, write
+from labmoor.inventory import Host, import_ssh, inventory, save, ssh_fields
+from labmoor.private import Problem, digest, encode, write
 
 
 @pytest.fixture
@@ -471,3 +471,129 @@ def test_scoped_offline_observations(host, tmp_path, run, monkeypatch):
     assert run("gpu", "list", code=6)["hosts"][0]["missing"] == ["gpus:not_authorized"]
     grant(host, run)
     run("doctor", "--host", "a", code=3)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_import_keepalive_policy(tmp_path, run, first):
+    named = """Host demo
+ HostName example.invalid
+ User synthetic_user
+ Port 2201
+ TCPKeepAlive no
+ ServerAliveInterval 17
+ ServerAliveCountMax 2
+"""
+    defaults = """Host *
+ IdentityFile "~/never-read key"
+ Port 22
+ TcpKeepAlive YES
+ ServerAliveInterval 60
+ ServerAliveCountMax 5
+"""
+    path = tmp_path / "ssh"
+    config = "Host other.invalid\n HostName other.invalid\n" + (
+        defaults + named if first else named + defaults
+    )
+    path.write_text(config, encoding="utf8")
+    args = ("hosts", "import-ssh", "--file", str(path), "--alias", "demo", "--id", "a")
+    plan = run(*args)
+    assert plan["port"] == (22 if first else 2201)
+    assert plan["keepalive_policy_override"] == [
+        "TCPKeepAlive=yes",
+        "ServerAliveInterval=0",
+        "ServerAliveCountMax=3",
+    ]
+    assert not plan["saved"]
+    assert run(*args, "--confirm", plan["profile"])["saved"]
+    assert path.read_text(encoding="utf8") == config
+    (host,) = inventory(tmp_path)
+    assert host.user == "synthetic_user"
+    assert all(transport.invocation(host).count(o) == 1 for o in plan["keepalive_policy_override"])
+    assert "serveralive" not in (tmp_path / "inventory.json").read_text().lower()
+    run("doctor", "--host", "a", "--refresh", code=3)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "TCPKeepAlive maybe",
+        "TCPKeepAlive yes extra",
+        "ServerAliveInterval 1m",
+        "ServerAliveInterval -1",
+        "ServerAliveInterval 00",
+        "ServerAliveCountMax 2147483648",
+        "ServerAliveCountMax 1;exit",
+        "ServerAliveInterval 1\n ProxyJump jump",
+        "Include other",
+        "ProxyCommand x",
+        "Match exec echo",
+        "Host *.invalid",
+        r"IdentityFile \\server\share\key",
+        r"IdentityFile C:\foo\ bar",
+        r"IdentityFile C:\x\key:stream",
+        r"User demo\name",
+        r"HostName example\.invalid",
+    ],
+)
+def test_reject_unsafe_defaults_in_other_block(tmp_path, invalid, run):
+    f = tmp_path / "config"
+    f.write_text(
+        "Host demo\n HostName example.invalid\n User demo\n IdentityFile ~/demo\n"
+        "Host other.invalid\n " + invalid + "\n"
+    )
+    run("hosts", "import-ssh", "--file", str(f), "--alias", "demo", "--id", "a", code=2)
+    assert not (tmp_path / "inventory.json").exists()
+
+
+def test_windows_literal_key_paths():
+    assert ssh_fields(r"IdentityFile C:\demo\key") == ("identityfile", "C:/demo/key")
+    assert ssh_fields(r'UserKnownHostsFile "D:\目录\known hosts"') == (
+        "userknownhostsfile",
+        "D:/目录/known hosts",
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive-letter syntax")
+def test_windows_defaults_import(tmp_path, run):
+    f = tmp_path / "ssh"
+    f.write_text(
+        "Host demo\n User demo\n HostName example.invalid\nHost *\n"
+        ' IdentityFile "C:\\demo\\never-read key"\n Port 22\n TCPKeepAlive yes\n',
+        encoding="utf8",
+    )
+    args = ("hosts", "import-ssh", "--file", str(f), "--alias", "demo", "--id", "a")
+    plan = run(*args)
+    run(*args, "--confirm", plan["profile"])
+    assert inventory(tmp_path)[0].identity_file == "C:/demo/never-read key"
+
+
+def test_previous_connection_policy_requires_reapproval(host, tmp_path, run):
+    register(host, run)
+    (registered,) = inventory(tmp_path)
+    old = digest({"policy": "p01-direct-1", **asdict(registered)})
+    assert old != registered.profile
+    write(
+        state.record_path(tmp_path, registered, "permit"),
+        {"profile": old, "scope": dict(system=True, gpu=True, envs=[]), "binding": "old"},
+    )
+    row = run("doctor", "--host", "a", "--refresh", code=3)["hosts"][0]
+    assert row["error"] == "IDENTITY_INVALIDATED"
+
+
+def test_single_ssh_failure_no_retry_and_revoke(host, tmp_path, run, monkeypatch):
+    register(host, run)
+    grant(host, run)
+    calls = []
+
+    def failed(h, scope):
+        calls.append(h.id)
+        raise Problem("SSH_TRUST_AUTH_OR_CONNECTION_FAILED", 3)
+
+    monkeypatch.setattr(transport, "inspect_host", failed)
+    row = run("doctor", "--host", "a", "--refresh", code=3)["hosts"][0]
+    assert row["state"] == "identity_unverified" and row["observed_at"] is None
+    assert row["data"] is None and row["failure"]["code"] == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"
+    run("hosts", "revoke", "--host", "a")
+    run("doctor", "--host", "a", "--cached", code=3)
+    assert calls == ["a"]
+    assert not state.record_path(tmp_path, host, "permit").exists()

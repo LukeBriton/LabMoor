@@ -10,7 +10,10 @@ from typing import BinaryIO
 from .inventory import Host, local_path
 from .private import Problem, Record, encode, require
 
+# Short probes use fixed liveness settings regardless of imported defaults.
+KEEPALIVE_POLICY = ("TCPKeepAlive=yes", "ServerAliveInterval=0", "ServerAliveCountMax=3")
 POLICY = (
+    *KEEPALIVE_POLICY,
     "BatchMode=yes",
     "StrictHostKeyChecking=yes",
     "UpdateHostKeys=no",
@@ -73,7 +76,9 @@ def invocation(host: Host) -> list[str]:
 
 def bounded(argv: list[str], payload: bytes, timeout: float = 20) -> bytes:
     require(len(payload) <= 4096, "REQUEST_LIMIT")
-    env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR") if k in os.environ}
+    # Windows OpenSSH needs ProgramData even with -F none.
+    keys = ("SystemRoot", "WINDIR", "ProgramData") if os.name == "nt" else ()
+    env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(LC_ALL="C", SSH_ASKPASS_REQUIRE="never")
     overflow = Event()
     output: dict[str, bytes] = {}

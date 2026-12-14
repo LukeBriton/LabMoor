@@ -57,7 +57,7 @@ class Host:
 
     @property
     def profile(self) -> str:
-        return digest({"policy": "p01-direct-1", **asdict(self)})
+        return digest({"policy": "p01-direct-2", **asdict(self)})
 
     def summary(self) -> Record:
         return {
@@ -109,6 +109,28 @@ def save(root: Path, host: Host, confirm: str | None) -> Record:
     return {**host.summary(), "saved": confirm is not None, "authorized": False}
 
 
+def ssh_fields(line: str) -> tuple[str, str]:
+    require(len(line) <= 2048 and "#" not in line, "UNSUPPORTED_SSH_CONFIG")
+    # shlex would consume literal Windows path separators as shell escapes.
+    if "\\" in line:
+        match = re.fullmatch(
+            r'(?i)(identityfile|userknownhostsfile)[ \t]+("[^"]+"|[^\s"\']+)', line.strip()
+        )
+        if not match:
+            raise Problem("UNSUPPORTED_SSH_CONFIG")
+        value = match[2].strip('"')
+        require(
+            re.fullmatch(r"[A-Za-z]:\\[^\\:\s][^:]*", value)
+            and not any(seq in value for seq in ("\\\\", "\\ ", "\\\t", "/", "'"))
+            and not value.endswith("\\"),
+            "UNSUPPORTED_SSH_CONFIG",
+        )
+        return match[1].lower(), value.replace("\\", "/")
+    parts = shlex.split(line, comments=False)
+    require(len(parts) == 2, "UNSUPPORTED_SSH_CONFIG")
+    return parts[0].lower(), parts[1]
+
+
 def import_ssh(path: Path, alias: str, host_id: str, name: str, mode: str) -> Host:
     """First matching scalar wins. Multiple additive identities are ambiguous."""
     token(alias)
@@ -120,28 +142,34 @@ def import_ssh(path: Path, alias: str, host_id: str, name: str, mode: str) -> Ho
         for line in lines:
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            require(
-                len(line) <= 2048 and "\\" not in line and "#" not in line, "UNSUPPORTED_SSH_CONFIG"
-            )
-            parts = shlex.split(line, comments=False)
-            key = parts[0].lower()
+            key, value = ssh_fields(line)
             if key == "host":
-                require(len(parts) == 2, "UNSUPPORTED_SSH_CONFIG")
-                match = parts[1]
+                match = value
                 if match != "*":
-                    token(match)
+                    # Other literal Host sections may use dotted DNS names.
+                    require(
+                        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,252}", match),
+                        "UNSUPPORTED_SSH_CONFIG",
+                    )
                 exact = match.lower() == alias.lower()
                 selected |= exact
                 active = exact or match == "*"
                 continue
-            require(
-                key in {"hostname", "user", "port", "identityfile", "userknownhostsfile"}
-                and len(parts) == 2,
-                "UNSUPPORTED_SSH_CONFIG",
-            )
+            if key == "tcpkeepalive":
+                require(value.lower() in {"yes", "no"}, "UNSUPPORTED_SSH_CONFIG")
+            elif key in {"serveraliveinterval", "serveralivecountmax"}:
+                require(
+                    re.fullmatch(r"0|[1-9][0-9]{0,9}", value) and int(value) <= 2147483647,
+                    "UNSUPPORTED_SSH_CONFIG",
+                )
+            else:
+                require(
+                    key in {"hostname", "user", "port", "identityfile", "userknownhostsfile"},
+                    "UNSUPPORTED_SSH_CONFIG",
+                )
             if active:
                 require(key != "identityfile" or key not in options, "AMBIGUOUS_IDENTITY")
-                options.setdefault(key, parts[1])
+                options.setdefault(key, value)
         require(selected, "ALIAS_NOT_FOUND")
         require({"hostname", "user", "identityfile"} <= options.keys(), "INCOMPLETE_SSH_CONFIG")
         port = options.get("port", "22")

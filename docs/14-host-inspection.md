@@ -37,9 +37,34 @@ labmoor --home $store @pick --confirm '<profile>' --json
 
 用本人核准的配置替换示例文件。已通过 EasyTier 或其他 VPN 获得路径时可选 external-overlay，仍使用系统 SSH。native 是默认值。两者均不管理路由、不检测或启动 VPN，也不扫描邻居。标签不能强制实际路由，连接前须确认当前系统路径符合批准条件。
 
-- 输入为 UTF-8，最多 256 KiB。支持空行、整行注释、每行单个 Host 别名、Host *、HostName、User、Port、IdentityFile、UserKnownHostsFile。按文件顺序采用第一个匹配标量，包含全局默认值。必须显式匹配选中别名且包含目标、用户、单个身份文件。端口默认 22，信任文件默认 ~/.ssh/known_hosts。带空格路径加双引号，Windows 配置中使用正斜线。
-- 全文件拒绝未知行为指令、内联注释、反斜线、多个别名、复杂通配、Include、Match、代理、命令、转发、复用和主机密钥策略。多个匹配 IdentityFile 会被拒绝。出现 UNSUPPORTED_SSH_CONFIG 时检查原始文件。仅当已获准直接访问同一目标时才可改用手动登记，不能借此绕过跳板策略。
-- 文件只解析一次并保存选中值。原文件改动不传播。修改私有库存的绑定字段会使已有授权失效。独立参数在刷新时生成，忽略现有 SSH Config，不调用 ssh -G，不写通用配置或 VS Code。
+- 输入为 UTF-8，最多 256 KiB。支持空行、整行注释、每行单个 Host 字面名、Host *、HostName、User、Port、IdentityFile、UserKnownHostsFile 和下述三项保活指令。未选中的字面名可含点，选中别名仍限短代号。按文件顺序采用第一个匹配标量，包含全局默认值。必须显式匹配选中别名且包含目标、用户、单个身份文件。端口默认 22，信任文件默认 ~/.ssh/known_hosts。带空格路径加双引号，Windows 可用正斜线。IdentityFile 和 UserKnownHostsFile 也可用单一盘符开头的绝对反斜线路径。导入时转换为正斜线，拒绝 UNC、混合分隔符和转义空格。
+- 全文件拒绝未知行为指令、内联注释、其他反斜线用法、多个别名、复杂通配、Include、Match、代理、命令、转发、复用和主机密钥策略。多个匹配 IdentityFile 会被拒绝。出现 UNSUPPORTED_SSH_CONFIG 时检查原始文件。仅当已获准直接访问同一目标时才可改用手动登记，不能借此绕过跳板策略。
+- 预览和确认分别重新解析，保存时核对生效配置摘要。原文件改动不传播。修改私有库存的绑定字段会使已有授权失效。独立参数在刷新时生成，忽略现有 SSH Config，不调用 ssh -G，不写通用配置或 VS Code。
+
+### 保活参数与旧许可
+
+按 [OpenSSH 首值优先规则](https://man.openbsd.org/ssh_config)匹配各标量。全文件检查语法，包含未选中块。巡检用固定策略覆盖三项保活值，预览与保存均返回 `keepalive_policy_override`，不会把导入值写入清单或传给 SSH。只改这些被覆盖的值不会改变生效配置摘要。
+
+| 识别的选项 | 支持的输入 | 实际参数 |
+|---|---|---|
+| TCPKeepAlive | yes 或 no，忽略大小写 | yes |
+| ServerAliveInterval | 0 或十进制正整数秒 | 0 |
+| ServerAliveCountMax | 0 或十进制正整数 | 3 |
+
+整数上限 2147483647，不接受前导零、多单位或时间后缀。短巡检禁用 SSH 协议级定期保活，保留 TCP 保活和独立的 5 秒连接、20 秒进程等待上限。Windows 子进程白名单补入 ProgramData，仍不继承用户凭证和代理变量。连接策略版本已更新到 `p01-direct-2`。旧许可和缓存绑定失效，须按下节重新批准，换绑后只能经另批刷新取得新数据。
+
+如原文件含其他不支持的块，可在确认目标获准直连后，按上文手动登记，或在私有目录创建仅含下列字段的专用导入文件。不能借此省略必要的跳板、主机身份策略或网络限制。原文件保持不变。
+
+```text
+Host demo-gpu
+    HostName gpu.example.invalid
+    User demo
+    IdentityFile "~/.ssh/demo-key"
+    UserKnownHostsFile "~/.ssh/known_hosts"
+Host *
+    Port 22
+    TCPKeepAlive yes
+```
 
 ## 授权、缓存与故障
 
