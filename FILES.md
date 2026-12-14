@@ -9,6 +9,7 @@ Project files, relative to the repository root.
 - `AGENTS.md`
 - `CONTRIBUTING.md`
 - `FILES.md`
+- `MANIFEST.in`
 - `README.md`
 - `SECURITY.md`
 - `docs/00-project-brief.md`
@@ -35,6 +36,7 @@ Project files, relative to the repository root.
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
 - `docs/evidence/P00/matrix.md`
+- `docs/evidence/P00/p00-q.md`
 - `docs/evidence/P00/p01-plan.md`
 - `docs/evidence/P00/strategy.md`
 - `docs/evidence/P00/upstream.md`

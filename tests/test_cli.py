@@ -49,6 +49,8 @@ class ValidationTest(unittest.TestCase):
 
     def test_preview_is_not_a_v1_manifest(self) -> None:
         preview = EXAMPLES / "experiment.target.toml.example"
+        # A missing file also returns INVALID_MANIFEST.
+        self.assertTrue(preview.is_file())
         code, out, err = self.invoke("validate", str(preview), "--json")
         self.assertEqual((code, err), (2, ""))
         self.assertEqual(json.loads(out)["error"]["code"], "INVALID_MANIFEST")
