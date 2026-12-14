@@ -1,0 +1,9 @@
+# Preview-only synthetic input. No enrollment credentials.
+[network_identity]
+network_name = "example-only"
+
+[flags]
+no_tun = true
+
+[[peer]]
+uri = "tcp://peer.invalid:12345"

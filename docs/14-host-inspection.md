@@ -73,3 +73,11 @@ labmoor --home $store hosts revoke --host lab1
 只从 Windows 的 SystemRoot/System32/OpenSSH/ssh.exe 或 Linux 的 /usr/bin/ssh 调用受信任的客户端。确认系统目录和当前环境可信、客户端支持隔离选项，凭证适用于非交互公钥认证。实际参数见 [transport.py](../src/labmoor/transport.py)。`-F none -T` 隔离通用配置并禁用终端，明确指定目标、端口、用户、身份文件和唯一信任文件，关闭全局信任库、DNS 验钥、主机密钥更新、代理、身份代理、转发、隧道和连接复用。参数不兼容、未知密钥和认证失败均不降级。授权时只核对本地引用及内容摘要，目标密钥匹配由执行时的系统 SSH 严格检查。
 
 本地不使用 shell。服务器仍会用登录 shell 解释固定命令。仅对随包 [探测代码](../src/labmoor/_probe.py) 使用 POSIX 引号，运行 `exec /usr/bin/python3 -I -S -B -c`。范围数据单独写入有界标准输入后关闭，绝不拼接到命令。要求可用的可信 Linux 系统 Python、POSIX shell 和经审核的登录策略。服务端强制命令、启动脚本、同账户用户及系统工具均可能影响结果。没有共享 UID 隔离或主机真实性证明之外的远程证明。输出只能作为观测证据。探测能力和超时详见[门槛](evidence/P01/gates.md)。
+
+## 可选网络
+
+```powershell
+labmoor network import-easytier --file examples/easytier.synthetic.toml --core-version 2.4.3 --json
+```
+
+仅在本地预览合成 TOML，不保存、不启动。未来可能的 `network status`、`network connect`、`network disconnect` 目前均作为不支持的输入返回错误。见 [P01-N 评估](evidence/P01/easytier.md)。

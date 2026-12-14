@@ -334,6 +334,10 @@ def test_atomic_failure(tmp_path, host, monkeypatch):
     assert inventory(tmp_path) == [host]
 
 
+def test_unsupported_network(run):
+    assert run("network", "connect", "confidential", code=2)["error"]["code"] == "INVALID_ARGUMENTS"
+
+
 def test_packaged_examples(tmp_path, run):
     examples = Path(__file__).resolve().parents[1] / "examples"
     run(
@@ -346,7 +350,38 @@ def test_packaged_examples(tmp_path, run):
         "--id",
         "demo",
     )
+    result = run(
+        "network",
+        "import-easytier",
+        "--file",
+        str(examples / "easytier.synthetic.toml"),
+        "--core-version",
+        "2.4.3",
+    )
+    assert result["preview_only"] and not result["saved"] and result["peer_count"] == 1
     assert not list(tmp_path.iterdir())
+
+
+def test_private_preview(tmp_path, run):
+    path = tmp_path / "input"
+    path.write_text(
+        '[network_identity]\nnetwork_name="confidential"\nnetwork_secret="confidential"'
+    )
+    args = ("network", "import-easytier", "--file", str(path), "--core-version")
+    result = run(*args, "2.6.4")
+    assert result["secret_present"] and not result["runtime_validated"]
+    run(*args, "2.0", code=2)
+    for text in (
+        "malformed",
+        "rpc_portal='confidential'",
+        "listeners=['confidential']",
+        "[[port_forward]]\ndst='confidential'",
+        "unexpected=true",
+        "[flags]\nno_tun=1",
+    ):
+        path.write_text('network_identity={network_name="confidential"}\n' + text)
+        run(*args, "2.4.3", code=2)
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_reject_network_paths_before_stat(run, monkeypatch):

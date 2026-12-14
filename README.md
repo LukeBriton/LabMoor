@@ -70,7 +70,7 @@ Installation requires access to configured package indexes or pre-cached depende
 4. [Roadmap](docs/05-roadmap.md), [qualification](docs/06-qualification.md), [upstream research](docs/07-upstream-research.md).
 5. [Workflows](docs/08-user-workflows.md), [environments](docs/09-environment-management.md), [files](docs/10-file-lifecycle.md), [plans](docs/11-execution-planning.md), [deployment](docs/12-deployment-modes.md), [experiments](docs/13-experiment-management.md).
 6. [Decision log](docs/adr/README.md) and [current status](docs/status.md).
-7. [P00 acceptance](docs/evidence/P00/acceptance.md).
+7. [P00 acceptance](docs/evidence/P00/acceptance.md) and [optional connectivity research](docs/evidence/P01/easytier.md).
 
 ## License / 许可
 

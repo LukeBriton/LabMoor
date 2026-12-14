@@ -45,13 +45,16 @@ Project files, relative to the repository root.
 - `docs/evidence/P00/upstream.md`
 - `docs/evidence/P00/verification.md`
 - `docs/evidence/P01/README.md`
+- `docs/evidence/P01/easytier.md`
 - `docs/evidence/P01/gates.md`
 - `docs/evidence/P01/plan.md`
+- `docs/evidence/P01/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
 - `docs/handoff/first-codex-prompt.md`
 - `docs/status.md`
+- `examples/easytier.synthetic.toml`
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
@@ -66,6 +69,7 @@ Project files, relative to the repository root.
 - `src/labmoor/inventory.py`
 - `src/labmoor/manifest.py`
 - `src/labmoor/observations.py`
+- `src/labmoor/overlay_preview.py`
 - `src/labmoor/private.py`
 - `src/labmoor/state.py`
 - `src/labmoor/transport.py`

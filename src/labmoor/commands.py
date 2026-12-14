@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from .inventory import Host, import_ssh, inventory, local_path, save
+from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
 from .state import authorize, observe, record_path, transfer
 
@@ -24,6 +25,11 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    network = commands.add_parser("network", help="local EasyTier preview only")
+    network.add_argument("operation", choices=["import-easytier"])
+    network.add_argument("--file", type=Path, required=True)
+    network.add_argument("--core-version", required=True)
+    network.add_argument("--json", action="store_true")
     hosts = commands.add_parser("hosts", help="local inventory, onboarding and inspection scopes")
     actions = hosts.add_subparsers(dest="operation", required=True)
     for action in ("validate", "list", "add", "import-ssh", "authorize", "revoke"):
@@ -143,6 +149,8 @@ def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Reco
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action == "network":
+        return preview(a.file, a.core_version), 0
     root = local_file(a.home)
     hosts = inventory(root)
     if a.action == "hosts":
