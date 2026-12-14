@@ -1,0 +1,75 @@
+# P01 主机接入与巡检
+
+本地命令已实现，真实主机待[独立授权](evidence/P01/gates.md)。无需 Agent、VS Code、EasyTier 或手工编辑 SSH Config。只允许 `doctor --refresh` 发起主机连接。以下均为合成示例，不包含可用凭证。
+
+## 私有位置与登记
+
+默认根目录为 `~/.labmoor`。全局 `--home` 须放在子命令前。只选本人控制、仓库外、非同步的本地私有目录。Windows 继承目录 ACL，操作者须保证访问限制。Linux 新文件经私有临时文件发布。禁止把下载来的整个目录作为可信根。清单不授予连接权，state 下的授权记录必须由本人控制。固定一个写入者，避免并发更新。路径仅限可信本地盘，拒绝显式 UNC。操作者需排除映射的网络盘、重解析点和不可信链接。
+
+```powershell
+$store = Join-Path $HOME 'LabMoor Private'
+$keys = Join-Path $HOME '.ssh/known_hosts'
+$key = Join-Path $HOME '.ssh/demo-key'
+$manual = @('hosts','add','--id','lab1','--name','实验一','--alias','campus-a',
+            '--address','gpu.example.invalid','--port','22','--user','demo',
+            '--identity-file',$key,'--known-hosts',$keys)
+labmoor --home $store @manual --json
+```
+
+输出仅含可展示的代号、名称、别名、端口、网络模式与 profile 摘要。请选择不含秘密的名称。审核自己提供的目标和本地凭证引用，确认后再将实际预览摘要填入下一条命令。摘要是内容变化检测，不能代替核查来源。
+
+```powershell
+labmoor --home $store @manual --confirm '<profile>' --json
+labmoor --home $store hosts validate
+labmoor --home $store hosts list --json
+```
+
+inventory.json 格式为 `{"version":1,"hosts":[...]}`。每项严格包含 id、name、alias、address、port、user、identity_file、known_hosts、mode。ID 与别名各自忽略大小写去重，命令使用原 ID。最多 32 台，每个逻辑 ID 一个独立端点。登记时不查询网络或读取私钥。地址及本地引用仅保存在私有清单，禁止将命令历史、库存或真实诊断原样公开。旧 hosts.toml.example 是远期资源草案，不作为输入。
+
+## 导入已有别名与外部组网
+
+```powershell
+$pick = @('hosts','import-ssh','--file','examples/ssh.synthetic.conf',
+          '--alias','demo-gpu','--id','lab2','--mode','external-overlay')
+labmoor --home $store @pick --json
+labmoor --home $store @pick --confirm '<profile>' --json
+```
+
+用本人核准的配置替换示例文件。已通过 EasyTier 或其他 VPN 获得路径时可选 external-overlay，仍使用系统 SSH。native 是默认值。两者均不管理路由、不检测或启动 VPN，也不扫描邻居。标签不能强制实际路由，连接前须确认当前系统路径符合批准条件。
+
+- 输入为 UTF-8，最多 256 KiB。支持空行、整行注释、每行单个 Host 别名、Host *、HostName、User、Port、IdentityFile、UserKnownHostsFile。按文件顺序采用第一个匹配标量，包含全局默认值。必须显式匹配选中别名且包含目标、用户、单个身份文件。端口默认 22，信任文件默认 ~/.ssh/known_hosts。带空格路径加双引号，Windows 配置中使用正斜线。
+- 全文件拒绝未知行为指令、内联注释、反斜线、多个别名、复杂通配、Include、Match、代理、命令、转发、复用和主机密钥策略。多个匹配 IdentityFile 会被拒绝。出现 UNSUPPORTED_SSH_CONFIG 时检查原始文件。仅当已获准直接访问同一目标时才可改用手动登记，不能借此绕过跳板策略。
+- 文件只解析一次并保存选中值。原文件改动不传播。修改私有库存的绑定字段会使已有授权失效。独立参数在刷新时生成，忽略现有 SSH Config，不调用 ssh -G，不写通用配置或 VS Code。
+
+## 授权、缓存与故障
+
+审批须另行在私下核验端点、用户名、身份文件及已有的本地主机公钥。不得把私钥当作 known_hosts。显式传回同一个受信任文件，预览本地绑定。默认只读 Linux 和架构，附加范围须逐项选择。
+
+```powershell
+$grant = @('hosts','authorize','--host','lab1','--known-hosts',$keys,
+           '--system','--gpu','--env','miniconda3/envs/paper')
+labmoor --home $store @grant --json
+labmoor --home $store @grant --confirm '<binding>' --json
+```
+
+在 Gate A 另获批准后才可使用 `labmoor --home $store doctor --host lab1 --refresh --json`。批量形式 `doctor --all --refresh` 需每台都在本次批准范围内，串行尝试已登记许可的主机，每台先重验授权，各自限时。无许可记录的主机跳过。未经许可不要执行以上两种刷新。
+
+```powershell
+labmoor --home $store doctor --host lab1 --cached --json
+labmoor --home $store doctor --all
+labmoor --home $store gpu list --host lab1
+labmoor --home $store cache backup --host lab1
+labmoor --home $store cache restore --host lab1
+labmoor --home $store hosts revoke --host lab1
+```
+
+- 缓存命令默认离线，仅校验本地绑定和信任文件。state 下按 ID 存 permit、cache 和单份 backup。许可绑定库存全部字段、策略版本、范围及整个信任文件内容，文件上限 1 MiB。任何变化均须重新确认。失效后不读取旧绑定数据。撤销只移除许可。备份只存脱敏观测，恢复要有独立且匹配的许可，校验后原子替换当前缓存，不恢复授权。缓存与库存各限 256 KiB。
+- fresh 只代表采样不满 300 秒。stale 包括过期和刷新失败后的历史值。unavailable 表示无数据，invalidated 表示许可或绑定不可用。SSH 退出 255 可能因信任、认证或网络问题，显示 identity_unverified 并隐藏旧数据；先核实原因，不自动重试。独立的 unverified 标记在恢复备份和再次超时后仍有效，只有同一逻辑主机另获准刷新成功才清除。缓存不证明当前在线或密钥仍有效。
+- 主机 JSON 命令返回 schema_version、ok 和结果，错误含 code、message、retryable，逐机另有 state、failure 或 error。退出码 0 成功、2 输入、3 授权或信任、4 暂无可用结果、5 数据或本地错误、6 部分成功或过期。批量结果独立保留。帮助和版本为文本，原有 validate 接口独立。每卡分别显示，缺失用 null 和 missing，不合计空闲显存。
+- 可用性字段 runtime_usability 永远为 unverified。环境按批准顺序返回，env0 为首项。仅接受用户主目录下最多 8 个明确相对前缀。用于查看现成的 Conda 或 venv 静态证据，不激活、不运行包管理器或第三方导入。支持的元数据有限，缺失时不推断环境不存在。
+
+## 巡检的实际调用边界
+
+只从 Windows 的 SystemRoot/System32/OpenSSH/ssh.exe 或 Linux 的 /usr/bin/ssh 调用受信任的客户端。确认系统目录和当前环境可信、客户端支持隔离选项，凭证适用于非交互公钥认证。实际参数见 [transport.py](../src/labmoor/transport.py)。`-F none -T` 隔离通用配置并禁用终端，明确指定目标、端口、用户、身份文件和唯一信任文件，关闭全局信任库、DNS 验钥、主机密钥更新、代理、身份代理、转发、隧道和连接复用。参数不兼容、未知密钥和认证失败均不降级。授权时只核对本地引用及内容摘要，目标密钥匹配由执行时的系统 SSH 严格检查。
+
+本地不使用 shell。服务器仍会用登录 shell 解释固定命令。仅对随包 [探测代码](../src/labmoor/_probe.py) 使用 POSIX 引号，运行 `exec /usr/bin/python3 -I -S -B -c`。范围数据单独写入有界标准输入后关闭，绝不拼接到命令。要求可用的可信 Linux 系统 Python、POSIX shell 和经审核的登录策略。服务端强制命令、启动脚本、同账户用户及系统工具均可能影响结果。没有共享 UID 隔离或主机真实性证明之外的远程证明。输出只能作为观测证据。探测能力和超时详见[门槛](evidence/P01/gates.md)。

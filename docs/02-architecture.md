@@ -1,6 +1,8 @@
 # Architecture / 架构
 
-P00 候选架构。仅本地配置验证已实现。组件表示职责，可由上游或适配器承担。[技术路线](evidence/P00/strategy.md)待维护者裁决。
+维护者接受[路线 D](evidence/P00/strategy.md)。当前实现为本地清单验证和 P01 接入巡检。下图中的执行、存储引擎和编排仍为候选。
+
+P01 分为四条职责边界。inventory 处理不可信清单、手动配置与导入。端点沿用操作系统已有网络，模式只描述路径来源。transport 负责隔离系统 OpenSSH 与固定只读探测，state 记录批准、校验结果和缓存。未来编排不得由探测或网络成功隐式触发。见 [ADR-0007](adr/0007-connectivity.md)。
 
 ```mermaid
 flowchart TD

@@ -1,0 +1,141 @@
+"""One fixed operation via the trusted system client, without user SSH config."""
+
+import os
+import shlex
+import subprocess
+from pathlib import Path
+from threading import Event, Thread
+from typing import BinaryIO
+
+from .inventory import Host, local_path
+from .private import Problem, Record, encode, require
+
+POLICY = (
+    "BatchMode=yes",
+    "StrictHostKeyChecking=yes",
+    "UpdateHostKeys=no",
+    "GlobalKnownHostsFile=none",
+    "VerifyHostKeyDNS=no",
+    "CheckHostIP=no",
+    "ForwardAgent=no",
+    "ForwardX11=no",
+    "ClearAllForwardings=yes",
+    "Tunnel=no",
+    "ControlMaster=no",
+    "ControlPath=none",
+    "ControlPersist=no",
+    "PermitLocalCommand=no",
+    "ProxyCommand=none",
+    "CanonicalizeHostname=no",
+    "IdentityAgent=none",
+    "AddKeysToAgent=no",
+    "IdentitiesOnly=yes",
+    "PreferredAuthentications=publickey",
+    "PasswordAuthentication=no",
+    "KbdInteractiveAuthentication=no",
+    "ConnectionAttempts=1",
+    "ConnectTimeout=5",
+    "RequestTTY=no",
+)
+
+
+def client() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("SystemRoot", ""))
+        require(base.is_absolute(), "SSH_UNAVAILABLE", 4)
+        return base / "System32" / "OpenSSH" / "ssh.exe"
+    return Path("/usr/bin/ssh")
+
+
+def invocation(host: Host) -> list[str]:
+    opts = (
+        *POLICY,
+        f'UserKnownHostsFile="{local_path(host.known_hosts).as_posix()}"',
+        f'IdentityFile="{local_path(host.identity_file).as_posix()}"',
+    )
+    program = Path(__file__).with_name("_probe.py").read_text(encoding="utf-8")
+    # OpenSSH uses a server-side login shell even with a local argument vector.
+    command = "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(program)
+    return [
+        str(client()),
+        "-F",
+        "none",
+        "-T",
+        *[x for opt in opts for x in ("-o", opt)],
+        "-p",
+        str(host.port),
+        "-l",
+        host.user,
+        host.address,
+        command,
+    ]
+
+
+def bounded(argv: list[str], payload: bytes, timeout: float = 20) -> bytes:
+    require(len(payload) <= 4096, "REQUEST_LIMIT")
+    env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR") if k in os.environ}
+    env.update(LC_ALL="C", SSH_ASKPASS_REQUIRE="never")
+    overflow = Event()
+    output: dict[str, bytes] = {}
+    try:
+        proc = subprocess.Popen(
+            argv,
+            env=env,
+            shell=False,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise Problem("SSH_UNAVAILABLE", 4) from exc
+
+    def drain(stream: BinaryIO, name: str, limit: int) -> None:
+        try:
+            with stream:
+                raw = stream.read(limit + 1)
+                if len(raw) > limit:
+                    overflow.set()
+                    proc.kill()
+                output[name] = raw
+        except OSError:
+            # An absent stream is reported as an incomplete response by the caller.
+            return
+
+    def send(stream: BinaryIO) -> None:
+        try:
+            with stream:
+                stream.write(payload)
+        except OSError:
+            # A rejected connection can close the pipe before the request is sent.
+            return
+
+    assert proc.stdin and proc.stdout and proc.stderr
+    readers = [
+        Thread(target=drain, args=(stream, name, size), daemon=True)
+        for stream, name, size in ((proc.stdout, "out", 65536), (proc.stderr, "err", 8192))
+    ]
+    readers.append(Thread(target=send, args=(proc.stdin,), daemon=True))
+    for t in readers:
+        t.start()
+    try:
+        proc.wait(timeout)
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        proc.wait()
+        raise Problem("SSH_TIMEOUT", 4) from exc
+    finally:
+        for t in readers:
+            t.join(1)
+    require(not overflow.is_set(), "OUTPUT_LIMIT", 5)
+    require(len(output) == 2, "INCOMPLETE_RESPONSE", 5)
+    if proc.returncode == 255:
+        # Never infer successful authentication or retry from translated stderr.
+        raise Problem("SSH_TRUST_AUTH_OR_CONNECTION_FAILED", 3)
+    require(proc.returncode == 0, "PROBE_UNAVAILABLE", 4)
+    return output["out"]
+
+
+def inspect_host(host: Host, scope: Record) -> bytes:
+    require(client().is_file(), "SSH_UNAVAILABLE", 4)
+    require(local_path(host.identity_file).is_file(), "CREDENTIAL_UNAVAILABLE", 3)
+    return bounded(invocation(host), encode(scope))

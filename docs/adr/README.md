@@ -10,3 +10,4 @@
 | [0004](0004-license.md) | proposed | 保持私有，未选公开许可 |
 | [0005](0005-language.md) | accepted | 开发与文档语言 |
 | [0006](0006-plan-and-identity.md) | accepted in part | 计划和身份原则，具体实现待验 |
+| [0007](0007-connectivity.md) | proposed | 接入分层和可替换连接端点的实现边界 |

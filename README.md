@@ -5,11 +5,11 @@
 Local-first, SSH-native experiment orchestration for researchers using shared GPU servers.
 面向共享 GPU 服务器的本地优先、低权限、断线容错科研实验编排工具。
 
-> **P00 · Research and design / 研究与设计**
+> **P01 · Host onboarding and inspection / 主机接入与巡检**
 >
-> Only local manifest validation is implemented. All remote operations and planning commands are proposals.
+> P00 accepted. P01 implements local registration, selected OpenSSH import, explicitly authorized read-only inspection and offline observations. Real hosts await separate qualification. Managed networking and job execution remain out of scope.
 >
-> 当前只提供本地清单校验。评审请从 [P00 交接](docs/evidence/P00/README.md) 和[项目台账](docs/status.md)开始。
+> 已支持私有主机登记、SSH 配置选择性导入、显式授权的只读刷新及离线缓存。真实主机待验。查看[使用说明](docs/14-host-inspection.md)、[阶段交接](docs/evidence/P01/README.md)和[台账](docs/status.md)。
 
 ## Goals / 目标
 
@@ -31,6 +31,18 @@ python -B -m unittest discover -s tests -p test_cli.py -v
 Exit 0 returns `execution=not_submitted`. With `--json`, exit 2 reports `INVALID_ARGUMENTS` for usage errors or `INVALID_MANIFEST` for file or schema errors. Help and version output remain text.
 
 `examples/experiment.toml` 使用临时 v1 格式。`experiment.target.toml.example` 是设计草案，当前校验器会拒绝它。校验不会启动程序、探测主机或检查入口是否存在。
+
+### Offline onboarding preview / 离线预览
+
+```powershell
+python -m labmoor hosts import-ssh --file examples/ssh.synthetic.conf --alias demo-gpu --id demo --json
+python -m labmoor hosts list --json
+python -m labmoor gpu list --json
+```
+
+The preview saves nothing. An empty GPU inventory returns exit 4. Only `doctor --refresh` can contact an approved target. Use `--home` before the subcommand for a private directory outside the project. An existing VPN needs no special protocol.
+
+不确认则不保存，未授权不能连接。默认使用个人目录下的 `.labmoor`。现有 EasyTier 等组网可作为外部网络，LabMoor 不接管网络进程。
 
 ## Development setup / 开发环境（需另行批准安装）
 

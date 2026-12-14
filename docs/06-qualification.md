@@ -48,3 +48,7 @@ Host alias (sanitized), authorized scope, date/time UTC, client OS/Python/OpenSS
 
 ## Initial verification
 This archive includes local schema validation tests only. No remote qualification performed; no assumption of Windows pass. CI matrix is proposed and has not run on GitHub. See status and init verification report.
+
+## P01 覆盖范围
+
+Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。Q14、Q16、Q24 仅涉及前置元数据。Gate A 只验请求中独立批准的读操作，不能替代完整 T3。可选 P01-N 的 Gate B 与核心验收独立。

@@ -1,6 +1,6 @@
 # 日常科研工作流
 
-**以下均为提议中的 PowerShell 接口和假设输出。** 现有命令仅见 [README](../README.md)。示例中的主机别名、资源、短 ID 均为虚构。用户可从任一适用层次接入，不要求先添加 SDK。
+**以下为远期交互草案和假设输出。** P01 已实现的语法、授权与离线操作以[巡检指南](14-host-inspection.md)为准。示例中的主机别名、资源、短 ID 均为虚构。用户可从任一适用层次接入，不要求先添加 SDK。
 
 | 层次 | 最少提供 | 可获得的能力 |
 |---|---|---|
@@ -22,7 +22,7 @@ labmoor observe --host gpu-a --pid 12345 --log logs/train.log
 labmoor run --host gpu-a --remote-dir paper -- python train.py
 ```
 
-1. 注册只写本地私有清单，返回 host_id。未知 SSH 别名或重名提示更正，不自动信任主机密钥。P01 可先手工配置清单。
+1. 注册只写本地私有清单，返回 host_id。未知 SSH 别名或重名提示更正，不自动信任主机密钥。P01 接入不必编辑 SSH 配置。
 2. 在授权范围内巡检。示例为 `FRESH · GPU 0 · 8192 MiB free · env paper E0`。无驱动数据报告未知。离线显示最后成功 UTC 和失败原因，禁止据此启动。
 3. 观察已有实验仅关联本人的已验证进程和授权目录下的日志，显示 `EXTERNAL · history partial`。无法验证则拒绝关联，PID 重用后停止跟踪。没有 Runner 回执时不能声称成功退出或提供取消。
 4. 旧项目已有远端代码，run 简写先预览指定目录与命令。显示 `external source · not frozen`。无授权不能执行，无法隔离并发输出时阻止。无需修改论文代码。

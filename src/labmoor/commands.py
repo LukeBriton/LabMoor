@@ -1,0 +1,165 @@
+"""P01 commands. Only doctor --refresh can initiate a connection."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from typing import TypeVar
+
+from .inventory import Host, import_ssh, inventory, local_path, save
+from .private import Problem, Record, local_file, require
+from .state import authorize, observe, record_path, transfer
+
+
+def configure(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=Path.home() / ".labmoor",
+        help="private inventory and state directory",
+    )
+
+
+Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
+
+
+def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    hosts = commands.add_parser("hosts", help="local inventory, onboarding and inspection scopes")
+    actions = hosts.add_subparsers(dest="operation", required=True)
+    for action in ("validate", "list", "add", "import-ssh", "authorize", "revoke"):
+        p = actions.add_parser(action)
+        if action in ("add", "import-ssh"):
+            p.add_argument("--id", required=True)
+            p.add_argument("--name")
+            p.add_argument("--alias", required=action == "import-ssh")
+            p.add_argument("--mode", choices=("native", "external-overlay"), default="native")
+            if action == "add":
+                for key in ("address", "user", "identity-file", "known-hosts"):
+                    p.add_argument("--" + key, required=True)
+                p.add_argument("--port", type=int, default=22)
+            else:
+                p.add_argument("--file", type=Path, required=True)
+        if action in ("revoke", "authorize"):
+            p.add_argument("--host", required=True)
+        if action == "authorize":
+            p.add_argument(
+                "--known-hosts", required=True, help="independently trusted local reference"
+            )
+            p.add_argument("--system", action="store_true")
+            p.add_argument("--gpu", action="store_true")
+            p.add_argument(
+                "--env", action="append", default=[], help="approved path under remote home"
+            )
+        if action in ("authorize", "add", "import-ssh"):
+            p.add_argument("--confirm", help="exact digest returned by preview")
+        p.add_argument("--json", action="store_true")
+    doctor = commands.add_parser("doctor", help="inspect cached data or explicitly refresh")
+    target = doctor.add_mutually_exclusive_group(required=True)
+    target.add_argument("--host")
+    target.add_argument("--all", action="store_true")
+    mode = doctor.add_mutually_exclusive_group()
+    mode.add_argument("--cached", action="store_true", help="offline (default)")
+    mode.add_argument("--refresh", action="store_true", help="connect to authorized profiles only")
+    doctor.add_argument("--json", action="store_true")
+    gpu = commands.add_parser("gpu", help="offline per-device observations")
+    gpu.add_argument("operation", choices=["list"])
+    gpu.add_argument("--host")
+    gpu.add_argument("--json", action="store_true")
+    cache = commands.add_parser("cache")
+    cache.add_argument("operation", choices=["backup", "restore"])
+    cache.add_argument("--host", required=True)
+    cache.add_argument("--json", action="store_true")
+
+
+def find(hosts: list[Host], identifier: str) -> Host:
+    for h in hosts:
+        if h.id == identifier:
+            return h
+    raise Problem("UNKNOWN_HOST")
+
+
+def onboard(a: argparse.Namespace, root: Path, hosts: list[Host]) -> Record:
+    if a.operation == "validate":
+        require((root / "inventory.json").is_file(), "INVENTORY_NOT_FOUND")
+        return {"count": len(hosts)}
+    if a.operation == "list":
+        return {"hosts": [h.summary() for h in hosts]}
+    if a.operation in ("add", "import-ssh"):
+        if a.operation == "add":
+            h = Host(
+                a.id,
+                a.name or a.id,
+                a.alias or a.id,
+                a.address,
+                a.port,
+                a.user,
+                a.identity_file,
+                a.known_hosts,
+                a.mode,
+            )
+        else:
+            h = import_ssh(a.file, a.alias, a.id, a.name or a.id, a.mode)
+        return save(root, h, a.confirm)
+    h = find(hosts, a.host)
+    if a.operation == "revoke":
+        record_path(root, h, "permit").unlink(missing_ok=True)
+        return {"host": h.id, "authorized": False}
+    require(local_path(a.known_hosts) == local_path(h.known_hosts), "TRUST_REFERENCE_MISMATCH", 3)
+    return authorize(root, h, {"system": a.system, "gpu": a.gpu, "envs": a.env}, a.confirm)
+
+
+def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Record, int]:
+    try:
+        row = observe(root, h, refresh)
+        status = 0
+        if row["state"] == "identity_unverified" or (
+            row["failure"] and row["failure"]["code"] == "CREDENTIAL_UNAVAILABLE"
+        ):
+            status = 3
+        elif row["failure"] or row["data"] is None:
+            status = (
+                5
+                if row["failure"]
+                and row["failure"]["code"]
+                in ("OUTPUT_LIMIT", "INVALID_OBSERVATION", "INCOMPLETE_RESPONSE")
+                else 4
+            )
+        elif row["missing"] or row["state"] == "stale":
+            status = 6
+        if gpu_only and row["data"]:
+            row["data"] = {"gpus": row["data"].get("gpus")}
+            if not row["scope"]["gpu"]:
+                row["missing"].append("gpus:not_authorized")
+                status = status or 6
+        return row, status
+    except Problem as exc:
+        return {
+            "host": h.id,
+            "state": "invalidated" if exc.status == 3 else "unavailable",
+            "error": exc.code,
+        }, exc.status
+    except OSError:
+        return {"host": h.id, "state": "unavailable", "error": "LOCAL_IO"}, 5
+
+
+def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    root = local_file(a.home)
+    hosts = inventory(root)
+    if a.action == "hosts":
+        return onboard(a, root, hosts), 0
+    if a.action == "cache":
+        return transfer(root, find(hosts, a.host), a.operation == "restore"), 0
+    refresh = a.action == "doctor" and a.refresh
+    selected = [find(hosts, a.host)] if a.host else hosts
+    if refresh and not a.host:
+        selected = [h for h in selected if record_path(root, h, "permit").is_file()]
+    require(selected, "NO_ELIGIBLE_HOSTS", 4)
+    rows = [inspection(root, h, refresh, a.action == "gpu") for h in selected]
+    statuses = {s for _, s in rows}
+    if len(statuses) == 1:
+        status = next(iter(statuses))
+    elif any(code in (0, 6) for code in statuses):
+        status = 6
+    else:
+        status = 3 if 3 in statuses else max(statuses)
+    return {"hosts": [row for row, _ in rows]}, status
