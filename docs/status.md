@@ -1,10 +1,10 @@
-# Status / 项目台账
+# 项目台账
 
-Initialization scaffold; no phase accepted. No repository created, no Git commit, no remote host contacted, no public publication.
+初始提交 `58046e5` 已存在。[初始化验证](evidence/initialization.md)描述生成种子文件时的 Linux 环境，保留原文。当前只有本地清单验证和 CLI，尚无远端行为。未接受任何阶段或 ADR。
 
-| Phase | State | Evidence / next action |
+| 阶段 | 状态 | 依据与下一步 |
 |---|---|---|
-| P00 | pending | Maintainer review of seed files; authorize upstream research only |
-| P01–P09 | pending | Blocked by preceding gate |
+| P00 | review-ready | [研究、设计和本地复核](evidence/P00/README.md)待维护者审阅。完整工具链及实机验证仍待开展 |
+| P01–P09 | pending | 前序阶段须经维护者接受并另行授权 |
 
-Initial ADRs 0001–0005 proposed. `docs/evidence/initialization.md` records actual local verification. Next: review and authorize P00; do not implement remote execution. Track changes to this file at every phase gate.
+ADR-0001–0006 均为 proposed。沿用私有策略。未经授权不安装依赖、不做真实主机验证、不进入 P01。

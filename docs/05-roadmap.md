@@ -1,26 +1,24 @@
-# Phase plan and gates
+# 阶段与验收门槛
 
-All phases pending at initialization. P00 first. Maintainer acceptance required before next phase. Phases are not estimated delivery dates. The initial package is not an accepted phase.
+P00 修订提案。保留原阶段编号，阶段授权和主机操作授权分开。下表描述未来可证明的行为，实际情况见[台账](status.md)。Q 编号见[验证方案](06-qualification.md)。
 
-| Phase | Scope | Exit evidence / acceptance |
+| 阶段 | 用户价值 | 退出证据 |
 |---|---|---|
-| P00 | Research, requirements, ADRs, threat/failure model, candidate reuse | Compare real source/tests/licenses for Pueue, jobd, slurm-mcp, ssh-scheduler, ClearML; identify reuse vs custom, baseline host questionnaire, choose runner/transport, confirm requirements and license decision or private-only policy. No remote activity unless separately authorized. |
-| P01 | Local inventory, SSH probe, doctor, structured errors | Mock/offline fixtures + Windows/Linux checks; with explicit consent read-only real host probe; no secret exposure; stale states. |
-| P02 | Independent runner and durable job lifecycle | Freeze protocol v1; harmless authorized CPU job; disconnect after acceptance and after spawn-before-response; reconnect; exit receipts; PID identity; cancel; no duplicate attempt; policy compatibility. |
-| P03 | Snapshot deployment and artifact/log pull | Dirty tree capture, secret exclusions, path attacks, checksum/atomic publish, interrupted upload/pull, log rotation/truncation, later edit isolation. |
-| P04 | Environment and logical resources | Existing environment first; at least one approved build adapter, failed build isolation, compatibility smoke test on two authorized nodes if available; missing data/model diagnostics. |
-| P05 | Multi-node scheduler and local queue | Simulated then approved resource probes; stale rejection, cooperative lock, external contention, bounded retry, unknown submission no relocation, deterministic score. |
-| P06 | Dashboard and metric integration | Local API/UI; Windows/Linux, responsive layout, keyboard/accessibility, stale display, local cached logs, TensorBoard event compatibility. |
-| P07 | MCP/Agent integration | Scoped tools, explicit approval, injected log ignored, Codex local integration without transmitting credentials; end-to-end test. |
-| P08 | Optional broker + notifications | Decide controller ownership and credentials; authorized test of long-lived broker, bot identity/replay handling, offline buffering and dedup; no public service by default. |
-| P09 | Checkpoint recovery, optional Slurm backend, release qualification | Proven checkpoint adapter + lineage, remote reboot/migration test with approval; package, licenses, docs, supported matrix, reproducible release; defer Slurm if unavailable. |
+| P00 | 研究与产品设计 | 固定上游源码、测试和许可，比较五条路线，逐项映射需求，列出主机问卷、故障模型、Runner 和传输建议、私有策略、ADR 和 P01 范围。维护者确认需求及决策后方可接受 |
+| P01 · A | 用只读巡检替代逐机登录 | 私有主机清单、SSH 探测、GPU 和已有环境、离线缓存、JSON 与错误分类。Windows/Linux 离线测试，另行批准真实只读检查。Q01–Q03、Q26、Q30 |
+| P02 | 指定主机的可靠执行 | 已有程序预览与批准、远端监督、持久日志和事件、身份校验、取消与校对。冻结协议须通过获准 CPU 作业、确认丢失和并发故障测试。Q04–Q08、Q21、Q23、Q27，可选 Q28 |
+| P03 · B | 日常单节点实用版 | 在 Windows 的既有项目中含未提交编辑，预览并冻结，关闭 IDE 和电脑，重连确认仅一次启动，核对源码、完整日志与白名单结果。支持离线记录、状态摘要、断点续传和磁盘满恢复。Q04、Q09–Q12、Q22、Q27、Q31 |
+| P04 | 环境与逻辑资源 | 只读关联外部环境，验证至少一种另批构建适配器、缓存受限路径、缺包拒绝和失败隔离。仅在两个获准节点验证后宣称相应可移植性。Q13–Q15、Q24 |
+| P05 · C | 多节点核心 CLI MVP | P00–P04 获接受。跨节点计划、解释拒绝理由、确定性排序、队列、资源复检与重试预算。模拟后在获批主机上复验竞争、分区不重投和端到端回收。Q16、Q17、Q21–Q25 |
+| P06 | 科研工作台 | 本地 API 与缓存、Windows/Linux、键盘与窄屏、过期提示、TensorBoard 事件、实验组与比较。Q18、Q29 |
+| P07 | Agent 接入 | MCP 和可选 Skills 复用核心审批，实测本地 Codex，不传模型凭证。Q19、Q21 |
+| P08 · D | 常在线管理 | 选用 Broker 时验证唯一写者、交接、断网缓冲、手机身份、重放防护、飞书或 Discord 的实际可达性。Q19、Q27、Q32 |
+| P09 | 恢复与发行准备 | 获批重启和检查点恢复、血缘、打包和许可证复查、支持矩阵。参数搜索和 Slurm 按条件选做。Q08、Q20、Q29 |
 
-## MVP definition
-P01–P05 accepted: CLI end-to-end local snapshot -> remote detached execution -> network loss -> reconnect -> verified artifacts, with environment reuse and best-effort multi-host selection. P00 accepted prerequisite. UI/MCP/bot are later features; no feature promise without qualification.
+P03 的单节点验收不要求自动选择 GPU、自动构建环境、Webhook 或后台控制器。P05 增加多节点选择与环境管理。基础结构化 CLI 从 P01 开始，P02 持久事件，P03 本地摘要，外部推送默认关闭。
 
-## Gate procedure
-1. Maintainer authorizes phase and any remote actions separately. Confirm scope and expected evidence; write phase plan in `docs/evidence/Pxx/`.
-2. Agent records start Git status; reviews baseline, implements/tests with narrow changes. Keep real host data sanitized outside Git unless approved.
-3. Record exact commands, versions, actual outcomes, changed files, test mapping, limitations, and decisions; include failure logs where safe. Do not claim unavailable platform qualification.
-4. Mark review-ready in status only with evidence; stop. Maintainer may accept, request fixes, or waive a specific requirement with recorded rationale (never waive security by silence).
-5. Commit/push only with explicit approval; record final revision when available. No phase advancement merely because tests passed.
+## 交接规则
+
+1. 维护者逐阶段授权。在 `docs/evidence/Pxx/` 记录计划、起始 Git 状态和权限。
+2. 提交评审时提供变更文件、需求映射、命令、版本、实际结果、风险和最终 Git 状态。模拟、CI 和真实主机证据分开。
+3. 证据齐备才能标 review-ready。仅维护者可接受、退回或记录明确豁免。不得默认放宽安全要求。停在当前门槛，提交 Git 和发布另需许可。

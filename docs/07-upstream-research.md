@@ -1,22 +1,11 @@
-# Upstream research plan (P00)
+# 上游研究范围与复查方法
 
-These are candidates, not dependencies and not independently qualified by this archive. Record access date, exact upstream revision/tag, license SPDX and obligations, supported platform, release/maintenance history, actual source paths and tests, and whether claims are verified or only documented.
+[固定版本证据与许可](evidence/P00/upstream.md) · [逐项需求映射](evidence/P00/matrix.md) · [路线比较](evidence/P00/strategy.md)
 
-| Candidate | Inspect |
-|---|---|
-| https://github.com/Nukesor/pueue | user-level daemon, job queue, persistence/logs, process group and restart semantics |
-| https://github.com/musharna/jobd | broker/worker, GPU selection, MCP, partition semantics, deployment assumptions |
-| https://github.com/WenzhuoXu/slurm-mcp | SSH bare-metal/Slurm backend, ledger, identity, agent interface, reconnect |
-| https://github.com/benblack769/ssh-scheduler | staging, SSH execution, results transfer, Windows support |
-| https://github.com/clearml/clearml | tracking, environment/task lifecycle, broker dependency, offline limits |
-| https://github.com/clearml/clearml-agent | user-level environments, dependency cache, remote queue semantics |
-| https://mutagen.io/documentation/synchronization/ | one-way sync, agent install, security/excludes, Windows |
-| https://docs.skypilot.ai/ | job spec/resource abstraction, existing node requirements |
-| https://dstack.ai/docs/ | fleet deployment/permissions, GPU scheduling concepts |
-| https://docs.astral.sh/uv/ and https://pixi.sh/ | environment lock, platform/accelerator profiles, offline build |
-| https://github.com/XuehaiPan/nvitop | NVML queries, GPU identity, license/API |
+| 优先级 | 项目 | 影响决策的证据 |
+|---|---|---|
+| 直接替代 | Weft、LabGPU | 原生 Windows、OpenSSH 别名、无 sudo、断线、快照和凭证。先评估直接采用和上游贡献 |
+| 执行和队列 | Pueue、jobd、slurm-mcp、ssh-scheduler、GPU Task Spooler、mle-scheduler | 启动确认丢失、取消身份、共享 GPU、重试预算、日志与依赖成本 |
+| 环境及科研管理 | ClearML、ClearML Agent、SkyPilot、dstack、Dora、Conda、Micromamba、conda-lock、conda-pack、uv、Pixi、Mutagen、nvitop | 分开比较环境、资源描述、传输和追踪的能力，避免预设完整平台 |
 
-## Decision worksheet
-For each: R01–R22 mapped to native/adapter/missing/unknown; license compatibility; ordinary-user install; Windows control; controller disconnect; remote restart; ambiguous submit/cancel; log resume; GPU ownership; environment immutability; secrets; required services; test evidence. Compare reuse (dependency or adapter), upstream contribution, or own small implementation. Do not copy code before license review. Do not fork or contact maintainers without approval. A README claim is not a verified behavior.
-
-P00 exit: reasoned recommendation with explicit unknowns, no fabricated benchmarks, proposed ADR updates and smallest viable architecture. If an upstream component meets requirements, reuse is favored over reimplementation while retaining LabMoor's local-first control plane.
+复查先锁定版本，记录仓库、日期、提交、实现及测试路径、维护与发布样本、SPDX 或待核事项。分别标识文档声明、源码审查、本地复现和真实主机资格。审查升级时重新映射 R01–R31，明确哪些发现会改变路线。实测与复用须另行授权，不把 README、模拟或上游测试文件当作已通过的主机验证。

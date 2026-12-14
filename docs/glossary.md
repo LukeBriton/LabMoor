@@ -14,3 +14,10 @@
 | Artifact | 实验产物 | Logs, metrics, checkpoints, other outputs |
 | Environment fingerprint | 环境指纹 | Versioned inputs and compatibility constraints |
 | Best-effort scheduling | 尽力调度 | No hard GPU isolation on unmanaged hosts |
+| Plan | 执行计划 | Versioned proposal with costs, alternatives, evidence and expiry |
+| Approval | 批准记录 | Scoped authority to consume a specific plan |
+| Apply | 应用计划 | Verify authority, bind inputs and dispatch within approved bounds |
+| External environment | 外部环境 | User-managed reference with time-scoped evidence |
+| Managed environment | 受管环境 | Versioned prefix published after validation |
+| Adoption | 只读关联 | Observe an existing resource without taking control |
+| Experiment group | 实验组 | Related runs for comparison |

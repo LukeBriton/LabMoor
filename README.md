@@ -5,7 +5,11 @@
 Local-first, SSH-native experiment orchestration for researchers using shared GPU servers.
 面向共享 GPU 服务器的本地优先、低权限、断线容错科研实验编排工具。
 
-> Status: initialization only (P00 pending maintainer acceptance). The scaffold validates a small local configuration example; it does not connect to hosts, schedule jobs, run experiments, or offer a dashboard. All remote behavior described in docs is proposed, not implemented.
+> **P00 · Research and design / 研究与设计**
+>
+> Only local manifest validation is implemented. All remote operations and planning commands are proposals.
+>
+> 当前只提供本地清单校验。评审请从 [P00 交接](docs/evidence/P00/README.md) 和[项目台账](docs/status.md)开始。
 
 ## Goals / 目标
 
@@ -14,7 +18,21 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 - Reproducible code snapshots, environment fingerprints, selective artifact synchronization.
 - Best-effort multi-host GPU scheduling without root; optional dashboard, MCP and notification adapters.
 
-## Bootstrap / 本地初始化
+## Try locally / 无需安装的本地检查
+
+From the repository root in PowerShell, with Python 3.11 or later. 以下命令使用当前解释器，不安装依赖。
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -B -m labmoor validate examples/experiment.toml --json
+python -B -m unittest discover -s tests -p test_cli.py -v
+```
+
+Exit 0 returns `execution=not_submitted`. With `--json`, exit 2 reports `INVALID_ARGUMENTS` for usage errors or `INVALID_MANIFEST` for file or schema errors. Help and version output remain text.
+
+`examples/experiment.toml` 使用临时 v1 格式。`experiment.target.toml.example` 是设计草案，当前校验器会拒绝它。校验不会启动程序、探测主机或检查入口是否存在。
+
+## Development setup / 开发环境（需另行批准安装）
 
 Python 3.11+; Windows PowerShell example (Linux: use `python3 -m venv .venv` and `.venv/bin/python` instead).
 
@@ -38,8 +56,9 @@ Installation requires access to configured package indexes or pre-cached depende
 2. [Project brief](docs/00-project-brief.md) and [requirements](docs/01-requirements.md).
 3. [Architecture](docs/02-architecture.md), [protocol](docs/03-protocol.md), [security](docs/04-security.md).
 4. [Roadmap](docs/05-roadmap.md), [qualification](docs/06-qualification.md), [upstream research](docs/07-upstream-research.md).
-5. [Decision log](docs/adr/README.md) and [current status](docs/status.md).
-6. [First Codex prompt](docs/handoff/first-codex-prompt.md).
+5. [Workflows](docs/08-user-workflows.md), [environments](docs/09-environment-management.md), [files](docs/10-file-lifecycle.md), [plans](docs/11-execution-planning.md), [deployment](docs/12-deployment-modes.md), [experiments](docs/13-experiment-management.md).
+6. [Decision log](docs/adr/README.md) and [current status](docs/status.md).
+7. [P00 review prompt](docs/handoff/first-codex-prompt.md).
 
 ## License / 许可
 

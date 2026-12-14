@@ -24,3 +24,10 @@ Private inventory, SSH config and credentials outside Git; optional OS keyring f
 
 ## Incident handling
 On secret detection abort staging, identify affected file without exposing value, advise operator rotate if exposure occurred. On host mismatch or unknown task state stop mutations and reconcile. On policy denial explain rather than work around. Document vulnerabilities privately until disclosure policy approved.
+
+## P00 补充约束（提案）
+
+- 已知主机清单、SSH 别名和主机密钥都须匹配。操作者须信任本地 SSH 配置及其跳板配置。探测禁用代理转发、隐式端口转发和交互输入。未知配置能力应报告受限。不得通过查询执行远端项目代码、激活脚本或安装检查器。
+- 计划、通知、缓存、环境导出和错误同样需要脱敏。包源 URL 可带凭证，清单禁止内联秘密。日志只作为数据呈现，传给本地 Agent 前须说明其模型服务可能在第三方，需另行授权并限定片段。
+- 确认绑定操作者、控制权代次、计划摘要、主机、动作和期限。修改计划使原确认失效。构建、下载、启动、取消、恢复、清理和向外通知分别授权，禁止 MCP 或 Bot 直接传入任意命令。
+- 只读关联不授予进程控制权。共享 UID 下身份无法证明时只提供授权范围内的观察。控制器交接缺少排他证明时停止写入。

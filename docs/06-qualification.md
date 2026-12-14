@@ -26,6 +26,23 @@ T0 pure local unit tests: no network or GPU. T1 controlled local Linux runner/pr
 | Q19 malicious log/bot message | P07/P08 | no command execution, no secret exfiltration |
 | Q20 checkpoint partial/migration | P09 | checksum/compatibility/termination proof before resume |
 
+## P00 新增验收场景（均待相应阶段执行）
+
+| 编号 | 阶段和层级 | 可观察结果 |
+|---|---|---|
+| Q21 | P02/P05 T0–T2 | 更改计划、过期、重复与并发 apply。未获准时零变更，同一批准只有一个 Run |
+| Q22 | P03 T0–T3 | 预览后改文件须拒绝。排队后改文件仍运行原内容，两个写源码旁文件的任务互不覆盖 |
+| Q23 | P02/P04 T0–T2 | 相同 Attempt 改 argv、快照、环境或模型版本均冲突。实际指纹不符阻止启动 |
+| Q24 | P04 T0/T4 | 离线缺包、错误 ABI、外部环境漂移均报告原因，不隐式联网或覆盖。跨机等级需要双机记录 |
+| Q25 | P05 T2/T4 | 空闲显存变化只触发重检或等待。主机改变须重批，旧 Attempt 迟到事件不影响新 Attempt |
+| Q26 | P01 T0/T2 | 读取环境元数据不激活环境，未知字段不填零。Unicode、超时、错误响应均有机器输出 |
+| Q27 | P02/P03/P08 T1–T3/T5 | 重启重放事件无重复，缺序补读，退出与同步状态独立。通知只发已批准摘要 |
+| Q28 | P02 T1/T2 | 外部进程只读关联，身份不明拒绝，PID 重用停止观察，无控制授权 |
+| Q29 | P06/P09 T0/T4 | 切分不同不可直接排序。缺模型阻止复现，确认变体记录父 Run |
+| Q30 | P01 起 T0–T2 | 脱敏台账备份恢复保留 ID 和证据。清理需预览与审核，拒绝活动或外部对象 |
+| Q31 | P03 T2/T3 | 拉取时磁盘满游标不前移，恢复后核对末尾和摘要，缺段不得报完整 |
+| Q32 | P08 T2/T5 | 控制权交接期间旧代次、重复手机消息及分区不触发二次启动或取消 |
+
 ## Host qualification record template
 Host alias (sanitized), authorized scope, date/time UTC, client OS/Python/OpenSSH, server distro/arch/boot ID redacted as needed, actual UID independence (known/unknown), shell, writable root and capacity, NVIDIA driver/GPU access, CUDA runtime/toolkit separately, package manager and network availability, login cleanup policy, allowed test command/time, actual observations, failures, cleanup and operator approval. Do not put actual IP/user names/secrets in tracked files.
 

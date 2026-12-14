@@ -1,6 +1,6 @@
-# Initialization file index
+# LabMoor file index
 
-All paths relative to the repository root.
+Project files, relative to the repository root.
 
 - `.editorconfig`
 - `.gitattributes`
@@ -8,6 +8,7 @@ All paths relative to the repository root.
 - `.gitignore`
 - `AGENTS.md`
 - `CONTRIBUTING.md`
+- `FILES.md`
 - `README.md`
 - `SECURITY.md`
 - `docs/00-project-brief.md`
@@ -18,13 +19,26 @@ All paths relative to the repository root.
 - `docs/05-roadmap.md`
 - `docs/06-qualification.md`
 - `docs/07-upstream-research.md`
+- `docs/08-user-workflows.md`
+- `docs/09-environment-management.md`
+- `docs/10-file-lifecycle.md`
+- `docs/11-execution-planning.md`
+- `docs/12-deployment-modes.md`
+- `docs/13-experiment-management.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
 - `docs/adr/0004-license.md`
 - `docs/adr/0005-language.md`
+- `docs/adr/0006-plan-and-identity.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
+- `docs/evidence/P00/README.md`
+- `docs/evidence/P00/matrix.md`
+- `docs/evidence/P00/p01-plan.md`
+- `docs/evidence/P00/strategy.md`
+- `docs/evidence/P00/upstream.md`
+- `docs/evidence/P00/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
@@ -39,5 +53,5 @@ All paths relative to the repository root.
 - `src/labmoor/__main__.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/manifest.py`
+- `tests/test_cli.py`
 - `tests/test_manifest.py`
-- `FILES.md`
