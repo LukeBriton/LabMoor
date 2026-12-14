@@ -1,0 +1,24 @@
+# DESIGN ONLY: future manifest, deliberately not accepted by current validator.
+# No command in this example is executed by the scaffold.
+schema_version = 1
+project = "demo"
+name = "gpu-experiment"
+command = ["python", "-u", "train.py", "--config", "configs/demo.yaml"]
+[source]
+path = "."
+snapshot = "working-tree"
+[environment]
+backend = "conda"
+file = "environment.yml"
+[resources]
+gpu_count = 1
+min_free_vram_mib = 22528
+[datasets]
+required = ["example-dataset"]
+[models]
+required = ["example-model"]
+[artifacts]
+include = ["logs/**", "metrics/**", "tensorboard/**"]
+remote_only = ["checkpoints/**"]
+[retry]
+max_attempts = 1

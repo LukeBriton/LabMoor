@@ -1,0 +1,12 @@
+# DESIGN ONLY. Copy to a private local configuration after P01 contract approved.
+# No actual addresses, credentials or directories are supplied.
+[hosts.gpu-a]
+ssh_alias = "gpu-a"
+work_root = "/path/to/authorized/user/labmoor"
+[hosts.gpu-a.datasets]
+example-dataset = "/path/to/dataset"
+[hosts.gpu-a.models]
+example-model = "/path/to/model"
+[hosts.gpu-b]
+ssh_alias = "gpu-b"
+work_root = "/path/to/authorized/user/labmoor"

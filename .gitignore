@@ -1,0 +1,42 @@
+# Python and tooling
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+build/
+dist/
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# Local/private runtime
+.labmoor/
+*.local.toml
+*.local.yaml
+*.local.json
+.env
+.env.*
+!.env.example
+.codex/
+.ssh/
+auth.json
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+*.sqlite*
+*.db
+*.log
+runs/
+checkpoints/
+datasets/
+models/
+node_modules/
+# Note: ignore patterns are not a security boundary or transfer allowlist.

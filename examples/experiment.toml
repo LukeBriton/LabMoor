@@ -1,0 +1,9 @@
+# Provisional local validator example, not an executable job submission.
+schema_version = 1
+project = "demo"
+name = "cpu-smoke"
+command = ["python", "-u", "smoke.py"]
+
+[resources]
+gpu_count = 0
+min_free_vram_mib = 0

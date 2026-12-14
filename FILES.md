@@ -1,0 +1,43 @@
+# Initialization file index
+
+All paths relative to the repository root.
+
+- `.editorconfig`
+- `.gitattributes`
+- `.github/workflows/ci.yml`
+- `.gitignore`
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `README.md`
+- `SECURITY.md`
+- `docs/00-project-brief.md`
+- `docs/01-requirements.md`
+- `docs/02-architecture.md`
+- `docs/03-protocol.md`
+- `docs/04-security.md`
+- `docs/05-roadmap.md`
+- `docs/06-qualification.md`
+- `docs/07-upstream-research.md`
+- `docs/adr/0001-local-first.md`
+- `docs/adr/0002-stack.md`
+- `docs/adr/0003-runner-transport.md`
+- `docs/adr/0004-license.md`
+- `docs/adr/0005-language.md`
+- `docs/adr/README.md`
+- `docs/adr/template.md`
+- `docs/evidence/README.md`
+- `docs/evidence/initialization.md`
+- `docs/glossary.md`
+- `docs/handoff/first-codex-prompt.md`
+- `docs/status.md`
+- `examples/experiment.target.toml.example`
+- `examples/experiment.toml`
+- `examples/hosts.toml.example`
+- `examples/smoke.py`
+- `pyproject.toml`
+- `src/labmoor/__init__.py`
+- `src/labmoor/__main__.py`
+- `src/labmoor/cli.py`
+- `src/labmoor/manifest.py`
+- `tests/test_manifest.py`
+- `FILES.md`

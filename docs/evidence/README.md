@@ -1,0 +1,15 @@
+# Evidence
+
+Use one directory per phase, sanitized and reviewable. Record actual command, environment/version, exit status, expected/observed result, requirement IDs, source revision, limitations and artifact location. Keep private host details and raw logs outside Git. Do not fake missing results. Use template below.
+
+```markdown
+# Pxx evidence
+- Scope / authorization:
+- Baseline revision / Git status:
+- Requirement IDs:
+- Commands and actual results:
+- Real vs mock environment:
+- Changed files:
+- Limitations / open risks:
+- Maintainer review:
+```
