@@ -109,6 +109,8 @@ def show_host(row: Record) -> None:
     )
     if row.get("error") or row.get("failure"):
         print("  ", row.get("error") or row["failure"]["code"])
+    if row.get("diagnostic_hint"):
+        print("   Diagnostic hint", row["diagnostic_hint"])
     data = row.get("data")
     if not data:
         return

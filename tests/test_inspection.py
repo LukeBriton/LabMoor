@@ -231,3 +231,31 @@ def test_client_environment_allowlist(monkeypatch):
     )
     expected = b"synthetic-public-data" if sys.platform == "win32" else b"absent"
     assert transport.bounded(child(source), b"{}").strip() == expected
+
+
+@pytest.mark.parametrize(
+    "message,hint",
+    [
+        ("ssh: connect to host private port 22: Connection timed out", "NETWORK_TCP"),
+        ("kex_exchange_identification: Connection closed by remote host", "PRE_BANNER_CLOSE"),
+        ("Connection closed by private port 22", "UNKNOWN"),
+        ("Unable to negotiate with private: no matching cipher", "HANDSHAKE"),
+        ("Host key verification failed.", "HOST_KEY"),
+        ("private: Permission denied (publickey).", "PUBLIC_KEY"),
+        ("Permission denied (publickey)\nConnection refused", "UNKNOWN"),
+        ("localized confidential", "UNKNOWN"),
+    ],
+)
+def test_bounded_ssh_diagnostic(message, hint):
+    source = f"import sys;sys.stderr.write({message!r});sys.exit(255)"
+    with pytest.raises(transport.TransportFailure) as caught:
+        transport.bounded(child(source), b"{}")
+    assert caught.value.hint == hint
+    assert str(caught.value) == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"
+    assert transport.ssh_hint(b"x" * 8192 + message.encode()) == "UNKNOWN"
+
+
+def test_remote_command_hint():
+    with pytest.raises(transport.TransportFailure) as caught:
+        transport.bounded(child("raise SystemExit(127)"), b"{}")
+    assert caught.value.hint == "REMOTE_COMMAND" and caught.value.status == 4

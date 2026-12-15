@@ -42,6 +42,56 @@ POLICY = (
 )
 
 
+class TransportFailure(Problem):
+    """Hints are transient. The exit category alone controls quarantine."""
+
+    def __init__(self, code: str, status: int, hint: str):
+        super().__init__(code, status)
+        self.hint = hint
+
+
+def ssh_hint(stderr: bytes) -> str:
+    # Only fixed categories leave the transport. Conflicting clues are inconclusive.
+    sample = stderr[:8192].lower()
+    signals = {
+        "HOST_KEY": (
+            b"host key verification failed",
+            b"remote host identification has changed",
+            b"host key is known for",
+            b"host key has changed",
+        ),
+        "PUBLIC_KEY": (
+            b"permission denied (publickey",
+            b"no more authentication methods",
+            b"sign_and_send_pubkey:",
+            b"no such identity:",
+        ),
+        "PRE_BANNER_CLOSE": (
+            b"kex_exchange_identification: connection closed",
+            b"kex_exchange_identification: read: connection reset",
+            b"ssh_exchange_identification: connection closed",
+        ),
+        "HANDSHAKE": (
+            b"no matching key exchange",
+            b"unable to negotiate with",
+            b"no matching host key type",
+            b"no matching cipher",
+            b"protocol mismatch",
+            b"key exchange failed",
+            b"invalid ssh identification",
+        ),
+        "NETWORK_TCP": (
+            b"connection refused",
+            b"connection timed out",
+            b"no route to host",
+            b"could not resolve hostname",
+            b"network is unreachable",
+        ),
+    }
+    matches = [name for name, phrases in signals.items() if any(p in sample for p in phrases)]
+    return matches[0] if len(matches) == 1 else "UNKNOWN"
+
+
 def client() -> Path:
     if os.name == "nt":
         base = Path(os.environ.get("SystemRoot", ""))
@@ -135,8 +185,9 @@ def bounded(argv: list[str], payload: bytes, timeout: float = 20) -> bytes:
     require(len(output) == 2, "INCOMPLETE_RESPONSE", 5)
     if proc.returncode == 255:
         # Never infer successful authentication or retry from translated stderr.
-        raise Problem("SSH_TRUST_AUTH_OR_CONNECTION_FAILED", 3)
-    require(proc.returncode == 0, "PROBE_UNAVAILABLE", 4)
+        raise TransportFailure("SSH_TRUST_AUTH_OR_CONNECTION_FAILED", 3, ssh_hint(output["err"]))
+    if proc.returncode != 0:
+        raise TransportFailure("PROBE_UNAVAILABLE", 4, "REMOTE_COMMAND")
     return output["out"]
 
 

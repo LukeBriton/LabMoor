@@ -319,7 +319,8 @@ def test_untrusted_response(host, run, monkeypatch, payload):
     register(host, run)
     grant(host, run)
     monkeypatch.setattr(transport, "inspect_host", lambda h, s: payload)
-    assert run("doctor", "--all", "--refresh", code=5)["hosts"][0]["data"] is None
+    row = run("doctor", "--all", "--refresh", code=5)["hosts"][0]
+    assert row["data"] is None and row["diagnostic_hint"] == "OBSERVATION"
 
 
 def test_atomic_failure(tmp_path, host, monkeypatch):
@@ -597,3 +598,19 @@ def test_single_ssh_failure_no_retry_and_revoke(host, tmp_path, run, monkeypatch
     run("doctor", "--host", "a", "--cached", code=3)
     assert calls == ["a"]
     assert not state.record_path(tmp_path, host, "permit").exists()
+
+
+@pytest.mark.parametrize("hint", ["NETWORK_TCP", "HOST_KEY", "UNKNOWN"])
+def test_hint_is_transient_and_never_authorizes(host, tmp_path, run, monkeypatch, hint):
+    register(host, run)
+    grant(host, run)
+
+    def failure(*args):
+        raise transport.TransportFailure("SSH_TRUST_AUTH_OR_CONNECTION_FAILED", 3, hint)
+
+    monkeypatch.setattr(transport, "inspect_host", failure)
+    row = run("doctor", "--host", "a", "--refresh", code=3)["hosts"][0]
+    assert row["diagnostic_hint"] == hint and row["state"] == "identity_unverified"
+    assert "diagnostic_hint" not in run("doctor", "--host", "a", code=3)["hosts"][0]
+    assert b"diagnostic_hint" not in state.record_path(tmp_path, host, "cache").read_bytes()
+    assert state.record_path(tmp_path, host, "unverified").exists()

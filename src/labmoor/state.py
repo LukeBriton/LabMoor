@@ -173,6 +173,7 @@ def observe(root: Path, host: Host, refresh: bool) -> Record:
         except Problem as exc:
             if not refresh or exc.code != "IDENTITY_INVALIDATED":
                 raise
+    hint = None
     if refresh:
         try:
             payload = transport.inspect_host(host, grant["scope"])
@@ -180,6 +181,14 @@ def observe(root: Path, host: Host, refresh: bool) -> Record:
             validate(new, scope)
             d.update(data=new, observed_at=now().isoformat(), failure=None)
         except Problem as exc:
+            if isinstance(exc, transport.TransportFailure):
+                hint = exc.hint
+            elif exc.code in {"INVALID_OBSERVATION", "INCOMPLETE_RESPONSE", "OUTPUT_LIMIT"}:
+                hint = "OBSERVATION"
+            elif exc.code == "CREDENTIAL_UNAVAILABLE":
+                hint = "PUBLIC_KEY"
+            else:
+                hint = "UNKNOWN"
             if exc.code == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED":
                 # An old backup or a later timeout must not clear an identity failure.
                 write(hold, {"version": 1})
@@ -206,6 +215,7 @@ def observe(root: Path, host: Host, refresh: bool) -> Record:
         missing = []
     return {
         **d,
+        **({"diagnostic_hint": hint} if hint else {}),
         "state": state,
         "cached": not refresh,
         "missing": missing,

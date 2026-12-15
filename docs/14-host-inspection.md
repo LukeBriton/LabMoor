@@ -99,6 +99,21 @@ labmoor --home $store hosts revoke --host lab1
 
 本地不使用 shell。服务器仍会用登录 shell 解释固定命令。仅对随包 [探测代码](../src/labmoor/_probe.py) 使用 POSIX 引号，运行 `exec /usr/bin/python3 -I -S -B -c`。范围数据单独写入有界标准输入后关闭，绝不拼接到命令。要求可用的可信 Linux 系统 Python、POSIX shell 和经审核的登录策略。服务端强制命令、启动脚本、同账户用户及系统工具均可能影响结果。没有共享 UID 隔离或主机真实性证明之外的远程证明。输出只能作为观测证据。探测能力和超时详见[门槛](evidence/P01/gates.md)。
 
+## 失败提示
+
+即时刷新失败时，逐机结果可附 diagnostic_hint。客户端只在 8192 字节限制内匹配固定短语。提示不参与授权、身份认定、重试、换路或缓存写入。所有 SSH 退出 255 仍使用同一权威错误和身份隔离。缓存只保留原始错误类别和 UTC 时间，离线不会复原提示。未知语言、相互矛盾的提示或仅有普通断开提示时保留 UNKNOWN。
+
+| 提示 | 复核方向 |
+|---|---|
+| NETWORK_TCP | 先核实获准的系统路径、外部组网、名称解析与 TCP 可达性 |
+| PRE_BANNER_CLOSE | 建连后协议版本交换期间关闭，先确认路径与服务入口 |
+| HANDSHAKE | 检查版本和算法协商条件，禁止为通过检查自动降级 |
+| HOST_KEY | 暂停并带外核对信任记录，禁止自动录入 |
+| PUBLIC_KEY | 核对批准的用户、身份文件引用及非交互公钥条件 |
+| REMOTE_COMMAND | 检查远端命令限制、shell 及系统解释器条件 |
+| OBSERVATION | 核查结构、缺损或输出上限，不输出原始响应 |
+| UNKNOWN | 证据不足，结合权威失败类别处理 |
+
 ## 可选网络
 
 ```powershell
