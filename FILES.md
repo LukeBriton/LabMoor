@@ -48,6 +48,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P00/verification.md`
 - `docs/evidence/P01/README.md`
 - `docs/evidence/P01/easytier.md`
+- `docs/evidence/P01/gate-b-diagnostic.md`
 - `docs/evidence/P01/gate-b-preflight.md`
 - `docs/evidence/P01/gates.md`
 - `docs/evidence/P01/gb-plan.md`
