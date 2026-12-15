@@ -37,6 +37,7 @@ Project files, relative to the repository root.
 - `docs/adr/0007-connectivity.md`
 - `docs/adr/0008-managed-easytier.md`
 - `docs/adr/0009-managed-windows-policy.md`
+- `docs/adr/0010-route-evidence.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -64,6 +65,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/plan.md`
 - `docs/evidence/P01/qualification-a1.md`
 - `docs/evidence/P01/renewed.md`
+- `docs/evidence/P01/route-diagnostics.md`
 - `docs/evidence/P01/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
