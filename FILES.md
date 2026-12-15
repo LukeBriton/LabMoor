@@ -27,6 +27,7 @@ Project files, relative to the repository root.
 - `docs/12-deployment-modes.md`
 - `docs/13-experiment-management.md`
 - `docs/14-host-inspection.md`
+- `docs/15-managed-connectivity.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -34,6 +35,7 @@ Project files, relative to the repository root.
 - `docs/adr/0005-language.md`
 - `docs/adr/0006-plan-and-identity.md`
 - `docs/adr/0007-connectivity.md`
+- `docs/adr/0008-managed-easytier.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -49,6 +51,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/gates.md`
 - `docs/evidence/P01/plan.md`
 - `docs/evidence/P01/qualification-a1.md`
+- `docs/evidence/P01/renewed.md`
 - `docs/evidence/P01/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`

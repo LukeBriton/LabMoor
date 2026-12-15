@@ -7,9 +7,9 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 > **P01 · Host onboarding and inspection / 主机接入与巡检**
 >
-> P00 accepted. P01 implements local registration, selected OpenSSH import, explicitly authorized read-only inspection and offline observations. Real hosts await separate qualification. Managed networking and job execution remain out of scope.
+> P00 accepted. P01 implements local registration, selected OpenSSH import, explicitly authorized read-only inspection and offline observations. One authorized host returned partial results. The optional EasyTier adapter has offline planning and simulated lifecycle tests. Live managed networking and job execution remain unqualified.
 >
-> 已支持私有主机登记、SSH 配置选择性导入、显式授权的只读刷新及离线缓存。真实主机待验。查看[使用说明](docs/14-host-inspection.md)、[阶段交接](docs/evidence/P01/README.md)和[台账](docs/status.md)。
+> 已支持私有主机登记、SSH 配置选择性导入、显式授权的只读刷新及离线缓存。已完成单机只读检查，GPU 元数据缺失。查看[使用说明](docs/14-host-inspection.md)、[阶段交接](docs/evidence/P01/README.md)和[台账](docs/status.md)。
 
 ## Goals / 目标
 
@@ -42,7 +42,7 @@ python -m labmoor gpu list --json
 
 The preview saves nothing. An empty GPU inventory returns exit 4. Only `doctor --refresh` can contact an approved target. Use `--home` before the subcommand for a private directory outside the project. An existing VPN needs no special protocol.
 
-不确认则不保存，未授权不能连接。默认使用个人目录下的 `.labmoor`。现有 EasyTier 等组网可作为外部网络，LabMoor 不接管网络进程。
+不确认则不保存，未授权不能连接。默认使用个人目录下的 `.labmoor`。现有 EasyTier 等组网可作为外部网络，LabMoor 不接管外部进程。可选的[受管连接适配器](docs/15-managed-connectivity.md)支持离线计划，真实网络仍需单独批准。
 
 ## Development setup / 开发环境（需另行批准安装）
 

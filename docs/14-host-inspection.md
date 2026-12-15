@@ -120,4 +120,4 @@ labmoor --home $store hosts revoke --host lab1
 labmoor network import-easytier --file examples/easytier.synthetic.toml --core-version 2.4.3 --json
 ```
 
-仅在本地预览合成 TOML，不保存、不启动。未来可能的 `network status`、`network connect`、`network disconnect` 目前均作为不支持的输入返回错误。见 [P01-N 评估](evidence/P01/easytier.md)。
+该命令仍为窄范围预览。新增 [network status 与 plan-easytier](15-managed-connectivity.md) 离线检查和受限变换。connect、disconnect 作为 CLI 操作仍关闭。现有 doctor 不会启动网络。
