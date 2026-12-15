@@ -49,6 +49,10 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/README.md`
 - `docs/evidence/P01/easytier.md`
 - `docs/evidence/P01/gates.md`
+- `docs/evidence/P01/gb-plan.md`
+- `docs/evidence/P01/gb-verification.md`
+- `docs/evidence/P01/gpu-gate.md`
+- `docs/evidence/P01/nvidia-incident.md`
 - `docs/evidence/P01/plan.md`
 - `docs/evidence/P01/qualification-a1.md`
 - `docs/evidence/P01/renewed.md`
@@ -68,6 +72,7 @@ Project files, relative to the repository root.
 - `src/labmoor/__init__.py`
 - `src/labmoor/__main__.py`
 - `src/labmoor/_probe.py`
+- `src/labmoor/_winstate.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/easytier.py`
@@ -75,12 +80,15 @@ Project files, relative to the repository root.
 - `src/labmoor/managed.py`
 - `src/labmoor/manifest.py`
 - `src/labmoor/observations.py`
+- `src/labmoor/observer.py`
 - `src/labmoor/overlay_preview.py`
 - `src/labmoor/private.py`
 - `src/labmoor/state.py`
 - `src/labmoor/transport.py`
 - `tests/test_cli.py`
+- `tests/test_gpu.py`
 - `tests/test_hosts.py`
 - `tests/test_inspection.py`
 - `tests/test_managed.py`
 - `tests/test_manifest.py`
+- `tests/test_observer.py`
