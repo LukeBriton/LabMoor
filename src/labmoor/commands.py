@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from typing import TypeVar
 
+from . import easytier
 from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
@@ -26,11 +27,21 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
-    network = commands.add_parser("network", help="local EasyTier preview only")
-    network.add_argument("operation", choices=["import-easytier"])
-    network.add_argument("--file", type=Path, required=True)
-    network.add_argument("--core-version", required=True)
-    network.add_argument("--json", action="store_true")
+    network = commands.add_parser("network", help="offline provider checks and planning")
+    operations = network.add_subparsers(dest="operation", required=True)
+    for action in ("import-easytier", "plan-easytier", "status"):
+        op = operations.add_parser(action)
+        op.add_argument("--json", action="store_true")
+        if action != "status":
+            op.add_argument("--file", type=Path, required=True)
+            op.add_argument("--core-version", required=True)
+        if action != "import-easytier":
+            op.add_argument("--core", type=Path, required=True)
+            op.add_argument("--sha256", required=True)
+        if action == "plan-easytier":
+            op.add_argument("--host", required=True)
+            op.add_argument("--port", type=int, required=True)
+            op.add_argument("--rpc-port", type=int, required=True)
     hosts = commands.add_parser("hosts", help="local inventory, onboarding and inspection scopes")
     actions = hosts.add_subparsers(dest="operation", required=True)
     for action in ("validate", "list", "add", "import-ssh", "authorize", "revoke"):
@@ -154,7 +165,13 @@ def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Reco
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
     if a.action == "network":
-        return preview(a.file, a.core_version), 0
+        if a.operation == "import-easytier":
+            return preview(a.file, a.core_version), 0
+        if a.operation == "status":
+            return easytier.core_status(a.core, a.sha256), 0
+        require(a.core_version == easytier.VERSION, "UNSUPPORTED_CORE_VERSION")
+        host = find(inventory(local_file(a.home)), a.host)
+        return easytier.plan(host, a.file, a.core, a.sha256, a.port, a.rpc_port).summary(), 0
     root = local_file(a.home)
     hosts = inventory(root)
     if a.action == "hosts":

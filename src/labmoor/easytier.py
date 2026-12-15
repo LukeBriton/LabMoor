@@ -1,0 +1,224 @@
+"""Offline EasyTier 2.6.4 planning. Nothing here starts a process or writes a profile."""
+
+import hashlib
+import ipaddress
+import json
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .inventory import Host, local_path
+from .private import Problem, Record, digest, local_file, read, require
+
+VERSION = "2.6.4"
+FLAGS = {
+    "no_tun": True,
+    "enable_encryption": True,
+    "enable_ipv6": False,
+    "enable_exit_node": False,
+    "proxy_forward_by_system": False,
+    "disable_p2p": True,
+    "disable_tcp_hole_punching": True,
+    "disable_udp_hole_punching": True,
+    "disable_sym_hole_punching": True,
+    "disable_upnp": True,
+    "disable_relay_data": True,
+    "relay_all_peer_rpc": False,
+    "enable_kcp_proxy": False,
+    "enable_quic_proxy": False,
+    "enable_udp_broadcast_relay": False,
+}
+REPLACED = {
+    "instance_name",
+    "instance_id",
+    "hostname",
+    "listeners",
+    "rpc_portal",
+    "rpc_portal_whitelist",
+    "stun_servers",
+    "stun_servers_v6",
+    "dhcp",
+    "ipv4",
+}
+
+
+def literal(value: object) -> str:
+    require(
+        isinstance(value, str)
+        and 0 < len(value) <= 512
+        and value.isprintable()
+        and "$" not in value,
+        "INVALID_NETWORK_VALUE",
+    )
+    return json.dumps(value, ensure_ascii=False)
+
+
+def ipv4(value: str) -> str:
+    try:
+        addr = ipaddress.IPv4Address(value)
+    except ValueError:
+        raise Problem("IPV4_REQUIRED") from None
+    require(
+        not (
+            addr.is_multicast
+            or addr.is_loopback
+            or addr.is_link_local
+            or addr.is_unspecified
+            or addr.is_reserved
+        ),
+        "INVALID_DESTINATION",
+    )
+    return str(addr)
+
+
+def core_status(core: Path, sha256: str) -> Record:
+    local_file(core)
+    require(
+        core.is_absolute()
+        and core.name.lower() in ("easytier-core.exe", "easytier-core")
+        and ".." not in core.parts,
+        "INVALID_CORE_REFERENCE",
+    )
+    require(re.fullmatch("[0-9a-fA-F]{64}", sha256), "INVALID_CORE_DIGEST")
+    present = core.is_file() and not core.is_symlink()
+    verified = False
+    if present:
+        require(0 < core.stat().st_size <= 268435456, "CORE_SIZE")
+        with core.open("rb") as stream:
+            verified = hashlib.file_digest(stream, "sha256").hexdigest() == sha256.lower()
+    return dict(
+        available=present,
+        digest_matches=verified,
+        version_verified=False,
+        process="unknown",
+        enrollment="unknown",
+        forwarding="unknown",
+        ssh_service="unknown",
+        host_verification="unverified",
+    )
+
+
+@dataclass(frozen=True, repr=False)
+class Plan:
+    host: Host
+    source: Path
+    core: Path
+    sha256: str
+    port: int
+    rpc_port: int
+    config: bytes = field(repr=False)
+    changes: tuple[str, ...]
+    peers: int
+    approval: str
+
+    def summary(self) -> Record:
+        return dict(
+            host=self.host.id,
+            core_candidate=VERSION,
+            peer_count=self.peers,
+            replaced_fields=self.changes,
+            loopback_port=self.port,
+            loopback_rpc=self.rpc_port,
+            approval=self.approval,
+            authorized=False,
+            saved=False,
+            runtime_validated=False,
+        )
+
+    def recheck(self) -> None:
+        require(
+            self == plan(self.host, self.source, self.core, self.sha256, self.port, self.rpc_port),
+            "MANAGED_PLAN_CHANGED",
+            3,
+        )
+
+
+def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port: int) -> Plan:
+    require(host.mode == "external-overlay", "OVERLAY_PROFILE_REQUIRED")
+    require(
+        all(type(p) is int and 1024 <= p <= 65535 for p in (port, rpc_port)) and port != rpc_port,
+        "INVALID_LOOPBACK_PORTS",
+    )
+    destination = ipv4(host.address)
+    require(core_status(core, sha256)["digest_matches"], "CORE_NOT_VERIFIED", 3)
+    trust = read(local_path(host.known_hosts), 1048576)
+    require(trust.strip() and b"PRIVATE KEY" not in trust, "TRUST_UNAVAILABLE", 3)
+    raw = read(source, 65536)
+    try:
+        data = tomllib.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise Problem("INVALID_OVERLAY_TOML") from None
+    require(
+        set(data) <= REPLACED | {"network_identity", "peer", "flags"}, "UNREVIEWED_OVERLAY_FIELDS"
+    )
+    identity = data.get("network_identity", {})
+    require(
+        isinstance(identity, dict) and set(identity) == {"network_name", "network_secret"},
+        "INVALID_OVERLAY_IDENTITY",
+    )
+    name = literal(identity["network_name"])
+    secret = literal(identity["network_secret"])
+    flags = data.get("flags", {})
+    require(
+        isinstance(flags, dict)
+        and flags.keys() <= FLAGS.keys()
+        and all(type(v) is bool for v in flags.values()),
+        "UNREVIEWED_OVERLAY_FLAGS",
+    )
+    require(
+        not flags.get("enable_exit_node")
+        and not flags.get("proxy_forward_by_system")
+        and flags.get("enable_encryption", True),
+        "UNSAFE_NETWORK_POLICY",
+    )
+    peers = data.get("peer", [])
+    require(isinstance(peers, list) and 1 <= len(peers) <= 8, "INVALID_OVERLAY_PEERS")
+    lines = [
+        "listeners = []",
+        "stun_servers = []",
+        "stun_servers_v6 = []",
+        "dhcp = true",
+        "[network_identity]",
+        f"network_name = {name}",
+        f"network_secret = {secret}",
+    ]
+    seen = set()
+    for peer in peers:
+        require(
+            isinstance(peer, dict) and set(peer) == {"uri"} and isinstance(peer["uri"], str),
+            "INVALID_OVERLAY_PEERS",
+        )
+        match = re.fullmatch(r"(tcp|udp)://([0-9.]{7,15}):([1-9][0-9]{0,4})", peer["uri"])
+        if not match or int(match[3]) > 65535:
+            raise Problem("INVALID_OVERLAY_PEERS")
+        ipv4(match[2])
+        require(peer["uri"] not in seen, "DUPLICATE_PEER")
+        seen.add(peer["uri"])
+        lines.extend(["[[peer]]", "uri = " + literal(peer["uri"])])
+    lines.extend(
+        [
+            "[[port_forward]]",
+            'proto = "tcp"',
+            f'bind_addr = "127.0.0.1:{port}"',
+            f'dst_addr = "{destination}:{host.port}"',
+            "[flags]",
+        ]
+    )
+    lines.extend(f"{key} = {str(value).lower()}" for key, value in FLAGS.items())
+    config = ("\n".join(lines) + "\n").encode()
+    changes = tuple(sorted((REPLACED & data.keys()) | {"flags." + key for key in flags}))
+    key = digest(
+        [
+            "managed-v1",
+            host.profile,
+            VERSION,
+            str(core),
+            sha256.lower(),
+            str(source),
+            port,
+            rpc_port,
+            *(hashlib.sha256(b).hexdigest() for b in (trust, raw, config)),
+        ]
+    )
+    return Plan(host, source, core, sha256, port, rpc_port, config, changes, len(peers), key)

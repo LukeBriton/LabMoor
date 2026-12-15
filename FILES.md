@@ -67,7 +67,9 @@ Project files, relative to the repository root.
 - `src/labmoor/_probe.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
+- `src/labmoor/easytier.py`
 - `src/labmoor/inventory.py`
+- `src/labmoor/managed.py`
 - `src/labmoor/manifest.py`
 - `src/labmoor/observations.py`
 - `src/labmoor/overlay_preview.py`
@@ -77,4 +79,5 @@ Project files, relative to the repository root.
 - `tests/test_cli.py`
 - `tests/test_hosts.py`
 - `tests/test_inspection.py`
+- `tests/test_managed.py`
 - `tests/test_manifest.py`

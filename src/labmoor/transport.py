@@ -100,8 +100,17 @@ def client() -> Path:
     return Path("/usr/bin/ssh")
 
 
-def invocation(host: Host) -> list[str]:
+def invocation(host: Host, *, loopback_port: int | None = None) -> list[str]:
+    address, port = host.address, host.port
+    identity: tuple[str, ...] = ()
+    if loopback_port is not None:
+        require(type(loopback_port) is int and 1024 <= loopback_port <= 65535, "INVALID_PORT")
+        # Use the approved destination's known_hosts lookup key, never the listener.
+        alias = address.lower() if port == 22 else f"[{address.lower()}]:{port}"
+        identity = (f"HostKeyAlias={alias}",)
+        address, port = "127.0.0.1", loopback_port
     opts = (
+        *identity,
         *POLICY,
         f'UserKnownHostsFile="{local_path(host.known_hosts).as_posix()}"',
         f'IdentityFile="{local_path(host.identity_file).as_posix()}"',
@@ -116,10 +125,10 @@ def invocation(host: Host) -> list[str]:
         "-T",
         *[x for opt in opts for x in ("-o", opt)],
         "-p",
-        str(host.port),
+        str(port),
         "-l",
         host.user,
-        host.address,
+        address,
         command,
     ]
 
