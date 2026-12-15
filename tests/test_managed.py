@@ -112,8 +112,10 @@ def simulate(monkeypatch, plan, **changes):
         assert p == plan and path.read_bytes() == plan.config
         return child
 
-    def sample(self, proc, deadline):
-        facts = observer.Evidence(child.pid, plan.approval, time.monotonic(), "local", True)
+    def sample(self, proc, deadline, request):
+        facts = observer.Evidence(
+            child.pid, plan.approval, time.monotonic(), "local", True, request
+        )
         samples.append(facts)
         return replace(facts, **changes)
 
@@ -333,14 +335,27 @@ def test_opt_in_refresh_stops_after_identity_failure(tmp_path, plan, monkeypatch
 
 
 def test_no_stale_readiness(tmp_path, plan, monkeypatch):
+    # Two observations can land on the same Windows monotonic clock tick.
+    monkeypatch.setattr(time, "monotonic", lambda: 50.0)
     _, child = simulate(monkeypatch, plan)
     grant = approval(plan)
     with managed.connect(tmp_path, plan, grant) as s:
         initial = s.evidence
-        monkeypatch.setattr(s.monitor, "sample", lambda proc, deadline: initial)
+        monkeypatch.setattr(s.monitor, "sample", lambda proc, deadline, request: initial)
         scope = dict(system=True, gpu=False, envs=[])
         with pytest.raises(Problem, match="STALE_NETWORK_EVIDENCE"):
             s.inspect(scope, grant.inspection(scope))
+        assert not s.attempted
+    assert child.stopped
+
+
+def test_distinct_samples_on_same_tick(tmp_path, plan, monkeypatch):
+    monkeypatch.setattr(time, "monotonic", lambda: 50.0)
+    samples, child = simulate(monkeypatch, plan)
+    with managed.connect(tmp_path, plan, approval(plan)) as session:
+        assert session.sample(52.0)
+        assert samples[0].sampled == samples[1].sampled
+        assert samples[0].request is not samples[1].request
     assert child.stopped
 
 

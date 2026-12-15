@@ -87,6 +87,7 @@ class Evidence:
     sampled: float
     local_id: str | None
     mapping_verified: bool
+    request: object
 
 
 def environment() -> dict[str, str]:
@@ -263,7 +264,7 @@ class Observer:
         require(not _winstate.instances(), "NETWORK_CONFLICT", 3)
         owned(self.plan, None)
 
-    def sample(self, child: subprocess.Popen[bytes], deadline: float) -> Evidence:
+    def sample(self, child: subprocess.Popen[bytes], deadline: float, request: object) -> Evidence:
         start = time.monotonic()
         limit = min(deadline, start + 2)
         plan = self.plan
@@ -274,7 +275,7 @@ class Observer:
             return owned(plan, child.pid)
 
         if not live():
-            return Evidence(child.pid, plan.approval, start, None, False)
+            return Evidence(child.pid, plan.approval, start, None, False, request)
         args = ["--rpc-portal", f"127.0.0.1:{plan.rpc_port}", "--output", "json"]
         identity = route(
             plan, self.runtime, query(self.runtime.cli, [*args, "route", "list"], limit)
@@ -282,7 +283,7 @@ class Observer:
         require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
         valid = mapping(plan, query(self.runtime.cli, [*args, "port-forward", "list"], limit))
         require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
-        return Evidence(child.pid, plan.approval, start, identity, valid)
+        return Evidence(child.pid, plan.approval, start, identity, valid, request)
 
     def stopped(self, pid: int) -> None:
         require(

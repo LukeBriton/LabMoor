@@ -84,12 +84,15 @@ class Session:
         require(child.poll() is None, "CORE_EXITED", 4)
         start = time.monotonic()
         require(start < deadline, "NETWORK_READINESS_TIMEOUT", 4)
-        facts = self.monitor.sample(child, deadline)
+        # A coarse monotonic clock can give consecutive samples identical timestamps.
+        request = object()
+        facts = self.monitor.sample(child, deadline, request)
         now = time.monotonic()
         require(child.poll() is None, "CORE_EXITED", 4)
         require(now < deadline, "NETWORK_READINESS_TIMEOUT", 4)
         require(
-            facts.pid == child.pid
+            facts.request is request
+            and facts.pid == child.pid
             and facts.plan_id == self.plan.approval
             and self.started <= start <= facts.sampled <= now
             and now - facts.sampled <= 2,
