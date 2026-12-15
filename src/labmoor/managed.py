@@ -3,17 +3,33 @@
 import os
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Literal
 
-from . import state, transport
+from . import _wintrust, state, transport
 from .easytier import VERSION, Plan
 from .inventory import Host, local_path
 from .observations import validate
 from .observer import Evidence, Observer, Runtime, environment
-from .private import Problem, Record, decode, digest, encode, require
+from .private import Problem, Record, decode, digest, encode, read, require
+
+
+def elevated_binding(network: str) -> str:
+    """Risk acknowledgment is separate from both network and inspection grants."""
+    return digest(
+        [
+            "elevated-local-v1",
+            network,
+            "system-only",
+            "trusted-vendor-and-overlay",
+            "local-rpc",
+            "raw-sockets",
+            "forced-shutdown",
+            "no-system-changes",
+        ]
+    )
 
 
 @dataclass(frozen=True)
@@ -32,15 +48,43 @@ class Preflight:
     ordinary_user: bool = False
     enrollment_approved: bool = False
     rpc_approved: bool = False
+    privilege_approval: str | None = None
+    forwarding_approved: bool = False
+    risks_accepted: bool = False
+
+    def check_privilege(self) -> None:
+        if self.runtime.privilege == "unprivileged":
+            require(
+                self.ordinary_user is True
+                and self.privilege_approval is None
+                and self.risks_accepted is False,
+                "ORDINARY_USER_REQUIRED",
+                3,
+            )
+            return
+        require(
+            self.runtime.privilege == "elevated-explicit"
+            and self.ordinary_user is False
+            and self.risks_accepted is True
+            and self.forwarding_approved is True
+            and self.privilege_approval == elevated_binding(self.network_approval),
+            "ELEVATED_NOT_APPROVED",
+            3,
+        )
+
     private_acl_verified: bool = False
     forced_shutdown_accepted: bool = False
 
     def inspection(self, scope: Record) -> str:
         state.scope_info(scope)
+        if self.runtime.privilege == "elevated-explicit":
+            require(scope == dict(system=True, gpu=False, envs=[]), "SYSTEM_ONLY_REQUIRED", 3)
         require(
             not scope["envs"] and (scope["system"] or scope["gpu"]), "INSPECTION_NOT_APPROVED", 3
         )
-        return digest(["managed-inspection-v2", self.network_approval, scope])
+        return digest(
+            ["managed-inspection-v3", self.network_approval, self.privilege_approval, scope]
+        )
 
 
 class Session:
@@ -75,6 +119,8 @@ class Session:
             "NETWORK_NOT_APPROVED",
             3,
         )
+        a.check_privilege()
+        a.runtime.verify_context(self.plan)
 
     def sample(self, deadline: float) -> bool:
         child = self.child
@@ -137,6 +183,11 @@ class Session:
         self.verified = True
         return dict(
             data=data,
+            privilege=self.approval.runtime.privilege,
+            token_elevated=self.approval.runtime.token is not None,
+            token_type=(
+                self.approval.runtime.token.elevation_type if self.approval.runtime.token else None
+            ),
             missing=missing,
             observed_at=observed,
             runtime_usability="unverified",
@@ -176,6 +227,10 @@ def _launch(plan: Plan, config: Path) -> subprocess.Popen[bytes]:
         "--config-file",
         str(config),
         "--disable-env-parsing",
+        "--console-log-level",
+        "off",
+        "--file-log-level",
+        "off",
         "--no-listener",
         "--rpc-portal",
         f"127.0.0.1:{plan.rpc_port}",
@@ -197,16 +252,15 @@ def _launch(plan: Plan, config: Path) -> subprocess.Popen[bytes]:
 @contextmanager
 def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | None]:
     """Qualification controller. An external path never transfers process ownership."""
-    session = Session(plan, approval)
-    session.check()
     if approval.external == "ready":
         yield None
         return
+    session = Session(plan, approval)
+    session.check()
     require(
         approval.external == "absent"
         and approval.opt_in is True
         and approval.version == VERSION
-        and approval.ordinary_user is True
         and approval.rpc_approved is True
         and approval.enrollment_approved is True
         and approval.private_acl_verified is True
@@ -218,14 +272,39 @@ def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | N
     require(
         approval.no_other_instance is True and approval.ports_free is True, "NETWORK_CONFLICT", 3
     )
-    approval.runtime.check(plan)
+    with ExitStack() as held:
+        if approval.runtime.privilege == "elevated-explicit":
+            held.enter_context(
+                _wintrust.hold(
+                    approval.runtime.components(plan)
+                    + (
+                        local_path(plan.host.known_hosts),
+                        local_path(plan.host.identity_file),
+                    )
+                )
+            )
+        approval.runtime.check(plan)
+        with _owned_session(root, session) as connected:
+            yield connected
+
+
+@contextmanager
+def _owned_session(root: Path, session: Session) -> Iterator[Session]:
+    plan, approval = session.plan, session.approval
     lock = root / "managed.lock"
     try:
-        lock.mkdir(mode=0o700)
+        # Windows 3.13's special 0700 ACL can replace the verified inherited DACL.
+        if os.name == "nt" and approval.runtime.token is not None:
+            lock.mkdir()
+        else:
+            lock.mkdir(mode=0o700)
     except FileExistsError:
         raise Problem("NETWORK_CONFLICT", 3) from None
     config = lock / "core.toml"
     created = False
+    config_id: list[int] | None = None
+    pinned = ExitStack()
+    lock_id = _wintrust.file_identity(lock, directory=True)
     try:
         # Tombstone survives failure and normal shutdown. Never reuse this window.
         try:
@@ -235,9 +314,18 @@ def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | N
         session.check(65)
         session.monitor.preflight()
         approval.runtime.check(plan)
+        token = approval.runtime.token
+        if token is not None:
+            _wintrust.file_identity(lock, directory=True)
+            _wintrust.private_acl(lock, token.operator)
         with config.open("xb") as stream:
             created = True
             stream.write(plan.config)
+        config_id = _wintrust.file_identity(config)
+        if token is not None:
+            _wintrust.private_acl(config, token.operator)
+            pinned.enter_context(_wintrust.hold((config,)))
+        require(read(config, 65536) == plan.config, "MANAGED_CONFIG_CHANGED", 3)
         session.check(60)
         session.started = time.monotonic()
         try:
@@ -252,9 +340,21 @@ def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | N
             session.close()
         except OSError:
             raise Problem("CORE_CLEANUP_UNCONFIRMED", 5) from None
+        finally:
+            pinned.close()
         try:
+            require(
+                _wintrust.file_identity(lock, directory=True) == lock_id,
+                "RESIDUAL_MANAGED_FILES",
+                5,
+            )
             if created:
-                config.unlink(missing_ok=True)
+                require(config_id == _wintrust.file_identity(config), "RESIDUAL_MANAGED_FILES", 5)
+                config.unlink()
+                log = lock / "easytier.log"
+                if log.exists():
+                    require(_wintrust.file_identity(log)[2] == 0, "RESIDUAL_MANAGED_FILES", 5)
+                    log.unlink()
             lock.rmdir()
         except OSError:
             raise Problem("RESIDUAL_MANAGED_FILES", 5) from None

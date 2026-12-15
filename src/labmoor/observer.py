@@ -8,13 +8,19 @@ import stat
 import subprocess
 import time
 import tomllib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Thread
+from typing import Literal
 
-from . import _winstate, easytier
-from .easytier import VERSION, Plan, ipv4
+from . import _winstate, _wintrust, easytier
+from .easytier import Plan, ipv4
 from .private import Problem, Record, decode, digest, local_file, require
+
+BUILD = "2.6.4-8428a89d"
+CORE_SHA256 = "da7eb2d24b5416f3d3407636949e964a0750e3f9dc53a828cb6799a57ead445d"
+CLI_SHA256 = "d8783e851e944b44a9b71b39fd02f227ec0a2a82b3165c55ead5dd32dcde53a1"
+Privilege = Literal["unprivileged", "elevated-explicit"]
 
 
 @dataclass(frozen=True, repr=False)
@@ -24,11 +30,41 @@ class Runtime:
     cli_sha256: str
     build: str
     via: str | None = None
+    privilege: Privilege = "unprivileged"
+    token: _winstate.Token | None = None
+    directory_id: str | None = None
+
+    def components(self, plan: Plan) -> tuple[Path, ...]:
+        return plan.core, self.cli, plan.core.with_name("Packet.dll"), plan.source
+
+    def verify_context(self, plan: Plan) -> None:
+        if self.privilege == "unprivileged":
+            _winstate.ordinary()
+            require(self.token is None and self.directory_id is None, "INVALID_PRIVILEGE", 3)
+            return
+        require(self.privilege == "elevated-explicit", "INVALID_PRIVILEGE", 3)
+        actual = _winstate.token_state()
+        require(actual.elevated and actual == self.token, "TOKEN_MISMATCH", 3)
+        require(
+            self.directory_id
+            == _wintrust.directory_binding(
+                self.root,
+                self.components(plan),
+                plan.host.identity_file,
+                plan.host.known_hosts,
+                actual.operator,
+            ),
+            "MANAGED_DIRECTORY_CHANGED",
+            3,
+        )
 
     def binding(self, plan: Plan, expires: float) -> str:
         return digest(
             [
-                "gate-b-v3",
+                "gate-b-v4",
+                self.privilege,
+                asdict(self.token) if self.token else None,
+                self.directory_id,
                 easytier.PACKET_SHA256,
                 plan.approval,
                 str(self.root),
@@ -64,7 +100,12 @@ class Runtime:
             "INVALID_EXECUTABLE_PAIR",
             3,
         )
-        require(self.build in (VERSION, VERSION + "-8428a89d"), "UNSUPPORTED_CORE_VERSION", 3)
+        require(self.build == BUILD, "UNSUPPORTED_CORE_VERSION", 3)
+        require(
+            plan.sha256 == CORE_SHA256 and self.cli_sha256 == CLI_SHA256,
+            "UNVERIFIED_RUNTIME_COMPONENTS",
+            3,
+        )
         if self.via is not None:
             require(ipv4(self.via) != plan.host.address, "INVALID_RELAY", 3)
         require(
@@ -252,7 +293,7 @@ class Observer:
         self.runtime = runtime
 
     def preflight(self) -> None:
-        _winstate.ordinary()
+        self.runtime.verify_context(self.plan)
         self.runtime.check(self.plan)
         require(not _winstate.instances(), "NETWORK_CONFLICT", 3)
         owned(self.plan, None)

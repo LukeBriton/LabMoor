@@ -6,12 +6,13 @@ import socket
 import subprocess
 import time
 import tomllib
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from labmoor import _winstate, easytier, managed, observer, transport
+from labmoor import _winstate, _wintrust, easytier, managed, observer, transport
 from labmoor.cli import main
 from labmoor.inventory import Host, save
 from labmoor.private import Problem, encode
@@ -57,6 +58,9 @@ def no_network(monkeypatch):
 
 @pytest.fixture
 def plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(_winstate, "ordinary", lambda: None)
+    monkeypatch.setattr(observer, "BUILD", "2.6.4")
+    monkeypatch.setattr(observer, "CLI_SHA256", hashlib.sha256(b"synthetic").hexdigest())
     packet = tmp_path / "Packet.dll"
     packet.write_bytes(b"synthetic companion")
     monkeypatch.setattr(easytier, "PACKET_SHA256", hashlib.sha256(packet.read_bytes()).hexdigest())
@@ -64,6 +68,7 @@ def plan(tmp_path, monkeypatch):
     src.write_text(GUI)
     core = tmp_path / "easytier-core.exe"
     core.write_bytes(b"synthetic, not an executable")
+    monkeypatch.setattr(observer, "CORE_SHA256", hashlib.sha256(core.read_bytes()).hexdigest())
     anchor = tmp_path / "trust"
     anchor.write_bytes(b"synthetic anchor")
     key = tmp_path / "key"
@@ -98,7 +103,105 @@ def approval(plan):
         ordinary_user=True,
         enrollment_approved=True,
         rpc_approved=True,
+        forwarding_approved=True,
     )
+
+
+def elevated(plan, monkeypatch):
+    grant = approval(plan)
+    token = _winstate.Token(True, 1, "synthetic-user")
+    monkeypatch.setattr(_winstate, "token_state", lambda: token)
+    monkeypatch.setattr(_wintrust, "hold", lambda paths: nullcontext())
+    monkeypatch.setattr(_wintrust, "private_acl", lambda *args: "trusted")
+    monkeypatch.setattr(_wintrust, "directory_binding", lambda *args: "verified")
+    rt = replace(grant.runtime, privilege="elevated-explicit", token=token, directory_id="verified")
+    key = rt.binding(plan, grant.expires)
+    return replace(
+        grant,
+        runtime=rt,
+        ordinary_user=False,
+        network_approval=key,
+        privilege_approval=managed.elevated_binding(key),
+        risks_accepted=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "missing",
+        "cross-mode",
+        "token",
+        "operator",
+        "directory",
+        "unknown-mode",
+        "risk",
+        "scope",
+        "forward",
+        "expired",
+        "config",
+        "runtime",
+        "ordinary",
+        "start",
+    ],
+)
+def test_elevated_refusals(plan, monkeypatch, tmp_path, issue):
+    grant = elevated(plan, monkeypatch)
+    scope = dict(system=True, gpu=False, envs=[])
+    if issue == "missing":
+        grant = replace(grant, privilege_approval=None)
+    elif issue == "cross-mode":
+        ordinary = replace(grant.runtime, privilege="unprivileged", token=None, directory_id=None)
+        grant = replace(grant, network_approval=ordinary.binding(plan, grant.expires))
+    elif issue in {"token", "operator"}:
+        token = _winstate.Token(
+            issue != "token", 1, "other" if issue == "operator" else "synthetic-user"
+        )
+        monkeypatch.setattr(_winstate, "token_state", lambda: token)
+    elif issue == "directory":
+        monkeypatch.setattr(_wintrust, "directory_binding", lambda *args: "changed")
+    elif issue == "unknown-mode":
+        grant = replace(grant, runtime=replace(grant.runtime, privilege="auto"))
+    elif issue == "risk":
+        grant = replace(grant, risks_accepted=False)
+    elif issue == "scope":
+        scope["gpu"] = True
+    elif issue == "forward":
+        grant = replace(grant, forwarding_approved=False)
+    elif issue == "expired":
+        grant = replace(grant, expires=0)
+    elif issue == "config":
+        plan.source.write_text(GUI + "\n")
+    elif issue == "runtime":
+        grant = replace(grant, runtime=replace(grant.runtime, cli_sha256="0" * 64))
+    elif issue == "ordinary":
+        grant = replace(grant, ordinary_user=True)
+    elif issue == "start":
+        monkeypatch.setattr(observer.Observer, "preflight", lambda self: None)
+        monkeypatch.setattr(managed, "read", lambda *args: b"changed")
+    with pytest.raises(Problem):
+        managed.refresh(
+            tmp_path,
+            plan.host,
+            external="absent",
+            plan=plan,
+            approval=grant,
+            scope=scope,
+            inspection_approval=grant.inspection(scope),
+        )
+    assert not (tmp_path / "managed.lock").exists()
+
+
+def test_no_automatic_privilege_fallback(plan, monkeypatch, tmp_path):
+    def deny():
+        raise Problem("ORDINARY_USER_REQUIRED", 3)
+
+    monkeypatch.setattr(_winstate, "ordinary", deny)
+    monkeypatch.setattr(_winstate, "token_state", lambda: pytest.fail("automatic fallback"))
+    with pytest.raises(Problem, match="ORDINARY_USER_REQUIRED"):
+        with managed.connect(tmp_path, plan, approval(plan)):
+            pytest.fail("started")
+    assert not list(tmp_path.glob("used-*"))
 
 
 class Child:
@@ -450,6 +553,32 @@ def test_stuck_cleanup_retains_lock(tmp_path, monkeypatch, plan):
     assert (tmp_path / "managed.lock" / "core.toml").read_bytes() == plan.config
 
 
+@pytest.mark.parametrize("content", [b"", b"synthetic"])
+def test_private_log_cleanup(tmp_path, plan, monkeypatch, content):
+    _, child = simulate(monkeypatch, plan)
+    log = tmp_path / "managed.lock" / "easytier.log"
+    expected = pytest.raises(Problem, match="RESIDUAL_MANAGED_FILES") if content else nullcontext()
+    with expected, managed.connect(tmp_path, plan, approval(plan)):
+        log.write_bytes(content)
+    assert child.stopped
+    assert log.exists() == bool(content)
+    assert not (log.parent / "core.toml").exists()
+
+
+def test_elevated_token_change_stops_before_ssh(tmp_path, plan, monkeypatch):
+    grant = elevated(plan, monkeypatch)
+    _, child = simulate(monkeypatch, plan)
+    with managed.connect(tmp_path, plan, grant) as session:
+        monkeypatch.setattr(
+            _winstate, "token_state", lambda: _winstate.Token(True, 2, "synthetic-user")
+        )
+        scope = dict(system=True, gpu=False, envs=[])
+        with pytest.raises(Problem, match="TOKEN_MISMATCH"):
+            session.inspect(scope, grant.inspection(scope))
+        assert not session.attempted
+    assert child.stopped
+
+
 def test_route_once_and_no_fallback(tmp_path, plan, monkeypatch):
     calls = []
 
@@ -559,6 +688,8 @@ def test_windows_launch_contract(tmp_path, plan, monkeypatch):
     assert args[0] == str(plan.core)
     assert args[args.index("--config-file") + 1] == str(config)
     assert "--no-listener" in args and "--disable-env-parsing" in args
+    assert args[args.index("--file-log-level") + 1] == "off"
+    assert args[args.index("--console-log-level") + 1] == "off"
     assert args[args.index("--rpc-portal") + 1] == "127.0.0.1:50223"
     assert args[args.index("--rpc-portal-whitelist") + 1] == "127.0.0.1/32"
     assert "fixture-only" not in str(args)
@@ -656,6 +787,7 @@ def test_invalid_mapping(plan, bad):
     "issue",
     [
         "success",
+        "elevated",
         "occupied",
         "duplicate",
         "wildcard",
@@ -674,7 +806,7 @@ def test_invalid_mapping(plan, bad):
     ],
 )
 def test_controller(plan, tmp_path, monkeypatch, issue):
-    grant = approval(plan)
+    grant = elevated(plan, monkeypatch) if issue == "elevated" else approval(plan)
     scope = dict(system=True, gpu=False, envs=[])
     child = Child()
     attempts = []
@@ -761,8 +893,10 @@ def test_controller(plan, tmp_path, monkeypatch, issue):
             inspection_approval=None if issue == "missing_inspection" else grant.inspection(scope),
         )
 
-    if issue == "success":
+    if issue in ("success", "elevated"):
         result = run()
+        assert result["privilege"] == grant.runtime.privilege
+        assert result["token_elevated"] == (issue == "elevated")
         assert result["cleanup_confirmed"] and result["ssh_verified"] and not result["cached"]
         assert result["endpoint"] == "managed" and result["plan"] == plan.approval
         assert queries == ["route", "port-forward"] * 3
@@ -771,7 +905,9 @@ def test_controller(plan, tmp_path, monkeypatch, issue):
     else:
         with pytest.raises(KeyboardInterrupt if issue == "cancel" else Problem):
             run()
-    assert len(attempts) == int(issue in ("success", "cancel", "residual", "ip_changed"))
+    assert len(attempts) == int(
+        issue in ("success", "elevated", "cancel", "residual", "ip_changed")
+    )
     assert not (tmp_path / "state").exists()
     assert not started or child.stopped or child.gone
     assert (tmp_path / "managed.lock").exists() == (issue == "residual")

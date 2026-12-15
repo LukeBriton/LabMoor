@@ -1,6 +1,7 @@
 """Read-only Windows snapshots for the separately authorized Gate B session."""
 
 import ctypes as ct
+import hashlib
 import ipaddress
 import os
 import struct
@@ -105,3 +106,47 @@ def instances() -> set[int]:
 
 def ordinary() -> None:
     require(library("shell32.dll").IsUserAnAdmin() == 0, "ORDINARY_USER_REQUIRED", 3)
+
+
+@dataclass(frozen=True, repr=False)
+class Token:
+    elevated: bool
+    elevation_type: int
+    operator: str
+
+
+def sid_digest(address: int) -> str:
+    api = library("advapi32.dll")
+    sid = ct.c_void_p(address)
+    require(address and api.IsValidSid(sid), "INVALID_WINDOWS_SID", 3)
+    return hashlib.sha256(ct.string_at(sid, api.GetLengthSid(sid))).hexdigest()
+
+
+def token_state() -> Token:
+    api = library("advapi32.dll")
+    kernel = library("kernel32.dll")
+    handle = ct.c_void_p()
+    error = "TOKEN_STATE_UNAVAILABLE"
+    # Only query our own process. No token duplication or impersonation.
+    require(api.OpenProcessToken(ct.c_void_p(-1), 8, ct.byref(handle)), error, 3)
+    try:
+        size = ct.c_uint32()
+        values = []
+        for kind in (20, 18):  # TokenElevation, TokenElevationType
+            value = ct.c_uint32()
+            require(
+                api.GetTokenInformation(handle, kind, ct.byref(value), 4, ct.byref(size))
+                and size.value == 4,
+                error,
+                3,
+            )
+            values.append(value.value)
+        raised, category = values
+        require((raised, category) in {(0, 1), (0, 3), (1, 1), (1, 2)}, error, 3)
+        user = ct.create_string_buffer(256)
+        require(api.GetTokenInformation(handle, 1, user, len(user), ct.byref(size)), error, 3)
+        address = ct.c_void_p.from_buffer(user).value
+        require(address is not None, error, 3)
+        return Token(bool(raised), category, sid_digest(address or 0))
+    finally:
+        kernel.CloseHandle(handle)

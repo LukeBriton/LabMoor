@@ -51,6 +51,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/acceptance.md`
 - `docs/evidence/P01/easytier.md`
 - `docs/evidence/P01/gate-b-diagnostic.md`
+- `docs/evidence/P01/gate-b-operation.md`
 - `docs/evidence/P01/gate-b-preflight.md`
 - `docs/evidence/P01/gate-b-resolution.md`
 - `docs/evidence/P01/gates.md`
@@ -80,6 +81,7 @@ Project files, relative to the repository root.
 - `src/labmoor/__main__.py`
 - `src/labmoor/_probe.py`
 - `src/labmoor/_winstate.py`
+- `src/labmoor/_wintrust.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/easytier.py`
