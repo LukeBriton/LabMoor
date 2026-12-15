@@ -1,6 +1,6 @@
 # P01 主机接入与巡检
 
-本地命令已实现，真实主机待[独立授权](evidence/P01/gates.md)。无需 Agent、VS Code、EasyTier 或手工编辑 SSH Config。只允许 `doctor --refresh` 发起主机连接。以下均为合成示例，不包含可用凭证。
+本地命令已实现，[正常 GPU 路径](evidence/P01/gpu-gate.md)已取得一次真实证据。后续每次真实巡检仍需[独立授权](evidence/P01/gates.md)。无需 Agent、VS Code、EasyTier 或手工编辑 SSH Config。只允许 `doctor --refresh` 发起主机连接。以下均为合成示例，不包含可用凭证。
 
 ## 私有位置与登记
 
@@ -121,3 +121,15 @@ labmoor network import-easytier --file examples/easytier.synthetic.toml --core-v
 ```
 
 该命令仍为窄范围预览。新增 [network status 与 plan-easytier](15-managed-connectivity.md) 离线检查和受限变换。connect、disconnect 作为 CLI 操作仍关闭。现有 doctor 不会启动网络。
+
+## GPU v2 · 观测、诊断和升级
+
+在上面的授权预览和确认两步都明确加上 `--gpu --gpu-details` 才会同时读取 /proc/driver/nvidia/version 的模块版本，并执行 /usr/bin/nvcc --version。仅 --gpu 保持固定的 nvidia-smi CSV 查询、有卡时的 MEMORY 报告和 /usr/local/cuda/version.json。两种范围都不递归搜索、跟随元数据路径符号链接、激活环境、导入框架或执行负载。固定系统程序及其系统安装路径由管理员维护。每项工具限 2 秒，输出与错误流分别 32768 和 4096 字节，最小环境 PATH=/usr/bin:/bin、LC_ALL=C。远端总预算 12 秒，连接 5 秒，本机 SSH 等待 20 秒，不追加重试。
+
+含 GPU 的 data.version 为 2。许可摘要加入 gpu-v2，扩展范围另含 gpu_details=true。旧 GPU 许可、缓存和备份不再匹配。保留历史证据，复核后重新授权并另批刷新，不改写、补猜或迁移旧值。非 GPU 记录继续使用 v1。外层 cache.version 仍为 1，TTL 300 秒。数据版本、字段集合、类型、类别与结果关系都要验证。未知版本或伪造结构触发 INVALID_OBSERVATION，不能作为有效新样本。
+
+- tools 按 devices、可选 capability、可选 compiler 排列。每项含 operation、available、exit、duration_ms、category、nvml。可执行性、退出码或用户态版本无法确定时对应值为 null。TIMEOUT 和 OUTPUT_LIMIT 分别标记超时、超量。未启动、无法执行、输出不合法和未知故障分别报 NOT_FOUND、NOT_EXECUTABLE、INVALID_OUTPUT、UNKNOWN_FAILURE。只保留验证后的字段。
+- [NVSMI 返回值](https://docs.nvidia.com/deploy/nvidia-smi/index.html)中 2、3、13 在固定查询下归入 SMI_UNSUPPORTED_QUERY 提示，4、9、12 分别归入 SMI_PERMISSION_DENIED、SMI_DRIVER_UNAVAILABLE、SMI_NVML_UNAVAILABLE。[NVML 定义](https://docs.nvidia.com/deploy/pdf/NVML_API_Reference_Guide.pdf#page=95)中 18 表示库与驱动版本不匹配。NVSMI 退出表未列出 18。仅退出 18 且明确出现已知初始化错误才标记 NVIDIA_DRIVER_LIBRARY_MISMATCH，按格式提取用户态版本。请联系管理员核查。未知语言保留 UNKNOWN_FAILURE。工具提示不参与 SSH 信任判断。
+- gpus 为 null 代表未知或无法可靠解析。只有成功退出并显式报告无设备才返回空数组和 SMI_NO_DEVICES。空输出、损坏的行、重复或非法 UUID 使整次设备查询不可用，避免少计。最多 32 卡。缺失的数字或版本为 null，0 MiB 表示确实观测到零。空闲显存和利用率都是瞬时值，不授予分配资格。
+- 每张卡的 driver、kernel_driver、工具 nvml、driver_cuda、[编译器版本](https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/index.html) nvcc_release 和 nvcc、toolkit、授权环境中的 torch 和 torch_cuda 分开记录。实际运行能力始终为 unverified。默认 Toolkit 缺失时不推断未安装。多版本、非默认根和发行版包数据库留待按需另批，当前不遍历。
+- 有效观测可含 missing 原因，如 gpus:query_unavailable、devices:NVIDIA_DRIVER_LIBRARY_MISMATCH 或 toolkit:no_metadata。CLI 退出 6、ok=false 时仍检查各主机的 data、state、missing 和 failure。CPU、内存和独立版本信息保留，GPU 工具故障不产生 SSH 隔离。gpu list 离线投影逐卡信息和工具摘要，完整静态信息见 doctor。

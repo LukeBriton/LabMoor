@@ -198,7 +198,11 @@ def grant(host, run):
 
 def response():
     return {
-        "version": 1,
+        "version": 2,
+        "tools": [
+            dict(operation=op, available=True, exit=0, duration_ms=5, category="OK", nvml=None)
+            for op in ("devices", "capability")
+        ],
         "os": "Linux",
         "arch": "x86_64",
         "environments": [],
@@ -206,7 +210,7 @@ def response():
         "toolkit": "11.8",
         "gpus": [
             dict(
-                uuid="GPU-1234567" + str(i),
+                uuid="GPU-00000000-0000-0000-0000-00001234567" + str(i),
                 model="Synthetic",
                 total_mib=1000,
                 free_mib=900 - i,
@@ -614,3 +618,43 @@ def test_hint_is_transient_and_never_authorizes(host, tmp_path, run, monkeypatch
     assert "diagnostic_hint" not in run("doctor", "--host", "a", code=3)["hosts"][0]
     assert b"diagnostic_hint" not in state.record_path(tmp_path, host, "cache").read_bytes()
     assert state.record_path(tmp_path, host, "unverified").exists()
+
+
+def test_gpu_v2_permission_partial_and_cache(host, tmp_path, run, monkeypatch):
+    import hashlib
+
+    register(host, run)
+    args = ("hosts", "authorize", "--host", "a", "--known-hosts", host.known_hosts)
+    run(*args, "--gpu-details", code=2)
+    args += ("--system", "--gpu")
+    old_scope = dict(system=True, gpu=True, envs=[])
+    legacy = digest(
+        [host.profile, old_scope, hashlib.sha256(Path(host.known_hosts).read_bytes()).hexdigest()]
+    )
+    run(*args, "--confirm", legacy, code=3)
+    args += ("--gpu-details",)
+    run(*args, "--confirm", run(*args)["binding"])
+    data = dict(
+        response(),
+        cpu=8,
+        memory_mib=1000,
+        kernel_driver=None,
+        nvcc="12.4.131",
+        nvcc_release="12.4",
+        driver_cuda=None,
+        toolkit=None,
+        gpus=None,
+    )
+    data["tools"][0].update(exit=18, nvml="580.196", category="NVIDIA_DRIVER_LIBRARY_MISMATCH")
+    data["tools"][1].update(operation="compiler")
+    monkeypatch.setattr(transport, "inspect_host", lambda h, s: encode(data))
+    result = run("doctor", "--host", "a", "--refresh", code=6)["hosts"][0]
+    assert result["state"] == "fresh" and result["failure"] is None and result["data"] == data
+    assert "devices:NVIDIA_DRIVER_LIBRARY_MISMATCH" in result["missing"]
+    assert not state.record_path(tmp_path, host, "unverified").exists()
+    assert run("gpu", "list", code=6)["hosts"][0]["data"]["tools"] == data["tools"]
+    cache = state.record_path(tmp_path, host, "cache")
+    record = json.loads(cache.read_bytes())
+    record["data"]["version"] = 1
+    write(cache, record)
+    run("doctor", "--host", "a", code=5)

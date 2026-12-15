@@ -116,6 +116,7 @@ def show_host(row: Record) -> None:
         return
     for key, value in data.items():
         if key == "gpus":
+            print("   GPU count", "unknown" if value is None else len(value))
             for gpu in value or []:
                 print(
                     "  ",
@@ -129,6 +130,13 @@ def show_host(row: Record) -> None:
                     "%, driver",
                     gpu["driver"],
                 )
+        elif key == "tools":
+            for tool in value:
+                print("  ", tool["operation"], tool["category"], tool["duration_ms"], "ms")
+                if tool["nvml"]:
+                    print("   NVML user-space library", tool["nvml"])
+                if tool["category"] == "NVIDIA_DRIVER_LIBRARY_MISMATCH":
+                    print("   Ask the server administrator to check driver and NVML versions.")
         elif key != "version":
             print("  ", key, json.dumps(value))
     print("   Runtime usability unverified")

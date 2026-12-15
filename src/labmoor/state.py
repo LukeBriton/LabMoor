@@ -34,7 +34,14 @@ def record_path(root: Path, host: Host, kind: str) -> Path:
 
 def scope_info(scope: Record) -> Record:
     require(
-        set(scope) == {"system", "gpu", "envs"}
+        (
+            set(scope) == {"system", "gpu", "envs"}
+            or (
+                set(scope) == {"system", "gpu", "envs", "gpu_details"}
+                and scope["gpu_details"] is True
+                and scope["gpu"] is True
+            )
+        )
         and type(scope["system"]) is bool
         and type(scope["gpu"]) is bool
         and isinstance(scope["envs"], list)
@@ -51,7 +58,12 @@ def scope_info(scope: Record) -> Record:
             ),
             "INVALID_SCOPE",
         )
-    return {"system": scope["system"], "gpu": scope["gpu"], "env_count": len(scope["envs"])}
+    return {
+        "system": scope["system"],
+        "gpu": scope["gpu"],
+        "env_count": len(scope["envs"]),
+        **({"gpu_details": True} if scope.get("gpu_details") else {}),
+    }
 
 
 def binding(host: Host, scope: Record) -> str:
@@ -60,7 +72,14 @@ def binding(host: Host, scope: Record) -> str:
     except (OSError, Problem) as exc:
         raise Problem("TRUST_UNAVAILABLE", 3) from exc
     require(bool(trust.strip()) and b"PRIVATE KEY" not in trust, "TRUST_UNAVAILABLE", 3)
-    return digest([host.profile, scope, hashlib.sha256(trust).hexdigest()])
+    return digest(
+        [
+            host.profile,
+            scope,
+            hashlib.sha256(trust).hexdigest(),
+            *(["gpu-v2"] if scope["gpu"] else []),
+        ]
+    )
 
 
 def authorize(root: Path, host: Host, scope: Record, confirm: str | None) -> Record:

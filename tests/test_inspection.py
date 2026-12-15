@@ -131,7 +131,7 @@ def test_probe_missing_gpu_and_environment(monkeypatch):
         lambda: SimpleNamespace(sysname="Linux", machine="aarch64"),
         raising=False,
     )
-    monkeypatch.setattr(_probe, "smi", lambda *args: "")
+    monkeypatch.setattr(_probe, "capture", lambda *args: (9, b"", b"", False))
     monkeypatch.setattr(_probe, "metadata", lambda *args: "")
     monkeypatch.setattr(_probe, "conda_marker", lambda *args: False)
     scope = dict(system=False, gpu=True, envs=["env"])
@@ -149,13 +149,18 @@ def test_probe_metadata(monkeypatch, tmp_path):
             "cuda/version.json": json.dumps({"cuda": {"version": "11.8"}}),
         }.get(relative, "")
 
-    def smi(*args):
+    def smi(args, deadline):
         if "-q" in args:
-            return "CUDA Version : 12.5"
-        return "GPU-00000001, Synthetic, 16384, 400, [N/A], 552.1"
+            return 0, b"CUDA Version : 12.5", b"", False
+        return (
+            0,
+            b"GPU-00000001-0000-0000-0000-000000000000, Synthetic, 16384, 400, [N/A], 552.1",
+            b"",
+            False,
+        )
 
     monkeypatch.setattr(_probe, "metadata", metadata)
-    monkeypatch.setattr(_probe, "smi", smi)
+    monkeypatch.setattr(_probe, "capture", smi)
     monkeypatch.setattr(
         _probe.os,
         "uname",

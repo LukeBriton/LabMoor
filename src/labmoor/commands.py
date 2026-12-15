@@ -66,6 +66,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             p.add_argument("--system", action="store_true")
             p.add_argument("--gpu", action="store_true")
             p.add_argument(
+                "--gpu-details",
+                action="store_true",
+                help="also read the kernel driver version and run system nvcc --version",
+            )
+            p.add_argument(
                 "--env", action="append", default=[], help="approved path under remote home"
             )
         if action in ("authorize", "add", "import-ssh"):
@@ -126,7 +131,10 @@ def onboard(a: argparse.Namespace, root: Path, hosts: list[Host]) -> Record:
         record_path(root, h, "permit").unlink(missing_ok=True)
         return {"host": h.id, "authorized": False}
     require(local_path(a.known_hosts) == local_path(h.known_hosts), "TRUST_REFERENCE_MISMATCH", 3)
-    return authorize(root, h, {"system": a.system, "gpu": a.gpu, "envs": a.env}, a.confirm)
+    scope: Record = {"system": a.system, "gpu": a.gpu, "envs": a.env}
+    if a.gpu_details:
+        scope["gpu_details"] = True
+    return authorize(root, h, scope, a.confirm)
 
 
 def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Record, int]:
@@ -148,7 +156,10 @@ def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Reco
         elif row["missing"] or row["state"] == "stale":
             status = 6
         if gpu_only and row["data"]:
-            row["data"] = {"gpus": row["data"].get("gpus")}
+            data = row["data"]
+            row["data"] = {"gpus": data.get("gpus")}
+            if "tools" in data:
+                row["data"]["tools"] = data["tools"]
             if not row["scope"]["gpu"]:
                 row["missing"].append("gpus:not_authorized")
                 status = status or 6
