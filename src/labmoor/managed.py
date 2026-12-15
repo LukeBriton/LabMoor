@@ -1,56 +1,53 @@
-"""One scoped EasyTier child. No CLI launch path until the Gate B monitor is qualified."""
+"""One explicitly approved Gate B session. Never started by normal doctor refresh."""
 
 import os
 import subprocess
-import tempfile
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from queue import Empty, Queue
 from typing import Iterator, Literal
 
 from . import state, transport
 from .easytier import VERSION, Plan
 from .inventory import Host, local_path
 from .observations import validate
-from .private import Problem, Record, decode, digest, encode, local_file, require
+from .observer import Evidence, Observer, Runtime, environment
+from .private import Problem, Record, decode, digest, encode, require
 
 
 @dataclass(frozen=True)
 class Preflight:
-    """Operator attestations for a specific window, never populated from imported TOML."""
+    """Operator attestations for one private folder and window, never imported from TOML."""
 
     plan_id: str
     version: str
     expires: float
     external: Literal["ready", "absent", "unknown"]
+    runtime: Runtime
+    network_approval: str
     opt_in: bool = False
     no_other_instance: bool = False
     ports_free: bool = False
     ordinary_user: bool = False
     enrollment_approved: bool = False
     rpc_approved: bool = False
+    private_acl_verified: bool = False
+    forced_shutdown_accepted: bool = False
 
-
-@dataclass(frozen=True)
-class Evidence:
-    """Fresh facts from a trusted local observer, not from core logs."""
-
-    pid: int
-    plan_id: str
-    sampled: float
-    enrolled: bool = False
-    mapping_verified: bool = False
-    service_ready: bool = False
-    unexpected_listener: bool = False
+    def inspection(self, scope: Record) -> str:
+        state.scope_info(scope)
+        require(
+            not scope["envs"] and (scope["system"] or scope["gpu"]), "INSPECTION_NOT_APPROVED", 3
+        )
+        return digest(["managed-inspection-v2", self.network_approval, scope])
 
 
 class Session:
-    def __init__(self, plan: Plan, approval: Preflight, monitor: Queue[Evidence]):
+    def __init__(self, plan: Plan, approval: Preflight):
         self.plan = plan
         self.approval = approval
-        self.monitor = monitor
+        self.monitor = Observer(plan, approval.runtime)
         self.child: subprocess.Popen[bytes] | None = None
         self.started = 0.0
         self.evidence: Evidence | None = None
@@ -63,102 +60,104 @@ class Session:
         recent = live and facts is not None and 0 <= time.monotonic() - facts.sampled <= 2
         return dict(
             process_running=live,
-            enrolled=facts.enrolled if recent and facts else None,
+            enrolled=bool(facts.local_id) if recent and facts else None,
             forwarding=facts.mapping_verified if recent and facts else None,
-            ssh_service=facts.service_ready if recent and facts else None,
+            ssh_service=True if self.verified else None,
             ssh_verified=self.verified,
         )
 
-    def check(self) -> None:
+    def check(self, reserve: float = 0) -> None:
+        a = self.approval
         require(
-            self.approval.plan_id == self.plan.approval and time.time() < self.approval.expires,
+            a.plan_id == self.plan.approval
+            and reserve < a.expires - time.time() <= 1800
+            and a.network_approval == a.runtime.binding(self.plan, a.expires),
             "NETWORK_NOT_APPROVED",
             3,
         )
 
-    def ready(self, deadline: float) -> None:
+    def sample(self, deadline: float) -> bool:
         child = self.child
         if child is None:
             raise Problem("CORE_NOT_RUNNING", 4)
-        while True:
-            self.check()
-            require(child.poll() is None, "CORE_EXITED", 4)
-            left = deadline - time.monotonic()
-            require(left > 0, "NETWORK_READINESS_TIMEOUT", 4)
-            try:
-                facts = self.monitor.get(timeout=min(left, 0.2))
-            except Empty:
-                continue
-            require(
-                facts.pid == child.pid
-                and facts.plan_id == self.plan.approval
-                and self.started <= facts.sampled <= time.monotonic()
-                and time.monotonic() - facts.sampled <= 2,
-                "STALE_NETWORK_EVIDENCE",
-                3,
-            )
-            require(not facts.unexpected_listener, "UNEXPECTED_LISTENER", 3)
-            self.evidence = facts
-            if (
-                facts.enrolled is True
-                and facts.mapping_verified is True
-                and facts.service_ready is True
-                and self.monitor.empty()
-            ):
-                self.check()
-                require(time.monotonic() < deadline, "NETWORK_READINESS_TIMEOUT", 4)
-                require(child.poll() is None, "CORE_EXITED", 4)
-                return
-
-    def inspect(self, scope: Record, inspection_approval: str) -> Record:
-        """An independent one-shot SSH approval. Never populate direct endpoint caches."""
         self.check()
-        require(not self.attempted, "ALREADY_ATTEMPTED", 3)
-        public = state.scope_info(scope)
+        require(child.poll() is None, "CORE_EXITED", 4)
+        start = time.monotonic()
+        require(start < deadline, "NETWORK_READINESS_TIMEOUT", 4)
+        facts = self.monitor.sample(child, deadline)
+        now = time.monotonic()
+        require(child.poll() is None, "CORE_EXITED", 4)
+        require(now < deadline, "NETWORK_READINESS_TIMEOUT", 4)
         require(
-            not scope["envs"]
-            and inspection_approval
-            == digest(["managed-inspection-v1", self.plan.approval, self.approval.expires, scope]),
-            "INSPECTION_NOT_APPROVED",
+            facts.pid == child.pid
+            and facts.plan_id == self.plan.approval
+            and self.started <= start <= facts.sampled <= now
+            and now - facts.sampled <= 2,
+            "STALE_NETWORK_EVIDENCE",
             3,
         )
-        self.plan.recheck()
-        require(self.monitor.empty(), "NETWORK_EVIDENCE_CHANGED", 3)
-        require(
-            self.status()["ssh_service"] is True
-            and self.status()["forwarding"] is True
-            and self.status()["enrolled"] is True,
-            "NETWORK_NOT_READY",
-            4,
-        )
-        require(local_path(self.plan.host.identity_file).is_file(), "CREDENTIAL_UNAVAILABLE", 3)
+        if self.evidence is not None and self.evidence.local_id:
+            require(facts.local_id == self.evidence.local_id, "NETWORK_EVIDENCE_CHANGED", 3)
+        self.evidence = facts
         self.check()
-        self.attempted = True
+        return bool(facts.local_id) and facts.mapping_verified is True
+
+    def ready(self) -> None:
+        deadline = self.started + 30
+        for _ in range(30):
+            if self.sample(deadline):
+                return
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
+        raise Problem("NETWORK_READINESS_TIMEOUT", 4)
+
+    def inspect(self, scope: Record, inspection_approval: str) -> Record:
+        self.check()
+        require(not self.attempted, "ALREADY_ATTEMPTED", 3)
+        require(
+            inspection_approval == self.approval.inspection(scope), "INSPECTION_NOT_APPROVED", 3
+        )
+        public = state.scope_info(scope)
+        payload = encode(scope)
+        self.approval.runtime.check(self.plan)
+        require(local_path(self.plan.host.identity_file).is_file(), "CREDENTIAL_UNAVAILABLE", 3)
         args = transport.invocation(self.plan.host, loopback_port=self.plan.port)
-        raw = transport.bounded(args, encode(scope))
+        require(self.sample(time.monotonic() + 2), "NETWORK_NOT_READY", 4)
+        self.check(25)
+        self.attempted = True
+        raw = transport.bounded(args, payload)
         data = decode(raw, "INVALID_OBSERVATION")
         missing = validate(data, public)
-        self.plan.recheck()
-        require(self.child is not None and self.child.poll() is None, "CORE_EXITED", 4)
-        require(self.monitor.empty(), "NETWORK_EVIDENCE_CHANGED", 3)
+        observed = state.now().isoformat()
+        require(self.sample(time.monotonic() + 2), "NETWORK_EVIDENCE_CHANGED", 3)
+        self.approval.runtime.check(self.plan)
+        self.check()
         self.verified = True
         return dict(
             data=data,
             missing=missing,
-            observed_at=state.now().isoformat(),
+            observed_at=observed,
             runtime_usability="unverified",
             host=self.plan.host.id,
+            profile=self.plan.host.profile,
+            scope=public,
+            endpoint="managed",
+            plan=self.plan.approval,
+            approval=inspection_approval,
+            cached=False,
+            ssh_verified=True,
         )
 
     def close(self) -> None:
         child = self.child
-        if child is not None and child.poll() is None:
-            try:
-                # Only this object's own Popen handle, never a discovered PID.
-                child.terminate()
-                child.wait(timeout=10)
-            except (OSError, subprocess.TimeoutExpired):
-                raise Problem("CORE_CLEANUP_UNCONFIRMED", 5) from None
+        if child is not None:
+            if child.poll() is None:
+                try:
+                    child.terminate()
+                    child.wait(timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    raise Problem("CORE_CLEANUP_UNCONFIRMED", 5) from None
+            require(child.poll() is not None, "CORE_CLEANUP_UNCONFIRMED", 5)
+            self.monitor.stopped(child.pid)
         self.child = None
         self.evidence = None
 
@@ -169,7 +168,6 @@ def _launch(plan: Plan, config: Path) -> subprocess.Popen[bytes]:
         "UNQUALIFIED_CORE_PLATFORM",
         4,
     )
-    env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ProgramData") if k in os.environ}
     args = [
         str(plan.core),
         "--config-file",
@@ -185,7 +183,7 @@ def _launch(plan: Plan, config: Path) -> subprocess.Popen[bytes]:
         args,
         shell=False,
         cwd=config.parent,
-        env=env,
+        env=environment(),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -194,11 +192,9 @@ def _launch(plan: Plan, config: Path) -> subprocess.Popen[bytes]:
 
 
 @contextmanager
-def connect(
-    root: Path, plan: Plan, approval: Preflight, monitor: Queue[Evidence]
-) -> Iterator[Session | None]:
-    """None selects the independently authorized external path. Never fail over."""
-    session = Session(plan, approval, monitor)
+def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | None]:
+    """Qualification controller. An external path never transfers process ownership."""
+    session = Session(plan, approval)
     session.check()
     if approval.external == "ready":
         yield None
@@ -209,43 +205,56 @@ def connect(
         and approval.version == VERSION
         and approval.ordinary_user is True
         and approval.rpc_approved is True
-        and approval.enrollment_approved is True,
+        and approval.enrollment_approved is True
+        and approval.private_acl_verified is True
+        and approval.forced_shutdown_accepted is True
+        and root == approval.runtime.root,
         "NETWORK_NOT_APPROVED",
         3,
     )
     require(
         approval.no_other_instance is True and approval.ports_free is True, "NETWORK_CONFLICT", 3
     )
-    require(
-        local_file(root).is_absolute() and root.is_dir() and not root.is_symlink(),
-        "PRIVATE_DIRECTORY_REQUIRED",
-    )
-    require(monitor.empty(), "STALE_NETWORK_EVIDENCE", 3)
+    approval.runtime.check(plan)
     lock = root / "managed.lock"
     try:
         lock.mkdir(mode=0o700)
     except FileExistsError:
         raise Problem("NETWORK_CONFLICT", 3) from None
-    clean = True
+    config = lock / "core.toml"
+    created = False
     try:
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
-            path = Path(tmp) / "core.toml"
-            plan.recheck()
-            with path.open("xb") as stream:
-                stream.write(plan.config)
-            session.check()
-            session.started = time.monotonic()
-            session.child = _launch(plan, path)
-            try:
-                session.ready(session.started + 30)
-                yield session
-            finally:
-                clean = False
-                session.close()
-                clean = True
+        # Tombstone survives failure and normal shutdown. Never reuse this window.
+        try:
+            (root / ("used-" + approval.network_approval)).touch(exist_ok=False)
+        except FileExistsError:
+            raise Problem("APPROVAL_CONSUMED", 3) from None
+        session.check(65)
+        session.monitor.preflight()
+        approval.runtime.check(plan)
+        with config.open("xb") as stream:
+            created = True
+            stream.write(plan.config)
+        session.check(60)
+        session.started = time.monotonic()
+        try:
+            session.child = _launch(plan, config)
+        except OSError:
+            raise Problem("CORE_START_FAILED", 4) from None
+        session.ready()
+        yield session
     finally:
-        if clean:
+        # Unconfirmed termination or a residual listener leaves the lock and config for review.
+        try:
+            session.close()
+        except OSError:
+            raise Problem("CORE_CLEANUP_UNCONFIRMED", 5) from None
+        try:
+            if created:
+                config.unlink(missing_ok=True)
             lock.rmdir()
+        except OSError:
+            raise Problem("RESIDUAL_MANAGED_FILES", 5) from None
 
 
 def refresh(
@@ -255,7 +264,6 @@ def refresh(
     external: Literal["ready", "absent", "unknown"],
     plan: Plan | None = None,
     approval: Preflight | None = None,
-    monitor: Queue[Evidence] | None = None,
     scope: Record | None = None,
     inspection_approval: str | None = None,
 ) -> Record:
@@ -266,22 +274,14 @@ def refresh(
         external != "absent"
         or plan is None
         or approval is None
-        or monitor is None
         or plan.host != host
         or approval.external != external
-        or not inspection_approval
-        or scope is None
     ):
         raise Problem("NETWORK_NOT_APPROVED", 3)
-    state.scope_info(scope)
-    require(
-        not scope["envs"]
-        and inspection_approval
-        == digest(["managed-inspection-v1", plan.approval, approval.expires, scope]),
-        "INSPECTION_NOT_APPROVED",
-        3,
-    )
-    with connect(root, plan, approval, monitor) as session:
+    if scope is None or inspection_approval != approval.inspection(scope):
+        raise Problem("INSPECTION_NOT_APPROVED", 3)
+    with connect(root, plan, approval) as session:
         if session is None:
             raise Problem("NETWORK_NOT_READY", 4)
-        return session.inspect(scope, inspection_approval)
+        result = session.inspect(scope, inspection_approval)
+    return {**result, "cleanup_confirmed": True}

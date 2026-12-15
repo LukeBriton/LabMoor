@@ -28,6 +28,14 @@ FLAGS = {
     "enable_kcp_proxy": False,
     "enable_quic_proxy": False,
     "enable_udp_broadcast_relay": False,
+    "accept_dns": False,
+    "disable_kcp_input": True,
+    "disable_quic_input": True,
+    "disable_relay_kcp": True,
+    "disable_relay_quic": True,
+    "enable_relay_foreign_network_kcp": False,
+    "enable_relay_foreign_network_quic": False,
+    "latency_first": False,
 }
 REPLACED = {
     "instance_name",
@@ -175,6 +183,8 @@ def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port:
     peers = data.get("peer", [])
     require(isinstance(peers, list) and 1 <= len(peers) <= 8, "INVALID_OVERLAY_PEERS")
     lines = [
+        'hostname = "labmoor"',
+        'instance_name = "labmoor"',
         "listeners = []",
         "stun_servers = []",
         "stun_servers_v6 = []",
@@ -210,7 +220,7 @@ def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port:
     changes = tuple(sorted((REPLACED & data.keys()) | {"flags." + key for key in flags}))
     key = digest(
         [
-            "managed-v1",
+            "managed-v2",
             host.profile,
             VERSION,
             str(core),
