@@ -33,6 +33,17 @@ no_tun = false
 enable_kcp_proxy = true
 """
 
+PAIRED = (
+    GUI.replace("[flags]", '[[peer]]\nuri = "udp://192.0.2.20:12999"\n[flags]')
+    + """
+bind_device = false
+dev_name = "private-device"
+enable_quic_proxy = true
+proxy_forward_by_system = true
+relay_all_peer_rpc = true
+"""
+)
+
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
@@ -45,7 +56,10 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture
-def plan(tmp_path):
+def plan(tmp_path, monkeypatch):
+    packet = tmp_path / "Packet.dll"
+    packet.write_bytes(b"synthetic companion")
+    monkeypatch.setattr(easytier, "PACKET_SHA256", hashlib.sha256(packet.read_bytes()).hexdigest())
     src = tmp_path / "source.toml"
     src.write_text(GUI)
     core = tmp_path / "easytier-core.exe"
@@ -169,7 +183,150 @@ def test_transformation_and_cli(plan, tmp_path, capsys):
     assert main(["network", "status", *opts]) == 0
     status = json.loads(capsys.readouterr().out)
     assert status["digest_matches"] and status["enrollment"] == "unknown"
-    assert not status["version_verified"]
+    assert status["packet_dll_verified"] and not status["version_verified"]
+    assert result["profile_policy"] == "strict"
+
+
+def convert(plan, policy):
+    return easytier.plan(
+        plan.host, plan.source, plan.core, plan.sha256, plan.port, plan.rpc_port, policy=policy
+    )
+
+
+def test_explicit_peer_policy(plan):
+    plan.source.write_text(PAIRED)
+    with pytest.raises(Problem, match="UNREVIEWED_OVERLAY_FLAGS"):
+        plan.recheck()
+    full = convert(plan, "no-tun-all-peers")
+    tcp = convert(plan, "no-tun-paired-tcp")
+    tcp.recheck()
+    assert (full.peers, full.udp_retained, full.udp_omitted) == (2, 1, 0)
+    assert (tcp.peers, tcp.udp_retained, tcp.udp_omitted) == (1, 0, 1)
+    assert tomllib.loads(full.config.decode())["peer"] == tomllib.loads(PAIRED)["peer"]
+    assert full.approval != tcp.approval
+    with pytest.raises(Problem, match="TCP_PEERS_REQUIRED"):
+        approval(full).runtime.check(full)
+    approval(tcp).runtime.check(tcp)
+    data = tomllib.loads(tcp.config.decode())
+    assert data["peer"] == tomllib.loads(GUI)["peer"]
+    assert not data["listeners"] and "rpc_portal" not in data and data["dhcp"]
+    flags = data["flags"]
+    assert flags["no_tun"] and flags["enable_encryption"] and not flags["bind_device"]
+    assert "dev_name" not in flags and not flags["proxy_forward_by_system"]
+    assert flags["relay_network_whitelist"] == "" and not flags["relay_all_peer_rpc"]
+    assert flags["disable_relay_data"] and flags["disable_p2p"]
+    for proto in ("kcp", "quic"):
+        assert not flags[f"enable_{proto}_proxy"] and flags[f"disable_{proto}_input"]
+    assert not tcp.summary()["authorized"] and plan.source.read_text() == PAIRED
+    assert all(
+        token not in json.dumps(tcp.summary())
+        for token in ("private-device", "fixture-only", "192.0.2.", "synthetic-private")
+    )
+
+
+def test_paired_cli_preview_only(plan, tmp_path, capsys):
+    save(tmp_path, plan.host, plan.host.profile)
+    plan.source.write_text(PAIRED)
+    args = [
+        "--home",
+        str(tmp_path),
+        "network",
+        "plan-easytier",
+        "--file",
+        str(plan.source),
+        "--host",
+        plan.host.id,
+        "--core-version",
+        "2.6.4",
+        "--core",
+        str(plan.core),
+        "--sha256",
+        plan.sha256,
+        "--port",
+        "50222",
+        "--rpc-port",
+        "50223",
+        "--json",
+    ]
+    assert main(args) != 0
+    assert "UNREVIEWED_OVERLAY_FLAGS" in capsys.readouterr().out
+    assert main([*args, "--profile-policy", "no-tun-paired-tcp"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["profile_policy"] == "no-tun-paired-tcp" and summary["udp_omitted"] == 1
+    assert not any(summary[key] for key in ("authorized", "saved", "runtime_validated"))
+    assert not (tmp_path / "managed.lock").exists() and plan.source.read_text() == PAIRED
+
+
+def test_ordinary_required_even_with_verified_files(plan, monkeypatch):
+    def elevated():
+        raise Problem("ORDINARY_USER_REQUIRED", 3)
+
+    monkeypatch.setattr(_winstate, "ordinary", elevated)
+    candidate = convert(plan, "no-tun-paired-tcp")
+    with pytest.raises(Problem, match="ORDINARY_USER_REQUIRED"):
+        observer.Observer(candidate, approval(candidate).runtime).preflight()
+
+
+def test_target_only_overlay_rules(plan):
+    chains = tomllib.loads(plan.config.decode())["acl"]["acl_v1"]["chains"]
+    assert len(chains) == 3 and {c["chain_type"] for c in chains} == {1, 2, 3}
+    for chain in chains:
+        assert chain["enabled"] and chain["default_action"] == 2
+        if chain["chain_type"] != 2:
+            assert chain["rules"] == []
+            continue
+        [rule] = chain["rules"]
+        assert rule["enabled"] and rule["action"] == 1 and rule["protocol"] == 1
+        assert rule["destination_ips"] == [plan.host.address + "/32"]
+        assert rule["ports"] == [str(plan.host.port)]
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        (PAIRED.replace("udp://192.0.2.20", "udp://192.0.2.21"), "UNPAIRED_UDP_PEER"),
+        (PAIRED.replace('12999"\n[flags]', '12998"\n[flags]'), "UNPAIRED_UDP_PEER"),
+        (PAIRED.replace("udp://", "tcp://"), "DUPLICATE_PEER"),
+        (PAIRED.replace("udp://", "udp://user@"), "INVALID_OVERLAY_PEERS"),
+        (PAIRED.replace("bind_device = false", "bind_device = 0"), "UNREVIEWED_OVERLAY_FLAGS"),
+        (PAIRED.replace('"private-device"', "true"), "UNREVIEWED_OVERLAY_FLAGS"),
+        (PAIRED + "enable_exit_node=true", "UNSAFE_NETWORK_POLICY"),
+        (PAIRED + "enable_encryption=false", "UNSAFE_NETWORK_POLICY"),
+        (PAIRED + 'relay_network_whitelist="*"', "UNREVIEWED_OVERLAY_FLAGS"),
+        ("acl={}\n" + PAIRED, "UNREVIEWED_OVERLAY_FIELDS"),
+        (PAIRED.replace("fixture-only", "$ENV"), "INVALID_NETWORK_VALUE"),
+    ],
+)
+def test_reject_unsafe_conversion(plan, source, error):
+    plan.source.write_text(source)
+    with pytest.raises(Problem, match=error):
+        convert(plan, "no-tun-paired-tcp")
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_packet_required_before_execution(plan, tmp_path, missing):
+    grant = approval(plan)
+    packet = tmp_path / "Packet.dll"
+    if missing:
+        packet.unlink()
+    else:
+        packet.write_bytes(b"changed")
+    assert not easytier.core_status(plan.core, plan.sha256)["packet_dll_verified"]
+    with pytest.raises(Problem, match="PACKET_DLL_NOT_VERIFIED"):
+        with managed.connect(tmp_path, plan, grant):
+            pytest.fail("unverified dependency")
+    assert not (tmp_path / "managed.lock").exists()
+
+
+def test_policy_and_dll_invalidate_approval(plan, monkeypatch):
+    other = convert(plan, "no-tun-paired-tcp")
+    assert other.config == plan.config and other.approval != plan.approval
+    with pytest.raises(Problem, match="UNREVIEWED_OVERLAY_POLICY"):
+        convert(plan, "automatic")
+    grant = approval(plan)
+    monkeypatch.setattr(easytier, "PACKET_SHA256", "0" * 64)
+    with pytest.raises(Problem, match="NETWORK_NOT_APPROVED"):
+        managed.Session(plan, grant).check()
 
 
 @pytest.mark.parametrize(

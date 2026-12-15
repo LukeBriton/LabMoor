@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
 
-from . import _winstate
+from . import _winstate, easytier
 from .easytier import VERSION, Plan, ipv4
 from .private import Problem, Record, decode, digest, local_file, require
 
@@ -28,7 +28,8 @@ class Runtime:
     def binding(self, plan: Plan, expires: float) -> str:
         return digest(
             [
-                "gate-b-v2",
+                "gate-b-v3",
+                easytier.PACKET_SHA256,
                 plan.approval,
                 str(self.root),
                 str(self.cli),
@@ -78,6 +79,7 @@ class Runtime:
         plan.recheck()
         peers = tomllib.loads(plan.config.decode())["peer"]
         require(all(peer["uri"].startswith("tcp://") for peer in peers), "TCP_PEERS_REQUIRED", 3)
+        require(easytier.packet_verified(plan.core), "PACKET_DLL_NOT_VERIFIED", 3)
 
 
 @dataclass(frozen=True)

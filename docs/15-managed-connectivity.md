@@ -1,12 +1,12 @@
 # P01-N · 可选受管连接与 Gate B 申请
 
-维护者已提高此功能优先级。见 [ADR-0008](adr/0008-managed-easytier.md) 及[原静态研究](evidence/P01/easytier.md)。目前已实现本地计划、Windows 观察器和单次会话适配器。只有合成测试覆盖生命周期，尚不能承诺免开 GUI 的日常巡检。
+见 [ADR-0008](adr/0008-managed-easytier.md)、[ADR-0009 提案](adr/0009-managed-windows-policy.md)和[最新预检证据](evidence/P01/gate-b-resolution.md)。已实现本地计划、Windows 观察器和单次会话适配器。官方 Core 通过独立的离线版本和合成语法检查。只有合成测试覆盖生命周期，尚不能承诺免开 GUI 的日常巡检。
 
 ## 现在可用的离线操作
 
 1. 按[巡检指南](14-host-inspection.md)选择 SSH 别名、确认目标账户、非交互身份文件与已核验的主机公钥。直达主机保留 native。已有外部组网使用 external-overlay，路径由操作者确认，原命令无需 EasyTier 核心。
 2. 为受管候选选择一个 external-overlay 的固定 IPv4 目标。离线核对用户自备程序的完整 SHA-256 和独立可信来源。下例变量均指向已批准的本地私有引用。使用绝对路径和本地受限目录，不要把秘密放在命令行。
-3. 先看状态，再生成计划。status 只报告文件可用性与散列是否符合输入，版本、运行实例、入网、映射和 SSH 身份仍未知。未发现核心或散列不符时，计划被拒绝。
+3. 先看状态，再生成计划。status 在 Windows EXE 摘要相符时检查同目录 Packet.dll 并返回 packet_dll_verified，未检查时为 null。版本、运行实例、入网、映射和 SSH 身份仍未知。核心缺失或散列不符时拒绝计划。DLL 缺失允许离线预览，运行前强制拒绝。
 
 ```powershell
 labmoor network status --core $core --sha256 $trustedDigest --json
@@ -19,15 +19,25 @@ labmoor --home $store network plan-easytier --host lab2 --file $profile `
 
 ## 变换边界
 
-[计划实现](../src/labmoor/easytier.py)限制输入 64 KiB。承诺支持的版本以 [核心入口](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/core.rs) 及 [配置定义](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/common/config.rs) 为基准。未经真实程序解析验证。
+[计划实现](../src/labmoor/easytier.py)限制输入 64 KiB。依据固定版[核心入口](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/core.rs)与[配置定义](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/common/config.rs)。指北来源的私有 TOML 仅在 LabMoor 内存里检查。与现用 GUI 的等价性未核实。
+
+在上述 plan-easytier 命令中可显式加入 `--profile-policy`。策略均只预览，不改变原文件。检查 profile_policy、peer_count、udp_retained、udp_omitted、replaced_fields 后再决定是否批准。不要用另一策略自动重试。
+
+| 策略 | 对端及转换 |
+|---|---|
+| strict（默认） | 严格输入白名单，拒绝 bind_device、dev_name 和开启系统转发的来源。保留全部合规对端 |
+| no-tun-all-peers | 允许下表所列的显式 No-TUN 转换，保留全部对端。含 UDP 时不能通过当前运行预检 |
+| no-tun-paired-tcp | 同样的转换。仅当每个 UDP 都有精确同 IPv4、同端口的 TCP 对端时，才允许省略 UDP。保留所有 TCP 及其顺序。不推断服务等价，须另行确认 TCP 足够 |
 
 | 输入 | 处理 |
 |---|---|
 | network_identity | 仅接受非空名称和共享秘密。作为敏感数据处理，限制长度及字符，重新编码，禁止环境变量替换 |
-| peer | 保留一至八个明确 TCP 或 UDP IPv4 对端，拒绝重复、任意主机名、凭据 URL 和意外路径。每个对端、所需中继及出站通信仍需审批 |
+| peer | 输入一至八个明确 TCP 或 UDP IPv4 对端，先完整校验再应用所选策略，拒绝重复、任意主机名、凭据 URL 和意外路径。每个对端、所需中继及出站通信仍需审批 |
 | 实例名、实例 ID、主机名、旧地址和 DHCP | 固定非私有名称 labmoor，省略实例 ID 由核心生成，启用 DHCP，不复用 GUI 身份和地址。需管理员确认该网允许新实例及动态分配 |
 | listeners、rpc_portal、RPC 白名单、STUN | 移除导入值。禁用普通监听，清空 STUN 列表，单独指定回环管理端口和白名单 |
-| flags | 对已审核布尔字段重建固定策略，包括 No-TUN、加密，关闭 IPv6、P2P、打洞、UPnP、转发中继数据、广播、KCP 和 QUIC 代理。拒绝关闭加密、启用出口或系统代理的输入 |
+| flags | 强制 No-TUN 和加密，限制 P2P，关闭 IPv6、打洞、UPnP、中继数据、广播、KCP 和 QUIC 双向代理，显式清空通配中继名单。始终拒绝关闭加密及启用出口的输入 |
+| 显式 No-TUN 转换 | 允许原 proxy_forward_by_system 为真，生成时强制关闭。保留 bind_device 布尔值，校验并移除虚拟接口名 dev_name。设备绑定可能影响物理出站路径，须审核 |
+| ACL | 不导入原始规则。按选定目标生成覆盖网数据规则，入站、转发和出站默认丢弃，只添加一条目标 IPv4 /32 和 SSH 端口的出站 TCP 许可。匹配回复依赖上游出站记录，控制消息和未识别包不受同等约束 |
 | 端口转发 | 拒绝导入现有映射，按[转发配置](https://easytier.cn/guide/network/port-forward.html)只生成一条 TCP 规则。目的地址和端口只来自指定 SSH profile |
 | 其他字段 | 未核实的配置、路由、额外代理或认证模式均阻止计划。拒绝时先私下审核，不能直接删字段绕过策略 |
 
@@ -35,9 +45,9 @@ labmoor --home $store network plan-easytier --host lab2 --file $profile `
 
 ## 2.6.4 观察器和会话
 
-[easytier-core](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 负责组网，同版 easytier-cli 查询本地核心。两者均由用户提供，未捆绑、下载或安装。常规 doctor、原生及既有网络均不依赖这对程序。唯一受管入口为资格专用的 [managed.refresh](../src/labmoor/managed.py)，不提供无人值守启动、常驻 connect 或断线回退。
+[easytier-core](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 负责组网，同版 easytier-cli 查询本地核心。Windows x64 还需要同包 Packet.dll。LabMoor 不分发或自动安装这些文件。常规 doctor、原生及既有网络均不依赖它们。唯一受管入口为资格专用的 [managed.refresh](../src/labmoor/managed.py)，不提供无人值守启动、常驻 connect 或断线回退。
 
-1. 按操作者确认的路径选择一次。native 或已就绪的外部网络走独立直连授权，未知状态停止。仅在明确没有外部路径时核对两个独立批准。计划绑定程序、配置原文和生成内容、主机 profile、信任库及端口。Runtime.binding 加入同目录 CLI、其散列、版本、私有根、可选中继和截止时间。Preflight.inspection 再绑定 scope。变更须重批。摘要供比对，操作员负责核实授权。仅允许专用本地目录，拒绝重解析点，核实两个独立 SHA-256 和 --version。构建标识只允许 2.6.4 或 2.6.4-8428a89d，并要求程序与路由自报版本一致。[上游版本生成](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/common/constants.rs#L37-L42)。
+1. 按操作者确认的路径选择一次。native 或已就绪的外部网络走独立直连授权，未知状态停止。仅在明确没有外部路径时核对两个独立批准。managed-v3 绑定策略、程序、配置原文和生成内容、主机 profile、信任库及端口。Runtime.binding 的 gate-b-v3 加入同目录 CLI、其散列、固定 DLL 散列、版本、私有根、可选中继和截止时间。Preflight.inspection 再绑定 scope。旧摘要失效，变更须重批。仅允许专用本地目录，拒绝重解析点，核实三份文件的 SHA-256 和两份程序的 --version。构建标识只允许 2.6.4 或 2.6.4-8428a89d，并要求程序与路由自报版本一致。[上游版本生成](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/common/constants.rs#L37-L42)。
 2. [Windows 观察器](../src/labmoor/_winstate.py)用 [Tool Help 快照](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot)识别已知核心、GUI 和服务名。持有本次 Popen 句柄并轮询存活状态。用 [TCP](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) 和 [UDP](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedudptable) 的 IPv4/IPv6 所属 PID 表检查冲突。只允许本进程两个指定回环 TCP 监听。拒绝其他绑定，包括本进程 UDP 端点，因此资格运行只接受 TCP peer。外部实例、缺权限或表异常均停止，不接管进程。锁只约束同目录参与者，不能发现所有改名的便携程序。
 3. [只读观察](../src/labmoor/observer.py)使用固定 --rpc-portal、--output json，依次运行 [route list](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/easytier-cli.rs#L1725-L1830) 和 [port-forward list](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/easytier-cli.rs#L2002-L2038)。校验本地行的固定名称、动态地址、版本，到目标的明确路径和唯一 TCP 转发的两端，按 [protobuf](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/proto/common.proto) 和 [地址编码](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/proto/common.rs#L53-L65) 核对。不用可能含配置的详细 node 输出。每次 stdout 限 64 KiB，stderr 丢弃，监听归属在查询前后重验。本地身份与路由只为入网提供间接证据，不能证明对端 SSH 身份或所有通信合规。
 4. 启动最多 30 秒、30 次被动采样，每组 CLI 共限 2 秒。仅等待尚未就绪的监听、路由和空映射，错误即停。进程、计划、当前会话和新鲜度必须匹配。首次 SSH 前重新采样，期间本机虚拟地址变化即停。无 TCP 预探测。唯一一次 SSH 用目标的 HostKeyAlias，22 端口用目标地址，其他端口用方括号地址及原端口。严格验钥及公钥认证，验证完整观测后再次采样。验钥或执行失败不重试、不换路。瞬时快照不能消除两次检查间的变化或限制全程流量。
@@ -52,7 +62,7 @@ labmoor --home $store network plan-easytier --host lab2 --file $profile `
 
 ## Gate B 独立申请草案 · 未批准
 
-以下各项须在私下填实并确认，当前缺实际文件、私有网络及操作批准。此处端口是拟议值。执行前由维护者按同一计划分别批准网络和一次巡检。
+已核验本机文件和指北配置。按[待决条件](evidence/P01/gate-b-resolution.md)先解决普通用户访问、允许的通信范围和本机隔离。此处端口是拟议值。执行前由维护者按同一计划分别批准网络和一次巡检。
 
 - 责任人为获准的本机普通用户，记录操作者、开始和 UTC 截止，最长 30 分钟。提供可信本地目录、核验过的程序位置、各自散列和构建字符串。官方 [Windows x86_64 发布清单](https://github.com/EasyTier/EasyTier/releases/expanded_assets/v2.6.4)中 easytier-windows-x86_64-v2.6.4.zip 的 SHA-256 为 27af91e270e554709b048bd32327fefd2dfce5062ae1e8701af7550c6f525f84。该值只核对压缩包。两个 exe 必须各自独立核验。批准各一次 --version，单项 2 秒，任一不符停止。
 - 私有登记一份源 TOML 引用和计划摘要，批准新实例、动态 IPv4、指定网络、逐项 TCP peer、控制通信和直达或单个核准中继。No-TUN。禁止系统路由、代理、网卡和防火墙改动。由操作员对照执行前后的实际状态，无法确认时阻塞。确认 GUI 或外部核心不存在，不能停止它们。

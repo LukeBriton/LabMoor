@@ -12,3 +12,4 @@
 | [0006](0006-plan-and-identity.md) | accepted in part | 计划和身份原则，具体实现待验 |
 | [0007](0007-connectivity.md) | proposed | 接入分层和可替换连接端点的实现边界 |
 | [0008](0008-managed-easytier.md) | proposed | 可选受管核心、单目标转发与独立审批 |
+| [0009](0009-managed-windows-policy.md) | proposed | Windows 受管依赖、网络能力和独立的提升权限模式评审 |

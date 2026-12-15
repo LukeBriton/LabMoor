@@ -42,6 +42,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--host", required=True)
             op.add_argument("--port", type=int, required=True)
             op.add_argument("--rpc-port", type=int, required=True)
+            op.add_argument(
+                "--profile-policy",
+                choices=easytier.POLICIES,
+                default="strict",
+                help="offline only; paired-tcp omits UDP only for matching TCP endpoints",
+            )
     hosts = commands.add_parser("hosts", help="local inventory, onboarding and inspection scopes")
     actions = hosts.add_subparsers(dest="operation", required=True)
     for action in ("validate", "list", "add", "import-ssh", "authorize", "revoke"):
@@ -182,7 +188,9 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
             return easytier.core_status(a.core, a.sha256), 0
         require(a.core_version == easytier.VERSION, "UNSUPPORTED_CORE_VERSION")
         host = find(inventory(local_file(a.home)), a.host)
-        return easytier.plan(host, a.file, a.core, a.sha256, a.port, a.rpc_port).summary(), 0
+        return easytier.plan(
+            host, a.file, a.core, a.sha256, a.port, a.rpc_port, policy=a.profile_policy
+        ).summary(), 0
     root = local_file(a.home)
     hosts = inventory(root)
     if a.action == "hosts":

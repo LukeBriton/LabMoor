@@ -4,6 +4,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import stat
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +13,9 @@ from .inventory import Host, local_path
 from .private import Problem, Record, digest, local_file, read, require
 
 VERSION = "2.6.4"
+POLICIES = ("strict", "no-tun-all-peers", "no-tun-paired-tcp")
+# Load-time dependency from the verified 2.6.4 Windows x64 archive.
+PACKET_SHA256 = "c7c03a87eac7243ccbe331554624b18803010b740e311fc8cfddb573096eacac"
 FLAGS = {
     "no_tun": True,
     "enable_encryption": True,
@@ -80,6 +84,22 @@ def ipv4(value: str) -> str:
     return str(addr)
 
 
+def packet_verified(core: Path) -> bool:
+    packet = core.with_name("Packet.dll")
+    try:
+        info = packet.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not 0 < info.st_size <= 1048576
+        ):
+            return False
+        with packet.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest() == PACKET_SHA256
+    except OSError:
+        return False
+
+
 def core_status(core: Path, sha256: str) -> Record:
     local_file(core)
     require(
@@ -98,6 +118,9 @@ def core_status(core: Path, sha256: str) -> Record:
     return dict(
         available=present,
         digest_matches=verified,
+        packet_dll_verified=packet_verified(core)
+        if verified and core.suffix.lower() == ".exe"
+        else None,
         version_verified=False,
         process="unknown",
         enrollment="unknown",
@@ -118,6 +141,9 @@ class Plan:
     config: bytes = field(repr=False)
     changes: tuple[str, ...]
     peers: int
+    policy: str
+    udp_retained: int
+    udp_omitted: int
     approval: str
 
     def summary(self) -> Record:
@@ -125,6 +151,9 @@ class Plan:
             host=self.host.id,
             core_candidate=VERSION,
             peer_count=self.peers,
+            profile_policy=self.policy,
+            udp_retained=self.udp_retained,
+            udp_omitted=self.udp_omitted,
             replaced_fields=self.changes,
             loopback_port=self.port,
             loopback_rpc=self.rpc_port,
@@ -136,13 +165,90 @@ class Plan:
 
     def recheck(self) -> None:
         require(
-            self == plan(self.host, self.source, self.core, self.sha256, self.port, self.rpc_port),
+            self
+            == plan(
+                self.host,
+                self.source,
+                self.core,
+                self.sha256,
+                self.port,
+                self.rpc_port,
+                policy=self.policy,
+            ),
             "MANAGED_PLAN_CHANGED",
             3,
         )
 
 
-def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port: int) -> Plan:
+def restricted_flags(flags: object, policy: str) -> dict[str, bool]:
+    if not isinstance(flags, dict):
+        raise Problem("UNREVIEWED_OVERLAY_FLAGS")
+    conversion = policy != "strict"
+    allowed = set(FLAGS)
+    if conversion:
+        allowed.update(("bind_device", "dev_name"))
+    require(
+        flags.keys() <= allowed
+        and all(
+            type(value) is bool
+            if key != "dev_name"
+            else isinstance(value, str) and len(value) <= 128 and (not value or value.isprintable())
+            for key, value in flags.items()
+        ),
+        "UNREVIEWED_OVERLAY_FLAGS",
+    )
+    require(
+        not flags.get("enable_exit_node")
+        and (conversion or not flags.get("proxy_forward_by_system"))
+        and flags.get("enable_encryption", True),
+        "UNSAFE_NETWORK_POLICY",
+    )
+    # No virtual interface exists in this mode. bind_device controls outbound sockets.
+    result = FLAGS.copy()
+    if "bind_device" in flags:
+        result["bind_device"] = flags["bind_device"]
+    return result
+
+
+def overlay_acl(destination: str, port: int) -> list[str]:
+    # EasyTier 2.6.4 acl.proto: drop by default, allow one outbound TCP flow.
+    lines = []
+    for kind, name in ((1, "inbound"), (3, "forward"), (2, "outbound")):
+        lines.extend(
+            [
+                "[[acl.acl_v1.chains]]",
+                f'name = "{name}"',
+                f"chain_type = {kind}",
+                "enabled = true",
+                "default_action = 2",
+            ]
+        )
+        if name != "outbound":
+            lines.append("rules = []")
+    # The single rule belongs to the final (outbound) TOML array element.
+    return lines + [
+        "[[acl.acl_v1.chains.rules]]",
+        'name = "ssh"',
+        "enabled = true",
+        "priority = 1000",
+        "protocol = 1",
+        "action = 1",
+        f'destination_ips = ["{destination}/32"]',
+        f'ports = ["{port}"]',
+    ]
+
+
+def plan(
+    host: Host,
+    source: Path,
+    core: Path,
+    sha256: str,
+    port: int,
+    rpc_port: int,
+    *,
+    policy: str = "strict",
+) -> Plan:
+    require(policy in POLICIES, "UNREVIEWED_OVERLAY_POLICY")
     require(host.mode == "external-overlay", "OVERLAY_PROFILE_REQUIRED")
     require(
         all(type(p) is int and 1024 <= p <= 65535 for p in (port, rpc_port)) and port != rpc_port,
@@ -168,18 +274,7 @@ def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port:
     name = literal(identity["network_name"])
     secret = literal(identity["network_secret"])
     flags = data.get("flags", {})
-    require(
-        isinstance(flags, dict)
-        and flags.keys() <= FLAGS.keys()
-        and all(type(v) is bool for v in flags.values()),
-        "UNREVIEWED_OVERLAY_FLAGS",
-    )
-    require(
-        not flags.get("enable_exit_node")
-        and not flags.get("proxy_forward_by_system")
-        and flags.get("enable_encryption", True),
-        "UNSAFE_NETWORK_POLICY",
-    )
+    output_flags = restricted_flags(flags, policy)
     peers = data.get("peer", [])
     require(isinstance(peers, list) and 1 <= len(peers) <= 8, "INVALID_OVERLAY_PEERS")
     lines = [
@@ -205,6 +300,14 @@ def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port:
         ipv4(match[2])
         require(peer["uri"] not in seen, "DUPLICATE_PEER")
         seen.add(peer["uri"])
+    udp = {uri.removeprefix("udp://") for uri in seen if uri.startswith("udp://")}
+    omitted = 0
+    if policy == "no-tun-paired-tcp":
+        require(all("tcp://" + endpoint in seen for endpoint in udp), "UNPAIRED_UDP_PEER")
+        omitted = len(udp)
+    for peer in peers:
+        if omitted and peer["uri"].startswith("udp://"):
+            continue
         lines.extend(["[[peer]]", "uri = " + literal(peer["uri"])])
     lines.extend(
         [
@@ -213,14 +316,17 @@ def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port:
             f'bind_addr = "127.0.0.1:{port}"',
             f'dst_addr = "{destination}:{host.port}"',
             "[flags]",
+            'relay_network_whitelist = ""',
         ]
     )
-    lines.extend(f"{key} = {str(value).lower()}" for key, value in FLAGS.items())
+    lines.extend(f"{key} = {str(value).lower()}" for key, value in output_flags.items())
+    lines.extend(overlay_acl(destination, host.port))
     config = ("\n".join(lines) + "\n").encode()
     changes = tuple(sorted((REPLACED & data.keys()) | {"flags." + key for key in flags}))
     key = digest(
         [
-            "managed-v2",
+            "managed-v3",
+            policy,
             host.profile,
             VERSION,
             str(core),
@@ -231,4 +337,18 @@ def plan(host: Host, source: Path, core: Path, sha256: str, port: int, rpc_port:
             *(hashlib.sha256(b).hexdigest() for b in (trust, raw, config)),
         ]
     )
-    return Plan(host, source, core, sha256, port, rpc_port, config, changes, len(peers), key)
+    return Plan(
+        host,
+        source,
+        core,
+        sha256,
+        port,
+        rpc_port,
+        config,
+        changes,
+        len(peers) - omitted,
+        policy,
+        len(udp) - omitted,
+        omitted,
+        key,
+    )

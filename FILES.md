@@ -36,6 +36,7 @@ Project files, relative to the repository root.
 - `docs/adr/0006-plan-and-identity.md`
 - `docs/adr/0007-connectivity.md`
 - `docs/adr/0008-managed-easytier.md`
+- `docs/adr/0009-managed-windows-policy.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -50,6 +51,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/easytier.md`
 - `docs/evidence/P01/gate-b-diagnostic.md`
 - `docs/evidence/P01/gate-b-preflight.md`
+- `docs/evidence/P01/gate-b-resolution.md`
 - `docs/evidence/P01/gates.md`
 - `docs/evidence/P01/gb-plan.md`
 - `docs/evidence/P01/gb-verification.md`
