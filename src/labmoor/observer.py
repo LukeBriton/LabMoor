@@ -3,7 +3,6 @@
 import hashlib
 import ipaddress
 import os
-import re
 import stat
 import subprocess
 import time
@@ -13,7 +12,7 @@ from pathlib import Path
 from threading import Thread
 from typing import Literal
 
-from . import _winstate, _wintrust, easytier
+from . import _winstate, _wintrust, easytier, routes
 from .easytier import Plan, ipv4
 from .private import Problem, Record, decode, digest, local_file, require
 
@@ -33,6 +32,7 @@ class Runtime:
     privilege: Privilege = "unprivileged"
     token: _winstate.Token | None = None
     directory_id: str | None = None
+    retain_differences: bool = False
 
     def components(self, plan: Plan) -> tuple[Path, ...]:
         return plan.core, self.cli, plan.core.with_name("Packet.dll"), plan.source
@@ -61,7 +61,10 @@ class Runtime:
     def binding(self, plan: Plan, expires: float) -> str:
         return digest(
             [
-                "gate-b-v4",
+                "gate-b-v5",
+                "routes-only" if plan.route_only else "inspection",
+                "windows-v1:baseline,prestart,running,cleanup,stable",
+                self.retain_differences,
                 self.privilege,
                 asdict(self.token) if self.token else None,
                 self.directory_id,
@@ -77,6 +80,8 @@ class Runtime:
         )
 
     def check(self, plan: Plan) -> None:
+        require(type(self.retain_differences) is bool, "INVALID_RETENTION", 3)
+        require(not plan.route_only or self.via is None, "INVALID_ROUTE_PURPOSE", 3)
         for path in (self.root, self.cli, plan.source, plan.core):
             require(
                 local_file(path).is_absolute() and ".." not in path.parts,
@@ -131,6 +136,7 @@ class Evidence:
     local_id: str | None
     mapping_verified: bool
     request: object
+    route: routes.Route | None = None
 
 
 def environment() -> dict[str, str]:
@@ -204,72 +210,11 @@ def mapping(plan: Plan, raw: bytes) -> bool:
 
 
 def route(plan: Plan, runtime: Runtime, raw: bytes) -> str | None:
-    # Non-verbose route list excludes NodeInfo.config, which may contain secrets.
-    require(len(raw) <= 65536, "OBSERVER_OUTPUT_LIMIT", 5)
-    rows = decode(b'{"routes":' + raw + b"}", "INVALID_ROUTES")
-    table = rows["routes"]
-    require(
-        set(rows) == {"routes"}
-        and isinstance(table, list)
-        and 1 <= len(table) <= 256
-        and all(isinstance(r, dict) for r in table),
-        "INVALID_ROUTES",
-        5,
-    )
-    local = table[0]
-    require(
-        local.get("version") == runtime.build
-        and local.get("hostname") == "labmoor"
-        and type(local.get("path_len")) is int
-        and local["path_len"] == 0
-        and local.get("next_hop_ipv4") == "-",
-        "WRONG_CORE",
-        3,
-    )
-    routes = {}
-    for row in table:
-        addr = row.get("ipv4")
-        if addr == "":
-            continue
-        require(
-            isinstance(addr, str)
-            and re.fullmatch(r"[0-9.]{7,15}(?:/(?:[0-9]|[12][0-9]|3[0-2]))?", addr),
-            "INVALID_ROUTES",
-            5,
-        )
-        key = ipv4(addr.partition("/")[0])
-        require(key not in routes, "AMBIGUOUS_ROUTE", 3)
-        routes[key] = row
-    if not local.get("ipv4") or plan.host.address not in routes:
-        return None
-    dest = routes[plan.host.address]
-
-    def direct(row: Record) -> bool:
-        return (
-            type(row.get("path_len")) is int
-            and row["path_len"] == 1
-            and row.get("next_hop_ipv4") == "DIRECT"
-        )
-
-    if runtime.via is None:
-        require(direct(dest), "UNAPPROVED_ROUTE", 3)
-    else:
-        hop = dest.get("next_hop_ipv4")
-        require(
-            runtime.via in routes
-            and direct(routes[runtime.via])
-            and type(dest.get("path_len")) is int
-            and dest["path_len"] == 2
-            and isinstance(hop, str)
-            and hop.split("/")[0] == runtime.via,
-            "UNAPPROVED_ROUTE",
-            3,
-        )
-    return digest(local["ipv4"])
+    return routes.classify(raw, runtime.build, plan.host.address, runtime.via).allowed()
 
 
 def owned(plan: Plan, pid: int | None) -> bool:
-    ports = {plan.port, plan.rpc_port}
+    ports = {plan.rpc_port} if plan.route_only else {plan.port, plan.rpc_port}
     seen = set()
     for row in _winstate.listeners():
         if row.pid == pid:
@@ -320,20 +265,29 @@ class Observer:
         if not live():
             return Evidence(child.pid, plan.approval, start, None, False, request)
         args = ["--rpc-portal", f"127.0.0.1:{plan.rpc_port}", "--output", "json"]
-        identity = route(
-            plan, self.runtime, query(self.runtime.cli, [*args, "route", "list"], limit)
+        raw = query(self.runtime.cli, [*args, "route", "list"], limit)
+        decision = routes.classify(raw, self.runtime.build, plan.host.address, self.runtime.via)
+        require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
+        valid = False
+        if plan.route_only or not decision.rejection:
+            raw = query(self.runtime.cli, [*args, "port-forward", "list"], limit)
+            if plan.route_only:
+                require(
+                    decode(raw, "INVALID_FORWARDING") == {"cfgs": []}, "UNEXPECTED_FORWARDING", 3
+                )
+            else:
+                valid = mapping(plan, raw)
+        require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
+        return Evidence(
+            child.pid, plan.approval, start, decision.local_id, valid, request, decision
         )
-        require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
-        valid = mapping(plan, query(self.runtime.cli, [*args, "port-forward", "list"], limit))
-        require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
-        return Evidence(child.pid, plan.approval, start, identity, valid, request)
 
     def stopped(self, pid: int) -> None:
+        ports = (
+            (self.plan.rpc_port,) if self.plan.route_only else (self.plan.port, self.plan.rpc_port)
+        )
         require(
-            not any(
-                r.pid == pid or (r.tcp and r.port in (self.plan.port, self.plan.rpc_port))
-                for r in _winstate.listeners()
-            ),
+            not any(r.pid == pid or (r.tcp and r.port in ports) for r in _winstate.listeners()),
             "RESIDUAL_LISTENER",
             5,
         )

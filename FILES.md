@@ -80,6 +80,7 @@ Project files, relative to the repository root.
 - `src/labmoor/__init__.py`
 - `src/labmoor/__main__.py`
 - `src/labmoor/_probe.py`
+- `src/labmoor/_winroutes.py`
 - `src/labmoor/_winstate.py`
 - `src/labmoor/_wintrust.py`
 - `src/labmoor/cli.py`
@@ -92,6 +93,8 @@ Project files, relative to the repository root.
 - `src/labmoor/observer.py`
 - `src/labmoor/overlay_preview.py`
 - `src/labmoor/private.py`
+- `src/labmoor/route_audit.py`
+- `src/labmoor/routes.py`
 - `src/labmoor/state.py`
 - `src/labmoor/transport.py`
 - `tests/test_cli.py`
@@ -101,3 +104,4 @@ Project files, relative to the repository root.
 - `tests/test_managed.py`
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
+- `tests/test_winroutes.py`

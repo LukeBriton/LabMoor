@@ -145,6 +145,7 @@ class Plan:
     udp_retained: int
     udp_omitted: int
     approval: str
+    route_only: bool = False
 
     def summary(self) -> Record:
         return dict(
@@ -155,7 +156,8 @@ class Plan:
             udp_retained=self.udp_retained,
             udp_omitted=self.udp_omitted,
             replaced_fields=self.changes,
-            loopback_port=self.port,
+            loopback_port=None if self.route_only else self.port,
+            route_only=self.route_only,
             loopback_rpc=self.rpc_port,
             approval=self.approval,
             authorized=False,
@@ -174,6 +176,7 @@ class Plan:
                 self.port,
                 self.rpc_port,
                 policy=self.policy,
+                route_only=self.route_only,
             ),
             "MANAGED_PLAN_CHANGED",
             3,
@@ -210,7 +213,7 @@ def restricted_flags(flags: object, policy: str) -> dict[str, bool]:
     return result
 
 
-def overlay_acl(destination: str, port: int) -> list[str]:
+def overlay_acl(destination: str, port: int, route_only: bool = False) -> list[str]:
     # EasyTier 2.6.4 acl.proto: drop by default, allow one outbound TCP flow.
     lines = []
     for kind, name in ((1, "inbound"), (3, "forward"), (2, "outbound")):
@@ -223,8 +226,10 @@ def overlay_acl(destination: str, port: int) -> list[str]:
                 "default_action = 2",
             ]
         )
-        if name != "outbound":
+        if name != "outbound" or route_only:
             lines.append("rules = []")
+    if route_only:
+        return lines
     # The single rule belongs to the final (outbound) TOML array element.
     return lines + [
         "[[acl.acl_v1.chains.rules]]",
@@ -247,7 +252,9 @@ def plan(
     rpc_port: int,
     *,
     policy: str = "strict",
+    route_only: bool = False,
 ) -> Plan:
+    require(type(route_only) is bool, "INVALID_PURPOSE")
     require(policy in POLICIES, "UNREVIEWED_OVERLAY_POLICY")
     require(host.mode == "external-overlay", "OVERLAY_PROFILE_REQUIRED")
     require(
@@ -309,23 +316,23 @@ def plan(
         if omitted and peer["uri"].startswith("udp://"):
             continue
         lines.extend(["[[peer]]", "uri = " + literal(peer["uri"])])
-    lines.extend(
-        [
-            "[[port_forward]]",
-            'proto = "tcp"',
-            f'bind_addr = "127.0.0.1:{port}"',
-            f'dst_addr = "{destination}:{host.port}"',
-            "[flags]",
-            'relay_network_whitelist = ""',
-        ]
-    )
+    if not route_only:
+        lines.extend(
+            [
+                "[[port_forward]]",
+                'proto = "tcp"',
+                f'bind_addr = "127.0.0.1:{port}"',
+                f'dst_addr = "{destination}:{host.port}"',
+            ]
+        )
+    lines.extend(["[flags]", 'relay_network_whitelist = ""'])
     lines.extend(f"{key} = {str(value).lower()}" for key, value in output_flags.items())
-    lines.extend(overlay_acl(destination, host.port))
+    lines.extend(overlay_acl(destination, host.port, route_only))
     config = ("\n".join(lines) + "\n").encode()
     changes = tuple(sorted((REPLACED & data.keys()) | {"flags." + key for key in flags}))
     key = digest(
         [
-            "managed-v3",
+            "managed-routes-v1" if route_only else "managed-v3",
             policy,
             host.profile,
             VERSION,
@@ -351,4 +358,5 @@ def plan(
         len(udp) - omitted,
         omitted,
         key,
+        route_only,
     )

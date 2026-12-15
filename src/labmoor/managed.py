@@ -14,15 +14,16 @@ from .inventory import Host, local_path
 from .observations import validate
 from .observer import Evidence, Observer, Runtime, environment
 from .private import Problem, Record, decode, digest, encode, read, require
+from .route_audit import Audit
 
 
-def elevated_binding(network: str) -> str:
+def elevated_binding(network: str, route_only: bool = False) -> str:
     """Risk acknowledgment is separate from both network and inspection grants."""
     return digest(
         [
             "elevated-local-v1",
             network,
-            "system-only",
+            "routes-only" if route_only else "system-only",
             "trusted-vendor-and-overlay",
             "local-rpc",
             "raw-sockets",
@@ -51,6 +52,7 @@ class Preflight:
     privilege_approval: str | None = None
     forwarding_approved: bool = False
     risks_accepted: bool = False
+    route_only: bool = False
 
     def check_privilege(self) -> None:
         if self.runtime.privilege == "unprivileged":
@@ -66,8 +68,8 @@ class Preflight:
             self.runtime.privilege == "elevated-explicit"
             and self.ordinary_user is False
             and self.risks_accepted is True
-            and self.forwarding_approved is True
-            and self.privilege_approval == elevated_binding(self.network_approval),
+            and self.forwarding_approved is (not self.route_only)
+            and self.privilege_approval == elevated_binding(self.network_approval, self.route_only),
             "ELEVATED_NOT_APPROVED",
             3,
         )
@@ -76,6 +78,7 @@ class Preflight:
     forced_shutdown_accepted: bool = False
 
     def inspection(self, scope: Record) -> str:
+        require(not self.route_only, "INSPECTION_NOT_APPROVED", 3)
         state.scope_info(scope)
         if self.runtime.privilege == "elevated-explicit":
             require(scope == dict(system=True, gpu=False, envs=[]), "SYSTEM_ONLY_REQUIRED", 3)
@@ -88,7 +91,8 @@ class Preflight:
 
 
 class Session:
-    def __init__(self, plan: Plan, approval: Preflight):
+    def __init__(self, plan: Plan, approval: Preflight, audit: Audit | None = None):
+        self.audit = audit or Audit()
         self.plan = plan
         self.approval = approval
         self.monitor = Observer(plan, approval.runtime)
@@ -114,6 +118,8 @@ class Session:
         a = self.approval
         require(
             a.plan_id == self.plan.approval
+            and a.route_only is self.plan.route_only
+            and a.forwarding_approved is (not self.plan.route_only)
             and reserve < a.expires - time.time() <= 1800
             and a.network_approval == a.runtime.binding(self.plan, a.expires),
             "NETWORK_NOT_APPROVED",
@@ -132,7 +138,12 @@ class Session:
         require(start < deadline, "NETWORK_READINESS_TIMEOUT", 4)
         # A coarse monotonic clock can give consecutive samples identical timestamps.
         request = object()
-        facts = self.monitor.sample(child, deadline, request)
+        policy = "single-relay" if self.approval.runtime.via else "direct"
+        try:
+            facts = self.monitor.sample(child, deadline, request)
+        except Problem as exc:
+            self.audit.record(self.plan, child.pid, None, policy, exc.code)
+            raise
         now = time.monotonic()
         require(child.poll() is None, "CORE_EXITED", 4)
         require(now < deadline, "NETWORK_READINESS_TIMEOUT", 4)
@@ -145,10 +156,30 @@ class Session:
             "STALE_NETWORK_EVIDENCE",
             3,
         )
-        if self.evidence is not None and self.evidence.local_id:
-            require(facts.local_id == self.evidence.local_id, "NETWORK_EVIDENCE_CHANGED", 3)
+        previous = self.evidence
+        changed = previous is not None and (
+            (previous.local_id is not None and previous.local_id != facts.local_id)
+            or (
+                previous.route is not None
+                and previous.route.length is not None
+                and previous.route != facts.route
+            )
+        )
+        if facts.route or changed:
+            self.audit.record(
+                self.plan,
+                child.pid,
+                facts.route,
+                policy,
+                "NETWORK_EVIDENCE_CHANGED" if changed else None,
+            )
+        require(not changed, "NETWORK_EVIDENCE_CHANGED", 3)
         self.evidence = facts
         self.check()
+        if self.plan.route_only:
+            return facts.route is not None and facts.route.length is not None
+        if facts.route is not None:
+            return bool(facts.route.allowed()) and facts.mapping_verified
         return bool(facts.local_id) and facts.mapping_verified is True
 
     def ready(self) -> None:
@@ -160,6 +191,8 @@ class Session:
         raise Problem("NETWORK_READINESS_TIMEOUT", 4)
 
     def inspect(self, scope: Record, inspection_approval: str) -> Record:
+        require(not self.plan.route_only, "INSPECTION_NOT_APPROVED", 3)
+        require(not self.audit.changed, "OS_ROUTES_CHANGED", 3)
         self.check()
         require(not self.attempted, "ALREADY_ATTEMPTED", 3)
         require(
@@ -173,6 +206,7 @@ class Session:
         require(self.sample(time.monotonic() + 2), "NETWORK_NOT_READY", 4)
         self.check(25)
         self.attempted = True
+        self.audit.attempted = True
         raw = transport.bounded(args, payload)
         data = decode(raw, "INVALID_OBSERVATION")
         missing = validate(data, public)
@@ -250,12 +284,14 @@ def _launch(plan: Plan, config: Path) -> subprocess.Popen[bytes]:
 
 
 @contextmanager
-def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | None]:
+def connect(
+    root: Path, plan: Plan, approval: Preflight, *, audit: Audit | None = None
+) -> Iterator[Session | None]:
     """Qualification controller. An external path never transfers process ownership."""
     if approval.external == "ready":
         yield None
         return
-    session = Session(plan, approval)
+    session = Session(plan, approval, audit)
     session.check()
     require(
         approval.external == "absent"
@@ -284,8 +320,18 @@ def connect(root: Path, plan: Plan, approval: Preflight) -> Iterator[Session | N
                 )
             )
         approval.runtime.check(plan)
-        with _owned_session(root, session) as connected:
-            yield connected
+        session.audit.start(approval.runtime)
+        try:
+            session.audit.windows("baseline", plan.host.address)
+            with _owned_session(root, session) as connected:
+                yield connected
+        finally:
+            try:
+                if session.audit.cleaned:
+                    session.audit.windows("cleaned", plan.host.address)
+                    session.audit.windows("stable", plan.host.address)
+            finally:
+                session.audit.finish(approval.runtime)
 
 
 @contextmanager
@@ -304,6 +350,7 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
     created = False
     config_id: list[int] | None = None
     pinned = ExitStack()
+    sampled = False
     lock_id = _wintrust.file_identity(lock, directory=True)
     try:
         # Tombstone survives failure and normal shutdown. Never reuse this window.
@@ -326,13 +373,20 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
             _wintrust.private_acl(config, token.operator)
             pinned.enter_context(_wintrust.hold((config,)))
         require(read(config, 65536) == plan.config, "MANAGED_CONFIG_CHANGED", 3)
+        session.audit.windows("prestart", plan.host.address)
         session.check(60)
         session.started = time.monotonic()
         try:
             session.child = _launch(plan, config)
         except OSError:
             raise Problem("CORE_START_FAILED", 4) from None
-        session.ready()
+        try:
+            session.ready()
+        finally:
+            if session.child.poll() is None:
+                session.audit.windows("running", plan.host.address)
+                sampled = True
+        require(sampled, "CORE_EXITED", 4)
         yield session
     finally:
         # Unconfirmed termination or a residual listener leaves the lock and config for review.
@@ -356,6 +410,7 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
                     require(_wintrust.file_identity(log)[2] == 0, "RESIDUAL_MANAGED_FILES", 5)
                     log.unlink()
             lock.rmdir()
+            session.audit.cleaned = sampled
         except OSError:
             raise Problem("RESIDUAL_MANAGED_FILES", 5) from None
 
@@ -369,8 +424,14 @@ def refresh(
     approval: Preflight | None = None,
     scope: Record | None = None,
     inspection_approval: str | None = None,
+    audit: Audit | None = None,
 ) -> Record:
     """Route once using approved evidence. No discovery or fallback after a failure."""
+    require(
+        not (plan and plan.route_only) and not (approval and approval.route_only),
+        "INSPECTION_NOT_APPROVED",
+        3,
+    )
     if host.mode == "native" or external == "ready":
         return state.observe(root, host, refresh=True)
     if (
@@ -383,8 +444,20 @@ def refresh(
         raise Problem("NETWORK_NOT_APPROVED", 3)
     if scope is None or inspection_approval != approval.inspection(scope):
         raise Problem("INSPECTION_NOT_APPROVED", 3)
-    with connect(root, plan, approval) as session:
+    audit = audit or Audit()
+    with connect(root, plan, approval, audit=audit) as session:
         if session is None:
             raise Problem("NETWORK_NOT_READY", 4)
         result = session.inspect(scope, inspection_approval)
-    return {**result, "cleanup_confirmed": True}
+    return {**result, "cleanup_confirmed": True, "route_evidence": audit.summary()}
+
+
+def diagnose(plan: Plan, approval: Preflight, audit: Audit) -> Record:
+    require(
+        plan.route_only and approval.route_only and approval.external == "absent",
+        "ROUTE_ONLY_REQUIRED",
+        3,
+    )
+    with connect(approval.runtime.root, plan, approval, audit=audit) as session:
+        require(session is not None, "NETWORK_NOT_READY", 4)
+    return audit.summary()

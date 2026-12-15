@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from labmoor import _winstate, _wintrust, easytier, managed, observer, transport
+from labmoor import _winroutes, _winstate, _wintrust, easytier, managed, observer, routes, transport
 from labmoor.cli import main
 from labmoor.inventory import Host, save
 from labmoor.private import Problem, encode
@@ -48,6 +48,9 @@ relay_all_peer_rpc = true
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
+    monkeypatch.setattr(_winroutes, "snapshot", lambda: _winroutes.Snapshot("test", ()))
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+
     def deny(*args, **kwargs):
         pytest.fail("real networking or process start")
 
@@ -757,6 +760,200 @@ def test_route_and_relay_policy(plan):
     table.append(table[1])
     with pytest.raises(Problem, match="AMBIGUOUS_ROUTE"):
         observer.route(plan, runtime, encode(table))
+
+
+@pytest.mark.parametrize("length", [None, True, 0, -1, 2.0, "2", 2147483648])
+def test_invalid_route_length(plan, length):
+    table = route_table(plan)
+    table[1]["path_len"] = length
+    with pytest.raises(Problem, match="INVALID_ROUTES"):
+        observer.route(plan, approval(plan).runtime, encode(table))
+
+
+def test_route_reasons_and_private_addresses(plan):
+    table = route_table(plan)
+
+    def classify(via=None):
+        return routes.classify(encode(table), "2.6.4", plan.host.address, via)
+
+    assert classify().kind == "direct"
+    via = "192.0.2.7"
+    assert classify(via).rejection == "RELAY_REQUIRED"
+    dest = table.pop()
+    assert classify().kind == "target-pending"
+    local = table[0].pop("ipv4")
+    table[0]["ipv4"] = ""
+    assert classify().kind == "local-pending"
+    table[0]["ipv4"] = local
+    table.append(dest)
+    dest.update(path_len=2, next_hop_ipv4=via + "/24")
+    assert classify(via).rejection == "NEXT_HOP_NOT_DIRECT"
+    table.append(dict(ipv4=via, path_len=1, next_hop_ipv4="DIRECT"))
+    choice = classify()
+    assert choice.kind == "indirect" and choice.neighbor and choice.length == 2
+    assert choice.rejection == "UNAPPROVED_NEXT_HOP"
+    assert classify(via).allowed()
+    assert classify("192.0.2.8").rejection == "UNAPPROVED_NEXT_HOP"
+    assert via not in repr(choice) + json.dumps(choice.summary())
+    dest["path_len"] = 3
+    assert classify(via).rejection == "UNSUPPORTED_PATH_LENGTH"
+    dest.update(path_len=2, next_hop_ipv4="")
+    assert classify(via).rejection == "NEXT_HOP_UNAVAILABLE"
+    dest["next_hop_ipv4"] = via + "/bad"
+    with pytest.raises(Problem, match="INVALID_ROUTES"):
+        classify(via)
+
+
+def test_unaddressed_intermediate_cannot_match_via(plan):
+    table = route_table(plan)
+    table.append(dict(ipv4="", path_len=1, next_hop_ipv4="DIRECT"))
+    table[1].update(path_len=2, next_hop_ipv4="")
+    for via in (None, "192.0.2.7"):
+        result = routes.classify(encode(table), "2.6.4", plan.host.address, via)
+        assert result.length == 2 and result.kind == "indirect"
+        assert result.hop is None and result.neighbor is None
+        assert result.rejection == "NEXT_HOP_UNAVAILABLE"
+        with pytest.raises(Problem, match="UNAPPROVED_ROUTE"):
+            result.allowed()
+
+
+@pytest.mark.parametrize("changed_at", ["running", "cleaned"])
+def test_system_route_review_before_or_after_ssh(plan, tmp_path, monkeypatch, changed_at):
+    empty = _winroutes.Snapshot("test", ())
+    entry = _winroutes.Entry(4, 1, 2, "0.0.0.0/0", "192.0.2.2", 5, 2, 0, 1, 10, 9)
+    changed = _winroutes.Snapshot("test", (entry,))
+    samples = iter([empty, empty, changed if changed_at == "running" else empty, changed, changed])
+    monkeypatch.setattr(_winroutes, "snapshot", lambda: next(samples))
+    _, child = simulate(monkeypatch, plan)
+
+    def inspect(args, payload):
+        assert changed_at == "cleaned"
+        return encode(
+            dict(version=1, cpu=2, memory_mib=8192, os="Linux", arch="x86_64", environments=[])
+        )
+
+    monkeypatch.setattr(transport, "bounded", inspect)
+    grant = approval(plan)
+    scope = dict(system=True, gpu=False, envs=[])
+    audit = managed.Audit()
+
+    def run():
+        return managed.refresh(
+            tmp_path,
+            plan.host,
+            external="absent",
+            plan=plan,
+            approval=grant,
+            scope=scope,
+            inspection_approval=grant.inspection(scope),
+            audit=audit,
+        )
+
+    if changed_at == "running":
+        with pytest.raises(Problem, match="OS_ROUTES_CHANGED"):
+            run()
+        assert not audit.attempted
+    else:
+        result = run()
+        assert result["ssh_verified"] and result["route_evidence"]["windows_review_required"]
+    assert child.stopped and audit.cleaned and audit.changed
+
+
+@pytest.mark.parametrize("scenario", ["diagnose", "forwarding", "inspect", "changed", "private"])
+def test_route_only_and_rejection(plan, monkeypatch, tmp_path, scenario):
+    diagnostic = scenario in {"diagnose", "forwarding", "private"}
+    plan = easytier.plan(
+        plan.host,
+        plan.source,
+        plan.core,
+        plan.sha256,
+        plan.port,
+        plan.rpc_port,
+        route_only=diagnostic,
+    )
+    grant = elevated(plan, monkeypatch)
+    rt = replace(grant.runtime, retain_differences=scenario == "private")
+    net = rt.binding(plan, grant.expires)
+    grant = replace(
+        grant,
+        route_only=diagnostic,
+        forwarding_approved=not diagnostic,
+        runtime=rt,
+        network_approval=net,
+        privilege_approval=managed.elevated_binding(net, diagnostic),
+    )
+    child = Child()
+    launched = []
+    seen = []
+    via = "192.0.2.7"
+
+    def launch(p, path):
+        cfg = tomllib.loads(path.read_text())
+        if diagnostic:
+            assert "port_forward" not in cfg
+            assert all(not c["rules"] for c in cfg["acl"]["acl_v1"]["chains"])
+        launched.append(True)
+        return child
+
+    def listeners():
+        ports = [plan.rpc_port] if diagnostic else [plan.rpc_port, plan.port]
+        if not launched or child.stopped:
+            return []
+        return [_winstate.Listener(child.pid, "127.0.0.1", port, True) for port in ports]
+
+    def query(exe, args, deadline):
+        if args == ["--version"]:
+            return f"{exe.stem} 2.6.4".encode()
+        if args[-2] == "port-forward":
+            return encode(rules(plan) if scenario in {"forwarding", "changed"} else {"cfgs": []})
+        seen.append(True)
+        table = route_table(plan)
+        if scenario != "changed" or len(seen) > 1:
+            table[1].update(path_len=2, next_hop_ipv4=via)
+            table.append(dict(ipv4=via, path_len=1, next_hop_ipv4="DIRECT"))
+        return encode(table)
+
+    monkeypatch.setattr(managed, "_launch", launch)
+    monkeypatch.setattr(observer, "query", query)
+    monkeypatch.setattr(_winstate, "instances", lambda: {child.pid} if listeners() else set())
+    monkeypatch.setattr(_winstate, "listeners", listeners)
+    audit = managed.Audit()
+    scope = dict(system=True, gpu=False, envs=[])
+    if diagnostic:
+        with pytest.raises(Problem, match="INSPECTION_NOT_APPROVED"):
+            grant.inspection(scope)
+        with pytest.raises(Problem, match="INSPECTION_NOT_APPROVED"):
+            managed.refresh(tmp_path, plan.host, external="ready", plan=plan, approval=grant)
+        if scenario == "forwarding":
+            with pytest.raises(Problem, match="UNEXPECTED_FORWARDING"):
+                managed.diagnose(plan, grant, audit)
+        else:
+            result = managed.diagnose(plan, grant, audit)
+            assert result["routes"][0]["rejection"] == "UNAPPROVED_NEXT_HOP"
+    else:
+        error = "NETWORK_EVIDENCE_CHANGED" if scenario == "changed" else "UNAPPROVED_ROUTE"
+        with pytest.raises(Problem, match=error):
+            managed.refresh(
+                tmp_path,
+                plan.host,
+                external="absent",
+                plan=plan,
+                approval=grant,
+                scope=scope,
+                inspection_approval=grant.inspection(scope),
+                audit=audit,
+            )
+    summary = audit.summary()
+    assert len(launched) == 1 and child.stopped and summary["cleanup_confirmed"]
+    assert not summary["ssh_attempted"] and len(summary["windows"]) == 5
+    assert len(seen) == (2 if scenario == "changed" else 1)
+    assert all(s not in json.dumps(summary) for s in ("192.0.2.", net, plan.approval))
+    files = list(tmp_path.glob("routes-*.json"))
+    if scenario == "private":
+        [file] = files
+        assert json.loads(file.read_bytes())["details"] == [{"request": 1, "next_hop": via}]
+    else:
+        assert files == []
 
 
 @pytest.mark.parametrize(
