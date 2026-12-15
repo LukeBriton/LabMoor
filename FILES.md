@@ -48,10 +48,12 @@ Project files, relative to the repository root.
 - `docs/evidence/P00/verification.md`
 - `docs/evidence/P01/README.md`
 - `docs/evidence/P01/easytier.md`
+- `docs/evidence/P01/gate-b-preflight.md`
 - `docs/evidence/P01/gates.md`
 - `docs/evidence/P01/gb-plan.md`
 - `docs/evidence/P01/gb-verification.md`
 - `docs/evidence/P01/gpu-gate.md`
+- `docs/evidence/P01/hosted-91cacde.md`
 - `docs/evidence/P01/nvidia-incident.md`
 - `docs/evidence/P01/plan.md`
 - `docs/evidence/P01/qualification-a1.md`
