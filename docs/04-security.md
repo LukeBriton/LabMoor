@@ -1,6 +1,6 @@
 # Security, permissions and privacy
 
-Status: proposed. Threat model: shared GPU server, intermittent network, potentially hostile log content, accidental credential inclusion, same-UID peers, compromised remote host, bot abuse. Not a sandbox for hostile training code. Ordinary user rights only.
+Status: proposed. Threat model: shared GPU server, intermittent network, potentially hostile log content, accidental credential inclusion, same-UID peers, compromised remote host, bot abuse. Not a sandbox for hostile training code. Remote operations use ordinary user rights only. The independent [ADR-0009](adr/0009-managed-windows-policy.md) decision permits an explicitly approved, already elevated local Windows controller for one managed qualification session. Ordinary operation needs no elevation.
 
 | Risk | Required behavior |
 |---|---|
