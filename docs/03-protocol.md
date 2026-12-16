@@ -1,6 +1,18 @@
-# Protocol and state contract (draft v0)
+# Protocol and state contract · P02 v1 candidate
 
-This is a design contract, not a working wire protocol. Freeze v1 at P02 before exposing it as stable.
+已有入口使用以下可测试候选。托管矩阵和获准 SSH CPU 实测待补，协议尚未冻结。后文 v0 设计保留作范围对照，快照、增量传输及其他阶段字段不进入本候选。
+
+## 已实施的帧与身份
+
+- [编解码](../src/labmoor/execution/codec.py)采用标准库 JSON，按 Unicode 码点排序键，无空白，紧凑分隔符，ensure_ascii=true，非 ASCII 用小写十六进制转义。字符串不做 Unicode 归一化，禁止重复键、非有限数和浮点字段。摘要是 SHA-256 小写十六进制，对 `["labmoor",1,kind,value]` 的规范字节取散列，不含换行。文件身份直接散列原始字节。单位为秒和字节。时间形如 `2026-12-16T01:02:03+00:00`。
+- 跨平台向量为 `{"a":"\u6c34 \ud83d\ude80","z":[1,true,null]}`，原文 a 的值为“水 🚀”。kind 为 vector 时摘要为 `697524d8ad7e1d36b542936948e2b2a93bacddf71836e436524eaf5df261e9c2`。另有 [Windows 和 Linux 共用测试](../tests/test_execution.py)。
+- 一次客户端调用只发一个规范对象加 LF 后关闭 stdin，总长至多 65536 字节。stdout 同界，必须精确匹配规范编码。stderr 最多 8192 字节，不解释内容。请求字段恰为 operation、payload、protocol_version=1、request_id、schema_version=1。响应回显 operation 和 request_id，额外含 error，成功为 null，失败为固定代码且 payload 为空。无法解析请求时丢弃不匹配的响应。客户端连接 5 秒，单次进程 20 秒，未得到可信答复的变更只准在原主机校对。
+- hello 空对象握手返回 version、runner、uid 和 boot。每次网络动作先握手，再执行同一固定摘要的入口。未知版本、UID、调用绑定或摘要不符停止。submit 发送 validate_submission 所列不可变对象。receipt、status、events、reconcile、cancel 发送 run_id、attempt_id、submission_digest。logs 另含 stream、offset、limit，流为 stdout 或 stderr，单次最多 16384 字节，结果含原偏移、流和标准 Base64。
+- submit 之前本地生成独立 UUID，plan 覆盖五分钟预览、摘要、预算、操作人、操作及绑定。input 包含规范 manifest、已有入口、实际 argv、cwd、最小环境、snapshot=null。submission 覆盖原 spec、input_digest、审批 ID、计划摘要、SSH 绑定、Runner、到期、Run 与 Attempt，排除请求 ID。不存在设备分配、数据、模型及依赖锁字段。
+- 成功响应返回 events、live、boot、cancel_pending，日志另有 log。事件按 Attempt 从 1 递增，含 schema_version、event_id、at、kind、sequence、payload 和三项引用。无任意文本载荷。[重放器](../src/labmoor/execution/evidence.py)校验全量短流，至多 16 项。accepted、supervisor、started 依次证明接受、监督和启动。launch_error 表示未确认启动。控制记录为 cancel_requested 或 deadline、signal_requested、signal_sent 或 signal_unverified。output_error 独立。exited 附退出值、双流长度及截断位。旧前缀、缺口和冲突不推进游标，显式 reconcile 从头补读。
+- 错误分协议 INVALID_MESSAGE、INCOMPATIBLE，身份 IDENTITY_MISMATCH、INPUT_CHANGED、APPROVAL_EXPIRED，回执 CONFLICT、MISSING_RECEIPT、INVALID_RECEIPT，运行和存储 PERSISTENCE、UNSUPPORTED_RUNTIME、LOG_UNAVAILABLE、SUPERVISOR_LAUNCH、UNKNOWN。传输、事件缺口和本地错误另报。无自动重试。作业退出值独立于 RPC 成败，具体命令见[操作手册](16-existing-run.md)。
+
+## v0 设计记录
 
 ## Identifiers and submission
 `run_id` (UUID) is logical experiment identity; `attempt_id` (UUID) identifies a particular execution on a specific node. `host_id` is local inventory identity, not hostname alone. `request_id` identifies an operation; `manifest_digest` is SHA-256 of explicitly versioned canonical manifest bytes; `snapshot_digest` identifies frozen content. Record `protocol_version`, `schema_version`, `created_at` UTC RFC3339. Use MiB for GPU memory and bytes for files; no floating time for cursor.

@@ -7,9 +7,15 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 > **P01 · Host onboarding and inspection / 主机接入与巡检**
 >
-> P01 is closed for the qualified scope. P00 and P01 Core remain accepted. The maintainer [qualified the managed CLI](docs/evidence/P01/integration-acceptance.md) on an already elevated Windows 10 x64 controller with EasyTier 2.6.4 and one approved No-TUN profile. Two independently approved inspections verified system data, two GPUs, cleanup and offline retrieval. P02 requires separate authorization.
+> P01 is closed for the qualified scope. P00 and P01 Core remain accepted. The maintainer [qualified the managed CLI](docs/evidence/P01/integration-acceptance.md) on an already elevated Windows 10 x64 controller with EasyTier 2.6.4 and one approved No-TUN profile. Two independently approved inspections verified system data, two GPUs, cleanup and offline retrieval.
 >
 > P01 已按当前验证范围关闭。P00、[P01 Core](docs/evidence/P01/acceptance.md) 和[内部 Gate B](docs/evidence/P01/trusted-overlay.md) 的验收保持不变。[受管 CLI](docs/15-managed-connectivity.md) 在已提升的 Windows 10 x64 控制端及指定 EasyTier 2.6.4 网络上，完成交互撤销、两次独立巡检、清理和离线复读。保留 [p9 NVML 故障](docs/evidence/P01/nvidia-incident.md)。查看[使用说明](docs/14-host-inspection.md)和[台账](docs/status.md)。
+
+## P02 · Existing programs / 已有程序
+
+The [single-host execution candidate](docs/16-existing-run.md) supports offline previews, a local SQLite ledger and a Linux Runner. Hosted checks and real SSH logout survival await separate qualification. Run `labmoor runner bundle --json` to inspect the local package or `labmoor runs list --json` to read private state. Network operations require direct or already established connectivity and interactive approval.
+
+[本地验证](docs/evidence/P02/README.md)覆盖已有入口、回执、断开、校对和取消。真实主机部署与执行须另批。离线 `plan` 需要已登记主机和可信本地引用。[合成声明](examples/existing-run.toml)中的路径与身份均须替换。程序仅限受信任的单进程，不冻结项目树。
 
 ## Goals / 目标
 
@@ -40,7 +46,7 @@ python -m labmoor hosts list --json
 python -m labmoor gpu list --json
 ```
 
-The preview saves nothing. An empty GPU inventory returns exit 4. Only `doctor --refresh` can contact an approved target. Use `--home` before the subcommand for a private directory outside the project. An existing VPN needs no special protocol.
+The onboarding preview saves nothing. An empty GPU inventory returns exit 4. In P01 only `doctor --refresh` can contact an approved target. Use `--home` before the subcommand for a private directory outside the project. An existing VPN needs no special protocol.
 
 不确认则不保存，未授权不能连接。默认使用个人目录下的 `.labmoor`。现有 EasyTier 等组网可作为外部网络，LabMoor 不接管外部进程。可选的[受管连接适配器](docs/15-managed-connectivity.md)支持离线计划，真实网络仍需单独批准。
 

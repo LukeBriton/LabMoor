@@ -1,6 +1,6 @@
 # Architecture / 架构
 
-维护者接受[路线 D](evidence/P00/strategy.md)。当前实现为本地清单验证和 P01 接入巡检。下图中的执行、存储引擎和编排仍为候选。
+维护者接受[路线 D](evidence/P00/strategy.md)。在本地清单和 P01 接入巡检之上，[P02 候选](16-existing-run.md)实现了已有入口、SQLite 意图和单次监督。图中源码冻结、传输和调度仍属后续阶段。
 
 P01 分为四条职责边界。inventory 处理不可信清单、手动配置与导入。端点沿用操作系统已有网络，模式只描述路径来源。transport 负责隔离系统 OpenSSH 与固定只读探测，state 记录批准、校验结果和缓存。未来编排不得由探测或网络成功隐式触发。见 [ADR-0007](adr/0007-connectivity.md)。
 

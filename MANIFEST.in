@@ -1,4 +1,5 @@
 include examples/experiment.toml
+include examples/existing-run.toml
 include examples/experiment.target.toml.example
 include examples/easytier.synthetic.toml
 include examples/ssh.synthetic.conf

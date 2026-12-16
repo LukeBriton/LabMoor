@@ -1,0 +1,262 @@
+"""One local writer transaction per decision. Never hold the database across SSH."""
+
+import os
+import sqlite3
+import stat
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+
+from ..private import Problem, Record, decode, encode, local_file, require
+from .codec import fingerprint, identifier, now, reference, validate_submission
+from .evidence import TERMINAL, observation
+
+SCHEMA = (
+    "CREATE TABLE plans(id TEXT PRIMARY KEY, digest TEXT UNIQUE, source TEXT, body BLOB)",
+    "CREATE TABLE runs(id TEXT PRIMARY KEY, attempt TEXT UNIQUE, plan TEXT UNIQUE, "
+    "approval BLOB, submission BLOB, state BLOB)",
+    "CREATE TABLE audit(at TEXT, actor TEXT, subject TEXT, operation TEXT, outcome TEXT)",
+)
+
+
+def actor() -> str:
+    if sys.platform == "win32":
+        from .._winstate import token_state
+
+        return fingerprint("operator", token_state().operator)
+    return fingerprint("operator", os.getuid())
+
+
+def audit(db: sqlite3.Connection, key: str, op: str, outcome: str) -> None:
+    db.execute("INSERT INTO audit VALUES(?,?,?,?,?)", (now(), actor(), key, op, outcome))
+
+
+@contextmanager
+def transaction(home: Path) -> Iterator[sqlite3.Connection]:
+    root = local_file(home) / "execution"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = root / "ledger.sqlite3"
+    require(not root.is_symlink() and not path.is_symlink(), "UNSAFE_LEDGER", 3)
+    if sys.platform != "win32":
+        files = [root, path] if path.exists() else [root]
+        for file in files:
+            info = file.stat()
+            require(
+                info.st_uid == os.getuid()
+                and info.st_mode & 0o077 == 0
+                and (file == root or stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+                "UNSAFE_LEDGER",
+                3,
+            )
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        except FileExistsError:
+            pass
+    try:
+        db = sqlite3.connect(path, isolation_level=None, timeout=10)
+        try:
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                for sql in SCHEMA:
+                    db.execute(sql)
+                db.execute("PRAGMA user_version=1")
+            require(version in (0, 1), "LEDGER_VERSION", 5)
+            yield db
+            db.commit()
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        raise Problem("LEDGER_UNAVAILABLE", 5) from exc
+
+
+def save(home: Path, source: Path, plan: Record) -> Record:
+    with transaction(home) as db:
+        digest = fingerprint("plan", plan)
+        db.execute(
+            "INSERT INTO plans VALUES(?,?,?,?)",
+            (plan["plan_id"], digest, str(source.absolute()), encode(plan)),
+        )
+        audit(db, plan["plan_id"], "preview", digest)
+    return dict(plan=plan, plan_digest=digest)
+
+
+def preview(home: Path, key: str, confirm: str) -> tuple[Record, Path, str | None]:
+    with transaction(home) as db:
+        row = db.execute("SELECT body,source,digest FROM plans WHERE id=?", (key,)).fetchone()
+        require(row, "UNKNOWN_PLAN")
+        plan = decode(row[0])
+        require(confirm == row[2] == fingerprint("plan", plan), "APPROVAL_MISMATCH", 3)
+        prior = db.execute("SELECT id FROM runs WHERE plan=?", (key,)).fetchone()
+    return plan, Path(row[1]), prior[0] if prior else None
+
+
+def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
+    key = plan["plan_id"]
+    with transaction(home) as db:
+        row = db.execute("SELECT digest,body FROM plans WHERE id=?", (key,)).fetchone()
+        require(
+            row and confirm == row[0] == fingerprint("plan", plan) and encode(plan) == row[1],
+            "APPROVAL_MISMATCH",
+            3,
+        )
+        prior = db.execute("SELECT id FROM runs WHERE plan=?", (key,)).fetchone()
+        if prior:
+            return prior[0], False
+        at = now()
+        require(plan["created_at"] <= at < plan["expires_at"], "APPROVAL_EXPIRED", 3)
+        require(plan["operator"] == actor(), "APPROVAL_MISMATCH", 3)
+        approval = dict(
+            approval_id=identifier(),
+            operator=plan["operator"],
+            plan_digest=confirm,
+            consumed_at=at,
+            generation=1,
+            host=plan["spec"]["host"],
+            expires_at=plan["expires_at"],
+            action="submit",
+        )
+        run = identifier()
+        sub: Record = dict(
+            run_id=run,
+            attempt_id=identifier(),
+            approval_id=approval["approval_id"],
+            plan_digest=confirm,
+            binding=plan["binding"],
+            runner=plan["runner"],
+            input_digest=plan["input_digest"],
+            spec=plan["spec"],
+            expires_at=plan["expires_at"],
+        )
+        sub["submission_digest"] = fingerprint("submission", sub)
+        validate_submission(sub)
+        state = dict(
+            execution="UNKNOWN",
+            control="NONE",
+            observed_at=None,
+            observation="NEVER_OBSERVED",
+            reason="SUBMISSION_UNCONFIRMED",
+            receipt=None,
+            cursor=0,
+            logs_synced=False,
+        )
+        db.execute(
+            "INSERT INTO runs VALUES(?,?,?,?,?,?)",
+            (run, sub["attempt_id"], key, encode(approval), encode(sub), encode(state)),
+        )
+        audit(db, run, "submit", "INTENT")
+        return run, True
+
+
+def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
+    row = db.execute(
+        "SELECT submission,state,approval,body FROM runs JOIN plans ON runs.plan=plans.id "
+        "WHERE runs.id=?",
+        (run,),
+    ).fetchone()
+    require(row, "UNKNOWN_RUN")
+    sub, state, approval, plan = map(decode, row)
+    validate_submission(sub)
+    require(
+        sub["run_id"] == run
+        and approval.get("approval_id") == sub["approval_id"]
+        and approval.get("plan_digest") == sub["plan_digest"] == fingerprint("plan", plan)
+        and approval.get("operator") == plan.get("operator")
+        and approval.get("action") == "submit"
+        and all(
+            plan.get(key) == sub[key]
+            for key in ("binding", "runner", "input_digest", "spec", "expires_at")
+        ),
+        "CONFLICT",
+        5,
+    )
+    require(plan.get("operator") == actor(), "OPERATOR_MISMATCH", 3)
+    return sub, state
+
+
+def read_run(home: Path, run: str) -> tuple[Record, Record]:
+    with transaction(home) as db:
+        return load(db, run)
+
+
+def view(home: Path, run: str, *, events: bool = False) -> Record:
+    sub, state = read_run(home, run)
+    receipt = state.pop("receipt")
+    if state["observation"] == "FRESH":
+        age = (
+            datetime.fromisoformat(now()) - datetime.fromisoformat(state["observed_at"])
+        ).total_seconds()
+        if not 0 <= age < 60:
+            state["observation"] = "STALE"
+    result = dict(**reference(sub), host=sub["spec"]["host"], **state)
+    if events:
+        result["events"] = receipt["events"] if receipt else []
+        result["observed_boot"] = receipt["boot"] if receipt else None
+    return result
+
+
+def runs(home: Path) -> list[Record]:
+    with transaction(home) as db:
+        keys = [row[0] for row in db.execute("SELECT id FROM runs ORDER BY rowid DESC")]
+    return [view(home, key) for key in keys]
+
+
+def intent(home: Path, run: str, op: str) -> None:
+    with transaction(home) as db:
+        _, state = load(db, run)
+        if op == "cancel":
+            require(
+                state["execution"] == "RUNNING"
+                and state["control"] == "NONE"
+                and state["observation"] == "FRESH"
+                and 0
+                <= (
+                    datetime.fromisoformat(now()) - datetime.fromisoformat(state["observed_at"])
+                ).total_seconds()
+                < 60,
+                "RECONCILE_FIRST",
+                3,
+            )
+            state["control"] = "CANCEL_REQUESTED"
+            db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
+        audit(db, run, op, "INTENT")
+
+
+def failure(home: Path, run: str, op: str, code: str) -> None:
+    with transaction(home) as db:
+        _, state = load(db, run)
+        state.update(
+            observation="UNREACHABLE" if code.startswith("SSH_") else "STALE",
+            failure=dict(code=code, at=now()),
+        )
+        db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
+        audit(db, run, op, code)
+
+
+def record(home: Path, run: str, op: str, data: Record, log: Record | None = None) -> None:
+    with transaction(home) as db:
+        sub, state = load(db, run)
+        facts = observation(sub, data, log)
+        if op == "cancel":
+            require(data["cancel_pending"], "CANCEL_UNCONFIRMED", 5)
+        old = state["receipt"]
+        if old:
+            require(data["events"][: state["cursor"]] == old["events"], "CONFLICT", 5)
+        if state["execution"] in TERMINAL:
+            require(facts["execution"] == state["execution"], "CONFLICT", 5)
+        if state["control"] == "CANCEL_REQUESTED":
+            facts["control"] = "CANCEL_REQUESTED"
+        receipt = {k: v for k, v in data.items() if k != "log"}
+        state.update(
+            facts,
+            receipt=receipt,
+            observed_at=now(),
+            observation="FRESH",
+            failure=None,
+            cursor=len(data["events"]),
+        )
+        db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
+        audit(db, run, op, facts["execution"])

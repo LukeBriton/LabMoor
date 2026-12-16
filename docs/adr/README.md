@@ -15,3 +15,4 @@
 | [0009](0009-managed-windows-policy.md) | accepted in part | 普通权限优先，Gate B 限单次已提升控制端实测，逐次另批 |
 | [0010](0010-route-evidence.md) | accepted in part | 诊断及巡检独立，受信覆盖网一次两跳无地址中继实测 |
 | [0011](0011-managed-integration.md) | accepted in scope | P01-N-I 限实测的 Windows 已提升控制端、固定网络、交互审批与撤销、两次 CLI 巡检及独立缓存 |
+| [0012](0012-existing-run.md) | proposed | P02 单节点已有入口、台账、监督与回执候选 |

@@ -28,6 +28,7 @@ Project files, relative to the repository root.
 - `docs/13-experiment-management.md`
 - `docs/14-host-inspection.md`
 - `docs/15-managed-connectivity.md`
+- `docs/16-existing-run.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -39,6 +40,7 @@ Project files, relative to the repository root.
 - `docs/adr/0009-managed-windows-policy.md`
 - `docs/adr/0010-route-evidence.md`
 - `docs/adr/0011-managed-integration.md`
+- `docs/adr/0012-existing-run.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -72,12 +74,16 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/route-diagnostics.md`
 - `docs/evidence/P01/trusted-overlay.md`
 - `docs/evidence/P01/verification.md`
+- `docs/evidence/P02/README.md`
+- `docs/evidence/P02/gates.md`
+- `docs/evidence/P02/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
 - `docs/handoff/first-codex-prompt.md`
 - `docs/status.md`
 - `examples/easytier.synthetic.toml`
+- `examples/existing-run.toml`
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
@@ -93,6 +99,15 @@ Project files, relative to the repository root.
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/easytier.py`
+- `src/labmoor/execution/__init__.py`
+- `src/labmoor/execution/bundle.py`
+- `src/labmoor/execution/codec.py`
+- `src/labmoor/execution/commands.py`
+- `src/labmoor/execution/controller.py`
+- `src/labmoor/execution/evidence.py`
+- `src/labmoor/execution/ledger.py`
+- `src/labmoor/execution/runtime.py`
+- `src/labmoor/execution/supervisor.py`
 - `src/labmoor/inventory.py`
 - `src/labmoor/managed.py`
 - `src/labmoor/managed_cache.py`
@@ -108,6 +123,7 @@ Project files, relative to the repository root.
 - `src/labmoor/state.py`
 - `src/labmoor/transport.py`
 - `tests/test_cli.py`
+- `tests/test_execution.py`
 - `tests/test_gpu.py`
 - `tests/test_hosts.py`
 - `tests/test_inspection.py`
@@ -115,4 +131,5 @@ Project files, relative to the repository root.
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
 - `tests/test_provider.py`
+- `tests/test_runner_linux.py`
 - `tests/test_winroutes.py`

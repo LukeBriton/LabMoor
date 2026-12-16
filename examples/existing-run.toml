@@ -1,0 +1,14 @@
+# Synthetic offline input. Replace every identity with approved evidence.
+host = "demo"
+uid = 1001
+executable = "/usr/bin/python3.12"
+executable_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+entry = "/home/demo/实验/hello.py"
+entry_sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+cwd = "/home/demo/实验"
+argv = ["trial 1"]
+env = { OMP_NUM_THREADS = "1" }
+seconds = 30
+output_bytes = 4096
+grace_seconds = 3
+escalate = true

@@ -1,6 +1,6 @@
 # 执行计划与授权
 
-P00 提案 · R04、R07、R13、R14、R23、R24、R30。当前 CLI 没有 plan 或 apply。计划描述允许尝试的动作，不预留 GPU。
+P00 提案 · R04、R07、R13、R14、R23、R24、R30。[P02 CLI](16-existing-run.md) 仅实现已有入口的 plan 和 apply。下方多节点示例保留为远期设计。计划描述允许尝试的动作，不预留 GPU。
 
 ```mermaid
 flowchart TD

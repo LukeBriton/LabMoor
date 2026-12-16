@@ -1,4 +1,4 @@
-"""P01 commands. Only doctor --refresh can initiate a connection."""
+"""CLI routing. P01 inspection and P02 execution use separate permissions."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from . import easytier, managed_cache, operation, provider
+from .execution import commands as execution
 from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
@@ -27,6 +28,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    execution.register(commands)
     network = commands.add_parser("network", help="offline provider checks and planning")
     operations = network.add_subparsers(dest="operation", required=True)
     for action in ("import-easytier", "plan-easytier", "status"):
@@ -217,6 +219,8 @@ def inspection(
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action in execution.ACTIONS:
+        return execution.execute(a)
     if a.action == "network":
         if a.operation == "import-easytier":
             return preview(a.file, a.core_version), 0

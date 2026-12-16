@@ -1,4 +1,4 @@
-"""One fixed operation via the trusted system client, without user SSH config."""
+"""Isolated system client arguments, bounded pipes and the fixed P01 probe."""
 
 import os
 import shlex
@@ -100,7 +100,7 @@ def client() -> Path:
     return Path("/usr/bin/ssh")
 
 
-def invocation(host: Host, *, loopback_port: int | None = None) -> list[str]:
+def client_args(host: Host, *, loopback_port: int | None = None) -> list[str]:
     address, port = host.address, host.port
     identity: tuple[str, ...] = ()
     if loopback_port is not None:
@@ -115,9 +115,6 @@ def invocation(host: Host, *, loopback_port: int | None = None) -> list[str]:
         f'UserKnownHostsFile="{local_path(host.known_hosts).as_posix()}"',
         f'IdentityFile="{local_path(host.identity_file).as_posix()}"',
     )
-    program = Path(__file__).with_name("_probe.py").read_text(encoding="utf-8")
-    # OpenSSH uses a server-side login shell even with a local argument vector.
-    command = "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(program)
     return [
         str(client()),
         "-F",
@@ -129,12 +126,20 @@ def invocation(host: Host, *, loopback_port: int | None = None) -> list[str]:
         "-l",
         host.user,
         address,
-        command,
     ]
 
 
-def bounded(argv: list[str], payload: bytes, timeout: float = 20) -> bytes:
-    require(len(payload) <= 4096, "REQUEST_LIMIT")
+def invocation(host: Host, *, loopback_port: int | None = None) -> list[str]:
+    program = Path(__file__).with_name("_probe.py").read_text(encoding="utf-8")
+    # OpenSSH uses a server-side login shell even with a local argument vector.
+    command = "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(program)
+    return [*client_args(host, loopback_port=loopback_port), command]
+
+
+def bounded(
+    argv: list[str], payload: bytes, timeout: float = 20, *, request_limit: int = 4096
+) -> bytes:
+    require(len(payload) <= request_limit <= 65536, "REQUEST_LIMIT")
     # Windows OpenSSH needs ProgramData even with -F none.
     keys = ("SystemRoot", "WINDIR", "ProgramData") if os.name == "nt" else ()
     env = {k: os.environ[k] for k in keys if k in os.environ}

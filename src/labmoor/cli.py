@@ -1,4 +1,4 @@
-"""Local manifests and read-only inspection of authorized hosts."""
+"""Local plans, host inspection and approved single-host execution."""
 
 import argparse
 import json
