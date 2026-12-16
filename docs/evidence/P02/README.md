@@ -1,5 +1,7 @@
 # P02 指定节点的可靠执行
 
+**P02-Q2 更新** · [839083e 托管复验](hosted-839083e.md)通过，保留[首次格式失败](hosted-96709ba.md)。当前等待[单次只读预检](gates.md)授权。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
+
 起始 main 干净，`git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。HEAD 为 `a238f0b26a9fc973a0a0cc4a1db4f3e3039e01a0`。沿用 [P01 关闭记录](../P01/integration-acceptance.md)及其限制。
 
 授权限 P02-A 计划、协议与台账，P02-B 监督、回执与输出，P02-C 校对、控制与 CLI，P02-Q 本地合成、已有本地 Linux 进程、打包和回归。维护者另授权带指定署名的本地 Git 提交。禁止推送、托管调度、新建 SSH 连接、远程安装或作业、GPU、受管网络操作和 P03。保留可选 Q28。

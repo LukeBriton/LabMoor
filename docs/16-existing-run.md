@@ -51,6 +51,8 @@ demo 换成获准 ID。inspect 只握手一次，其他网络动作各确认一�
 
 ## 持久化与部署
 
+先明确采用 [personal-uid 或 cooperative-shared-uid](adr/0012-existing-run.md)。共用账户时与其他使用者约定目录归属、唯一控制端、试验时段和清理清单。核实 HOME 是否跨节点共享。发现既有对象或无法排除其他控制端写入时，按[现场步骤](evidence/P02/gates.md)暂停。不得仅凭同 UID 复用、控制或删除。
+
 - 本机只选非同步本地盘和可信父目录，Windows 需操作者核对 ACL、映射盘和重解析点。私有目录 execution/ledger.sqlite3 使用 schema 1、同步 FULL、BEGIN IMMEDIATE 和 10 秒锁等待。plans、runs、audit 保存计划、消费、原始提交、最新观测、完整远端事件前缀和操作结果。审批与 Run 同一事务，唯一约束覆盖计划和 Attempt。网络等待不持锁。仅支持单库存、单写者代次 1，不能把备份当作第二控制端。停写后用 SQLite backup API 保留一致私有副本，恢复前验证 integrity_check、库存及原节点所有未决尝试，禁止回滚消费或信任状态。未知 schema 拒绝，迁移需另案。
 - Linux 普通用户、可信 POSIX 登录 shell、系统 /usr/bin/python3 ≥3.11、procfs、稳定 boot ID、可用的会话分离、管道选择器、原子 mkdir 和同目录替换、文件和目录 fsync。仅限管理员允许脱离会话的节点。禁止更改 logind 或启用 linger。真实可用性须另验。拒绝 root。共享 UID 无隔离。
 - `labmoor runner bundle --directory $out --json` 仅向已有本地目录独占写入按 SHA-256 命名的 zipapp。固定清单见 [bundle.py](../src/labmoor/execution/bundle.py)，上限 256 KiB。installation() 只准备固定安装入口与同一包字节，没有联网能力。另批后只准通过独立部署流程传这对材料。安装端先验长度和摘要，再建私有 `$HOME/.labmoor-runner-v1`（0700），独占写入 `<sha256>.pyz`（0600）。失败残件需另批处置。新版本并存，不替换活跃版本。固定查询入口每次执行前校验属主、权限、摘要，缺失即停。

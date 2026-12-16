@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import selectors
 import stat
 import sys
@@ -13,6 +14,48 @@ from pathlib import Path
 
 def metadata(info):
     return {"uid": info.st_uid, "mode": stat.S_IMODE(info.st_mode), "device": info.st_dev}
+
+
+def filesystem(mounts, mount_id, device):
+    # Filter in this process. Never return mount paths, options or sources.
+    remaining = 1024 * 1024
+    while remaining:
+        line = mounts.readline(remaining + 1)
+        if not line or len(line) > remaining:
+            break
+        remaining -= len(line)
+        if not line.startswith(mount_id + b" "):
+            continue
+        fields, _, tail = line.partition(b" - ")
+        head, detail = fields.split(), tail.split()
+        if (
+            not line.endswith(b"\n")
+            or len(head) < 6
+            or head[2] != device
+            or len(detail) < 3
+            or not re.fullmatch(rb"[A-Za-z0-9_.-]{1,32}", detail[0])
+        ):
+            break
+        return detail[0].decode("ascii")
+    return "unknown"
+
+
+def mount_type(path, info):
+    fd = os.open(path, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if not os.path.samestat(info, os.fstat(fd)):
+            raise ValueError
+        with open(f"/proc/self/fdinfo/{fd}", "rb") as stream:
+            match = re.search(rb"^mnt_id:\s*([0-9]+)\n", stream.read(4096), re.MULTILINE)
+        if not match:
+            return "unknown"
+        device = f"{os.major(info.st_dev)}:{os.minor(info.st_dev)}".encode("ascii")
+        with open("/proc/self/mountinfo", "rb") as mounts:
+            return filesystem(mounts, match[1], device)
+    except FileNotFoundError:
+        return "unknown"
+    finally:
+        os.close(fd)
 
 
 def regular(path, owner, limit):
@@ -61,7 +104,7 @@ def directory(path, uid):
         return {"status": "absent"}
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
         return {"status": "unsafe"}
-    return {**metadata(info), "status": "present"}
+    return {**metadata(info), "status": "present", "filesystem": mount_type(path, info)}
 
 
 def inspect():
@@ -88,7 +131,12 @@ def inspect():
     elif qualification["status"] == "absent":
         script = {"status": "absent"}
     system = Path("/usr/bin/python3").resolve(strict=True)
-    if system != Path(sys.executable).resolve(strict=True):
+    if (
+        not re.fullmatch(r"/usr/bin/python3\.[0-9]{2}", str(system))
+        or system.name != f"python{sys.version_info.major}.{sys.version_info.minor}"
+        or system != Path(sys.executable).resolve(strict=True)
+        or not system.samefile(proc / "exe")
+    ):
         raise ValueError
     return {
         "platform": sys.platform,
@@ -96,12 +144,12 @@ def inspect():
         "utc_seconds": int(time.time()),
         "uid": uid,
         "home": str(home),
-        "home_metadata": metadata(info),
+        "home_metadata": {**metadata(info), "filesystem": mount_type(home, info)},
         "available_bytes": fs.f_bavail * fs.f_frsize,
         "read_only": bool(fs.f_flag & os.ST_RDONLY),
         "system_python": sys.version.split()[0],
         "system_path": str(system),
-        "interpreter": regular(Path("/usr/bin/python3.12"), 0, 128 * 1024 * 1024),
+        "interpreter": regular(system, 0, 128 * 1024 * 1024),
         "boot": str(boot),
         "start_ticks": int(fields[19]),
         "parent_matches": int(fields[1]) == os.getppid(),

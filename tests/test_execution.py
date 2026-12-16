@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import runpy
 import shlex
 import sqlite3
 import sys
@@ -23,19 +24,54 @@ BOOT = codec.identifier()
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "existing-run.toml"
 
 
+def qualification_path(name):
+    root = FIXTURE.parents[1]
+    path = root / "docs/evidence/P02" / name
+    if (root / "PKG-INFO").is_file() and not path.exists():
+        pytest.skip("Repository qualification records are excluded from the sdist")
+    return path
+
+
 def test_qualification_script_bytes():
     """The approved byte vector must survive repository-wide documentation formatting."""
-    root = FIXTURE.parents[1]
-    gate = root / "docs/evidence/P02/gates.md"
-    if (root / "PKG-INFO").is_file() and not gate.exists():
-        pytest.skip("Repository qualification records are excluded from the sdist")
-    raw = gate.read_bytes()
+    raw = qualification_path("gates.md").read_bytes()
     marker = b"```text\nimport sys, time\n"
     assert raw.count(marker) == 1
     script = raw[raw.index(marker) + len(b"```text\n") :].split(b"```", 1)[0]
     expected = "fd655600a8de56840df9aeb69ee7bcab2ae9b33a88bbe6c26f9935392a8dc062"
     assert expected.encode() in raw
     assert len(script) == 134 and hashlib.sha256(script).hexdigest() == expected
+
+
+def test_preflight_request_bytes():
+    source = qualification_path("preflight.py").read_bytes()
+    assert source.endswith(b"\n") and b"\r" not in source
+    payload = source.decode("ascii")
+    command = "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(payload)
+    assert shlex.split(command) == ["exec", "/usr/bin/python3", "-I", "-S", "-B", "-c", payload]
+    gate = qualification_path("gates.md").read_text(encoding="utf8")
+    for data in (source, command.encode("ascii")):
+        assert f"{len(data)} 字节" in gate
+        assert hashlib.sha256(data).hexdigest() in gate
+
+
+def test_preflight_mount_filter():
+    # Load only the definitions. No live probe, procfs, HOME or remote access.
+    filesystem = runpy.run_path(str(qualification_path("preflight.py")))["filesystem"]
+
+    def classify(raw):
+        return filesystem(io.BytesIO(raw), b"31", b"8:1")
+
+    other = b"310 1 8:1 / /other rw - ext4 /dev/example rw\n"
+    mount = b"31 1 8:1 / /example rw shared:7 - nfs4 server:/export rw\n"
+    assert classify(other + mount) == "nfs4"
+    assert classify(mount.replace(b"nfs4", b"xfs")) == "xfs"
+    assert classify(other) == "unknown"
+    assert classify(mount.replace(b"8:1", b"8:2")) == "unknown"
+    assert classify(mount.replace(b" - ", b" ")) == "unknown"
+    assert classify(mount.replace(b"nfs4", b"invalid/type")) == "unknown"
+    assert classify(mount.rstrip()) == "unknown"
+    assert classify(b"x" * (1024 * 1024) + b"\n" + mount) == "unknown"
 
 
 @pytest.fixture
