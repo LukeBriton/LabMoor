@@ -7,9 +7,9 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 > **P01 · Host onboarding and inspection / 主机接入与巡检**
 >
-> P00 accepted. P01 implements local registration, selected OpenSSH import, explicitly authorized read-only inspection and offline observations. One real inspection validated two GPUs. Another host has a confirmed NVML failure. Optional managed EasyTier has a Windows observer and simulated session tests. Live managed networking remains unqualified.
+> P00 and P01 Core are accepted. P01 supports local registration, selective OpenSSH import, authorized read-only inspection and offline observations. One real inspection validated two GPUs. Another host has a confirmed NVML failure. One separately approved managed EasyTier session on Windows completed a system-only inspection and cleanup. Routine CLI startup remains disabled pending further review.
 >
-> 已支持私有主机登记、SSH 配置选择性导入、显式授权的只读刷新及离线缓存。[一次实测](docs/evidence/P01/gpu-gate.md)取得两张卡的有效观测，另一台有已确认的 NVML 故障。受管 EasyTier 仍待真实验证。查看[使用说明](docs/14-host-inspection.md)、[阶段交接](docs/evidence/P01/README.md)和[台账](docs/status.md)。
+> P00 和 P01 Core 已验收。已支持私有主机登记、SSH 配置选择性导入、显式授权的只读刷新及离线缓存。[一次实测](docs/evidence/P01/gpu-gate.md)取得两张卡的有效观测，另一台有已确认的 NVML 故障。可选 EasyTier 已在 Windows 上完成[一次受管系统巡检与清理](docs/evidence/P01/trusted-overlay.md)，常规 CLI 尚未开放自动组网。查看[使用说明](docs/14-host-inspection.md)和[台账](docs/status.md)。
 
 ## Goals / 目标
 

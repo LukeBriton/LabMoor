@@ -66,6 +66,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/qualification-a1.md`
 - `docs/evidence/P01/renewed.md`
 - `docs/evidence/P01/route-diagnostics.md`
+- `docs/evidence/P01/trusted-overlay.md`
 - `docs/evidence/P01/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
