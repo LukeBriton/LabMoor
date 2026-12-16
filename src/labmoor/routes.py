@@ -2,15 +2,30 @@
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from .easytier import ipv4
 from .private import Problem, Record, decode, digest, require
+
+Policy = Literal["direct", "single-relay", "trusted-overlay"]
+
+
+def resolve(policy: Policy | None, via: str | None) -> Policy:
+    if policy is None:
+        return "direct" if via is None else "single-relay"
+    require(
+        policy in ("direct", "single-relay", "trusted-overlay")
+        and (policy == "single-relay") == (via is not None),
+        "INVALID_ROUTE_POLICY",
+        3,
+    )
+    return policy
 
 
 @dataclass(frozen=True, repr=False)
 class Route:
     kind: str
-    policy: str
+    policy: Policy
     local_id: str | None = None
     length: int | None = None
     hop: str | None = None
@@ -46,7 +61,10 @@ def address(value: object) -> str:
         raise Problem("INVALID_ROUTES", 5) from None
 
 
-def classify(raw: bytes, build: str, target: str, via: str | None) -> Route:
+def classify(
+    raw: bytes, build: str, target: str, via: str | None, *, policy: Policy | None = None
+) -> Route:
+    policy = resolve(policy, via)
     require(len(raw) <= 65536, "OBSERVER_OUTPUT_LIMIT", 5)
     rows = decode(b'{"routes":' + raw + b"}", "INVALID_ROUTES")
     table = rows["routes"]
@@ -70,12 +88,19 @@ def classify(raw: bytes, build: str, target: str, via: str | None) -> Route:
     )
     routes = {}
     for row in table:
+        if row is not local:
+            cost = row.get("path_len")
+            require(type(cost) is int and 1 <= cost <= 2147483647, "INVALID_ROUTES", 5)
+            hop_field = row.get("next_hop_ipv4")
+            if cost == 1:
+                require(hop_field == "DIRECT", "INVALID_ROUTES", 5)
+            elif hop_field != "":
+                address(hop_field)
         if row.get("ipv4") == "":
             continue
         key = address(row.get("ipv4"))
         require(key not in routes, "AMBIGUOUS_ROUTE", 3)
         routes[key] = row
-    policy = "direct" if via is None else "single-relay"
     if not local["ipv4"]:
         return Route("local-pending", policy)
     own = address(local["ipv4"])
@@ -84,30 +109,27 @@ def classify(raw: bytes, build: str, target: str, via: str | None) -> Route:
     if target not in routes:
         return Route("target-pending", policy, identity)
     dest = routes[target]
-    length = dest.get("path_len")
-    require(type(length) is int and 1 <= length <= 2147483647, "INVALID_ROUTES", 5)
-    next_hop = dest.get("next_hop_ipv4")
+    length = dest["path_len"]
+    next_hop = dest["next_hop_ipv4"]
     if length == 1:
-        require(next_hop == "DIRECT", "INVALID_ROUTES", 5)
         return Route(
-            "direct", policy, identity, length, rejection="RELAY_REQUIRED" if via else None
+            "direct",
+            policy,
+            identity,
+            length,
+            rejection="RELAY_REQUIRED" if via is not None else None,
         )
     # The pinned CLI emits an empty string for an unaddressed next hop.
     hop = None if next_hop == "" else address(next_hop)
     require(hop not in (own, target), "AMBIGUOUS_ROUTE", 3)
-    neighbor = None
-    if hop in routes:
-        adjacent = routes[hop]
-        cost = adjacent.get("path_len")
-        require(type(cost) is int and 1 <= cost <= 2147483647, "INVALID_ROUTES", 5)
-        neighbor = cost == 1
-        if neighbor:
-            require(adjacent.get("next_hop_ipv4") == "DIRECT", "INVALID_ROUTES", 5)
-        elif adjacent.get("next_hop_ipv4") != "":
-            address(adjacent.get("next_hop_ipv4"))
+    neighbor = routes[hop]["path_len"] == 1 if hop in routes else None
     reason = None
     if length != 2:
         reason = "UNSUPPORTED_PATH_LENGTH"
+    elif policy == "trusted-overlay":
+        # An empty projection cannot be associated with a particular neighbor.
+        if hop is not None and not neighbor:
+            reason = "NEXT_HOP_NOT_DIRECT"
     elif not hop:
         reason = "NEXT_HOP_UNAVAILABLE"
     elif via != hop:

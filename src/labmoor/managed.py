@@ -17,6 +17,20 @@ from .private import Problem, Record, decode, digest, encode, read, require
 from .route_audit import Audit
 
 
+def overlay_binding(network: str) -> str:
+    """Independent consent to dynamic routing within this exact network grant."""
+    return digest(
+        [
+            "trusted-overlay-v1",
+            network,
+            "configured-tcp-peers-and-control-traffic",
+            "dynamic-routes:1-2",
+            "unverified-intermediate-identity",
+            "no-packet-path-enforcement",
+        ]
+    )
+
+
 def elevated_binding(network: str, route_only: bool = False) -> str:
     """Risk acknowledgment is separate from both network and inspection grants."""
     return digest(
@@ -53,6 +67,19 @@ class Preflight:
     forwarding_approved: bool = False
     risks_accepted: bool = False
     route_only: bool = False
+    private_acl_verified: bool = False
+    forced_shutdown_accepted: bool = False
+    overlay_approval: str | None = None
+
+    def check_overlay(self) -> None:
+        trusted = self.runtime.policy == "trusted-overlay"
+        require(
+            (not trusted or not self.route_only)
+            and self.overlay_approval
+            == (overlay_binding(self.network_approval) if trusted else None),
+            "OVERLAY_NOT_APPROVED",
+            3,
+        )
 
     def check_privilege(self) -> None:
         if self.runtime.privilege == "unprivileged":
@@ -74,19 +101,26 @@ class Preflight:
             3,
         )
 
-    private_acl_verified: bool = False
-    forced_shutdown_accepted: bool = False
-
     def inspection(self, scope: Record) -> str:
         require(not self.route_only, "INSPECTION_NOT_APPROVED", 3)
+        self.check_overlay()
         state.scope_info(scope)
-        if self.runtime.privilege == "elevated-explicit":
+        if (
+            self.runtime.privilege == "elevated-explicit"
+            or self.runtime.policy == "trusted-overlay"
+        ):
             require(scope == dict(system=True, gpu=False, envs=[]), "SYSTEM_ONLY_REQUIRED", 3)
         require(
             not scope["envs"] and (scope["system"] or scope["gpu"]), "INSPECTION_NOT_APPROVED", 3
         )
         return digest(
-            ["managed-inspection-v3", self.network_approval, self.privilege_approval, scope]
+            [
+                "managed-inspection-v4",
+                self.network_approval,
+                self.overlay_approval,
+                self.privilege_approval,
+                scope,
+            ]
         )
 
 
@@ -125,6 +159,7 @@ class Session:
             "NETWORK_NOT_APPROVED",
             3,
         )
+        a.check_overlay()
         a.check_privilege()
         a.runtime.verify_context(self.plan)
 
@@ -138,7 +173,7 @@ class Session:
         require(start < deadline, "NETWORK_READINESS_TIMEOUT", 4)
         # A coarse monotonic clock can give consecutive samples identical timestamps.
         request = object()
-        policy = "single-relay" if self.approval.runtime.via else "direct"
+        policy = self.approval.runtime.policy
         try:
             facts = self.monitor.sample(child, deadline, request)
         except Problem as exc:
@@ -151,18 +186,35 @@ class Session:
             facts.request is request
             and facts.pid == child.pid
             and facts.plan_id == self.plan.approval
+            and (
+                (facts.route is None and facts.local_id is None and not facts.mapping_verified)
+                or (
+                    facts.route is not None
+                    and facts.route.policy == policy
+                    and facts.route.local_id == facts.local_id
+                )
+            )
             and self.started <= start <= facts.sampled <= now
             and now - facts.sampled <= 2,
             "STALE_NETWORK_EVIDENCE",
             3,
         )
         previous = self.evidence
+        # Each new route has been classified under the original, bound policy.
+        dynamic = (
+            policy == "trusted-overlay"
+            and facts.route is not None
+            and facts.route.length in (1, 2)
+            and facts.route.rejection is None
+        )
         changed = previous is not None and (
             (previous.local_id is not None and previous.local_id != facts.local_id)
+            or (previous.mapping_verified and not facts.mapping_verified)
             or (
                 previous.route is not None
                 and previous.route.length is not None
                 and previous.route != facts.route
+                and not dynamic
             )
         )
         if facts.route or changed:
@@ -178,9 +230,11 @@ class Session:
         self.check()
         if self.plan.route_only:
             return facts.route is not None and facts.route.length is not None
-        if facts.route is not None:
-            return bool(facts.route.allowed()) and facts.mapping_verified
-        return bool(facts.local_id) and facts.mapping_verified is True
+        return (
+            facts.route is not None
+            and bool(facts.route.allowed())
+            and facts.mapping_verified is True
+        )
 
     def ready(self) -> None:
         deadline = self.started + 30
@@ -229,6 +283,7 @@ class Session:
             profile=self.plan.host.profile,
             scope=public,
             endpoint="managed",
+            route_policy=self.approval.runtime.policy,
             plan=self.plan.approval,
             approval=inspection_approval,
             cached=False,
@@ -432,6 +487,8 @@ def refresh(
         "INSPECTION_NOT_APPROVED",
         3,
     )
+    if approval and approval.runtime.policy == "trusted-overlay":
+        require(host.mode == "external-overlay" and external == "absent", "NETWORK_NOT_APPROVED", 3)
     if host.mode == "native" or external == "ready":
         return state.observe(root, host, refresh=True)
     if (

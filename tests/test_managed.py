@@ -233,8 +233,14 @@ def simulate(monkeypatch, plan, **changes):
         return child
 
     def sample(self, proc, deadline, request):
+        local = changes.get("local_id", "local")
+        route = (
+            routes.Route("direct", self.runtime.policy, local, 1)
+            if local
+            else routes.Route("local-pending", self.runtime.policy)
+        )
         facts = observer.Evidence(
-            child.pid, plan.approval, time.monotonic(), "local", True, request
+            child.pid, plan.approval, time.monotonic(), local, True, request, route
         )
         samples.append(facts)
         return replace(facts, **changes)
@@ -817,6 +823,175 @@ def test_unaddressed_intermediate_cannot_match_via(plan):
             result.allowed()
 
 
+def trusted(plan, grant):
+    runtime = replace(grant.runtime, route_policy="trusted-overlay")
+    network = runtime.binding(plan, grant.expires)
+    return replace(
+        grant,
+        runtime=runtime,
+        network_approval=network,
+        overlay_approval=managed.overlay_binding(network),
+        privilege_approval=managed.elevated_binding(network) if runtime.token else None,
+    )
+
+
+def test_overlay_route_matrix(plan):
+    table = route_table(plan)
+    direct = approval(plan).runtime
+    relay = replace(direct, route_policy="single-relay", via="192.0.2.7")
+    overlay = replace(direct, route_policy="trusted-overlay")
+
+    def accepts(*allowed):
+        for rt in (direct, relay, overlay):
+            if rt in allowed:
+                assert observer.route(plan, rt, encode(table))
+            else:
+                with pytest.raises(Problem, match="UNAPPROVED_ROUTE"):
+                    observer.route(plan, rt, encode(table))
+
+    accepts(direct, overlay)
+    table[1].update(path_len=2, next_hop_ipv4=relay.via)
+    accepts()
+    table.append(dict(ipv4=relay.via, path_len=1, next_hop_ipv4="DIRECT"))
+    accepts(relay, overlay)
+    table[1]["next_hop_ipv4"] = table[2]["ipv4"] = "192.0.2.8"
+    accepts(overlay)
+    table[2].update(path_len=2, next_hop_ipv4="")
+    accepts()
+    table[1]["next_hop_ipv4"] = ""
+    table[2].update(ipv4="", path_len=1, next_hop_ipv4="DIRECT")
+    accepts(overlay)
+    result = observer.classify(plan, overlay, encode(table))
+    assert result.hop is result.neighbor is result.rejection is None
+    assert result.summary()["policy"] == "trusted-overlay"
+    table[1]["path_len"] = 3
+    accepts()
+
+
+@pytest.mark.parametrize(
+    "via,policy",
+    [
+        ("192.0.2.7", "trusted-overlay"),
+        ("192.0.2.7", "direct"),
+        (None, "single-relay"),
+        (None, "any"),
+    ],
+)
+def test_conflicting_policies(plan, via, policy):
+    with pytest.raises(Problem, match="INVALID_ROUTE_POLICY"):
+        replace(approval(plan).runtime, via=via, route_policy=policy).binding(plan, 1)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "absent",
+        "null",
+        "direct",
+        "placeholder",
+        "self",
+        "duplicate",
+        "noninteger",
+        "overflow",
+        "invalid_neighbor",
+        "wrong_core",
+    ],
+)
+def test_overlay_malformed(plan, bad):
+    table = route_table(plan)
+    dest = table[1]
+    dest.update(path_len=2, next_hop_ipv4="")
+    if bad == "absent":
+        del dest["next_hop_ipv4"]
+    elif bad in ("null", "direct", "placeholder", "self"):
+        dest["next_hop_ipv4"] = {
+            "null": None,
+            "direct": "DIRECT",
+            "placeholder": "-",
+            "self": table[0]["ipv4"],
+        }[bad]
+    elif bad == "duplicate":
+        table.append(dict(dest, ipv4=dest["ipv4"] + "/24"))
+    elif bad in ("noninteger", "overflow"):
+        dest["path_len"] = True if bad == "noninteger" else 2**31
+    elif bad == "wrong_core":
+        table[0]["hostname"] = "other"
+    else:
+        table.append(dict(ipv4="", path_len=1, next_hop_ipv4=""))
+    with pytest.raises(Problem, match="INVALID_ROUTES|AMBIGUOUS_ROUTE|WRONG_CORE"):
+        observer.route(plan, trusted(plan, approval(plan)).runtime, encode(table))
+
+
+def test_overlay_grants(plan, monkeypatch, tmp_path):
+    direct = elevated(plan, monkeypatch)
+    grant = trusted(plan, direct)
+    scope = dict(system=True, gpu=False, envs=[])
+    assert grant.network_approval != direct.network_approval
+    assert grant.inspection(scope) != direct.inspection(scope)
+    for invalid, error in [
+        (replace(grant, overlay_approval=None), "OVERLAY_NOT_APPROVED"),
+        (
+            replace(grant, overlay_approval=managed.overlay_binding(direct.network_approval)),
+            "OVERLAY_NOT_APPROVED",
+        ),
+        (replace(direct, overlay_approval=grant.overlay_approval), "OVERLAY_NOT_APPROVED"),
+        (replace(grant, runtime=direct.runtime), "NETWORK_NOT_APPROVED"),
+        (replace(direct, runtime=grant.runtime), "NETWORK_NOT_APPROVED"),
+        (replace(grant, privilege_approval=direct.privilege_approval), "ELEVATED_NOT_APPROVED"),
+        (replace(grant, route_only=True), "NETWORK_NOT_APPROVED"),
+        (replace(grant, expires=grant.expires + 1), "NETWORK_NOT_APPROVED"),
+    ]:
+        with pytest.raises(Problem, match=error):
+            managed.Session(plan, invalid).check()
+    with pytest.raises(Problem, match="SYSTEM_ONLY_REQUIRED"):
+        trusted(plan, approval(plan)).inspection(dict(scope, gpu=True))
+    for external, error in [
+        ("absent", "INSPECTION_NOT_APPROVED"),
+        ("ready", "NETWORK_NOT_APPROVED"),
+    ]:
+        with pytest.raises(Problem, match=error):
+            managed.refresh(
+                tmp_path,
+                plan.host,
+                external=external,
+                plan=plan,
+                approval=grant,
+                scope=scope,
+                inspection_approval=direct.inspection(scope),
+            )
+    assert not list(tmp_path.glob("used-*"))
+
+
+@pytest.mark.parametrize("mismatch", ["request", "local", "policy", "missing"])
+def test_overlay_evidence_identity(plan, monkeypatch, tmp_path, mismatch):
+    grant = trusted(plan, approval(plan))
+    _, child = simulate(monkeypatch, plan)
+    with managed.connect(tmp_path, plan, grant) as session:
+        previous = session.evidence
+
+        def inconsistent(proc, deadline, request):
+            route = previous.route
+            if mismatch == "policy":
+                route = replace(route, policy="direct")
+            if mismatch == "local":
+                route = replace(route, local_id="other")
+            if mismatch == "missing":
+                route = None
+            return replace(
+                previous,
+                sampled=time.monotonic(),
+                route=route,
+                request=previous.request if mismatch == "request" else request,
+            )
+
+        monkeypatch.setattr(session.monitor, "sample", inconsistent)
+        scope = dict(system=True, gpu=False, envs=[])
+        with pytest.raises(Problem, match="STALE_NETWORK_EVIDENCE"):
+            session.inspect(scope, grant.inspection(scope))
+        assert not session.attempted
+    assert child.stopped
+
+
 @pytest.mark.parametrize("changed_at", ["running", "cleaned"])
 def test_system_route_review_before_or_after_ssh(plan, tmp_path, monkeypatch, changed_at):
     empty = _winroutes.Snapshot("test", ())
@@ -1000,10 +1175,20 @@ def test_invalid_mapping(plan, bad):
         "replaced_owner",
         "stale_approval",
         "invalid_cli",
+        "overlay_stable",
+        "overlay_dynamic",
+        "overlay_reject",
+        "overlay_lost",
+        "overlay_local_change",
+        "overlay_wrong_target",
+        "overlay_after",
     ],
 )
 def test_controller(plan, tmp_path, monkeypatch, issue):
-    grant = elevated(plan, monkeypatch) if issue == "elevated" else approval(plan)
+    overlay = issue.startswith("overlay_")
+    grant = elevated(plan, monkeypatch) if issue == "elevated" or overlay else approval(plan)
+    if overlay:
+        grant = trusted(plan, grant)
     scope = dict(system=True, gpu=False, envs=[])
     child = Child()
     attempts = []
@@ -1041,6 +1226,21 @@ def test_controller(plan, tmp_path, monkeypatch, issue):
         queries.append(args[4])
         if args[4] == "route":
             table = route_table(plan)
+            if overlay:
+                table[1].update(path_len=2, next_hop_ipv4="")
+                table.append(dict(ipv4="", path_len=1, next_hop_ipv4="DIRECT"))
+                if len(queries) > 1:
+                    if issue == "overlay_dynamic":
+                        if attempts:
+                            table[1]["next_hop_ipv4"] = table[2]["ipv4"] = "192.0.2.8"
+                        else:
+                            table = route_table(plan)
+                    if issue == "overlay_local_change":
+                        table[0]["ipv4"] = "192.0.2.55"
+                    if issue == "overlay_reject" or (issue == "overlay_after" and attempts):
+                        table[1]["path_len"] = 3
+                    if issue == "overlay_lost":
+                        table.pop(1)
             if issue == "version":
                 table[0]["version"] = "2.4.3"
             if issue == "route_lost" and len(queries) > 1:
@@ -1050,6 +1250,10 @@ def test_controller(plan, tmp_path, monkeypatch, issue):
             if issue == "early_exit":
                 child.gone = True
             return encode(table)
+        if issue == "overlay_wrong_target" and len(queries) > 2:
+            invalid = rules(plan)
+            invalid["cfgs"][0]["dst_addr"]["port"] += 1
+            return encode(invalid)
         return encode(rules(plan))
 
     def launch(p, path):
@@ -1090,10 +1294,18 @@ def test_controller(plan, tmp_path, monkeypatch, issue):
             inspection_approval=None if issue == "missing_inspection" else grant.inspection(scope),
         )
 
-    if issue in ("success", "elevated"):
+    if issue in ("success", "elevated", "overlay_dynamic", "overlay_stable"):
         result = run()
         assert result["privilege"] == grant.runtime.privilege
-        assert result["token_elevated"] == (issue == "elevated")
+        assert result["token_elevated"] == (issue == "elevated" or overlay)
+        if overlay:
+            assert result["route_policy"] == "trusted-overlay"
+            audit = result["route_evidence"]
+            assert len(audit["windows"]) == 5 and not audit["windows_review_required"]
+            assert [event["path_len"] for event in audit["routes"]] == (
+                [2, 1, 2] if issue == "overlay_dynamic" else [2, 2, 2]
+            )
+            assert "192.0.2." not in json.dumps(audit)
         assert result["cleanup_confirmed"] and result["ssh_verified"] and not result["cached"]
         assert result["endpoint"] == "managed" and result["plan"] == plan.approval
         assert queries == ["route", "port-forward"] * 3
@@ -1103,8 +1315,19 @@ def test_controller(plan, tmp_path, monkeypatch, issue):
         with pytest.raises(KeyboardInterrupt if issue == "cancel" else Problem):
             run()
     assert len(attempts) == int(
-        issue in ("success", "elevated", "cancel", "residual", "ip_changed")
+        issue
+        in (
+            "success",
+            "elevated",
+            "cancel",
+            "residual",
+            "ip_changed",
+            "overlay_dynamic",
+            "overlay_stable",
+            "overlay_after",
+        )
     )
+    assert len(started) <= 1
     assert not (tmp_path / "state").exists()
     assert not started or child.stopped or child.gone
     assert (tmp_path / "managed.lock").exists() == (issue == "residual")

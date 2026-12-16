@@ -33,6 +33,11 @@ class Runtime:
     token: _winstate.Token | None = None
     directory_id: str | None = None
     retain_differences: bool = False
+    route_policy: routes.Policy | None = None
+
+    @property
+    def policy(self) -> routes.Policy:
+        return routes.resolve(self.route_policy, self.via)
 
     def components(self, plan: Plan) -> tuple[Path, ...]:
         return plan.core, self.cli, plan.core.with_name("Packet.dll"), plan.source
@@ -61,7 +66,8 @@ class Runtime:
     def binding(self, plan: Plan, expires: float) -> str:
         return digest(
             [
-                "gate-b-v5",
+                "gate-b-v6",
+                self.policy,
                 "routes-only" if plan.route_only else "inspection",
                 "windows-v1:baseline,prestart,running,cleanup,stable",
                 self.retain_differences,
@@ -81,7 +87,7 @@ class Runtime:
 
     def check(self, plan: Plan) -> None:
         require(type(self.retain_differences) is bool, "INVALID_RETENTION", 3)
-        require(not plan.route_only or self.via is None, "INVALID_ROUTE_PURPOSE", 3)
+        require(self.policy == "direct" or not plan.route_only, "INVALID_ROUTE_PURPOSE", 3)
         for path in (self.root, self.cli, plan.source, plan.core):
             require(
                 local_file(path).is_absolute() and ".." not in path.parts,
@@ -209,8 +215,14 @@ def mapping(plan: Plan, raw: bytes) -> bool:
     return True
 
 
+def classify(plan: Plan, runtime: Runtime, raw: bytes) -> routes.Route:
+    return routes.classify(
+        raw, runtime.build, plan.host.address, runtime.via, policy=runtime.policy
+    )
+
+
 def route(plan: Plan, runtime: Runtime, raw: bytes) -> str | None:
-    return routes.classify(raw, runtime.build, plan.host.address, runtime.via).allowed()
+    return classify(plan, runtime, raw).allowed()
 
 
 def owned(plan: Plan, pid: int | None) -> bool:
@@ -266,7 +278,7 @@ class Observer:
             return Evidence(child.pid, plan.approval, start, None, False, request)
         args = ["--rpc-portal", f"127.0.0.1:{plan.rpc_port}", "--output", "json"]
         raw = query(self.runtime.cli, [*args, "route", "list"], limit)
-        decision = routes.classify(raw, self.runtime.build, plan.host.address, self.runtime.via)
+        decision = classify(plan, self.runtime, raw)
         require(live(), "NETWORK_EVIDENCE_CHANGED", 3)
         valid = False
         if plan.route_only or not decision.rejection:
