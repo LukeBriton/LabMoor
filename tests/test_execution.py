@@ -1,6 +1,7 @@
 """T0/T2 controller, protocol and fault tests. No network or real signals."""
 
 import copy
+import hashlib
 import io
 import json
 import os
@@ -20,6 +21,21 @@ from labmoor.private import Problem, encode
 
 BOOT = codec.identifier()
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "existing-run.toml"
+
+
+def test_qualification_script_bytes():
+    """The approved byte vector must survive repository-wide documentation formatting."""
+    root = FIXTURE.parents[1]
+    gate = root / "docs/evidence/P02/gates.md"
+    if (root / "PKG-INFO").is_file() and not gate.exists():
+        pytest.skip("Repository qualification records are excluded from the sdist")
+    raw = gate.read_bytes()
+    marker = b"```text\nimport sys, time\n"
+    assert raw.count(marker) == 1
+    script = raw[raw.index(marker) + len(b"```text\n") :].split(b"```", 1)[0]
+    expected = "fd655600a8de56840df9aeb69ee7bcab2ae9b33a88bbe6c26f9935392a8dc062"
+    assert expected.encode() in raw
+    assert len(script) == 134 and hashlib.sha256(script).hexdigest() == expected
 
 
 @pytest.fixture
