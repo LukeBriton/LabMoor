@@ -103,12 +103,25 @@ def show_host(row: Record) -> None:
         return
     print(
         row["host"],
+        row.get("endpoint", ""),
         row["state"],
         row.get("observed_at") or "never observed",
         "offline" if row.get("cached") else "",
     )
     if row.get("error") or row.get("failure"):
         print("  ", row.get("error") or row["failure"]["code"])
+    if row.get("endpoint") == "managed":
+        for name in (
+            "network_starting",
+            "route_ready",
+            "ssh_verified",
+            "inspection_complete",
+            "cleanup_confirmed",
+            "windows_audit",
+            "review_required",
+        ):
+            if name in row:
+                print("  ", name, row[name])
     if row.get("diagnostic_hint"):
         print("   Diagnostic hint", row["diagnostic_hint"])
     data = row.get("data")

@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from typing import TypeVar
 
-from . import easytier
+from . import easytier, managed_cache, operation, provider
 from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
@@ -48,6 +48,27 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 default="strict",
                 help="offline only; paired-tcp omits UDP only for matching TCP endpoints",
             )
+    for name in ("register", "provider", "approve", "revoke"):
+        op = operations.add_parser(name)
+        op.add_argument("--host", required=True)
+        op.add_argument("--json", action="store_true")
+        if name == "register":
+            op.add_argument("--file", required=True, type=Path, help="existing private source TOML")
+            op.add_argument(
+                "--runtime", required=True, type=Path, help="existing private runtime directory"
+            )
+            op.add_argument("--route-policy", choices=("direct", "trusted-overlay"), required=True)
+            op.add_argument(
+                "--privilege", choices=("unprivileged", "elevated-explicit"), required=True
+            )
+            op.add_argument("--port", type=int, default=50222)
+            op.add_argument("--rpc-port", type=int, default=50223)
+            op.add_argument("--retain-differences", action="store_true")
+            op.add_argument("--confirm", help="registration preview only")
+        elif name == "approve":
+            op.add_argument("--valid-for", type=int, default=600, metavar="SECONDS")
+            op.add_argument("--gpu", action="store_true")
+            op.add_argument("--gpu-details", action="store_true")
     hosts = commands.add_parser("hosts", help="local inventory, onboarding and inspection scopes")
     actions = hosts.add_subparsers(dest="operation", required=True)
     for action in ("validate", "list", "add", "import-ssh", "authorize", "revoke"):
@@ -98,6 +119,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     cache.add_argument("operation", choices=["backup", "restore"])
     cache.add_argument("--host", required=True)
     cache.add_argument("--json", action="store_true")
+    for action_parser in (doctor, gpu, cache):
+        action_parser.add_argument(
+            "--via",
+            choices=("native", "external", "managed"),
+            help="explicit single-host path, external requires an already ready network",
+        )
 
 
 def find(hosts: list[Host], identifier: str) -> Host:
@@ -143,16 +170,24 @@ def onboard(a: argparse.Namespace, root: Path, hosts: list[Host]) -> Record:
     return authorize(root, h, scope, a.confirm)
 
 
-def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Record, int]:
+def inspection(
+    root: Path, h: Host, refresh: bool, gpu_only: bool, via: str | None
+) -> tuple[Record, int]:
     try:
-        row = observe(root, h, refresh)
-        status = 0
+        if via == "managed":
+            row = managed_cache.observe(root, h, refresh)
+        else:
+            row = observe(root, h, refresh)
+            row["endpoint"] = h.mode
+        status = row.pop("exit_status", 0)
         if row["state"] == "identity_unverified" or (
             row["failure"] and row["failure"]["code"] == "CREDENTIAL_UNAVAILABLE"
         ):
             status = 3
+        elif row["state"] == "review_required":
+            status = status or 5
         elif row["failure"] or row["data"] is None:
-            status = (
+            status = status or (
                 5
                 if row["failure"]
                 and row["failure"]["code"]
@@ -173,6 +208,7 @@ def inspection(root: Path, h: Host, refresh: bool, gpu_only: bool) -> tuple[Reco
     except Problem as exc:
         return {
             "host": h.id,
+            "endpoint": via or h.mode,
             "state": "invalidated" if exc.status == 3 else "unavailable",
             "error": exc.code,
         }, exc.status
@@ -186,8 +222,29 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
             return preview(a.file, a.core_version), 0
         if a.operation == "status":
             return easytier.core_status(a.core, a.sha256), 0
+        root = local_file(a.home)
+        host = find(inventory(root), a.host)
+        if a.operation == "register":
+            options = dict(
+                source=str(a.file),
+                runtime=str(a.runtime),
+                port=a.port,
+                rpc_port=a.rpc_port,
+                route=a.route_policy,
+                privilege=a.privilege,
+                retain=a.retain_differences,
+            )
+            return provider.register(root, host, options, a.confirm), 0
+        if a.operation == "provider":
+            return operation.status(root, host), 0
+        if a.operation == "revoke":
+            return operation.revoke(root, host), 0
+        if a.operation == "approve":
+            scope: Record = dict(system=True, gpu=a.gpu, envs=[])
+            if a.gpu_details:
+                scope["gpu_details"] = True
+            return operation.approve(root, host, scope, a.valid_for), 0
         require(a.core_version == easytier.VERSION, "UNSUPPORTED_CORE_VERSION")
-        host = find(inventory(local_file(a.home)), a.host)
         return easytier.plan(
             host, a.file, a.core, a.sha256, a.port, a.rpc_port, policy=a.profile_policy
         ).summary(), 0
@@ -195,14 +252,19 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
     hosts = inventory(root)
     if a.action == "hosts":
         return onboard(a, root, hosts), 0
+    if a.via:
+        require(a.host, "SINGLE_HOST_REQUIRED")
+        host = find(hosts, a.host)
+        require((a.via == "native") == (host.mode == "native"), "PROVIDER_MISMATCH", 3)
     if a.action == "cache":
-        return transfer(root, find(hosts, a.host), a.operation == "restore"), 0
+        move = managed_cache.transfer if a.via == "managed" else transfer
+        return move(root, find(hosts, a.host), a.operation == "restore"), 0
     refresh = a.action == "doctor" and a.refresh
     selected = [find(hosts, a.host)] if a.host else hosts
     if refresh and not a.host:
         selected = [h for h in selected if record_path(root, h, "permit").is_file()]
     require(selected, "NO_ELIGIBLE_HOSTS", 4)
-    rows = [inspection(root, h, refresh, a.action == "gpu") for h in selected]
+    rows = [inspection(root, h, refresh, a.action == "gpu", a.via) for h in selected]
     statuses = {s for _, s in rows}
     if len(statuses) == 1:
         status = next(iter(statuses))

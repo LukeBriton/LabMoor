@@ -1,4 +1,4 @@
-"""Gate B only. Observe a pinned Windows core via IP Helper and read-only CLI verbs."""
+"""Observe a pinned Windows core via IP Helper and read-only CLI verbs."""
 
 import hashlib
 import ipaddress
@@ -34,6 +34,9 @@ class Runtime:
     directory_id: str | None = None
     retain_differences: bool = False
     route_policy: routes.Policy | None = None
+    operation: str | None = None
+    controller: _winstate.Token | None = None
+    ssh_invocation: str | None = None
 
     @property
     def policy(self) -> routes.Policy:
@@ -45,7 +48,26 @@ class Runtime:
     def verify_context(self, plan: Plan) -> None:
         if self.privilege == "unprivileged":
             _winstate.ordinary()
-            require(self.token is None and self.directory_id is None, "INVALID_PRIVILEGE", 3)
+            if self.operation:
+                token = _winstate.token_state()
+                require(not token.elevated and token == self.controller, "TOKEN_MISMATCH", 3)
+                require(
+                    self.directory_id
+                    == _wintrust.directory_binding(
+                        self.root,
+                        self.components(plan),
+                        plan.host.identity_file,
+                        plan.host.known_hosts,
+                        token.operator,
+                    ),
+                    "MANAGED_DIRECTORY_CHANGED",
+                    3,
+                )
+            require(
+                self.token is None and (self.operation or self.directory_id is None),
+                "INVALID_PRIVILEGE",
+                3,
+            )
             return
         require(self.privilege == "elevated-explicit", "INVALID_PRIVILEGE", 3)
         actual = _winstate.token_state()
@@ -66,7 +88,10 @@ class Runtime:
     def binding(self, plan: Plan, expires: float) -> str:
         return digest(
             [
-                "gate-b-v6",
+                "gate-b-v7",
+                self.operation,
+                asdict(self.controller) if self.controller else None,
+                self.ssh_invocation,
                 self.policy,
                 "routes-only" if plan.route_only else "inspection",
                 "windows-v1:baseline,prestart,running,cleanup,stable",
@@ -249,11 +274,14 @@ class Observer:
         self.plan = plan
         self.runtime = runtime
 
+    def vacant(self) -> None:
+        require(not _winstate.instances(), "NETWORK_CONFLICT", 3)
+        owned(self.plan, None)
+
     def preflight(self) -> None:
         self.runtime.verify_context(self.plan)
         self.runtime.check(self.plan)
-        require(not _winstate.instances(), "NETWORK_CONFLICT", 3)
-        owned(self.plan, None)
+        self.vacant()
         for exe in (self.plan.core, self.runtime.cli):
             banner = query(exe, ["--version"], time.monotonic() + 2)
             require(
@@ -261,8 +289,7 @@ class Observer:
                 "UNSUPPORTED_CORE_VERSION",
                 3,
             )
-        require(not _winstate.instances(), "NETWORK_CONFLICT", 3)
-        owned(self.plan, None)
+        self.vacant()
 
     def sample(self, child: subprocess.Popen[bytes], deadline: float, request: object) -> Evidence:
         start = time.monotonic()

@@ -226,8 +226,10 @@ def observe(root: Path, host: Host, refresh: bool) -> Record:
         missing = validate(d["data"], scope)
         age = (now() - timestamp(d["observed_at"])).total_seconds()
         state = "stale" if age >= TTL or d["failure"] else "fresh"
-    if hold.exists() or (
-        d["failure"] and d["failure"]["code"] == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"
+    if (
+        hold.exists()
+        or (root / "managed" / f"unverified-{host.id}.json").exists()
+        or (d["failure"] and d["failure"]["code"] == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED")
     ):
         state = "identity_unverified"
         d["data"] = None

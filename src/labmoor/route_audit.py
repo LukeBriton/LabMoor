@@ -24,6 +24,11 @@ class Audit:
         self._retain = False
         self._started = False
         self.attempted = False
+        self.starting = False
+        self.route_ready = False
+        self.identity_failed = False
+        self.ssh_verified = False
+        self.inspected = False
         self.cleaned = False
         self.changed = False
         self.saved = False

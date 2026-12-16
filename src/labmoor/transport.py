@@ -179,17 +179,23 @@ def bounded(argv: list[str], payload: bytes, timeout: float = 20) -> bytes:
         for stream, name, size in ((proc.stdout, "out", 65536), (proc.stderr, "err", 8192))
     ]
     readers.append(Thread(target=send, args=(proc.stdin,), daemon=True))
-    for t in readers:
-        t.start()
     try:
+        for t in readers:
+            t.start()
         proc.wait(timeout)
     except subprocess.TimeoutExpired as exc:
-        proc.kill()
-        proc.wait()
         raise Problem("SSH_TIMEOUT", 4) from exc
     finally:
+        # Includes interruption while the owned SSH child is still waiting for input.
+        if proc.poll() is None:
+            try:
+                proc.kill()
+                proc.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                raise Problem("SSH_CLEANUP_UNCONFIRMED", 5) from None
         for t in readers:
-            t.join(1)
+            if t.ident is not None:
+                t.join(1)
     require(not overflow.is_set(), "OUTPUT_LIMIT", 5)
     require(len(output) == 2, "INCOMPLETE_RESPONSE", 5)
     if proc.returncode == 255:

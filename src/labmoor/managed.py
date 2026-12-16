@@ -1,4 +1,4 @@
-"""One explicitly approved Gate B session. Never started by normal doctor refresh."""
+"""One explicitly approved inspection or route-only qualification."""
 
 import os
 import subprocess
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Literal
 
-from . import _wintrust, state, transport
+from . import _winstate, _wintrust, state, transport
 from .easytier import VERSION, Plan
 from .inventory import Host, local_path
 from .observations import validate
@@ -31,13 +31,13 @@ def overlay_binding(network: str) -> str:
     )
 
 
-def elevated_binding(network: str, route_only: bool = False) -> str:
+def elevated_binding(network: str, route_only: bool = False, *, gpu: bool = False) -> str:
     """Risk acknowledgment is separate from both network and inspection grants."""
     return digest(
         [
-            "elevated-local-v1",
+            "elevated-local-v2",
             network,
-            "routes-only" if route_only else "system-only",
+            "routes-only" if route_only else "system-gpu-v2" if gpu else "system-only",
             "trusted-vendor-and-overlay",
             "local-rpc",
             "raw-sockets",
@@ -70,6 +70,7 @@ class Preflight:
     private_acl_verified: bool = False
     forced_shutdown_accepted: bool = False
     overlay_approval: str | None = None
+    gpu_approval: str | None = None
 
     def check_overlay(self) -> None:
         trusted = self.runtime.policy == "trusted-overlay"
@@ -96,7 +97,10 @@ class Preflight:
             and self.ordinary_user is False
             and self.risks_accepted is True
             and self.forwarding_approved is (not self.route_only)
-            and self.privilege_approval == elevated_binding(self.network_approval, self.route_only),
+            and self.privilege_approval
+            == elevated_binding(
+                self.network_approval, self.route_only, gpu=self.gpu_approval is not None
+            ),
             "ELEVATED_NOT_APPROVED",
             3,
         )
@@ -105,17 +109,24 @@ class Preflight:
         require(not self.route_only, "INSPECTION_NOT_APPROVED", 3)
         self.check_overlay()
         state.scope_info(scope)
-        if (
-            self.runtime.privilege == "elevated-explicit"
+        require(scope["system"] and not scope["envs"], "INSPECTION_NOT_APPROVED", 3)
+        if scope["gpu"] and (
+            self.runtime.operation
             or self.runtime.policy == "trusted-overlay"
+            or self.runtime.privilege == "elevated-explicit"
         ):
-            require(scope == dict(system=True, gpu=False, envs=[]), "SYSTEM_ONLY_REQUIRED", 3)
-        require(
-            not scope["envs"] and (scope["system"] or scope["gpu"]), "INSPECTION_NOT_APPROVED", 3
-        )
+            require(
+                self.runtime.operation is not None
+                and self.gpu_approval == digest(["managed-gpu-v2", self.network_approval, scope]),
+                "SYSTEM_ONLY_REQUIRED",
+                3,
+            )
+        else:
+            require(self.gpu_approval is None, "INSPECTION_NOT_APPROVED", 3)
         return digest(
             [
-                "managed-inspection-v4",
+                "managed-inspection-v5",
+                self.gpu_approval,
                 self.network_approval,
                 self.overlay_approval,
                 self.privilege_approval,
@@ -257,13 +268,23 @@ class Session:
         self.approval.runtime.check(self.plan)
         require(local_path(self.plan.host.identity_file).is_file(), "CREDENTIAL_UNAVAILABLE", 3)
         args = transport.invocation(self.plan.host, loopback_port=self.plan.port)
+        if self.approval.runtime.operation:
+            require(
+                digest(args) == self.approval.runtime.ssh_invocation, "INSPECTION_NOT_APPROVED", 3
+            )
         require(self.sample(time.monotonic() + 2), "NETWORK_NOT_READY", 4)
         self.check(25)
         self.attempted = True
         self.audit.attempted = True
-        raw = transport.bounded(args, payload)
+        try:
+            raw = transport.bounded(args, payload)
+        except Problem as exc:
+            self.audit.identity_failed = exc.code == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"
+            raise
+        self.audit.ssh_verified = True
         data = decode(raw, "INVALID_OBSERVATION")
         missing = validate(data, public)
+        self.audit.inspected = True
         observed = state.now().isoformat()
         require(self.sample(time.monotonic() + 2), "NETWORK_EVIDENCE_CHANGED", 3)
         self.approval.runtime.check(self.plan)
@@ -301,6 +322,8 @@ class Session:
                     raise Problem("CORE_CLEANUP_UNCONFIRMED", 5) from None
             require(child.poll() is not None, "CORE_CLEANUP_UNCONFIRMED", 5)
             self.monitor.stopped(child.pid)
+            if self.approval.runtime.operation:
+                self.monitor.vacant()
         self.child = None
         self.evidence = None
 
@@ -364,7 +387,7 @@ def connect(
         approval.no_other_instance is True and approval.ports_free is True, "NETWORK_CONFLICT", 3
     )
     with ExitStack() as held:
-        if approval.runtime.privilege == "elevated-explicit":
+        if approval.runtime.privilege == "elevated-explicit" or approval.runtime.operation:
             held.enter_context(
                 _wintrust.hold(
                     approval.runtime.components(plan)
@@ -374,6 +397,7 @@ def connect(
                     )
                 )
             )
+        session.check()
         approval.runtime.check(plan)
         session.audit.start(approval.runtime)
         try:
@@ -395,7 +419,7 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
     lock = root / "managed.lock"
     try:
         # Windows 3.13's special 0700 ACL can replace the verified inherited DACL.
-        if os.name == "nt" and approval.runtime.token is not None:
+        if os.name == "nt" and (approval.runtime.token is not None or approval.runtime.operation):
             lock.mkdir()
         else:
             lock.mkdir(mode=0o700)
@@ -417,7 +441,8 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
         session.monitor.preflight()
         approval.runtime.check(plan)
         token = approval.runtime.token
-        if token is not None:
+        if token is not None or approval.runtime.operation:
+            token = token or _winstate.token_state()
             _wintrust.file_identity(lock, directory=True)
             _wintrust.private_acl(lock, token.operator)
         with config.open("xb") as stream:
@@ -429,7 +454,16 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
             pinned.enter_context(_wintrust.hold((config,)))
         require(read(config, 65536) == plan.config, "MANAGED_CONFIG_CHANGED", 3)
         session.audit.windows("prestart", plan.host.address)
+        require(not session.audit.changed, "OS_ROUTES_CHANGED", 3)
         session.check(60)
+        require(
+            config_id == _wintrust.file_identity(config) and read(config, 65536) == plan.config,
+            "MANAGED_CONFIG_CHANGED",
+            3,
+        )
+        if approval.runtime.operation:
+            session.monitor.vacant()
+        session.audit.starting = True
         session.started = time.monotonic()
         try:
             session.child = _launch(plan, config)
@@ -437,6 +471,7 @@ def _owned_session(root: Path, session: Session) -> Iterator[Session]:
             raise Problem("CORE_START_FAILED", 4) from None
         try:
             session.ready()
+            session.audit.route_ready = True
         finally:
             if session.child.poll() is None:
                 session.audit.windows("running", plan.host.address)
@@ -506,6 +541,9 @@ def refresh(
         if session is None:
             raise Problem("NETWORK_NOT_READY", 4)
         result = session.inspect(scope, inspection_approval)
+    if approval.runtime.operation:
+        require(audit.cleaned, "CORE_CLEANUP_UNCONFIRMED", 5)
+        require(not audit.summary()["windows_review_required"], "OS_ROUTES_CHANGED", 3)
     return {**result, "cleanup_confirmed": True, "route_evidence": audit.summary()}
 
 
