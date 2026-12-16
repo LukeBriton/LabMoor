@@ -1,6 +1,6 @@
 # Security, permissions and privacy
 
-Status: proposed. Threat model: shared GPU server, intermittent network, potentially hostile log content, accidental credential inclusion, same-UID peers, compromised remote host, bot abuse. Not a sandbox for hostile training code. Remote operations use ordinary user rights only. The independent [ADR-0009](adr/0009-managed-windows-policy.md) decision covers one explicitly approved, already elevated local Windows session. The maintainer accepted only that scoped Gate B evidence. Ordinary operation needs no elevation.
+Status: proposed. Threat model: shared GPU server, intermittent network, potentially hostile log content, accidental credential inclusion, same-UID peers, compromised remote host, bot abuse. Not a sandbox for hostile training code. Remote operations use ordinary user rights only. [ADR-0009](adr/0009-managed-windows-policy.md) covers the original elevated Windows Gate B session. [ADR-0011](adr/0011-managed-integration.md) separately covers the qualified interactive CLI sessions. Each elevated session requires fresh risk confirmation. Ordinary direct operation needs no elevation.
 
 | Risk | Required behavior |
 |---|---|

@@ -2,7 +2,7 @@
 
 维护者已按 [ADR-0008](adr/0008-managed-easytier.md)、[ADR-0009](adr/0009-managed-windows-policy.md)和 [ADR-0010](adr/0010-route-evidence.md) 限定接受[一次 6092 ms 的 Gate B](evidence/P01/trusted-overlay.md)。Windows 10 x86_64、已提升本机、v2.6.4 三件套、指北网络、配对 TCP No-TUN、trusted-overlay 两跳无地址中继、p10 一次严格验钥的系统巡检，五次路由快照无观测差异，确认进程、监听和临时配置清理。[首次会话的系统路由差异](evidence/P01/gate-b-operation.md)仍未解释。保留历史报告原文。
 
-[生产 CLI 集成](evidence/P01/integration.md)进行中。以下为 [ADR-0011 提案](adr/0011-managed-integration.md)的本地实现。连续会话、受管 GPU 和普通用户组网均无新实测。只允许在获准的控制端及网络范围内使用。
+[生产 CLI 集成](evidence/P01/integration-acceptance.md)已按 [ADR-0011](adr/0011-managed-integration.md) 限定验收。维护者在上述 Windows 环境完成一次待用授权撤销和两次独立批准的 p10 巡检，先仅系统，再系统加 GPU。两次均确认清理、五次 Windows 采样无观测差异，离线复读匹配。普通用户实际组网、其他网络或发行版和无人值守启动均未验证。每次实际使用仍须另批。
 
 ## 选择与登记
 
@@ -34,6 +34,8 @@ labmoor --home $store doctor --host lab2 --cached --via managed --json
 ```
 
 系统默认 system=true、gpu=false、envs=[]。另一次独立的 `network approve --host lab2 --gpu` 才批准系统加 [P01 GPU v2](14-host-inspection.md) 固定只读查询。附加驱动模块和编译器元数据须同时指定 --gpu --gpu-details。复用同一刷新命令，检查提示中的精确范围。禁用环境、负载及运行时初始化。工具缺失或故障须报告部分结果，不能据此宣布受管 GPU 资格。
+
+本次 GPU 实测中，两个设备均有完整的逐卡观测，两项查询均返回 OK，仅缺 `toolkit:no_metadata`，所以 CLI 保留 `PARTIAL` 和退出码 6。维护者接受该次 GPU 正常路径。其他部分结果仍应逐项检查 missing、tools、身份及清理状态。驱动报告的 CUDA 能力不能证明 Toolkit 已安装或运行负载可用。
 
 以下命令独立使用。revoke 只关闭尚未消费的待用操作，不能取消已开始的进程。到期和撤销后仍可读匹配的历史缓存。
 

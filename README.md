@@ -7,9 +7,9 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 > **P01 · Host onboarding and inspection / 主机接入与巡检**
 >
-> P00 and P01 Core are accepted. P01 supports local registration, selective OpenSSH import, authorized read-only inspection and offline observations. One real inspection validated two GPUs. Another host has a confirmed NVML failure. The maintainer accepted one elevated Windows 10 x64 EasyTier 2.6.4 system-only session. The [managed CLI](docs/15-managed-connectivity.md) is in progress. Its repeated sessions and managed GPU checks have synthetic evidence only.
+> P01 is closed for the qualified scope. P00 and P01 Core remain accepted. The maintainer [qualified the managed CLI](docs/evidence/P01/integration-acceptance.md) on an already elevated Windows 10 x64 controller with EasyTier 2.6.4 and one approved No-TUN profile. Two independently approved inspections verified system data, two GPUs, cleanup and offline retrieval. P02 requires separate authorization.
 >
-> P00 和 P01 Core 已验收。已支持私有主机登记、SSH 配置选择性导入、显式授权的只读刷新及离线缓存。[一次实测](docs/evidence/P01/gpu-gate.md)取得两张卡的有效观测，另一台有已确认的 NVML 故障。维护者限范围接受[一次受管系统巡检与清理](docs/evidence/P01/trusted-overlay.md)。受管 CLI 集成进行中，连续会话和受管 GPU 仍待实测。查看[使用说明](docs/14-host-inspection.md)和[台账](docs/status.md)。
+> P01 已按当前验证范围关闭。P00、[P01 Core](docs/evidence/P01/acceptance.md) 和[内部 Gate B](docs/evidence/P01/trusted-overlay.md) 的验收保持不变。[受管 CLI](docs/15-managed-connectivity.md) 在已提升的 Windows 10 x64 控制端及指定 EasyTier 2.6.4 网络上，完成交互撤销、两次独立巡检、清理和离线复读。保留 [p9 NVML 故障](docs/evidence/P01/nvidia-incident.md)。查看[使用说明](docs/14-host-inspection.md)和[台账](docs/status.md)。
 
 ## Goals / 目标
 
@@ -48,11 +48,12 @@ The preview saves nothing. An empty GPU inventory returns exit 4. Only `doctor -
 
 The default route stays native or operator-managed. On a registered external-overlay host, `network register` previews an existing private TOML and runtime. Saving that preview grants no network access. Use `network provider --host HOST` for local status. Only after independent operational permission, use `network approve --host HOST` and then `doctor --host HOST --refresh --via managed`. Confirm in a local terminal. An already elevated controller requires an additional risk confirmation each time. Use `network revoke --host HOST` to close a pending approval. There is no automatic fallback or unattended start.
 
-[登记、审批及恢复](docs/15-managed-connectivity.md)使用已有私有清单和运行目录。普通批量刷新不会启动受管网络。以下命令只查本地状态及独立受管缓存。系统巡检不含 GPU，额外范围须另批。真实操作仍在[下一门槛](docs/evidence/P01/integration.md)等待批准。
+[登记、审批及恢复](docs/15-managed-connectivity.md)使用已有私有清单和运行目录。普通批量刷新不会启动受管网络。以下命令只查本地状态及独立受管缓存。每次真实操作仍须单独批准，系统巡检默认不含 GPU。
 
 ```powershell
 labmoor --home $store network provider --host lab2 --json
 labmoor --home $store doctor --host lab2 --via managed --cached --json
+labmoor --home $store gpu list --host lab2 --via managed --json
 ```
 
 ## Development setup / 开发环境（需另行批准安装）

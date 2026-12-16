@@ -12,6 +12,6 @@
 | [0006](0006-plan-and-identity.md) | accepted in part | 计划和身份原则，具体实现待验 |
 | [0007](0007-connectivity.md) | proposed | 接入分层和可替换连接端点的实现边界 |
 | [0008](0008-managed-easytier.md) | accepted in part | 限已验证的一次 Windows 单目标系统巡检架构 |
-| [0009](0009-managed-windows-policy.md) | accepted in part | 普通权限优先，仅一次已提升控制端实测，逐次另批 |
+| [0009](0009-managed-windows-policy.md) | accepted in part | 普通权限优先，Gate B 限单次已提升控制端实测，逐次另批 |
 | [0010](0010-route-evidence.md) | accepted in part | 诊断及巡检独立，受信覆盖网一次两跳无地址中继实测 |
-| [0011](0011-managed-integration.md) | proposed | P01-N-I 登记、单次授权、CLI 与缓存 |
+| [0011](0011-managed-integration.md) | accepted in scope | P01-N-I 限实测的 Windows 已提升控制端、固定网络、交互审批与撤销、两次 CLI 巡检及独立缓存 |
