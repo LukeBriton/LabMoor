@@ -120,7 +120,7 @@ labmoor --home $store hosts revoke --host lab1
 labmoor network import-easytier --file examples/easytier.synthetic.toml --core-version 2.4.3 --json
 ```
 
-该命令仍为窄范围预览。新增 [network status 与 plan-easytier](15-managed-connectivity.md) 离线检查和受限变换。connect、disconnect 作为 CLI 操作仍关闭。现有 doctor 不会启动网络。
+该命令仍为窄范围预览。新增 [network status 与 plan-easytier](15-managed-connectivity.md) 离线检查和受限变换。connect、disconnect 作为 CLI 操作仍关闭。默认 doctor 不会启动网络。仅单台 external-overlay 主机显式选择 `--via managed --refresh` 才进入[单次受管流程](15-managed-connectivity.md)。直接与受管身份隔离标记分别保存，任一未解决时两边均隐藏观测。
 
 ## GPU v2 · 观测、诊断和升级
 

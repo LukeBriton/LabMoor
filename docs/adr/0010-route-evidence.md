@@ -8,8 +8,10 @@ Status: accepted in part
 
 直达是可选的限制。中继可以没有虚拟 IPv4。允许另批受信覆盖网内的动态选路，要求显式选择并持续按原批准范围复核。任何失败均不得自动放宽策略。
 
-## 仍待验证
+## 运行证据及限制
+
+[限定验收](../evidence/P01/trusted-overlay.md)含三次两跳、无下一跳地址的投影，一次 p10 系统巡检及五次无观测差异的 Windows 快照。未证明中继身份、动态切换或采样间的实际路径。保留[首次 Windows 差异](../evidence/P01/gate-b-operation.md)。
 
 [资格实现](../15-managed-connectivity.md)默认只接受直达。单中继仍需批准具体相邻地址。trusted-overlay 首轮限定目标一至两跳，操作者须接受控制通信、动态路径和中间节点身份无法逐一验证的风险。快照无法限制采样间的实际包路径。跳数上限、身份接口、生产配置、重复运行和运行验收仍待证据及独立决定。
 
-保持 [ADR-0008](0008-managed-easytier.md) proposed 和 [ADR-0009](0009-managed-windows-policy.md) accepted in part。此裁决不批准任何实际组网、提升操作或 SSH，不改变 P01 Core 验收或 P02 前置条件。
+[ADR-0008](0008-managed-easytier.md) 和 [ADR-0009](0009-managed-windows-policy.md) 均为 accepted in part。此裁决不批准新的实际组网、提升操作或 SSH，不改变 P01 Core 验收或 P02 前置条件。

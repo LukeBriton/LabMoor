@@ -1,6 +1,55 @@
-# P01-N · 可选受管连接与 Gate B 申请
-见 [ADR-0008 提案](adr/0008-managed-easytier.md)、[ADR-0009 部分接受](adr/0009-managed-windows-policy.md)和[ADR-0010 部分接受](adr/0010-route-evidence.md)。[首次真实操作](evidence/P01/gate-b-operation.md)在路由检查处停止。[受信覆盖网资格记录](evidence/P01/trusted-overlay.md)单列本次证据。常规巡检不自动启动网络。
-见 [ADR-0008 提案](adr/0008-managed-easytier.md)、[ADR-0009 部分接受](adr/0009-managed-windows-policy.md)和[首次真实操作记录](evidence/P01/gate-b-operation.md)。官方 Core 已解析本次精确转换配置。实测会话在路由检查处停止。常规巡检不自动启动网络。
+# P01-N · 单次受管连接
+
+维护者已按 [ADR-0008](adr/0008-managed-easytier.md)、[ADR-0009](adr/0009-managed-windows-policy.md)和 [ADR-0010](adr/0010-route-evidence.md) 限定接受[一次 6092 ms 的 Gate B](evidence/P01/trusted-overlay.md)。Windows 10 x86_64、已提升本机、v2.6.4 三件套、指北网络、配对 TCP No-TUN、trusted-overlay 两跳无地址中继、p10 一次严格验钥的系统巡检，五次路由快照无观测差异，确认进程、监听和临时配置清理。[首次会话的系统路由差异](evidence/P01/gate-b-operation.md)仍未解释。保留历史报告原文。
+
+[生产 CLI 集成](evidence/P01/integration.md)进行中。以下为 [ADR-0011 提案](adr/0011-managed-integration.md)的本地实现。连续会话、受管 GPU 和普通用户组网均无新实测。只允许在获准的控制端及网络范围内使用。
+
+## 选择与登记
+
+默认沿用已审核的库存 mode。native 和已就绪的 external-overlay 仍用直接 SSH 及原许可。单台可显式加 `--via native` 或 `--via external`，须与 mode 相符。后者由操作者确认路径已就绪，LabMoor 不管理外部实例。只有 external-overlay 的单台主机显式选择 `--via managed --refresh` 才能启动受管会话。批量不接受 --via，原批量刷新仍只选直接许可。未知状态应停止。无 SSH 试探、回退或跨主机重试。
+
+先确认既有私有清单中的账户、SSH 密钥引用和信任库。使用本人控制的本地绝对路径，排除映射盘、共享、同步及仓库。$profileFile 是原 TOML，$runtime 是已核验的专用运行子目录。其父目录包含该 TOML、easytier-core.exe、easytier-cli.exe 和 Packet.dll。无需重建配置、复制凭证或打开 GUI。以下仅示意明确选择已提升模式，普通用户请选 unprivileged。现有目录及权限不符即停。
+
+```powershell
+$reg = @('network','register','--host','lab2','--file',$profileFile,
+         '--runtime',$runtime,'--route-policy','trusted-overlay',
+         '--privilege','elevated-explicit','--port','50222','--rpc-port','50223')
+$preview = labmoor --home $store @reg --json | ConvertFrom-Json
+$preview
+# 私下核对计划和实际引用后才保存
+labmoor --home $store @reg --confirm $preview.preview --json
+labmoor --home $store network provider --host lab2 --json
+```
+
+登记固定 no-tun-paired-tcp、2.6.4-8428a89d 和[三项可信散列](evidence/P01/gate-b-resolution.md)。两个端口默认 50222、50223。必须选 direct 或 trusted-overlay 和权限模式。仅提升模式可另加 --retain-differences 留存必要路由差异。登记与查询均不启动子进程。状态区分 registered、configuration_available、authorized、controller_locked、residual、review_required。network 在本地读取时为 unknown，不能推断在线。network status 仍是下文独立的文件检查。
+
+## 一次授权及巡检
+
+先取得真实操作许可。审批和启动都要求交互终端，提示写 stderr，JSON 写 stdout。每次按提示分别确认该网络的 TCP 对端、动态地址、控制通信和路由信任，一次启动及两项监听，最后确认一次指定巡检。再次批准会替换旧待用许可。启动时确认外部路径缺席及本地条件。elevated-explicit 另须在已提升的本机现场接受风险。拒绝、过期或无法区分权限时停止。不能从配置、摘要或历史资格许可恢复确认。
+
+```powershell
+labmoor --home $store network approve --host lab2 --valid-for 600 --json
+labmoor --home $store doctor --host lab2 --refresh --via managed --json
+labmoor --home $store doctor --host lab2 --cached --via managed --json
+```
+
+系统默认 system=true、gpu=false、envs=[]。另一次独立的 `network approve --host lab2 --gpu` 才批准系统加 [P01 GPU v2](14-host-inspection.md) 固定只读查询。附加驱动模块和编译器元数据须同时指定 --gpu --gpu-details。复用同一刷新命令，检查提示中的精确范围。禁用环境、负载及运行时初始化。工具缺失或故障须报告部分结果，不能据此宣布受管 GPU 资格。
+
+以下命令独立使用。revoke 只关闭尚未消费的待用操作，不能取消已开始的进程。到期和撤销后仍可读匹配的历史缓存。
+
+```powershell
+labmoor --home $store network revoke --host lab2 --json
+labmoor --home $store gpu list --host lab2 --via managed --json
+labmoor --home $store cache backup --host lab2 --via managed --json
+labmoor --home $store cache restore --host lab2 --via managed --json
+```
+
+## 私有记录、审计与恢复
+
+- [登记](../src/labmoor/provider.py)使用 --home/managed 下的 provider-HOST.json v1，原 inventory v1 不变。严格核验字段、随机登记代次、主机 profile、信任、程序及来源引用、文件身份、转换结果、SSH 参数、权限和网络策略。只存引用和绑定，不保存 TOML、生成配置或私钥内容。替换、未知版本或策略变化时拒绝旧绑定，重新预览登记，新代次不沿用许可或观测。无自动迁移。
+- [一次许可](../src/labmoor/operation.py) v1 含随机 ID、主机、目录、操作者与令牌、策略、范围及 UTC 窗口。默认 600 秒，可选 90–1800 秒，进入时需余量超过 65 秒。专用 runtime 排他保存 approved 记录。现场确认后重新校验，先排他写 decision 消费或撤销，启动前另有原 used 标记。保留各次 result 摘要及结论。主目录写者用 controller.lock 互斥，核心用 runtime/managed.lock 互斥。拒绝自动回收旧锁。常规 JSON 上限 256 KiB，私有同目录临时文件 flush、fsync 后替换。依赖本地文件系统排他创建、原子替换与可信时钟，无断电事务或全目录回滚保护。
+- [受管缓存](../src/labmoor/managed_cache.py)每主机单份 cache 与 backup。v1 绑定主机、账户及 SSH 信任、登记、运行组件、网络计划、选路、权限及本次巡检，记录 UTC、来源、失败、身份、清理和 Windows 审计。重新校验结果摘要与观测结构。仅发布已清理且五次无差异的合规观测，300 秒后 stale。失败替换本来源当前值，保留操作结论。恢复只写匹配本机登记及结果凭据的缓存。不要恢复授权目录。任一来源的身份隔离都会隐藏两个视图，只有该来源新的成功刷新可解除其标记。不会合并或累计两个来源的设备。
+- doctor 的 network_starting 记录已进入启动步骤，route_ready、ssh_verified、inspection_complete、cleanup_confirmed 各自独立。windows_samples 和 windows_audit 给出五次观察的完整性及变化。任何差异、启动后的缺样或未确认清理均须复审。中断后优先查 network provider，再查 --cached。任一锁、review 标记、遗留 core.toml 或未知文件都应保留。私下核对本次 decision、result、控制端存活状态、进程创建及所有权、监听、文件标识和系统路由。无法证明归属或确认退出时请管理员协助，禁止凭 PID 或名称终止。确认退出、两口无监听、复核差异后，由操作者另批归档本次残留和解除阻塞标记，保留消费及身份隔离记录，重新审批。无自动崩溃恢复、路由回滚或清理命令。
 
 ## 现在可用的离线操作
 
@@ -45,19 +94,19 @@ labmoor --home $store network plan-easytier --host lab2 --file $profile `
 
 ## 2.6.4 观察器和会话
 
-[easytier-core](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 负责组网，同版 easytier-cli 查询本地核心。Windows x64 还需要同包 Packet.dll。LabMoor 不分发或自动安装这些文件。常规 doctor、原生及既有网络均不依赖它们。唯一受管入口为资格专用的 [managed.refresh](../src/labmoor/managed.py)，不提供无人值守启动、常驻 connect 或断线回退。
+[easytier-core](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4) 负责组网，同版 easytier-cli 查询本地核心。Windows x64 还需要同包 Packet.dll。LabMoor 不分发或自动安装这些文件。常规 doctor、原生及既有网络均不依赖它们。受管 CLI 复用 [managed.refresh](../src/labmoor/managed.py)，不提供无人值守启动、常驻 connect 或断线回退。
 
-1. 按操作者确认的路径选择一次。native 或已就绪的外部网络走独立直连授权，未知状态停止。仅在明确没有外部路径时考虑受管许可。managed-v3 绑定策略、程序、配置原文和生成内容、主机 profile、信任库及端口。gate-b-v6 再绑定用途、路由策略、Windows 采样序列、私有留存选择、权限模式、提升时的令牌与目录标识、同目录 CLI、固定 DLL 散列、版本、私有根、可选中继和截止时间。仅允许[固定发行三件套](evidence/P01/gate-b-resolution.md)，程序和路由自报均须为 2.6.4-8428a89d。旧摘要失效。摘要只用于核对操作者的实际批准。
+1. 按操作者确认的路径选择一次。native 或已就绪的外部网络走独立直连授权，未知状态停止。仅在明确没有外部路径时考虑受管许可。managed-v3 绑定策略、程序、配置原文和生成内容、主机 profile、信任库及端口。gate-b-v7 再绑定操作、SSH 参数、用途、路由策略、Windows 采样序列、私有留存选择、权限模式、提升时的令牌与目录标识、同目录 CLI、固定 DLL 散列、版本、私有根、可选中继和截止时间。仅允许[固定发行三件套](evidence/P01/gate-b-resolution.md)，程序和路由自报均须为 2.6.4-8428a89d。旧摘要失效。摘要只用于核对操作者的实际批准。
 2. [Windows 观察器](../src/labmoor/_winstate.py)用 [Tool Help 快照](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot)识别已知核心、GUI 和服务名。持有本次 Popen 句柄并轮询存活状态。用 [TCP](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable) 和 [UDP](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedudptable) 的 IPv4/IPv6 所属 PID 表检查冲突。只允许本进程两个指定回环 TCP 监听。拒绝其他绑定，包括本进程 UDP 端点，因此资格运行只接受 TCP peer。外部实例、缺权限或表异常均停止，不接管进程。锁只约束同目录参与者，不能发现所有改名的便携程序。
 3. [只读观察](../src/labmoor/observer.py)使用固定 --rpc-portal、--output json，依次运行 [route list](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/easytier-cli.rs#L1725-L1830) 和 [port-forward list](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/easytier-cli.rs#L2002-L2038)。校验本地行的固定名称、动态地址、版本，到目标的明确路径和唯一 TCP 转发的两端，按 [protobuf](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/proto/common.proto) 和 [地址编码](https://github.com/EasyTier/EasyTier/blob/8428a89d2dabc94c97d370ec607c6ca142473626/easytier/src/proto/common.rs#L53-L65) 核对。不用可能含配置的详细 node 输出。每次 stdout 限 64 KiB，stderr 丢弃，监听归属在查询前后重验。本地身份与路由只为入网提供间接证据，不能证明对端 SSH 身份或所有通信合规。
 4. 启动最多 30 秒、30 次被动采样，每组 CLI 共限 2 秒。仅等待尚未就绪的监听、路由和空映射，错误即停。进程、计划、当前会话和新鲜度必须匹配。首次 SSH 前重新采样，期间本机虚拟地址变化即停。无 TCP 预探测。唯一一次 SSH 用目标的 HostKeyAlias，22 端口用目标地址，其他端口用方括号地址及原端口。严格验钥及公钥认证，验证完整观测后再次采样。验钥或执行失败不重试、不换路。瞬时快照不能消除两次检查间的变化或限制全程流量。
-5. 成功回执仅留内存，含 UTC、主机、profile、managed 端点类型、网络计划、巡检许可摘要、scope、观测与清理结果。无持久受管缓存，不复用直连许可或混合库存。失败不返回成功回执。
+5. 内部回执交给受管缓存做最终检查，命令行只返回脱敏阶段结果和适用观测。失败不返回成功回执。
 6. 首次占用写入一次性 used 标记，失败也不复用。managed.lock 下排他创建 core.toml。Windows [terminate](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.terminate) 强制结束自建句柄，等待最多 10 秒，非优雅退出。核实监听消失及对象身份后仅清除本次配置、可能生成的空 easytier.log 和空锁目录。无法确认退出、监听残留、意外文件或控制器崩溃时可能保留现场。禁止按 PID 或名称清理，恢复另批。
 
 ## Windows 权限和信任边界
 
 - unprivileged 为默认。保留 ordinary 检查及本机普通权限确认。拒绝混用提升许可。选路只依赖原生或外部路径状态，不用权限错误触发提升。
-- elevated-explicit 仅限已提升的本地控制端。使用 [GetTokenInformation](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation) 复核进程提升状态、提升类型和用户 SID 摘要。绑定审批后仍须独立提供 elevated-local-v1 风险确认、转发和管理口批准、入网许可与 managed-inspection-v4 巡检许可。仅允许 system=true、gpu=false、envs=[]。不请求 UAC 提升，不切换令牌。
+- elevated-explicit 仅限已提升的本地控制端。使用 [GetTokenInformation](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation) 复核进程提升状态、提升类型和用户 SID 摘要。绑定审批后仍须独立提供 elevated-local-v2 风险确认、转发和管理口批准、入网许可与 managed-inspection-v5 巡检许可。系统为默认，GPU 必须独立批准。不请求 UAC 提升，不切换令牌。
 - [专用目录检查](../src/labmoor/_wintrust.py)限制应用目录内容，检查所有者、简单 DACL、继承、重解析点、文件类型及硬链接。要求本机操作者和 SYSTEM 独占授权，允许本机管理员组拥有继承对象。身份文件只核对引用及文件标识，不读取私钥内容。SSH 目录及上层目录、本机管理员、操作员、系统库和本机 RPC 可达进程仍须可信。
 - 高权限期间通过 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) 持有仅允许共享读取的句柄，覆盖程序、DLL、来源、信任和身份文件及生成配置。关闭环境替换，生成后核对字节。复验可降低替换风险，不能排除目录竞争、[DLL 搜索](https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-security)、高权限第三方进程或本机管理员的干预。
 - 受限配置不能隔离管理员进程。No-TUN 仍可尝试原始 ICMP 套接字，网络输入及同机可写 RPC 有实际风险。不得更改系统路由、防火墙、代理、网卡、服务和驱动。无法接受残余风险时保持停用，可另审隔离控制端。
@@ -87,11 +136,11 @@ labmoor --home $store network plan-easytier --host lab2 --file $profile `
 | single-relay | 两跳且下一跳等于另批 via，须有唯一的一跳 DIRECT 邻居行 | 直达、无地址或其他中继都不接受 |
 | trusted-overlay | 同样的一跳，或两跳。两跳有下一跳 IPv4 时核实直邻。明确为空串时允许中继地址未知，邻接身份保持未知 | 可在原范围内重新选路，禁止 via，禁止三跳及以上 |
 
-仅在独立批准下，将指定网络、原始及转换配置、初始 TCP 对端、控制通信、动态选路和中间节点信任限制落实到同一时窗。Preflight.overlay_approval 使用 managed.overlay_binding 绑定 gate-b-v6 的网络许可。此确认、提升确认和网络许可均进入巡检许可。摘要只用于核对，计算摘要本身没有授权效力。普通及提升模式下的 trusted-overlay 均仅限一次系统只读巡检，不能用于无转发诊断。使用其他路由策略时不得携带受信覆盖网许可。
+仅在独立批准下，将指定网络、原始及转换配置、初始 TCP 对端、控制通信、动态选路和中间节点信任限制落实到同一时窗。Preflight.overlay_approval 使用 managed.overlay_binding 绑定 gate-b-v7 的网络许可。此确认、提升确认和网络许可均进入巡检许可。摘要只用于核对，计算摘要本身没有授权效力。普通及提升模式下的 trusted-overlay 均仅限一次获准的只读巡检，不能用于无转发诊断。使用其他路由策略时不得携带受信覆盖网许可。
 
 启动、SSH 前后均重新解析当前进程的新响应。目标缺失仅允许在初次就绪前等待。拒绝省略字段、null、非法前缀、重复地址、错误跳数、自指或不一致直邻。已确认的本地身份或转发丢失时停止。中继地址不可见时无法认证或追踪同跳数下的中继切换。快照无法保证实际包路径或严格出站隔离。对中继身份有硬性要求时，须另审认证机制。失败后不回退到其他策略、直连或其他主机。
 
-## Gate B 申请清单
+## 历史 Gate B 系统巡检的审批边界
 
 所有既往会话许可均不可复用。执行前按同一计划分别批准网络和一次巡检，已提升控制端还须批准独立权限范围。首次会话未解释的 Windows 路由差异须保留，后续会话逐次评估。
 

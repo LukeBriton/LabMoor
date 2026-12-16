@@ -38,6 +38,7 @@ Project files, relative to the repository root.
 - `docs/adr/0008-managed-easytier.md`
 - `docs/adr/0009-managed-windows-policy.md`
 - `docs/adr/0010-route-evidence.md`
+- `docs/adr/0011-managed-integration.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -61,6 +62,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/gpu-gate.md`
 - `docs/evidence/P01/hosted-0f4b712.md`
 - `docs/evidence/P01/hosted-91cacde.md`
+- `docs/evidence/P01/integration.md`
 - `docs/evidence/P01/nvidia-incident.md`
 - `docs/evidence/P01/plan.md`
 - `docs/evidence/P01/qualification-a1.md`
@@ -91,11 +93,14 @@ Project files, relative to the repository root.
 - `src/labmoor/easytier.py`
 - `src/labmoor/inventory.py`
 - `src/labmoor/managed.py`
+- `src/labmoor/managed_cache.py`
 - `src/labmoor/manifest.py`
 - `src/labmoor/observations.py`
 - `src/labmoor/observer.py`
+- `src/labmoor/operation.py`
 - `src/labmoor/overlay_preview.py`
 - `src/labmoor/private.py`
+- `src/labmoor/provider.py`
 - `src/labmoor/route_audit.py`
 - `src/labmoor/routes.py`
 - `src/labmoor/state.py`
@@ -107,4 +112,5 @@ Project files, relative to the repository root.
 - `tests/test_managed.py`
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
+- `tests/test_provider.py`
 - `tests/test_winroutes.py`

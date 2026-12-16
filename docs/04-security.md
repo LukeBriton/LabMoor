@@ -1,6 +1,6 @@
 # Security, permissions and privacy
 
-Status: proposed. Threat model: shared GPU server, intermittent network, potentially hostile log content, accidental credential inclusion, same-UID peers, compromised remote host, bot abuse. Not a sandbox for hostile training code. Remote operations use ordinary user rights only. The independent [ADR-0009](adr/0009-managed-windows-policy.md) decision permits an explicitly approved, already elevated local Windows controller for one managed qualification session. Ordinary operation needs no elevation.
+Status: proposed. Threat model: shared GPU server, intermittent network, potentially hostile log content, accidental credential inclusion, same-UID peers, compromised remote host, bot abuse. Not a sandbox for hostile training code. Remote operations use ordinary user rights only. The independent [ADR-0009](adr/0009-managed-windows-policy.md) decision covers one explicitly approved, already elevated local Windows session. The maintainer accepted only that scoped Gate B evidence. Ordinary operation needs no elevation.
 
 | Risk | Required behavior |
 |---|---|
@@ -35,3 +35,10 @@ On secret detection abort staging, identify affected file without exposing value
 ## P01 具体边界
 
 [巡检契约](14-host-inspection.md)限定本地可信目录、授权与系统客户端。现有 OpenSSH 配置仅用于静态导入选中别名，传输忽略通用配置。禁止将主机清单、活动缓存、许可、网络配置与真实探测结果放进源码或分发包。现有 VPN 的加入、路由和退出归操作者。配置文件、客户端、系统解释器和固定工具须经 Gate A 核验。主机密钥不可验证时停止，不自动换路。
+
+## P01-N-I · 受管 CLI 在本地的信任边界
+
+- [受管契约](15-managed-connectivity.md)沿用清单和 SSH 引用。将 --home 及其 managed 子目录放在本人控制的非同步本地盘，Windows 预先核对继承 ACL，禁止不可信父目录、映射盘或共享写入。应用及 runtime 目录另有强制 DACL、组件、文件身份与重解析点检查。私钥只核对引用和文件标识。操作者须独立审查原 TOML、对端和账户，不能用预览摘要替代。
+- 登记、覆盖网信任、一次网络操作、固定巡检、现场提升风险及消费分离。终端和文件系统属于可信计算基。同账户、管理员或被篡改的解释器可以伪造终端或重写文件。摘要用于检错。拒绝重定向的确认、自动提权、备用路径和无人值守启动。操作记录与观测须按私有数据保护。仅备份缓存，禁止回滚整个授权目录。
+- Windows 10 x64 的[限定证据](evidence/P01/trusted-overlay.md)不证明其他系统的令牌行为或进程隔离。高权限 Core 能接触原始套接字、第三方 DLL 及不可信网络输入，同机进程可能写 RPC。No-TUN、监听核查和五次路由采样无法强制所有包路径。未解释的首次系统差异保留。清理不确定或审计变化时保留现场，禁止自动改路由或按名称、PID 终止进程。
+- 任一提供方未解决的 SSH 身份失败隔离该主机两个视图。恢复备份不恢复执行权或清除隔离。不把管理口、回环地址或路由投影当作主机身份。
