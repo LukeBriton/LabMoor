@@ -62,6 +62,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/gpu-gate.md`
 - `docs/evidence/P01/hosted-0f4b712.md`
 - `docs/evidence/P01/hosted-91cacde.md`
+- `docs/evidence/P01/integration-qualification.md`
 - `docs/evidence/P01/integration.md`
 - `docs/evidence/P01/nvidia-incident.md`
 - `docs/evidence/P01/plan.md`
