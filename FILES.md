@@ -78,6 +78,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/gates.md`
 - `docs/evidence/P02/hosted-839083e.md`
 - `docs/evidence/P02/hosted-96709ba.md`
+- `docs/evidence/P02/p10-preflight.md`
 - `docs/evidence/P02/preflight.py`
 - `docs/evidence/P02/verification.md`
 - `docs/evidence/README.md`

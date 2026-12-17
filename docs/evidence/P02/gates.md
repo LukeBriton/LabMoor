@@ -1,10 +1,10 @@
-# P02-Q2 · p10 分步授权
+# P02 · p10 分步授权
 
-[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**当前只申请 A，尚未连接。** B 及后续步骤全都需要另批。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
+[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**[P02-Q3 已单独批准 A](p10-preflight.md)，连接前暂停，SSH 尝试 0 次。** B 及后续步骤全都需要另批。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
 
 维护者确认 p9、p10、p11 的 SSH 账户各有多人使用。只有 p10 是本次 [cooperative-shared-uid 候选](../../adr/0012-existing-run.md)。尚不知道三机的数字 UID、HOME 或底层存储是否相同。维护者经验是通常无需调度器，小量 HOME 测试可行，2 MiB 预算可接受。此前有程序在断线后继续，也有程序在关闭 VS Code 窗口时结束。以上不证明站点政策、配额或退出时的行为。
 
-## A · 请单独批准恰好一次只读 SSH
+## A · 仅限一次只读 SSH
 
 仅从原控制端使用 [P01 A-G](../P01/integration-qualification.md) 原私有 inventory 中唯一的 p10，原共用普通账户、原地址及端口、原本地 IdentityFile 引用和 UserKnownHostsFile，走操作者已建立的 external-overlay 直达路径。批准仅适用于下述固定命令的一次尝试，任何失败均不重试。没有单独明确批准就不连接。
 

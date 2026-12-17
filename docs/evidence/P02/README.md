@@ -1,6 +1,6 @@
 # P02 指定节点的可靠执行
 
-**P02-Q2 更新** · [839083e 托管复验](hosted-839083e.md)通过，保留[首次格式失败](hosted-96709ba.md)。当前等待[单次只读预检](gates.md)授权。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
+**P02-Q3 更新** · 维护者接受 [839083e 托管复验](hosted-839083e.md)和协作共享 UID 候选模型，保留[首次格式失败](hosted-96709ba.md)。[p10 只读预检 A](p10-preflight.md)已获单次授权，原外部覆盖网路径未核实，暂停在连接前，SSH 尝试 0 次。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
 
 起始 main 干净，`git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。HEAD 为 `a238f0b26a9fc973a0a0cc4a1db4f3e3039e01a0`。沿用 [P01 关闭记录](../P01/integration-acceptance.md)及其限制。
 
