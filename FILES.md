@@ -78,10 +78,12 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/create_smoke.py`
 - `docs/evidence/P02/first_install.py`
 - `docs/evidence/P02/gates.md`
+- `docs/evidence/P02/hello_audit.py`
 - `docs/evidence/P02/hosted-839083e.md`
 - `docs/evidence/P02/hosted-96709ba.md`
 - `docs/evidence/P02/install_receipt.py`
 - `docs/evidence/P02/p10-file.md`
+- `docs/evidence/P02/p10-handshake.md`
 - `docs/evidence/P02/p10-install.md`
 - `docs/evidence/P02/p10-preflight.md`
 - `docs/evidence/P02/preflight.py`
@@ -134,6 +136,7 @@ Project files, relative to the repository root.
 - `tests/test_cli.py`
 - `tests/test_execution.py`
 - `tests/test_gate_b_file.py`
+- `tests/test_gate_c_hello.py`
 - `tests/test_gate_c_install.py`
 - `tests/test_gpu.py`
 - `tests/test_hosts.py`

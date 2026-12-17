@@ -1,6 +1,6 @@
 # P02 · p10 分步授权
 
-[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**[预检 A](p10-preflight.md)、[文件创建 B](p10-file.md) 和 [首次安装 C](p10-install.md) 各用一次 SSH，授权均已用完。仅申请下一次生产握手。** 尚未获批握手或作业。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
+[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**[预检 A](p10-preflight.md)、[文件创建 B](p10-file.md) 和 [首次安装 C](p10-install.md) 各用一次 SSH，授权均已用完。Q6 仅有一次有条件的生产握手授权。** [离线核对已完成](p10-handshake.md)，等待本人确认。作业未获批。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
 
 维护者确认 p9、p10、p11 的 SSH 账户各有多人使用。只有 p10 是本次 [cooperative-shared-uid 候选](../../adr/0012-existing-run.md)。操作者已确认 p10 本次 Runner 位置使用适用的节点本地存储。不据此推断其他路径或其他主机的 UID、HOME 或后端。维护者经验是通常无需调度器，小量 HOME 测试可行，2 MiB 预算可接受。此前有程序在断线后继续，也有程序在关闭 VS Code 窗口时结束。以上不证明站点政策、配额或退出时的行为。
 
@@ -55,11 +55,11 @@ print("finished", sys.argv[1], file=sys.stderr, flush=True)
 
 文件或解释器不符即停。程序实际命令向量为 `["<A 核准的系统解释器>","-I","-S","-B","-u","<已核准的绝对入口>",例次]`。声明的 argv 只含一个例次字符串，依次为 disconnect、lost-ack、cancel。声明 env 仅 OMP_NUM_THREADS="1"，固定环境见[操作契约](../../16-existing-run.md)。每次 90 秒上限，TERM 后 3 秒允许升级 KILL，stdout、stderr 各 4096 字节。无 GPU、环境激活、依赖下载、数据集、模型、sudo 或其他写入。每次批准单独的五分钟计划，串行执行。
 
-## C · 首次安装已完成，申请独立握手
+## C · 首次安装已完成，独立握手等待本人确认
 
 [安装记录](p10-install.md)包含操作者对节点本地存储、目录归属、权限及精确工具的确认。唯一一次安装已用。原 [installation()](../../../src/labmoor/execution/bundle.py) 对根允许 exist_ok=True，未发送。本次仅用[首次安装工具](first_install.py)排他创建 `$HOME/.labmoor-runner-v1`（0700）和一个按包摘要命名的 .pyz（0600），同步并原样回读 34612 字节。B 目录和脚本复核未变。未运行归档。禁止重装。
 
-**独立申请，未获批。** 请授权原控制端用既有 wheel 的生产 `runner inspect --host p10 --json` 仅一次。使用原私有库存和台账、共用普通账户、原端点、凭据引用及严格验钥，经原 external-overlay 直连。连接 5 秒，客户端 20 秒，至多一次 SSH，无重试。保留同 UID 与登录初始化风险。执行前离线核对 A、B、C 原绑定、对象记录、信任、路由及归档身份，操作者须在本人终端核对 CLI 提示并交互确认。允许本机 CLI 写入握手审计及必要的身份隔离记录。
+**Q6 限定授权。** 仅在原操作者明确接受风险并亲自确认后，允许原控制端用既有 wheel 的生产 `runner inspect --host p10 --json` 仅一次。使用原私有库存和台账、共用普通账户、原端点、凭据引用及严格验钥，经原 external-overlay 直连。连接 5 秒，客户端 20 秒，至多一次 SSH，无重试。保留同 UID 与登录初始化风险。执行前离线核对 A、B、C 原绑定、对象记录、信任、路由及归档身份，操作者须在本人终端核对 CLI 提示并交互确认。允许本机 CLI 写入握手审计及必要的身份隔离记录。
 
 只允许生产 [bootstrap](../../../src/labmoor/execution/bundle.py) 校验并启动一次原归档处理 hello。命令 781 字节，SHA-256 为 `cf8c8b963b704c171aa8e7ad0cebe215778b2cd0c971216d02cc563f1d4d6e79`。仅发一个 127 字节、含 LF 的 v1 规范帧，独立 request_id，payload 为空对象。要求退出 0、请求 ID 和操作匹配、无错误、版本 p02.1、包摘要 `8380607b71680ca31bb9e78b7923054c2336dfec85f1ec49ad789fc0e7103bad`。另在原控制端私下逐值比较返回 UID 和 boot 与 A 的实测值。[生产控制器](../../../src/labmoor/execution/controller.py)只验证这两项的范围和格式。任一不符或答复缺失即停，不重试。禁止安装、提交、监督者启动、执行 smoke.py、GPU、取消、清理和任何其他 SSH。
 
@@ -85,7 +85,7 @@ $lm = (Resolve-Path '.\.venv\p02-wheel\Scripts\labmoor.exe').Path
 & $lm runner bundle --json
 ```
 
-以下握手须独立获批后才可执行一次。A 无对应生产 CLI 命令。
+[Q6 手动入口](p10-handshake.md)已包含下列握手命令。仅供核对，不得另行执行。A 无对应生产 CLI 命令。
 
 ```powershell
 & $lm --home $store runner inspect --host p10 --json
