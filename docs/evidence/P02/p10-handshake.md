@@ -31,23 +31,35 @@ Q6 仅允许原操作者在真实终端审阅并确认一次生产握手。沿�
 - 在传输返回时记录退出码、原始答复长度和摘要。单调时钟计时从分派前至 bounded 返回，另记含人工确认的 CLI 总时长。只有生产 CLI 和 SSH 都退出 0、审计行匹配、原操作和请求 ID 对应的规范成功帧与实收字节摘要相同，以及私下逐值比对 UID 和 boot 通过时，才可确认握手。
 - 控制端保留真实标识和值。已接受的 B、C 操作绑定均含 A 的身份，核对时以 A 原 UID 和 boot 为准，另查 B、C 目录与文件属主。失败、证据缺失或不一致时停止并保留现场，禁止补连。共享 UID 仍无人员隔离，登录初始化的副作用未经独立核实。
 
-## 现场状态 · 等待本人操作
+## 实机结果 · 一次握手成功，授权已用
 
-原操作者对本次 hello、共享 UID 协作条件和登录初始化风险的确认尚未收到。当前执行通道无法由操作者本人直接输入终端确认。未代填、未模拟终端、未启动 inspect。Q6 已用 **0 / 1 次 SSH**。未取得实际分派、耗时、退出码、响应、独立 UID/boot 比对结果或新增 hello 审计行。上述离线核对不能证明 Runner 已在 p10 启动。A、B、C 安装累计 **3 / 38 次**，余下 35 次是规划上限。
+离线准备提交为 `faa9ced852ad47ee33c4b7a3a07cab898d4323b9`。恢复时工作树干净，`## main...origin/main [ahead 1]`，origin/main 仍是上方基线。首次提交后，私有入口的一处重复版本检查仍要求 HEAD 停在原基线，离线复验拦截，未调用 inspect。修正后对照初始版本、提交父节点和七个允许变更的文件，重新通过生产源码、原安装版、私有记录、信任和路由检查。
 
-只在原控制端、原操作者同意上述条件后，用 PowerShell 7 执行以下入口一次。入口定位既有私有库存并保留核对用的证据。先核对本次入口 SHA-256，不向他人发送预览或终端内容。若已有调用标记或 CLI 已运行，直接使用留存结果，禁止重试。
+原控制端打开真实可见的 PowerShell 窗口。窗口明示本次确认仅同意一次 p10 hello，沿用共享 UID、节点本地存储和不干预约定，接受非交互登录初始化仍未核实的风险。生产 CLI 显示实际预览，原终端完成 `INSPECT p10` 交互确认。未代填、模拟终端或修改确认逻辑。窗口内唯一联网命令为 `& $lm --home $store runner inspect --host p10 --json`。入口、确认提示和本机审计可以核对确认流程，不能独立鉴别键入者的自然人身份。
 
-```powershell
-$entry = @(Get-ChildItem -Path "$HOME\*LabMoor*\state\handshake-P02-Q6-p10\inspect.ps1" -Force)
-if ($entry.Count -ne 1) { throw 'Expected the original private Q6 entry' }
-$expected = '2b070f9bee155dd54fd0ce9f3140604a3f88a8aa36050cdd30f25881afa86d80'
-if ((Get-FileHash -LiteralPath $entry[0].FullName).Hash -ne $expected) { throw 'Entry changed' }
-pwsh.exe -NoProfile -File $entry[0].FullName
-```
+| 2026-12-17 UTC | 观察结果 |
+|---|---|
+| 12:41:30.133 至 12:41:46.236 | 原安装版 CLI 退出 0，含交互等待的单调计时 16099.721 ms |
+| 12:41:45 | SQLite 新增且仅新增一条 p10 的 hello 审计。操作者与原 Windows 令牌匹配，outcome 与复算的生产绑定及 A 的记录相同。此时计划和 Run 均为 0 |
+| 12:41:45.433 | 创建客户端前，检查生产调用者、原 p10 完整参数、严格验钥、允许的环境及上表 781 字节命令。唯一请求为新 UUIDv4 的规范 v1 hello，空载荷，含 LF 实测 127 字节 |
+| 12:41:45.434 至 12:41:46.209 | 系统 SSH **1 / 1 次**，零重试，退出 0。单调时钟计得 774976700 ns，约 **774.977 ms**。实收一帧 290 字节 |
 
-入口内的唯一网络调用为 `& $lm --home $store runner inspect --host p10 --json`，不要再单独执行该命令。须看到 `Q6 local pre-dispatch audit active.` 和正确的生产预览后才能亲自确认。核验时在原控制端读取同目录 dispatch.json、transport.json、cli.json 和本机台账。若信息不完整，不推断连接结果。
+生产 bootstrap 校验已装包后短暂启动 Runner。[运行时](../../../src/labmoor/execution/runtime.py)复算归档摘要并仅处理 hello。响应版本 p02.1、摘要与上表完全一致。生产解析验证了请求 ID、操作、协议版本及 error=null。另在本机依据实际请求 ID 和私有预期值独立重建规范请求与成功响应，两者的长度和 SHA-256 均与分派及返回时记录相符。真实 ID、帧摘要、原始 CLI 输出和可复用绑定仅留在私有目录。
 
-握手尚未通过，未生成 Gate D 的真实计划或发起作业。[后续范围](gates.md)保留原脚本、45 秒时长和 10 次 SSH 上限。成功后再准备独立申请。D 提交前须明确站点许可、调度要求和共用账户协调。实际断开后存活由 D 验证。
+返回 UID 为有效非 root 整数，与 A 的 UID 以及 B、C 共四个已记录对象的属主逐值相同。返回 boot 是有效非零 UUID，与 A 原值相同，B、C 私有绑定均已按 A 的原值重验。未追加远端文件探查。此次证明原归档能处理握手，未验证断开后存活。未重装、运行 smoke.py、提交作业、创建远端 Attempt、启动监督者、操作其他主机、取消或清理。没有追加 SSH。
+
+## D 的实际离线预览 · 未提交
+
+先核对已保存的握手回执及原台账。按 A 的私有身份和 B 的原脚本生成控制端私有 TOML，原远端脚本未改写。用既有 wheel 的 `labmoor.cli.main(["--home", str(root), "plan", str(file), "--json"])` 运行生产 plan，审计钩子禁止网络和子进程。退出 0。核对实际计划与 [controller.proposal](../../../src/labmoor/execution/controller.py) 重算结果、规范计划摘要及 SQLite 记录的完整字节。私下保存声明、预览、计划 ID 和摘要。台账新增 1 条 preview、1 份计划，仍为 **0 个 Run**，未调用 apply。
+
+| 实际预览项 | 脱敏值 |
+|---|---|
+| 时间 | 2026-12-17 UTC 12:48:51 生成，12:53:51 到期，300 秒。此份仅作证据，无提交授权 |
+| 目标与入口 | p10，external-overlay，existing，snapshot=null。UID、执行绑定和操作者匹配。A 核验的 /usr/bin/python3.12（3.12.3）及其原始 SHA-256。B 的 134 字节 smoke.py，摘要 `fd655600a8de56840df9aeb69ee7bcab2ae9b33a88bbe6c26f9935392a8dc062`，cwd 为脚本所在目录 |
+| 启动与环境 | 原解释器加 `-I -S -B -u`、原绝对入口和唯一参数 `disconnect`。PATH=/usr/bin:/bin，LC_ALL=C.UTF-8，CUDA_VISIBLE_DEVICES 为空，OMP_NUM_THREADS=1 |
+| 限制 | 原样本睡眠 45 秒。运行上限 90 秒，TERM 后宽限 3 秒，允许按契约升级 KILL，双流各 4096 字节。无 GPU 预留。提交动作自身最多 2 次 SSH，后续校对和日志另计 |
+
+累计 **4 / 38 次 SSH**，余下 34 次仅为上限。[D 独立申请及计时步骤](gates.md)最多 10 次。尚缺普通用户短时脱离会话的作业许可与调度政策确认。断开后的存活是 D 的实测目标。实际申请时必须核对原输入和使用有效计划。计划过期而从未提交时可按原声明重新预览，禁止借新计划重投结果不明的作业。R04–R07、R28 · Q04–Q08、Q27 仍缺实机证据。
 
 ## 本地验证与变更
 
@@ -57,6 +69,7 @@ $lm = (Resolve-Path '.venv/p02-wheel/Scripts/labmoor.exe').Path
 & $lm runner bundle --json
 $python = (Resolve-Path '.venv/p00q-dev/Scripts/python.exe').Path
 & $python -I -B -m pytest -q --tb=short tests/test_gate_c_hello.py
+& $python -I -B -m pytest -q --tb=short tests/test_gate_c_hello.py tests/test_gate_c_install.py tests/test_gate_b_file.py tests/test_execution.py -k 'GateBytes or GateCBytes or HelloEvidence or qualification_script_bytes or preflight_request_bytes or vectors_and_fixed_command or cli_offline_and_repeated_apply or changed_approval_and_noninteractive or expiry_while_operator_is_reviewing or frame_strict_version or terminal_replay_gap_stale_and_conflict'
 & $python -I -B -m pytest -q --tb=short -rs
 & $python -I -B -m mypy --strict src
 & $python -I -B -m mypy --strict --platform linux src
@@ -68,5 +81,6 @@ git diff --cached --check
 ```
 
 - R02、R19、R20、R21、R23 · Q03、Q21、Q23 的握手前提。[离线测试](../../../tests/test_gate_c_hello.py) 3 项通过，覆盖固定命令、环境、请求格式、标识、错误答复、非零退出码及格式有效但与原值不同的 UID 和 boot。另用本地 Python 管道子进程验证计时、返回长度及摘要。实际安装版的 runner bundle 加载审计模块后仍返回原版本和摘要。测试不调用 inspect 或 SSH。
+- 握手与离线计划生成后，Windows 定向复验 20 项和 38 个子测试通过，80 项未选，用时 1.06 秒。覆盖 A/B/C 固定字节、hello 请求与响应、确认变更及过期、计划与重放。仅复用已获取的实机证据。
 - Windows 全量 448 项通过、33 项 Linux 专用测试跳过，另有 41 个子测试通过，用时 21.44 秒。两个严格类型目标各 32 个生产文件通过。示例清单返回 execution=not_submitted。Ruff 检查及格式通过。[索引与文档检查](../P01/gb-verification.md)核对 145 个文件、31 个需求、32 个用例和 21 个固定版本。Git 差异检查通过。
 - 改动限 FILES.md、docs/status.md、docs/evidence/P02 下的 README.md、gates.md、hello_audit.py、本文和 tests/test_gate_c_hello.py。A/B/C 原始记录及生产实现不变。最终提交和状态见交接消息，未推送。
