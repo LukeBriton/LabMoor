@@ -10,6 +10,8 @@ from pathlib import Path
 from .. import operation, state, transport
 from ..inventory import Host, inventory, local_path
 from ..private import Problem, Record, read, require, write
+from ..snapshot import planning, wire
+from ..snapshot.policy import VERSION
 from . import bundle, ledger
 from .codec import (
     FRAME_LIMIT,
@@ -109,35 +111,52 @@ def plan(home: Path, source: Path) -> Record:
     return ledger.save(home, source, proposal(home, source, identifier(), now()))
 
 
-def _exchange(home: Path, host: Host, bound: str, digest: str, op: str, payload: Record) -> Record:
-    validate_request(op, payload)
+def _exchange(
+    home: Path,
+    host: Host,
+    bound: str,
+    digest: str,
+    op: str,
+    payload: Record,
+    *,
+    snapshot: bool = False,
+) -> Record:
     request = identifier()
+    if snapshot:
+        message = wire.frame(request, op, payload)
+    else:
+        validate_request(op, payload)
+        message = frame(request, op, payload)
     require(bound == binding(home, host, digest), "IDENTITY_INVALIDATED", 3)
     args = [*transport.client_args(host), bundle.command(digest)]
     try:
-        raw = transport.bounded(args, frame(request, op, payload), request_limit=FRAME_LIMIT)
+        raw = transport.bounded(args, message, request_limit=FRAME_LIMIT)
     except transport.TransportFailure as exc:
         if exc.code == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED":
             write(state.record_path(home, host, "unverified"), {"version": 1})
         if exc.code == "PROBE_UNAVAILABLE":
             raise Problem("RUNNER_UNAVAILABLE", 4) from exc
         raise
-    result = parse(raw, (request, op))
+    result = (wire.parse if snapshot else parse)(raw, (request, op))
     return dict(result["payload"])
 
 
-def _hello(home: Path, host: Host, bound: str, digest: str) -> Record:
-    result = _exchange(home, host, bound, digest, "hello", {})
+def _hello(home: Path, host: Host, bound: str, digest: str, *, snapshot: bool = False) -> Record:
+    result = _exchange(home, host, bound, digest, "hello", {}, snapshot=snapshot)
     fields(result, "runner version uid boot")
     integer(result["uid"], 1, 2**32 - 2)
     uuid(result["boot"])
-    require(result["version"] == RUNNER and result["runner"] == digest, "INCOMPATIBLE", 5)
+    require(
+        result["version"] == (VERSION if snapshot else RUNNER) and result["runner"] == digest,
+        "INCOMPATIBLE",
+        5,
+    )
     return result
 
 
-def inspect(home: Path, host_id: str) -> Record:
+def inspect(home: Path, host_id: str, *, snapshot: bool = False) -> Record:
     host = target(home, host_id)
-    digest = bundle.build()["runner"]
+    digest = bundle.build(snapshot=snapshot)["runner"]
     bound = binding(home, host, digest)
     operation.confirm(
         json.dumps(dict(host=host.summary(), binding=bound, runner=digest))
@@ -146,7 +165,7 @@ def inspect(home: Path, host_id: str) -> Record:
     )
     with ledger.transaction(home) as db:
         ledger.audit(db, host.id, "hello", bound)
-    return _hello(home, host, bound, digest)
+    return _hello(home, host, bound, digest, snapshot=snapshot)
 
 
 def apply(home: Path, key: str, confirm: str) -> tuple[Record, int]:
@@ -154,6 +173,12 @@ def apply(home: Path, key: str, confirm: str) -> tuple[Record, int]:
     if prior:
         return dict(run=ledger.view(home, prior), repeated=True), 0
     require(plan["created_at"] <= now() < plan["expires_at"], "APPROVAL_EXPIRED", 3)
+    if plan["mode"] == "snapshot":
+        frozen = planning.approve(home, source, plan, confirm)
+        run, first = ledger.consume(home, plan, confirm)
+        if not first:
+            return dict(run=ledger.view(home, run), repeated=True), 0
+        return _remote(home, run, "submit", frozen=frozen)
     require(proposal(home, source, key, plan["created_at"]) == plan, "PREVIEW_CHANGED", 3)
     operation.confirm(
         json.dumps(dict(plan=plan, plan_digest=confirm), sort_keys=True)
@@ -207,16 +232,25 @@ def query(
     return _remote(home, run, op, request)
 
 
-def _remote(home: Path, run: str, op: str, request: Record | None = None) -> tuple[Record, int]:
-    sub, _ = ledger.read_run(home, run)
+def _remote(
+    home: Path, run: str, op: str, request: Record | None = None, *, frozen: bytes | None = None
+) -> tuple[Record, int]:
+    sub, state = ledger.read_run(home, run)
+    snapshot = "workflow" in state
     spec = sub["spec"]
     try:
         host = target(home, spec["host"])
-        hello = _hello(home, host, sub["binding"], sub["runner"])
+        hello = _hello(home, host, sub["binding"], sub["runner"], snapshot=snapshot)
         require(hello["uid"] == spec["uid"], "IDENTITY_MISMATCH", 3)
         if op == "submit":
+            if snapshot:
+                require(frozen is not None, "INPUT_CHANGED", 5)
+                assert frozen is not None
+                planning.transfer(home, host, sub, state["workflow"], frozen, hello["boot"])
             require(now() < sub["expires_at"], "APPROVAL_EXPIRED", 3)
-        data = _exchange(home, host, sub["binding"], sub["runner"], op, request or sub)
+        data = _exchange(
+            home, host, sub["binding"], sub["runner"], op, request or sub, snapshot=snapshot
+        )
         require(hello["boot"] == data.get("boot"), "BOOT_CHANGED", 5)
         ledger.record(home, run, op, data, request if op == "logs" else None)
     except (OSError, Problem) as exc:

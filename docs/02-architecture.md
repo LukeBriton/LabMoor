@@ -1,6 +1,6 @@
 # Architecture / 架构
 
-维护者接受[路线 D](evidence/P00/strategy.md)。[P02 限定验收](evidence/P02/acceptance.md)覆盖原 Windows 控制端经既有覆盖网连接 p10 的单节点已有 CPU 入口。图中源码冻结、文件传输和调度仍属后续阶段。
+维护者接受[路线 D](evidence/P00/strategy.md)。[P02 限定验收](evidence/P02/acceptance.md)覆盖原 Windows 控制端经既有覆盖网连接 p10 的单节点已有 CPU 入口。[P03 本地候选](17-snapshot-run.md)通过固定 SSH 帧完成源码冻结后的传输与取回，调度仍属后续阶段。
 
 P01 分为四条职责边界。inventory 处理不可信清单、手动配置与导入。端点沿用操作系统已有网络，模式只描述路径来源。transport 负责隔离系统 OpenSSH 与固定只读探测，state 记录批准、校验结果和缓存。未来编排不得由探测或网络成功隐式触发。见 [ADR-0007](adr/0007-connectivity.md)。
 

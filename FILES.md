@@ -29,6 +29,7 @@ Project files, relative to the repository root.
 - `docs/14-host-inspection.md`
 - `docs/15-managed-connectivity.md`
 - `docs/16-existing-run.md`
+- `docs/17-snapshot-run.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -41,6 +42,7 @@ Project files, relative to the repository root.
 - `docs/adr/0010-route-evidence.md`
 - `docs/adr/0011-managed-integration.md`
 - `docs/adr/0012-existing-run.md`
+- `docs/adr/0013-snapshot-workflow.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -100,6 +102,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/preflight.py`
 - `docs/evidence/P02/residual.py`
 - `docs/evidence/P02/verification.md`
+- `docs/evidence/P03/README.md`
+- `docs/evidence/P03/qualification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
@@ -111,6 +115,10 @@ Project files, relative to the repository root.
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
 - `examples/smoke.py`
+- `examples/snapshot-project/helper.py`
+- `examples/snapshot-project/main.py`
+- `examples/snapshot-project/message.txt`
+- `examples/snapshot.toml`
 - `examples/ssh.synthetic.conf`
 - `pyproject.toml`
 - `src/labmoor/__init__.py`
@@ -143,6 +151,13 @@ Project files, relative to the repository root.
 - `src/labmoor/provider.py`
 - `src/labmoor/route_audit.py`
 - `src/labmoor/routes.py`
+- `src/labmoor/snapshot/__init__.py`
+- `src/labmoor/snapshot/planning.py`
+- `src/labmoor/snapshot/policy.py`
+- `src/labmoor/snapshot/results.py`
+- `src/labmoor/snapshot/source.py`
+- `src/labmoor/snapshot/wire.py`
+- `src/labmoor/snapshot/worker.py`
 - `src/labmoor/state.py`
 - `src/labmoor/transport.py`
 - `tests/test_cleanup.py`
@@ -163,4 +178,6 @@ Project files, relative to the repository root.
 - `tests/test_provider.py`
 - `tests/test_residual.py`
 - `tests/test_runner_linux.py`
+- `tests/test_snapshot.py`
+- `tests/test_snapshot_linux.py`
 - `tests/test_winroutes.py`

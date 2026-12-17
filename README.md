@@ -17,6 +17,12 @@ P02 is [accepted and closed for the qualified scope](docs/evidence/P02/acceptanc
 
 P02 已按 [p10 实测范围](docs/evidence/P02/acceptance.md)验收并关闭。原 Windows 控制端通过已有覆盖网，在协作共享 UID 和节点本地存储条件下验证了 CPU 单进程执行。远端试验材料已清理，原台账保留。后续部署与执行须另批。离线 `plan` 需要已登记主机和可信本地引用。[合成声明](examples/existing-run.toml)中的路径与身份均须替换。项目树未冻结。
 
+## P03 · Small Git projects / 小型 Git 项目
+
+The [snapshot workflow](docs/17-snapshot-run.md) previews selected working-tree bytes, including dirty files. The separate p03.1 Runner runs a private copy with system Python. Recover by Run ID, synchronize raw logs, fetch approved terminal artifacts and read a local summary. Only controlled local tests are authorized. Deployment, live SSH and computer shutdown need new approval.
+
+[单节点操作手册](docs/17-snapshot-run.md)和[合成声明](examples/snapshot.toml)说明如何从已有 Git 项目生成离线计划。用 `plan --snapshot` 预览，`runs list` 找回 Run，`summary` 离线核对结果。上传、执行、取回和清理各有授权范围。P03 只到[本地交接](docs/evidence/P03/README.md)，尚未实机验收。
+
 ## Goals / 目标
 
 - Local IDE, Git, Codex and LLM credentials; remote nodes receive only selected code and job instructions.

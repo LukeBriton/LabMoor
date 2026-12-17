@@ -1,0 +1,22 @@
+# Synthetic values only. Keep your actual declaration outside Git.
+project = 'D:\Experiments\demo'
+remote_home = "/home/demo"
+host = "demo"
+uid = 1001
+executable = "/usr/bin/python3.12"
+executable_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+entry = "main.py"
+tracked = ["main.py", "helper.py"]
+untracked = ["message.txt"]
+argv = ["10"]
+env = { OMP_NUM_THREADS = "1" }
+seconds = 30
+output_bytes = 65536
+grace_seconds = 2
+escalate = false
+
+[artifacts]
+paths = ["report.txt"]
+count = 1
+file_bytes = 4096
+total_bytes = 4096

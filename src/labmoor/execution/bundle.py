@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 from ..private import Record, local_file, require
+from ..snapshot.policy import VERSION
 from .codec import RUNNER, sha
 
 MODULES = ("__init__", "codec", "evidence", "runtime", "supervisor")
@@ -63,14 +64,14 @@ def command(digest: str) -> str:
     return "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(BOOTSTRAP) + " " + digest
 
 
-def installation() -> tuple[str, bytes]:
+def installation(*, snapshot: bool = False) -> tuple[str, bytes]:
     """Prepare only. No deployment transport or implicit installation on any RPC."""
-    data = archive()
+    data = archive(snapshot=snapshot)
     digest = hashlib.sha256(data).hexdigest()
     return "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(INSTALL) + " " + digest, data
 
 
-def archive() -> bytes:
+def archive(*, snapshot: bool = False) -> bytes:
     folder = Path(__file__).parent
     files = {
         "__main__.py": "from labmoor.execution.runtime import main\nmain()\n",
@@ -81,6 +82,11 @@ def archive() -> bytes:
         files["labmoor/execution/" + name + ".py"] = (folder / (name + ".py")).read_text(
             encoding="utf8"
         )
+    if snapshot:
+        files["__main__.py"] = "from labmoor.snapshot.worker import main\nmain()\n"
+        for name in ("__init__", "policy", "wire", "worker"):
+            path = folder.parent / "snapshot" / (name + ".py")
+            files["labmoor/snapshot/" + name + ".py"] = path.read_text(encoding="utf8")
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         for name, body in files.items():
@@ -92,10 +98,15 @@ def archive() -> bytes:
     return out.getvalue()
 
 
-def build(directory: Path | None = None) -> Record:
-    data = archive()
+def build(directory: Path | None = None, *, snapshot: bool = False) -> Record:
+    data = archive(snapshot=snapshot)
     digest = hashlib.sha256(data).hexdigest()
     if directory is not None:
         with (local_file(directory) / (digest + ".pyz")).open("xb") as stream:
             stream.write(data)
-    return dict(version=RUNNER, runner=digest, bytes=len(data), saved=directory is not None)
+    return dict(
+        version=VERSION if snapshot else RUNNER,
+        runner=digest,
+        bytes=len(data),
+        saved=directory is not None,
+    )

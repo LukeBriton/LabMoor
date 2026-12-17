@@ -1,5 +1,7 @@
 # Verification and qualification plan
 
+P03 [本地实现记录](evidence/P03/README.md)逐项映射 T0、T1 和 T2。另见[独立现场计划](evidence/P03/qualification.md)，未执行 T3 或实际关机。
+
 ## Test tiers
 T0 pure local unit tests: no network or GPU. T1 controlled local Linux runner/process integration (temporary directories; no real research jobs). T2 mock/fault-injected SSH and transfer: simulate network cuts, ambiguous ACK, disk/permissions. T3 real authorized Windows local + Linux SSH CPU jobs. T4 real authorized GPU and environment builds. T5 optional multi-host broker/mobile and reboot, with separate approval. A tier passing never implies later tiers pass.
 

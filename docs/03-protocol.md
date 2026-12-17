@@ -1,5 +1,7 @@
 # Protocol and state contract · P02 v1
 
+P03 的 [p03.1 协议 2 候选](17-snapshot-run.md)独立选择，不修改以下冻结范围。
+
 **已冻结，限 P02 已有入口和 Runner p02.1。** 适用范围见[限定验收](evidence/P02/acceptance.md)。以下 v1 章节描述受测实现。末尾 v0 和 P00 提案仅供追溯，快照、产物、完整日志同步及后续扩展另行设计和授权。
 
 ## 已实施的帧与身份

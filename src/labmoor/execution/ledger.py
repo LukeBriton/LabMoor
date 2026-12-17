@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..private import Problem, Record, decode, encode, local_file, require
+from ..snapshot import wire
 from .codec import fingerprint, identifier, now, reference, validate_submission
 from .evidence import TERMINAL, observation
 
@@ -119,10 +120,13 @@ def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
             expires_at=plan["expires_at"],
             action="submit",
         )
-        run = identifier()
+        snapshot = plan["mode"] == "snapshot"
+        if snapshot:
+            approval.update(action="freeze-upload-submit", connections=plan["connections"])
+        run = plan["run_id"] if snapshot else identifier()
         sub: Record = dict(
             run_id=run,
-            attempt_id=identifier(),
+            attempt_id=plan["attempt_id"] if snapshot else identifier(),
             approval_id=approval["approval_id"],
             plan_digest=confirm,
             binding=plan["binding"],
@@ -133,7 +137,7 @@ def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
         )
         sub["submission_digest"] = fingerprint("submission", sub)
         validate_submission(sub)
-        state = dict(
+        state: Record = dict(
             execution="UNKNOWN",
             control="NONE",
             observed_at=None,
@@ -143,11 +147,14 @@ def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
             cursor=0,
             logs_synced=False,
         )
+        if snapshot:
+            wire.verify_launch(sub, plan["descriptor"])
+            state.update(workflow=plan["descriptor"], verified=None, streams={}, artifacts={})
         db.execute(
             "INSERT INTO runs VALUES(?,?,?,?,?,?)",
             (run, sub["attempt_id"], key, encode(approval), encode(sub), encode(state)),
         )
-        audit(db, run, "submit", "INTENT")
+        audit(db, run, approval["action"], "INTENT")
         return run, True
 
 
@@ -160,12 +167,32 @@ def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
     require(row, "UNKNOWN_RUN")
     sub, state, approval, plan = map(decode, row)
     validate_submission(sub)
+    if plan.get("mode") == "snapshot":
+        require(
+            plan.get("protocol") == 2
+            and state.get("workflow") == plan["descriptor"]
+            and plan["run_id"] == run
+            and plan["attempt_id"] == sub["attempt_id"]
+            and approval.get("action") == "freeze-upload-submit",
+            "CONFLICT",
+            5,
+        )
+        wire.verify_launch(sub, plan["descriptor"])
+        if state.get("verified") is not None:
+            wire.verify_proof(sub, plan["descriptor"], state["verified"])
+    else:
+        require(
+            plan.get("mode") == "existing"
+            and "workflow" not in state
+            and approval.get("action") == "submit",
+            "CONFLICT",
+            5,
+        )
     require(
         sub["run_id"] == run
         and approval.get("approval_id") == sub["approval_id"]
         and approval.get("plan_digest") == sub["plan_digest"] == fingerprint("plan", plan)
         and approval.get("operator") == plan.get("operator")
-        and approval.get("action") == "submit"
         and all(
             plan.get(key) == sub[key]
             for key in ("binding", "runner", "input_digest", "spec", "expires_at")
@@ -239,7 +266,16 @@ def failure(home: Path, run: str, op: str, code: str) -> None:
 def record(home: Path, run: str, op: str, data: Record, log: Record | None = None) -> None:
     with transaction(home) as db:
         sub, state = load(db, run)
+        if "workflow" in state:
+            data = data.copy()
+            proof = data.pop("verified", None)
+            if proof is not None:
+                wire.verify_proof(sub, state["workflow"], proof)
+            require(not state["verified"] or state["verified"] == proof, "CONFLICT", 5)
+            state["verified"] = proof
         facts = observation(sub, data, log)
+        if "workflow" in state and facts["execution"] == "SUCCEEDED":
+            require(state["verified"], "INPUT_CHANGED", 5)
         if op == "cancel":
             require(data["cancel_pending"], "CANCEL_UNCONFIRMED", 5)
         old = state["receipt"]
