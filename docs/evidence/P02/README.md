@@ -1,6 +1,6 @@
 # P02 指定节点的可靠执行
 
-**P02-Q4 更新** · 维护者接受 [839083e 托管复验](hosted-839083e.md)、协作共享 UID 候选模型及 [p10 只读预检 A](p10-preflight.md)。保留[首次格式失败](hosted-96709ba.md)。[B 实机创建](p10-file.md)成功，仅留下指定目录和 134 字节测试脚本。尚未安装 Runner 或运行作业，停在[安装申请 C](gates.md)。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
+**P02-Q5 更新** · 维护者接受 [839083e 托管复验](hosted-839083e.md)、协作共享 UID 候选模型、[p10 只读预检 A](p10-preflight.md) 和 [测试文件创建 B](p10-file.md)。保留[首次格式失败](hosted-96709ba.md)。[首次安装 C](p10-install.md)一次成功，已核验原包及 B 的对象。Runner 和测试脚本均未执行，停在[一次生产握手申请](gates.md)。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
 
 起始 main 干净，`git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。HEAD 为 `a238f0b26a9fc973a0a0cc4a1db4f3e3039e01a0`。沿用 [P01 关闭记录](../P01/integration-acceptance.md)及其限制。
 
