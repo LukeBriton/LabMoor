@@ -1,6 +1,6 @@
 # P02 指定节点的可靠执行
 
-**P02-Q8 更新** · 维护者接受 [839083e 托管复验](hosted-839083e.md)、协作共享 UID 候选模型、[p10 只读预检 A](p10-preflight.md) 和 [测试文件创建 B](p10-file.md)。保留[首次格式失败](hosted-96709ba.md)。维护者已接受[首次安装 C](p10-install.md)和[生产握手](p10-handshake.md)。维护者接受 [D 的正面证据](p10-disconnect.md)，保留其未通过结论。[E 实机试验](p10-lost-ack.md)在真实提交成功后于本机注入一次确认丢失，重复 apply 零 SSH，新进程观测到 RUNNING，最终退出 0。两次试验合并满足运行中恢复要求。停在 [F 授权前](gates.md)。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
+**P02-Q9 更新** · 维护者接受 [839083e 托管复验](hosted-839083e.md)、协作共享 UID 候选模型、[p10 只读预检 A](p10-preflight.md) 和 [测试文件创建 B](p10-file.md)。保留[首次格式失败](hosted-96709ba.md)。维护者已接受[首次安装 C](p10-install.md)和[生产握手](p10-handshake.md)。维护者接受 [D 的正面证据](p10-disconnect.md)，保留其未通过结论。维护者接受 [E 的实测确认丢失模型](p10-lost-ack.md)，D、E 合并满足运行中恢复要求。[F 实机取消](p10-cancel.md)已独立验证唯一直接子进程收到 SIGTERM 后以 -15 退出。累计 36/38 次 SSH，停在[只读残留核查授权前](gates.md)。下文为初次本地实施记录，阶段状态见[台账](../../status.md)。
 
 起始 main 干净，`git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。HEAD 为 `a238f0b26a9fc973a0a0cc4a1db4f3e3039e01a0`。沿用 [P01 关闭记录](../P01/integration-acceptance.md)及其限制。
 

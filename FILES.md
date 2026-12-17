@@ -75,6 +75,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/trusted-overlay.md`
 - `docs/evidence/P01/verification.md`
 - `docs/evidence/P02/README.md`
+- `docs/evidence/P02/cancel_trial.ps1`
+- `docs/evidence/P02/cancel_trial.py`
 - `docs/evidence/P02/create_smoke.py`
 - `docs/evidence/P02/disconnect_audit.py`
 - `docs/evidence/P02/first_install.py`
@@ -85,6 +87,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/install_receipt.py`
 - `docs/evidence/P02/lost_ack.ps1`
 - `docs/evidence/P02/lost_ack.py`
+- `docs/evidence/P02/p10-cancel.md`
 - `docs/evidence/P02/p10-disconnect.md`
 - `docs/evidence/P02/p10-file.md`
 - `docs/evidence/P02/p10-handshake.md`
@@ -92,6 +95,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/p10-lost-ack.md`
 - `docs/evidence/P02/p10-preflight.md`
 - `docs/evidence/P02/preflight.py`
+- `docs/evidence/P02/residual.py`
 - `docs/evidence/P02/verification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
@@ -145,6 +149,7 @@ Project files, relative to the repository root.
 - `tests/test_gate_c_install.py`
 - `tests/test_gate_d.py`
 - `tests/test_gate_e.py`
+- `tests/test_gate_f.py`
 - `tests/test_gpu.py`
 - `tests/test_hosts.py`
 - `tests/test_inspection.py`
@@ -152,5 +157,6 @@ Project files, relative to the repository root.
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
 - `tests/test_provider.py`
+- `tests/test_residual.py`
 - `tests/test_runner_linux.py`
 - `tests/test_winroutes.py`
