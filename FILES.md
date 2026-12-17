@@ -77,6 +77,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/README.md`
 - `docs/evidence/P02/cancel_trial.ps1`
 - `docs/evidence/P02/cancel_trial.py`
+- `docs/evidence/P02/cleanup.py`
 - `docs/evidence/P02/create_smoke.py`
 - `docs/evidence/P02/disconnect_audit.py`
 - `docs/evidence/P02/first_install.py`
@@ -94,6 +95,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/p10-install.md`
 - `docs/evidence/P02/p10-lost-ack.md`
 - `docs/evidence/P02/p10-preflight.md`
+- `docs/evidence/P02/p10-residual.md`
 - `docs/evidence/P02/preflight.py`
 - `docs/evidence/P02/residual.py`
 - `docs/evidence/P02/verification.md`
@@ -142,6 +144,7 @@ Project files, relative to the repository root.
 - `src/labmoor/routes.py`
 - `src/labmoor/state.py`
 - `src/labmoor/transport.py`
+- `tests/test_cleanup.py`
 - `tests/test_cli.py`
 - `tests/test_execution.py`
 - `tests/test_gate_b_file.py`
