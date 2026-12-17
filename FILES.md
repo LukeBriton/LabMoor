@@ -75,9 +75,11 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/trusted-overlay.md`
 - `docs/evidence/P01/verification.md`
 - `docs/evidence/P02/README.md`
+- `docs/evidence/P02/create_smoke.py`
 - `docs/evidence/P02/gates.md`
 - `docs/evidence/P02/hosted-839083e.md`
 - `docs/evidence/P02/hosted-96709ba.md`
+- `docs/evidence/P02/p10-file.md`
 - `docs/evidence/P02/p10-preflight.md`
 - `docs/evidence/P02/preflight.py`
 - `docs/evidence/P02/verification.md`
@@ -128,6 +130,7 @@ Project files, relative to the repository root.
 - `src/labmoor/transport.py`
 - `tests/test_cli.py`
 - `tests/test_execution.py`
+- `tests/test_gate_b_file.py`
 - `tests/test_gpu.py`
 - `tests/test_hosts.py`
 - `tests/test_inspection.py`
