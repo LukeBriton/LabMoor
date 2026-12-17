@@ -1,6 +1,6 @@
 # P02 · p10 分步授权
 
-[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**[预检 A](p10-preflight.md)、[文件创建 B](p10-file.md)、[首次安装 C](p10-install.md) 和 [生产握手](p10-handshake.md)各用一次 SSH，授权均已用完。** 以上证据均已获维护者接受。[D 已用完 10 次 SSH](p10-disconnect.md)，两次校对均只见终态，缺运行中恢复，未通过。不得补投。E、F 与收尾均未授权。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
+[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**[预检 A](p10-preflight.md)、[文件创建 B](p10-file.md)、[首次安装 C](p10-install.md) 和 [生产握手](p10-handshake.md)各用一次 SSH，授权均已用完。** 以上证据均已获维护者接受。[D 已用完 10 次 SSH](p10-disconnect.md)，两次校对均只见终态，缺运行中恢复，未通过。不得补投。[E 已用完 10 次 SSH](p10-lost-ack.md)，实测取得运行中观测。F 与收尾均未授权。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
 
 维护者确认 p9、p10、p11 的 SSH 账户各有多人使用。只有 p10 是本次 [cooperative-shared-uid 候选](../../adr/0012-existing-run.md)。操作者已确认 p10 本次 Runner 位置使用适用的节点本地存储。不据此推断其他路径或其他主机的 UID、HOME 或后端。维护者经验是通常无需调度器，小量 HOME 测试可行，2 MiB 预算可接受。此前有程序在断线后继续，也有程序在关闭 VS Code 窗口时结束。以上不证明站点政策、配额或退出时的行为。
 
@@ -67,21 +67,24 @@ print("finished", sys.argv[1], file=sys.stderr, flush=True)
 
 [逐次记录与缺口](p10-disconnect.md)说明本地辅助脚本在第一次校对前出错，未能在 45 秒内取得 FRESH / RUNNING / NONE 和当时的进程存活证据。不得复用旧计划、重投或追加连接。
 
-## E · 待维护者处理 D 缺口后另行申请
+## E · 已通过，单次授权已用完
 
-拟申请原控制端、原 p10 共用普通账户、原端点与严格验钥、原 external-overlay、原 p02.1、A 解释器与 B 的 134 字节脚本。仅将例次设为 `lost-ack`。沿用 45 秒 CPU、90 秒期限、3 秒宽限、直接子进程升级策略、每流 4096 字节、单线程与空 CUDA 可见列表，仍在原 2 MiB 总额内。限一个新 Run、一个 Attempt、一个监督者和一个直接子进程。禁止手动取消、清理、改包、改脚本或干预网络和服务。
+维护者接受 D 的正面证据，允许用独立试验 E 补齐运行中恢复要求。原 p10 的 lost-ack 仅提交一次，真实 SSH 已成功返回 submit 答复。[一次性本机适配器](lost_ack.py)在交回生产控制器前丢弃该答复，注入 SSH_TIMEOUT。原计划重复 apply 只读旧 Run，零 SSH。新控制进程先后取得 FRESH / RUNNING / NONE 和 FRESH / SUCCEEDED / NONE，原 Attempt 只有一次启动，退出 0，两流逐字节匹配。
 
-须单独核实作业权限和协作条件，先离线验证完整交互辅助流程、单次注入及预算限制，另审新计划并逐项由本人在生产 CLI 确认。拟限一次实际提交、两次校对、各读一次双流，每次含 hello，至多 10 次 SSH。只在本地收到对应 submit 答复后模拟确认丢失，同计划再 apply 仅可返回原记录，零 SSH。流程和停止条件见下文。E 不补记 D 的 RUNNING，目前没有 E 计划或许可。
+[D](p10-disconnect.md) 和 [E](p10-lost-ack.md) 合并满足运行中恢复要求。D 历史结论不变。不得复做 D、E，确认丢失的实测范围限上面的注入模型。
 
-## 剩余规划，均未授权
+## F · 独立取消试验申请草案，尚未授权
+
+拟申请原控制端、原 p10 共用普通账户、原端点与严格验钥、原 external-overlay、原 p02.1、A 的解释器与 B 的原 134 字节脚本。例次仅为 `cancel`。沿用 45 秒 CPU、90 秒期限、3 秒 TERM 宽限、直接子进程升级策略、每流 4096 字节、OMP_NUM_THREADS=1 和空 CUDA_VISIBLE_DEVICES。限一个新 Run、一个 Attempt、一个监督者和一个直接子进程。须重新核实直接执行和取消权限、调度政策、节点本地存储、含 D/E 在内的 2 MiB 总额度、原控制端独占和共享账户风险。
+
+须先离线演练完整交接和计时，再另批五分钟计划及各项生产交互。只在新鲜的运行证据、原 boot、同一提交和两个进程身份均匹配时单独批准一次取消。监督者只能对自己尚未回收的直接子进程发信号。无法确认身份或已终止时禁止发送。不得追加提交、轮询、人工发信号或清理。尚未生成 F 计划。
 
 | 另批步骤 | 动作、最大 SSH 尝试数和验证 |
 |---|---|
-| 确认丢失 | 另批 1 次 submit。仅在本机一次性测试适配器中丢弃已收到的 submit 答复，抛出 SSH_TIMEOUT，记录注入事实，不杀远端、不重投。新控制器对同一计划重复 apply 应只读旧 Run。两次 reconcile 和读取两流，核对单套回执和序号、例次及退出。至多 10 次 SSH。此法只模拟确认丢失 |
 | 独立取消 | 另批 1 次 submit。reconcile 验证正在运行后再独立批准 cancel。再次 reconcile 并检查事件与两流。只允许该 Attempt 监督者核验直接子进程，核对已发送信号和 wait 结果。自然退出或身份不明不算取消通过。6 个网络动作至多 12 次 SSH |
 | 收尾 | 先审批只读残留和终态核验 1 次，再凭精确清单另批清理与核对 1 次。仅限本次独占创建、身份未变且已确认终止的运行记录、输出、包及空根。已有测试文件、其他版本、账户配置和外部路径保持不变。没有通用清理 CLI |
 
-整套方案上限为 38 次 SSH（A 1、B 1、C 1+1、D 10、E 10、F 12、收尾 1+1）。A、B、C 安装和独立握手各用一次，D 用 10 次，累计 **14/38**，余下 24 次仅为规划上限。整套最多 3 次提交、1 次取消，已提交 1 次、取消 0 次。每次连接限 5 秒、客户端总等待 20 秒，不加试。各项均须独立授权。授权超时、身份变化、路径或网络变化、磁盘异常、额外进程、输出异常和退出证据缺失时立即停止变更。仅在批准预算内校对原 Attempt，否则保留现场并申请单独只读核查。禁止重启共享主机和清理不明对象。保存脱敏 UTC 时间线、版本、提交与包摘要、审批范围、回执事件摘要、输出核对、失败及残留。没有这些证据不得冻结协议。
+整套方案上限为 38 次 SSH（A 1、B 1、C 1+1、D 10、E 10、F 12、收尾 1+1）。A、B、C 安装和独立握手各用一次，D 和 E 各用 10 次，累计 **24/38**，余下 14 次仅为规划上限。整套最多 3 次提交、1 次取消，已提交 2 次、取消 0 次。每次连接限 5 秒、客户端总等待 20 秒，不加试。各项均须独立授权。授权超时、身份变化、路径或网络变化、磁盘异常、额外进程、输出异常和退出证据缺失时立即停止变更。仅在批准预算内校对原 Attempt，否则保留现场并申请单独只读核查。禁止重启共享主机和清理不明对象。保存脱敏 UTC 时间线、版本、提交与包摘要、审批范围、回执事件摘要、输出核对、失败及残留。没有这些证据不得冻结协议。
 
 ### 计时和人工操作
 
@@ -96,7 +99,7 @@ $lm = (Resolve-Path '.\.venv\p02-wheel\Scripts\labmoor.exe').Path
 
 Q6 的单独握手已完成，不再调用 runner inspect。
 
-E、F 获批后各自单独生成计划。只有 F 首次提交使用下方普通 apply，E 使用后述受审的本地注入步骤。输出中记下完整 Run 和 Attempt。任意不确定结果只校对原尝试。不得用新计划替代。
+仅在 F 获批后生成对应计划。下列命令不得用于已执行的 D 或 E。私下记录完整 Run 和 Attempt，任意不确定结果只校对原尝试，不用新计划替代。
 
 ```powershell
 $preview = & $lm --home $store plan $job --json | ConvertFrom-Json
@@ -109,9 +112,7 @@ $digest = $preview.plan_digest
 & $lm --home $store apply $planId --confirm $digest --json
 ```
 
-E 的第一次 apply 必须另审一次性本地注入。原安装版没有注入开关。限定适配器仅调用已安装 labmoor.cli.main，保留所有 TTY 确认。只在原 transport.bounded 成功返回本计划唯一一次 submit 后，丢弃该答复并向控制器抛出 SSH_TIMEOUT。hello 及其他请求不得注入，严禁断开校园网络或终止 SSH 服务。记录注入点与 UTC，不保存原始载荷。新进程再次执行上方完全相同的 apply，预期 repeated=true、相同 ID、零 SSH，若 CLI 要求再次提交立即拒绝。未审定适配器前不进行 E。
-
-提交客户端退出后关闭发起端。在新终端中重新定位 $lm 和原 $store。先离线查找并核对本次 Run，将其完整 UUID 作为 $run。只在各自批准额度内执行两次 reconcile，每次为新进程。E 第一次确认同一 Attempt 正在执行，第二次在预期结束后取得退出证据。F 第一次必须确认 FRESH、RUNNING、control=NONE 后才另批一次 cancel，第二次 reconcile 核对信号与实际退出。禁止轮询补试。
+提交客户端退出后关闭发起端。新终端使用原 $lm 和 $store，离线按计划定位并核对本次 Run，将其完整 UUID 作为 $run。只在批准额度内执行两次 reconcile，每次为新进程。第一次必须确认 FRESH、RUNNING、control=NONE 后才另批一次 cancel。第二次 reconcile 核对信号与实际退出。禁止轮询补试。
 
 ```powershell
 & $lm --home $store runs list --json
@@ -123,7 +124,7 @@ E 的第一次 apply 必须另审一次性本地注入。原安装版没有注�
 & $lm --home $store cancel $run --json
 ```
 
-第二次校对后离线查看前缀，再按批准各读一次双流。Base64 只在私下按字节比对。E 须只有一次 started 事件，stdout 为 started 加空格和例次，stderr 为 finished 加空格和例次，均为 LF 结尾，无截断和写入故障。F 核实 cancel_requested、signal_requested、signal_sent、exited，负信号值一致且终态 CANCELLED。请求确认、进程消失或普通退出均不能替代。
+第二次校对后离线查看前缀，再按批准各读一次双流。Base64 只在私下按字节比对。F 核实 cancel_requested、signal_requested、signal_sent、exited，负信号值一致且终态 CANCELLED。请求确认、进程消失或普通退出均不能替代。
 
 ```powershell
 & $lm --home $store receipt $run --json

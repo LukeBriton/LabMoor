@@ -83,10 +83,13 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/hosted-839083e.md`
 - `docs/evidence/P02/hosted-96709ba.md`
 - `docs/evidence/P02/install_receipt.py`
+- `docs/evidence/P02/lost_ack.ps1`
+- `docs/evidence/P02/lost_ack.py`
 - `docs/evidence/P02/p10-disconnect.md`
 - `docs/evidence/P02/p10-file.md`
 - `docs/evidence/P02/p10-handshake.md`
 - `docs/evidence/P02/p10-install.md`
+- `docs/evidence/P02/p10-lost-ack.md`
 - `docs/evidence/P02/p10-preflight.md`
 - `docs/evidence/P02/preflight.py`
 - `docs/evidence/P02/verification.md`
@@ -141,6 +144,7 @@ Project files, relative to the repository root.
 - `tests/test_gate_c_hello.py`
 - `tests/test_gate_c_install.py`
 - `tests/test_gate_d.py`
+- `tests/test_gate_e.py`
 - `tests/test_gpu.py`
 - `tests/test_hosts.py`
 - `tests/test_inspection.py`
