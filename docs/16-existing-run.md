@@ -1,6 +1,8 @@
 # P02 单节点已有程序操作手册
 
-[实施范围](evidence/P02/README.md) · [协议候选](03-protocol.md) · [待审批的现场步骤](evidence/P02/gates.md)
+[限定验收](evidence/P02/acceptance.md) · [协议 v1](03-protocol.md) · [已完成的现场步骤](evidence/P02/gates.md)
+
+p10 的实测范围是原 Windows 控制端、既有 external-overlay、节点本地存储、协作共享普通 UID 和单个 Python CPU 子进程。个人 UID、原生网络和直接 ELF 入口未在本次实机验收。G2 已移除该次试验的 Runner 和全部远端文件。原台账保留终态、回执和事件，双流原始字节另存于私有试验记录。后续部署与联网操作需重新授权。
 
 ## 先准备本地材料
 

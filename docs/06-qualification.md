@@ -26,7 +26,7 @@ T0 pure local unit tests: no network or GPU. T1 controlled local Linux runner/pr
 | Q19 malicious log/bot message | P07/P08 | no command execution, no secret exfiltration |
 | Q20 checkpoint partial/migration | P09 | checksum/compatibility/termination proof before resume |
 
-## P00 新增验收场景（均待相应阶段执行）
+## P00 新增验收场景（各阶段结果见下文）
 
 | 编号 | 阶段和层级 | 可观察结果 |
 |---|---|---|
@@ -46,8 +46,8 @@ T0 pure local unit tests: no network or GPU. T1 controlled local Linux runner/pr
 ## Host qualification record template
 Host alias (sanitized), authorized scope, date/time UTC, client OS/Python/OpenSSH, server distro/arch/boot ID redacted as needed, actual UID independence (known/unknown), shell, writable root and capacity, NVIDIA driver/GPU access, CUDA runtime/toolkit separately, package manager and network availability, login cleanup policy, allowed test command/time, actual observations, failures, cleanup and operator approval. Do not put actual IP/user names/secrets in tracked files.
 
-## Initial verification
-This archive includes local schema validation tests only. No remote qualification performed; no assumption of Windows pass. CI matrix is proposed and has not run on GitHub. See status and init verification report.
+## Initial verification (historical archive only)
+At initialization the archive contained local schema validation tests only. The CI matrix and remote qualification were pending at that point. See the [current ledger](status.md) for subsequent results.
 
 ## P01 覆盖范围
 
@@ -55,4 +55,4 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 
 ## P02 覆盖范围
 
-见[需求和故障映射](evidence/P02/README.md)及[待批实机方案](evidence/P02/gates.md)。T1 使用已有本机 WSL，直接运行打包入口，SSH 传输被本地管道替代。T3、真实重启和可选 Q28 均未验证。
+[最终矩阵](evidence/P02/acceptance.md)逐项列出 Q04–Q08、Q21、Q23、Q27。T1 在本机 WSL 运行真实监督者和程序，本地管道代替 SSH。T3 在 p10 经系统 OpenSSH 运行三个获准 CPU Attempt。D 缺运行中观测，D、E 组合满足恢复要求。E 在控制端注入确认丢失，F 验证直接子进程取消。[G1 与 G2](evidence/P02/gates.md)核查并移除 17 项。真实远端重启、实际断网注入、完整日志续传及可选 Q28 均未验证。

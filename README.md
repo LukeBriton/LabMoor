@@ -13,9 +13,9 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## P02 · Existing programs / 已有程序
 
-The [single-host execution candidate](docs/16-existing-run.md) supports offline previews, a local SQLite ledger and a Linux Runner. Hosted checks and real SSH logout survival await separate qualification. Run `labmoor runner bundle --json` to inspect the local package or `labmoor runs list --json` to read private state. Network operations require direct or already established connectivity and interactive approval.
+P02 is [accepted and closed for the qualified scope](docs/evidence/P02/acceptance.md). One Windows controller and p10 verified a CPU program across SSH disconnects, recovery after a locally dropped acknowledgment, direct-child cancellation and bounded output retrieval. The approved cleanup removed the remote test files and Runner. The local ledger retains the three Runs. See the [single-host guide](docs/16-existing-run.md) for offline previews and per-operation approvals.
 
-[本地验证](docs/evidence/P02/README.md)覆盖已有入口、回执、断开、校对和取消。真实主机部署与执行须另批。离线 `plan` 需要已登记主机和可信本地引用。[合成声明](examples/existing-run.toml)中的路径与身份均须替换。程序仅限受信任的单进程，不冻结项目树。
+P02 已按 [p10 实测范围](docs/evidence/P02/acceptance.md)验收并关闭。原 Windows 控制端通过已有覆盖网，在协作共享 UID 和节点本地存储条件下验证了 CPU 单进程执行。远端试验材料已清理，原台账保留。后续部署与执行须另批。离线 `plan` 需要已登记主机和可信本地引用。[合成声明](examples/existing-run.toml)中的路径与身份均须替换。项目树未冻结。
 
 ## Goals / 目标
 

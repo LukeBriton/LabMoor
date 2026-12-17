@@ -75,6 +75,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P01/trusted-overlay.md`
 - `docs/evidence/P01/verification.md`
 - `docs/evidence/P02/README.md`
+- `docs/evidence/P02/acceptance.md`
 - `docs/evidence/P02/cancel_trial.ps1`
 - `docs/evidence/P02/cancel_trial.py`
 - `docs/evidence/P02/cleanup.py`

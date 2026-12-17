@@ -1,8 +1,8 @@
 # P02 · p10 分步授权
 
-[839083e 的四项托管检查](hosted-839083e.md)已通过，保留 [96709ba 的格式失败](hosted-96709ba.md)。**[预检 A](p10-preflight.md)、[文件创建 B](p10-file.md)、[首次安装 C](p10-install.md) 和 [生产握手](p10-handshake.md)各用一次 SSH，授权均已用完。** 以上证据均已获维护者接受。[D 已用完 10 次 SSH](p10-disconnect.md)，两次校对均只见终态，缺运行中恢复，未通过。不得补投。[E 已用完 10 次 SSH](p10-lost-ack.md)，实测取得运行中观测。[F](p10-cancel.md)用完 12 次，直接子进程取消通过。维护者接受 F 的直接子进程范围。[G1](p10-residual.md) 已用 1 次 SSH，累计 37/38，[G2 清理](p10-residual.md#清理申请)待单独授权。P01 巡检许可不延用。不得启动受管 EasyTier、改账户、调整服务、启用 linger 或更改 SSH 配置。
+[P02 限定验收已完成](acceptance.md)。**SSH 38/38，提交 3/3，显式取消 1/1，全部授权已用完。** [A](p10-preflight.md)、[B](p10-file.md)、[C](p10-install.md)、[Q6](p10-handshake.md) 各用 1 次 SSH，[D](p10-disconnect.md) 和 [E](p10-lost-ack.md) 各 10 次，[F](p10-cancel.md) 12 次，[G1](p10-residual.md) 和 G2 各 1 次。D 保留未通过结论，D、E 合并满足运行中恢复要求。保留 [96709ba 的格式失败](hosted-96709ba.md)和 [839083e 的四项托管复验](hosted-839083e.md)。
 
-维护者确认 p9、p10、p11 的 SSH 账户各有多人使用。只有 p10 是本次 [cooperative-shared-uid 候选](../../adr/0012-existing-run.md)。操作者已确认 p10 本次 Runner 位置使用适用的节点本地存储。不据此推断其他路径或其他主机的 UID、HOME 或后端。维护者经验是通常无需调度器，小量 HOME 测试可行，2 MiB 预算可接受。此前有程序在断线后继续，也有程序在关闭 VS Code 窗口时结束。以上不证明站点政策、配额或退出时的行为。
+维护者确认 p9、p10、p11 的 SSH 账户各有多人使用。只有 p10 完成了本次 [cooperative-shared-uid 实测](../../adr/0012-existing-run.md)。操作者已确认 p10 本次 Runner 位置使用适用的节点本地存储。不据此推断其他路径或其他主机的 UID、HOME 或后端。维护者经验是通常无需调度器，小量 HOME 测试可行，2 MiB 预算可接受。此前有程序在断线后继续，也有程序在关闭 VS Code 窗口时结束。以上不证明站点政策、配额或退出时的行为。
 
 ## A · 一次只读 SSH，已完成
 
@@ -77,7 +77,7 @@ print("finished", sys.argv[1], file=sys.stderr, flush=True)
 
 维护者接受 E 在本机丢弃成功响应这一模型下的证据，D 的历史结论不变。F 沿用 B 的原始脚本及 45 秒睡眠，未创建延长版。新 Run 只提交一次。独立校对确认监督者和直接子进程存活后，操作者另行确认一次取消。标记答复仍为 RUNNING。监督者核验后发出 SIGTERM，终态回执记录等待结果 -15，执行 CANCELLED，控制 CANCEL_REQUESTED。见 [F 实机记录、计时和边界](p10-cancel.md)。
 
-A、B、C 安装、Q6 各 1 次，D、E 各 10 次，F 12 次。累计 **36/38 次 SSH**，共 3 次实际提交、1 次取消。以上操作全部结束。余下两次分属只读核查和后续可能的清理，各须独立授权，不能挪用或补试。
+截至 F，累计 **36/38 次 SSH**，共 3 次实际提交、1 次取消。最后两次分别用于独立批准的 G1 核查和 G2 清理。
 
 ## G1 · 原只读申请与执行边界（授权已用完）
 
@@ -115,4 +115,23 @@ A、B、C 安装、Q6 各 1 次，D、E 各 10 次，F 12 次。累计 **36/38 �
 | E · lost-ack | 本次目录、receipt.json、stdout、stderr | 4 |
 | F · cancel | 本次目录、receipt.json、stdout、stderr、空 cancel 标记 | 5 |
 
-共 **5 个目录、12 个文件**。G1 前仅有 B、C 原设备与 inode。G1 已取得其余实测值，G2 申请绑定[实测材料](p10-residual.md#清理申请)。清理仍需另一次独立授权，至多 1 次 SSH，须先核对实时身份、已终止状态和全部清单，再按获批范围处理单个文件及已空目录并同连接核验。不得清理任何其他对象。
+共 **5 个目录、12 个文件**。G1 前仅有 B、C 原设备与 inode。维护者接受 [G1 的完整实测](p10-residual.md)，G2 批准绑定其实际报告、精确名称及内容摘要。
+
+## G2 最终清理及同连接核验
+
+**通过。** 操作者本轮独立确认有权删除这 17 项，全部属于本次试验，其他使用者及控制端均未接用。原节点本地存储、原控制端唯一写入和协作窗口仍有效。操作者接受共享 UID 和非交互登录初始化未核实的风险，明确批准[原私有清单及命令](p10-residual.md#清理申请)。维护者限定一次尝试，禁止追加连接。
+
+- 分派前在原 Windows 控制端核对私有 review.json 的 SHA-256（`9f3e34c19d80b3527e8edf3b111c8e91330094ada3be0afff22b0406c7b8490c`）。[检查器](residual.py) 7913 B 和[清理工具](cleanup.py) 7698 B 与 Git 和批准副本逐字节相同。从原 A–F、台账、G1 请求和实收响应复核 17 条相对名称及身份。3789 B 的 inventory.json、4745 B 的 stdin.json 均与批准摘要及重算字节一致。按原输入摘要重建命令，与批准的 16033 B 命令逐字节一致，SHA-256 为 `b047aa71c394b034622cfcb85c73cb9e4ddde4acef0c0015fc9765e93409b546`。
+- 静态重导入唯一 p10 库存，复核原普通账户、端点、凭据引用和文件身份、三条端点公钥、完整信任绑定、隔离状态和本机操作者。GetBestInterfaceEx 与活动路由表均指向现有 external-overlay 非默认直达路径。系统 OpenSSH 严格验钥，禁用代理、转发、信任更新和复用。ConnectTimeout=5，ConnectionAttempts=1，零重试。原控制端排他记录分派，仅本次调用使用 `transport.bounded(argv, payload, timeout=20, request_limit=4745)`。
+- 2026-12-17 **18:36:57.530–18:36:58.217 UTC**，单调时长 **686.469 ms**。审计记录 1 次启动，退出 0，stderr 0 B。stdout 为一行规范 ASCII JSON，含 LF 共 **703 B**，上限 8192 B，SHA-256 为 `7cb70a3492c22e229c347b06bf0e439325a62629fe7d0de22b99cc174f5e2636`。原始响应、分派、传输和核验记录均在控制端排他保存、同步和回读。
+- 固定命令在同一连接内用系统 Python 3.12.3 复查 G1 全报告，匹配原账户、boot、设备、目录成员、17 份元数据和 12 个文件摘要。持有不跟随链接的描述符，从三份回执复查六个原进程均为 absent。每步变更前核对剩余对象和成员，逐文件 unlink、逐空目录 rmdir，同步父目录。没有进程控制操作。协作约定仍是最后一次身份检查与删除之间的保护条件，同 UID 下存在名称替换竞态。
+
+| 实际先后 | 已完成的逐项删除 | 记录数 | 同连接最终观察 |
+|---|---|---:|---|
+| F | 空 cancel 标记、stderr、stdout、receipt.json、空 Attempt 目录 | 5 | 5 absent |
+| E | stderr、stdout、receipt.json、空 Attempt 目录 | 4 | 4 absent |
+| D | stderr、stdout、receipt.json、空 Attempt 目录 | 4 | 4 absent |
+| C | p02.1 归档、空 Runner 根 | 2 | 2 absent |
+| B | smoke.py、空试验目录 | 2 | 2 absent |
+
+本机逐字节验证规范响应及精确字段，`ok=true`、`stage=complete`。17 条删除记录顺序完全匹配，无重复、遗漏或额外项。17 个相对路径最终均为 absent，父目录缺失时下级路径随之缺失。远端试验材料已移除，原控制端保留历史证据。此工具仅用于本次限定清理。

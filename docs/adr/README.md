@@ -6,13 +6,13 @@
 |---|---|---|
 | [0001](0001-local-first.md) | accepted | 本地优先、单一写者 |
 | [0002](0002-stack.md) | accepted in part | 本地 Python、打包和依赖政策 |
-| [0003](0003-runner-transport.md) | proposed | 仅 P01 系统 OpenSSH 只读基线获批 |
+| [0003](0003-runner-transport.md) | accepted in part | P01 系统 OpenSSH 巡检与 P02 固定入口、结构化帧及单次监督。文件传输及替代后端待定 |
 | [0004](0004-license.md) | proposed | 保持私有，未选公开许可 |
 | [0005](0005-language.md) | accepted | 开发与文档语言 |
-| [0006](0006-plan-and-identity.md) | accepted in part | 计划和身份原则，具体实现待验 |
+| [0006](0006-plan-and-identity.md) | accepted in part | P00 计划和身份原则，P02 已有入口摘要、原子消费和原 Attempt 校对 |
 | [0007](0007-connectivity.md) | proposed | 接入分层和可替换连接端点的实现边界 |
 | [0008](0008-managed-easytier.md) | accepted in part | 限已验证的一次 Windows 单目标系统巡检架构 |
 | [0009](0009-managed-windows-policy.md) | accepted in part | 普通权限优先，Gate B 限单次已提升控制端实测，逐次另批 |
 | [0010](0010-route-evidence.md) | accepted in part | 诊断及巡检独立，受信覆盖网一次两跳无地址中继实测 |
 | [0011](0011-managed-integration.md) | accepted in scope | P01-N-I 限实测的 Windows 已提升控制端、固定网络、交互审批与撤销、两次 CLI 巡检及独立缓存 |
-| [0012](0012-existing-run.md) | proposed | P02 单节点已有入口、台账、监督与回执候选。附录记录个人 UID 与协作共享 UID 两种候选模型 |
+| [0012](0012-existing-run.md) | accepted in scope | 原控制端与 p10，协作共享 UID、节点本地存储、已有 CPU 入口、直接子进程、台账及回执。个人 UID 未实测 |

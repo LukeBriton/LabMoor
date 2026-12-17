@@ -1,12 +1,14 @@
 # P02 指定节点的可靠执行
 
-**P02-Q10 更新** · 维护者接受 [A–C、Q6](gates.md)、[E 的本机确认丢失模型](p10-lost-ack.md)及 [F 的直接子进程取消](p10-cancel.md)。[D](p10-disconnect.md) 保留未通过结论，D、E 合并满足运行中恢复要求。[G1 实机核查与最终评审草案](p10-residual.md)记录 17 个对象、12 个文件摘要及六个原进程均缺席。SSH 累计 37/38，等待独立清理授权。下文为历史实施记录，现状见[台账](../../status.md)。
+**P02-Q11 · 已限定验收并关闭。** [最终验收与需求矩阵](acceptance.md)记录生产身份、分层证据和限制。[协议 v1](../../03-protocol.md) 和 [ADR-0012](../../adr/0012-existing-run.md) 限原 p10 已有入口范围。维护者接受 [G1](p10-residual.md)，[G2](gates.md) 完成 17 项清理，SSH 38/38。D 仍未通过，D 与 E 合并满足运行中恢复要求。F 限单个直接子进程。P03 待另行授权。
+
+## 初次本地实施记录（历史）
 
 起始 main 干净，`git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。HEAD 为 `a238f0b26a9fc973a0a0cc4a1db4f3e3039e01a0`。沿用 [P01 关闭记录](../P01/integration-acceptance.md)及其限制。
 
 授权限 P02-A 计划、协议与台账，P02-B 监督、回执与输出，P02-C 校对、控制与 CLI，P02-Q 本地合成、已有本地 Linux 进程、打包和回归。维护者另授权带指定署名的本地 Git 提交。禁止推送、托管调度、新建 SSH 连接、远程安装或作业、GPU、受管网络操作和 P03。保留可选 Q28。
 
-**awaiting qualification**。本地实施结束，等待托管和真实主机证据。协议 v1 和 [ADR-0012](../../adr/0012-existing-run.md) 仍为候选，未进入 review-ready 或 accepted。[操作手册](../../16-existing-run.md)包含实际 CLI、运行时、权限及备份限制。[命令和结果](verification.md)与[后续申请](gates.md)分开记录。
+初次实施结束时状态为 awaiting qualification，当时协议及 ADR 尚待验证。[操作手册](../../16-existing-run.md)包含实际 CLI、运行时、权限及备份限制。[本地命令和结果](verification.md)及[后续分步授权](gates.md)分别记录。
 
 ## 里程碑
 
@@ -17,7 +19,7 @@
 
 ## 需求到测试
 
-T0/T2 来自 [test_execution.py](../../../tests/test_execution.py)，T1 来自 [test_runner_linux.py](../../../tests/test_runner_linux.py)。以下省略 test_ 前缀。T1 使用真实进程、本地替代传输。T3 待批。
+T0/T2 来自 [test_execution.py](../../../tests/test_execution.py)，T1 来自 [test_runner_linux.py](../../../tests/test_runner_linux.py)。以下省略 test_ 前缀。T1 使用真实进程、本地替代传输。后续 T3 结果见[最终验收](acceptance.md)。
 
 | 需求与用例 | 已观测证据与限制 |
 |---|---|
