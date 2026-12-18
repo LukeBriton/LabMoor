@@ -5,6 +5,7 @@ import {
 import {compose,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {authorize,copy,failure,help,notice} from "./dialogs.js";
+import {Transfers} from "./transfer.js";
 import {comparison,experiment,experiments,filtered,filters,logText} from "./experiments.js";
 
 /** @type {Record<Page,string>} */
@@ -38,6 +39,14 @@ let filter=filters();
 let busy=false;
 let connected=false;
 let deferred=false;
+const transfers=new Transfers({
+  task,occupied:()=>busy || modal.open,
+  viewing:run=>{
+    const page=currentRoute();
+    return connected && page.page==="detail" && page.key===run;
+  },
+  reload:refreshTransfer
+});
 
 function menu() {
   const current=route.page==="detail"?"runs":route.page;
@@ -93,9 +102,31 @@ function render() {
       </header>
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
+  transfers.draw();
   if (route.page==="detail" && route.pane==="logs") {
     const log=byId("log-text");
     log.scrollTop=log.scrollHeight;
+  }
+}
+
+async function refreshTransfer() {
+  const box=document.getElementById("log-text");
+  const input=document.activeElement;
+  const selection=input instanceof HTMLInputElement && input.id==="log-query" ?
+    [input.selectionStart,input.selectionEnd] : null;
+  const scroll=box && box.scrollHeight-box.clientHeight-box.scrollTop>20 ? box.scrollTop:null;
+  const focusStop=input instanceof HTMLButtonElement && input.dataset.action==="stop-transfer";
+  await load();
+  const latest=document.getElementById("log-text");
+  if (scroll!=null && latest) latest.scrollTop=scroll;
+  const field=document.getElementById("log-query");
+  if (selection && field instanceof HTMLInputElement) {
+    field.focus({preventScroll:true});
+    field.setSelectionRange(selection[0],selection[1]);
+  }
+  if (focusStop) {
+    const stop=shell.querySelector('[data-action="stop-transfer"]');
+    if (stop instanceof HTMLButtonElement) stop.focus({preventScroll:true});
   }
 }
 
@@ -137,6 +168,7 @@ function go(fragment) {
 /** @param {string} code */
 function locked(code) {
   connected=false;
+  transfers.stop();
   mount(shell,html`<div class="welcome">
     <img src="/mark.svg" width="40" height="40" alt="">
     <h1>LabMoor</h1><p>${explain(code)}</p>
@@ -175,6 +207,7 @@ function capture() {
 /** @param {RemoteOp} operation @param {RequestArgs} params */
 async function remote(operation,params) {
   capture();
+  transfers.stop();
   const decision=await call("review",{operation,params});
   if (!await authorize(data,decision)) return;
   let response;
@@ -193,12 +226,16 @@ async function remote(operation,params) {
     notice("已保存原始 Run，请核对实际启动状态。");
     return;
   }
+  if (response.window) {
+    transfers.start(response.window);
+    return;
+  }
   if (operation==="refresh" || operation==="observe") plan=null;
   await load();
   notice(({refresh:"节点与环境观测已更新",observe:"硬件观测已更新",
     measure:"已核对受管目录和历史回执，留存统计已更新",
     sync:"读取完成，可查看最新校验进度",status:"已核对原 Attempt",cancel:"已提交取消请求，请核对退出证据",
-    launch:"实验记录已更新"})[operation]);
+    launch:"实验记录已更新",follow:"跟踪已结束",collect:"读取已结束"})[operation]);
 }
 
 function invalidate() {
@@ -246,12 +283,12 @@ async function press(action,value) {
   } else if (action==="export" && detail) {
     await call("export",{run:detail.run,name:value});
     await help("export",detail);
-  } else if (detail && ["logs","sync-selected","sync-one"].includes(action)) {
-    const names=action==="logs" ? ["stdout","stderr"] : action==="sync-one" ? [value] :
+  } else if (detail && ["logs","sync-selected","sync-one","follow","collect"].includes(action)) {
+    const names=action==="logs" || action==="follow" ? ["stdout","stderr"] : action==="sync-one" ? [value] :
       Array.from(document.querySelectorAll('input[name="outputs"]:checked'),
         e=>/** @type {HTMLInputElement} */ (e).value);
     if (!names.length || names.length>3) throw new LocalError("INVALID_READ");
-    await remote("sync",{run:detail.run,names});
+    await remote(action==="follow" || action==="collect"?action:"sync",{run:detail.run,names});
   }
 }
 
@@ -269,6 +306,11 @@ document.addEventListener("click",event=>{
   const target=event.target.closest("[data-action]");
   if (!(target instanceof HTMLButtonElement)) return;
   const {action="",value=""}=target.dataset;
+  if (action==="stop-transfer") {
+    transfers.stop();
+    notice("已停止后续读取，未请求取消实验");
+    return;
+  }
   if (action==="copy") { void copy(value); return; }
   if (action==="menu") { toggleMenu(); return; }
   if (!busy && connected) void task(()=>press(action,value));
@@ -344,6 +386,7 @@ document.addEventListener("change",event=>{
 });
 
 window.addEventListener("hashchange",()=>{
+  if (transfers.current && !transfers.present(transfers.current)) transfers.stop();
   if (!connected) return;
   if (busy) { deferred=true; return; }
   void task(()=>load(true));
@@ -359,6 +402,7 @@ document.addEventListener("keydown",event=>{
     event.preventDefault();
     if (route.page==="runs") shell.querySelector("input[name=query]")?.closest("input")?.focus();
     else void task(async()=>{
+      transfers.stop();
       history.pushState(null,"","#runs");
       await load(true);
       shell.querySelector("input[name=query]")?.closest("input")?.focus();
@@ -367,10 +411,12 @@ document.addEventListener("keydown",event=>{
 });
 
 document.addEventListener("visibilitychange",()=>{
+  if (document.visibilityState!=="visible") transfers.stop();
   if (document.visibilityState!=="visible" || busy || !connected || modal.open ||
     !["home","nodes"].includes(route.page)) return;
   void task(()=>load());
 });
+window.addEventListener("pagehide",()=>transfers.stop());
 
 void task(async()=>{
   await pair();

@@ -63,13 +63,14 @@ type RunRow = {
 type Output = {
   name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;
   bytes: MaybeNumber; sha256: string | null; truncated: boolean | null; verified: boolean;
-  offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; error: string | null;
+  offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; can_collect: boolean; error: string | null;
 };
 type MetricValues = Record<string,number|string>;
 type LogView = {
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
 type Detail = RunRow & {
+  can_follow: boolean;
   files: Output[]; logs: {stdout: LogView; stderr: LogView};
   events: {at: string;kind: string;digest: string}[];
   metrics: {values: MetricValues; history: MetricValues[]; limited: boolean; source: string} | null;
@@ -84,21 +85,29 @@ type Dashboard = {
   counts: Record<"running"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
 };
-type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure";
+type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect";
 type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]};
 type Review = {
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
   run: string | null; attempt: string | null; names: string[]; scope: string;
   plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
   attempts?: number; runner?: string;
+  window?: {rounds: number; interval: number; seconds: number; chunk: number};
 };
-type Applied = {applied: boolean; run: string | null; attempt: string | null};
+type Transfer = {
+  run: string; mode: "follow" | "collect"; completed: number; rounds: number; bytes: number;
+  ticket: string | null; interval: number; expires: string;
+  outcome: "CONTINUE" | "STOPPED" | "VERIFIED" | "TERMINAL" | "LIMIT" | "EXPIRED" | "RECONCILE";
+};
+type Applied = {applied: boolean; run: string | null; attempt: string | null; window?: Transfer};
 type ApiMap = {
   index: [Record<string,never>,Dashboard];
   detail: [{run: string},Detail];
   plan: [{settings: Settings},Plan];
   review: [{operation: RemoteOp;params: RequestArgs},Review];
   approve: [{id: string;digest: string},Applied];
+  pull: [{ticket: string},Transfer];
+  stop: [{ticket: string},Transfer];
   export: [{run: string;name: string},{exported: boolean}];
 };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;

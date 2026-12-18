@@ -480,3 +480,11 @@ dialog::backdrop { background: #10253673; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+.transfer-line {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: -3px 0 18px; padding: 12px 16px; border-radius: 10px;
+  color: #175c53; background: #e9f6f2; border: 1px solid #cce8df; font-size: 13px;
+}
+.transfer-line .micro { color: #3d6f68; }
+.panel-heading:has(.actions) { gap: 10px; flex-wrap: wrap; }

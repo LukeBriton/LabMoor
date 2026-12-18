@@ -99,7 +99,11 @@ function logs(d,stream,query) {
   const current=d.files.find(f=>f.name===stream);
   return html`<section class="panel pad"><div class="section-heading"><div>
       <h2>增量日志</h2><span class="micro">按字节续读 · 每路每次最多 512 KiB</span></div>
-      ${button("logs","同步两路日志","down","",d.run,!d.can_recover)}</div>
+      <div class="actions">
+        ${d.held && button("follow","限时跟踪","pulse","",d.run,!d.can_follow,
+          d.can_follow?"授权后最多续读 12 轮":"仅在刚刚核实仍在运行时可用")}
+        ${button("logs","同步两路日志","down","",d.run,!d.can_recover)}
+      </div></div>
     <div class="spread log-controls">
       <div class="segments">${["stdout","stderr"].map(k=>html`<button type="button" data-action="stream"
         data-value="${k}" aria-pressed="${k===stream?"true":"false"}">${k}</button>`)}</div>
@@ -121,7 +125,11 @@ function logs(d,stream,query) {
 function outputs(d) {
   return html`<section class="panel">
     <div class="panel-heading"><h2>结果与检查点</h2>
-      ${button("sync-selected","同步已选文件","down","",d.run,!d.can_recover)}</div>
+      <div class="actions">
+        ${button("sync-selected","同步已选文件","down","",d.run,!d.can_recover)}
+        ${button("collect","补齐已选文件","box","",d.run,!d.files.some(f=>f.can_collect),
+          "仅取回已封存的日志和小产物，最多 16 轮")}
+      </div></div>
     <div class="table-wrap"><table>
       <thead><tr><th>选择</th><th>名称</th><th>远端大小</th><th>本地进度</th>
         <th>完整性</th><th>文件身份</th><th>操作</th></tr></thead>
@@ -141,8 +149,8 @@ function outputs(d) {
           button("sync-one","同步","down","small",f.name,!f.can_read || !d.can_recover)}</td>
       </tr>`)}</tbody>
     </table></div>
-    <p class="panel-foot">每次可取回 1–3 项，每项最多 512 KiB。检查点保留在原节点；
-      仅索引的文件未读取内容，也没有完整内容哈希。</p>
+    <p class="panel-foot">每轮可读 1–3 项，每项最多 512 KiB。「补齐」会续读最多 16 轮，直到所选内容完整核验。
+      检查点只索引大小与文件身份，未取回或计算完整内容哈希。</p>
   </section>`;
 }
 
@@ -259,6 +267,7 @@ export function experiment(data,d,pane,stream,query) {
       <span>${d.execution} · ${d.observation}</span>
     </div>
   </section>
+  <div id="transfer" hidden></div>
   ${d.error && note(explain(d.error)+" · "+d.error,"bad")}
   ${d.held && (d.observation!=="FRESH" || d.execution==="UNKNOWN") &&
     note("当前执行情况尚未核实。保留原节点与资源预留，请先核对状态，不要另行提交。","warn")}
