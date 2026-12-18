@@ -21,5 +21,6 @@
 | [0015](0015-local-queue.md) | accepted in scope | [P05-A 限定验收](../evidence/P05/batch-ii.md)，仅离线选择、不可变队列与本机协作预留 |
 | [0016](0016-queue-execution.md) | accepted in scope | [受控 CPU 夹具](../evidence/P05/batch-iii.md)、台账衔接、意图和恢复 |
 | [0017](0017-queue-cpu.md) | accepted in scope | 单控制端、协作共享账户、[单节点生产 CPU](../evidence/P05/acceptance-c.md) |
-| [0018](0018-placement.md) | proposed | P05-D 同一冻结 Run 在产生执行意图前显式修订目标和重新批准 |
-| [0019](0019-execution-modes.md) | proposed | 独立 Runner 版本、受信前缀、物理设备、时限与分段取回，未授权实施 |
+| [0018](0018-placement.md) | accepted in scope | P05-D 本机与托管显式修订、重批与占用 |
+| [0019](0019-execution-modes.md) | approved in principle | 单独版本的执行器，按 0020 修订，未冻结 |
+| [0020](0020-research-pilot.md) | candidate | 一次性授权、协作信任、v3 候选与本地工作台 |

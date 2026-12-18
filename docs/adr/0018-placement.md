@@ -1,6 +1,10 @@
 # ADR-0018 · 冻结队项的显式放置修订
 
-Status: proposed · P05-D
+Status: accepted in scope · P05-D
+
+维护者在 Research Pilot 启动时接受 [Batch V](../evidence/P05/batch-v.md)
+已证明的本机及托管范围。保留原 Run、显式修订、协作占用和意图后一律锁定目标。
+真实多机、GPU 与执行器升级需独立证据。
 
 [ADR-0015](0015-local-queue.md) 已能在多份直接库存许可下离线排名，[ADR-0017](0017-queue-cpu.md) 已能在原主机重检和执行。重建 Run 会重读源码并重置计量，静默改主机会使原批准越界。提议沿用相同 SQLite、操作者、快照与队列计划表。
 
