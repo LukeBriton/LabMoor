@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..private import Problem, Record, decode, encode, local_file, require
+from ..private import digest as checksum
 from ..snapshot import wire
 from ..snapshot.policy import BLOCK
 from .codec import fingerprint, identifier, now, reference, validate_submission
@@ -122,56 +123,66 @@ def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
         prior = db.execute("SELECT id FROM runs WHERE plan=?", (key,)).fetchone()
         if prior:
             return prior[0], False
-        at = now()
-        require(plan["created_at"] <= at < plan["expires_at"], "APPROVAL_EXPIRED", 3)
-        require(plan["operator"] == actor(), "APPROVAL_MISMATCH", 3)
-        approval = dict(
-            approval_id=identifier(),
-            operator=plan["operator"],
-            plan_digest=confirm,
-            consumed_at=at,
-            generation=1,
-            host=plan["spec"]["host"],
-            expires_at=plan["expires_at"],
-            action="submit",
-        )
-        snapshot = plan["mode"] == "snapshot"
-        if snapshot:
-            approval.update(action="freeze-upload-submit", connections=plan["connections"])
-        run = plan["run_id"] if snapshot else identifier()
-        sub: Record = dict(
-            run_id=run,
-            attempt_id=plan["attempt_id"] if snapshot else identifier(),
-            approval_id=approval["approval_id"],
-            plan_digest=confirm,
-            binding=plan["binding"],
-            runner=plan["runner"],
-            input_digest=plan["input_digest"],
-            spec=plan["spec"],
-            expires_at=plan["expires_at"],
-        )
-        sub["submission_digest"] = fingerprint("submission", sub)
-        validate_submission(sub)
-        state: Record = dict(
-            execution="UNKNOWN",
-            control="NONE",
-            observed_at=None,
-            observation="NEVER_OBSERVED",
-            reason="SUBMISSION_UNCONFIRMED",
-            receipt=None,
-            cursor=0,
-            logs_synced=False,
-        )
-        if snapshot:
-            wire.verify_launch(sub, plan["descriptor"])
-            check_frames(sub, plan["descriptor"])
-            state.update(workflow=plan["descriptor"], verified=None, streams={}, artifacts={})
+        require(plan["mode"] in ("snapshot", "existing"), "LOCAL_FIXTURE_ONLY", 3)
+        approval, sub, state = build_intent(plan, confirm)
+        run = sub["run_id"]
         db.execute(
             "INSERT INTO runs VALUES(?,?,?,?,?,?)",
             (run, sub["attempt_id"], key, encode(approval), encode(sub), encode(state)),
         )
         audit(db, run, approval["action"], "INTENT")
         return run, True
+
+
+def build_intent(plan: Record, confirm: str) -> tuple[Record, Record, Record]:
+    require(fingerprint("plan", plan) == confirm, "APPROVAL_MISMATCH", 3)
+    at = now()
+    require(plan["created_at"] <= at < plan["expires_at"], "APPROVAL_EXPIRED", 3)
+    require(plan["operator"] == actor(), "APPROVAL_MISMATCH", 3)
+    approval = dict(
+        approval_id=identifier(),
+        operator=plan["operator"],
+        plan_digest=confirm,
+        consumed_at=at,
+        generation=1,
+        host=plan["spec"]["host"],
+        expires_at=plan["expires_at"],
+        action="submit",
+    )
+    snapshot = plan["mode"] in ("snapshot", "queue-fixture")
+    if snapshot:
+        approval.update(action="freeze-upload-submit", connections=plan["connections"])
+    if plan["mode"] == "queue-fixture":
+        approval["action"] = "local-fixture"
+    run = plan["run_id"] if snapshot else identifier()
+    sub: Record = dict(
+        run_id=run,
+        attempt_id=plan["attempt_id"] if snapshot else identifier(),
+        approval_id=approval["approval_id"],
+        plan_digest=confirm,
+        binding=plan["binding"],
+        runner=plan["runner"],
+        input_digest=plan["input_digest"],
+        spec=plan["spec"],
+        expires_at=plan["expires_at"],
+    )
+    sub["submission_digest"] = fingerprint("submission", sub)
+    validate_submission(sub)
+    state: Record = dict(
+        execution="UNKNOWN",
+        control="NONE",
+        observed_at=None,
+        observation="NEVER_OBSERVED",
+        reason="SUBMISSION_UNCONFIRMED",
+        receipt=None,
+        cursor=0,
+        logs_synced=False,
+    )
+    if snapshot:
+        wire.verify_launch(sub, plan["descriptor"])
+        check_frames(sub, plan["descriptor"])
+        state.update(workflow=plan["descriptor"], verified=None, streams={}, artifacts={})
+    return approval, sub, state
 
 
 def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
@@ -183,13 +194,15 @@ def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
     require(row, "UNKNOWN_RUN")
     sub, state, approval, plan = map(decode, row)
     validate_submission(sub)
-    if plan.get("mode") == "snapshot":
+    fixture = plan.get("mode") == "queue-fixture"
+    require(state.get("local_fixture", False) is fixture, "CONFLICT", 5)
+    if fixture or plan.get("mode") == "snapshot":
         require(
             plan.get("protocol") == 2
             and state.get("workflow") == plan["descriptor"]
             and plan["run_id"] == run
             and plan["attempt_id"] == sub["attempt_id"]
-            and approval.get("action") == "freeze-upload-submit",
+            and approval.get("action") == ("local-fixture" if fixture else "freeze-upload-submit"),
             "CONFLICT",
             5,
         )
@@ -217,6 +230,22 @@ def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
         5,
     )
     require(plan.get("operator") == actor(), "OPERATOR_MISMATCH", 3)
+    if fixture:
+        row = db.execute("SELECT digest,body FROM queue_runs WHERE id=?", (run,)).fetchone()
+        require(row, "QUEUE_LEDGER_CONFLICT", 5)
+        item = decode(row[1])
+        linked = [a for a in item.get("attempts", []) if "intent" in a]
+        require(
+            checksum(item) == row[0]
+            and item.get("run_id") == run
+            and linked
+            and linked[-1]["attempt_id"] == sub["attempt_id"]
+            and linked[-1]["intent"]["record_digest"] == checksum([approval, sub, state])
+            and linked[-1]["intent"]["submission_digest"] == sub["submission_digest"]
+            and linked[-1]["binding"] == plan["reservation"],
+            "QUEUE_LEDGER_CONFLICT",
+            5,
+        )
     return sub, state
 
 
@@ -250,6 +279,7 @@ def runs(home: Path) -> list[Record]:
 def intent(home: Path, run: str, op: str) -> None:
     with transaction(home) as db:
         _, state = load(db, run)
+        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
         if op == "cancel":
             require(
                 state["execution"] == "RUNNING"
@@ -271,6 +301,7 @@ def intent(home: Path, run: str, op: str) -> None:
 def failure(home: Path, run: str, op: str, code: str) -> None:
     with transaction(home) as db:
         _, state = load(db, run)
+        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
         state.update(
             observation="UNREACHABLE" if code.startswith("SSH_") else "STALE",
             failure=dict(code=code, at=now()),
@@ -282,33 +313,41 @@ def failure(home: Path, run: str, op: str, code: str) -> None:
 def record(home: Path, run: str, op: str, data: Record, log: Record | None = None) -> None:
     with transaction(home) as db:
         sub, state = load(db, run)
-        if "workflow" in state:
-            data = data.copy()
-            proof = data.pop("verified", None)
-            if proof is not None:
-                wire.verify_proof(sub, state["workflow"], proof)
-            require(not state["verified"] or state["verified"] == proof, "CONFLICT", 5)
-            state["verified"] = proof
-        facts = observation(sub, data, log)
-        if "workflow" in state and facts["execution"] == "SUCCEEDED":
-            require(state["verified"], "INPUT_CHANGED", 5)
-        if op == "cancel":
-            require(data["cancel_pending"], "CANCEL_UNCONFIRMED", 5)
-        old = state["receipt"]
-        if old:
-            require(data["events"][: state["cursor"]] == old["events"], "CONFLICT", 5)
-        if state["execution"] in TERMINAL:
-            require(facts["execution"] == state["execution"], "CONFLICT", 5)
-        if state["control"] == "CANCEL_REQUESTED":
-            facts["control"] = "CANCEL_REQUESTED"
-        receipt = {k: v for k, v in data.items() if k != "log"}
-        state.update(
-            facts,
-            receipt=receipt,
-            observed_at=now(),
-            observation="FRESH",
-            failure=None,
-            cursor=len(data["events"]),
-        )
+        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+        merge_observation(sub, state, op, data, log)
         db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
-        audit(db, run, op, facts["execution"])
+        audit(db, run, op, state["execution"])
+
+
+def merge_observation(
+    sub: Record, state: Record, op: str, data: Record, log: Record | None = None
+) -> None:
+    """Validate the entire event prefix before persisting any controller state."""
+    if "workflow" in state:
+        data = data.copy()
+        proof = data.pop("verified", None)
+        if proof is not None:
+            wire.verify_proof(sub, state["workflow"], proof)
+        require(not state["verified"] or state["verified"] == proof, "CONFLICT", 5)
+        state["verified"] = proof
+    facts = observation(sub, data, log)
+    if "workflow" in state and facts["execution"] == "SUCCEEDED":
+        require(state["verified"], "INPUT_CHANGED", 5)
+    if op == "cancel":
+        require(data["cancel_pending"], "CANCEL_UNCONFIRMED", 5)
+    old = state["receipt"]
+    if old:
+        require(data["events"][: state["cursor"]] == old["events"], "CONFLICT", 5)
+    if state["execution"] in TERMINAL:
+        require(facts["execution"] == state["execution"], "CONFLICT", 5)
+    if state["control"] == "CANCEL_REQUESTED":
+        facts["control"] = "CANCEL_REQUESTED"
+    receipt = {k: v for k, v in data.items() if k != "log"}
+    state.update(
+        facts,
+        receipt=receipt,
+        observed_at=now(),
+        observation="FRESH",
+        failure=None,
+        cursor=len(data["events"]),
+    )

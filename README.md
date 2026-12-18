@@ -35,6 +35,8 @@ The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). Fi
 
 [多节点规划和队列手册](docs/19-local-queue.md)提供可运行的本地示例。`queue explain` 给出每台主机的等待或拒绝原因。`queue enqueue` 经交互批准后冻结输入。合成判断不代表真实 GPU 可用，任何队列命令均不会提交远端任务。
 
+P05-B adds a local CPU test interface with a separate execution approval. See [本地执行夹具与恢复](docs/20-queue-execution.md). It has no SSH dispatch adapter.
+
 ## Goals / 目标
 
 - Local IDE, Git, Codex and LLM credentials; remote nodes receive only selected code and job instructions.

@@ -66,6 +66,7 @@ def append(path: Path, old: Record, chunk: bytes, part: Record) -> None:
 def commit_log(home: Path, run: str, name: str, part: Record) -> bool:
     with ledger.transaction(home) as db:
         sub, state = ledger.load(db, run)
+        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
         streams = state["streams"]
         old = streams.get(name, dict(offset=0, sha256=hash_bytes(b"")))
         offset = old["offset"]
@@ -111,7 +112,9 @@ def commit_log(home: Path, run: str, name: str, part: Record) -> bool:
         return bool(cursor == size)
 
 
-def retrieve(home: Path, sub: Record, p: Record, name: str, fetch: Fetch, used: int = 0) -> int:
+def read_artifact(
+    sub: Record, p: Record, name: str, fetch: Fetch, used: int = 0
+) -> tuple[bytes, Record]:
     require(name in p["paths"], "ARTIFACT_DENIED", 5)
     body = bytearray()
     stamp = None
@@ -144,9 +147,15 @@ def retrieve(home: Path, sub: Record, p: Record, name: str, fetch: Fetch, used: 
         "ARTIFACT_CHANGED",
         5,
     )
+    return bytes(body), stamp
+
+
+def retrieve(home: Path, sub: Record, p: Record, name: str, fetch: Fetch, used: int = 0) -> int:
+    body, stamp = read_artifact(sub, p, name, fetch, used)
     run = sub["run_id"]
     with ledger.transaction(home) as db:
         _, state = ledger.load(db, run)
+        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
         saved = state["artifacts"]
         previous = saved.get(name, {})
         require(
@@ -169,6 +178,7 @@ def retrieve(home: Path, sub: Record, p: Record, name: str, fetch: Fetch, used: 
 def failure(home: Path, run: str, action: str, name: str, code: str) -> None:
     with ledger.transaction(home) as db:
         _, state = ledger.load(db, run)
+        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
         state["retrieval_error"] = dict(operation=action, name=name, at=c.now(), code=code)
         if action == "sync":
             state["logs_synced"] = False
@@ -184,6 +194,7 @@ def failure(home: Path, run: str, action: str, name: str, code: str) -> None:
 
 def synchronize(home: Path, run: str, action: str, blocks: int = 4) -> tuple[Record, int]:
     sub, state = ledger.read_run(home, run)
+    require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
     c.integer(blocks, 1, 16)
     require("workflow" in state and state["verified"], "RECONCILE_SNAPSHOT_FIRST", 3)
     p = state["workflow"]["artifacts"]

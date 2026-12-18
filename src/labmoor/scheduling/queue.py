@@ -58,7 +58,7 @@ def inspect_source(home: Path, plan: Record) -> bytes:
     return data
 
 
-def snapshot(home: Path, plan: Record, data: bytes | None = None) -> None:
+def snapshot(home: Path, plan: Record, data: bytes | None = None) -> bytes:
     info = plan["input"]["source"]
     manifest = info["manifest"]
     require(info["snapshot"] == policy.manifest_id(manifest), "SNAPSHOT_MISMATCH", 5)
@@ -69,6 +69,7 @@ def snapshot(home: Path, plan: Record, data: bytes | None = None) -> None:
         policy.publish(folder / info["snapshot"], data)
     raw = policy.stable(folder / info["snapshot"], policy.TOTAL)
     policy.unpack(manifest, raw)
+    return raw
 
 
 def evaluate(
@@ -161,8 +162,13 @@ def view(plan: Record, item: Record, *, detail: bool = True) -> Record:
         result["waiting"] = check["waiting"] or ["STALE"]
     if check["blocked"]:
         result["blocked"] = check["blocked"]
-    if phase == "AMBIGUOUS":
+    if phase in ("IN_FLIGHT", "AMBIGUOUS"):
         result["required_action"] = "RECONCILE_ORIGINAL_ATTEMPT"
+    if phase == "PREPARING":
+        result["required_action"] = "CHECK_UNSENT_INTENT"
+    if item["attempts"] and "intent" in item["attempts"][-1]:
+        last = item["attempts"][-1]
+        result["local_fixture"] = dict(attempt_id=last["attempt_id"], **last["intent"])
     if detail:
         result.update(
             approval=item["approval"],
@@ -259,7 +265,7 @@ def reserve(home: Path, key: str, number: int, expected: str) -> Record:
     with store.transaction(home) as db:
         plan, item = store.load(db, key)
         require(expected == store.plan_hash(plan), "APPROVAL_MISMATCH", 3)
-        require(item["phase"] != "AMBIGUOUS", "RECONCILE_FIRST", 3)
+        require(item["phase"] not in ("AMBIGUOUS", "PREPARING", "IN_FLIGHT"), "RECONCILE_FIRST", 3)
         if 1 <= number <= len(item["attempts"]):
             return view(plan, item)
         require(item["phase"] != "EXHAUSTED", "ATTEMPT_LIMIT", 3)
@@ -300,7 +306,7 @@ def manage(home: Path, key: str, action: str, attempt: str | None = None) -> Rec
         phase = item["phase"]
         if phase == "CANCELLED" and action == "cancel":
             return view(plan, item)
-        require(phase != "AMBIGUOUS", "RECONCILE_FIRST", 3)
+        require(phase not in ("AMBIGUOUS", "PREPARING", "IN_FLIGHT"), "RECONCILE_FIRST", 3)
         require(phase in ("QUEUED", "RESERVED"), "QUEUE_CLOSED", 3)
         if action != "cancel":
             require(

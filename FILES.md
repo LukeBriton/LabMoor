@@ -32,6 +32,7 @@ Project files, relative to the repository root.
 - `docs/17-snapshot-run.md`
 - `docs/18-environments.md`
 - `docs/19-local-queue.md`
+- `docs/20-queue-execution.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -47,6 +48,7 @@ Project files, relative to the repository root.
 - `docs/adr/0013-snapshot-workflow.md`
 - `docs/adr/0014-local-environments.md`
 - `docs/adr/0015-local-queue.md`
+- `docs/adr/0016-queue-execution.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -229,6 +231,7 @@ Project files, relative to the repository root.
 - `src/labmoor/routes.py`
 - `src/labmoor/scheduling/__init__.py`
 - `src/labmoor/scheduling/commands.py`
+- `src/labmoor/scheduling/dispatch.py`
 - `src/labmoor/scheduling/planner.py`
 - `src/labmoor/scheduling/queue.py`
 - `src/labmoor/scheduling/spec.py`
@@ -244,6 +247,7 @@ Project files, relative to the repository root.
 - `src/labmoor/transport.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
+- `tests/test_dispatch.py`
 - `tests/test_environments.py`
 - `tests/test_execution.py`
 - `tests/test_gate_b_file.py`

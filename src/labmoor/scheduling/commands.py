@@ -101,6 +101,8 @@ def display(body: Record) -> None:
         )
         if item.get("attempts"):
             print("Latest attempt", item["attempts"][-1]["attempt_id"])
+        if item.get("local_fixture"):
+            print("Local fixture execution", item["local_fixture"]["execution"])
         if item.get("required_action"):
             print(item["required_action"])
     if body.get("items") == []:

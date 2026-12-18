@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from ..execution import ledger
+from ..execution import codec, ledger
 from ..private import Record, decode, digest, encode, local_file, require
 from ..snapshot import policy
 
@@ -28,6 +28,10 @@ def transaction(home: Path) -> Iterator[sqlite3.Connection]:
         db.execute(
             "CREATE TABLE IF NOT EXISTS queue_order (plan TEXT PRIMARY KEY, "
             "at TEXT NOT NULL, sample TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS queue_history (id TEXT, attempt TEXT PRIMARY KEY, "
+            "plan TEXT UNIQUE, approval BLOB, submission BLOB, state BLOB)"
         )
         yield db
 
@@ -57,7 +61,54 @@ def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
         "QUEUE_CORRUPT",
         5,
     )
+    verify_attempts(db, plan, item)
     return plan, item
+
+
+def verify_attempts(db: sqlite3.Connection, plan: Record, item: Record) -> None:
+    run = item["run_id"]
+    linked = [a for a in item["attempts"] if "intent" in a]
+    rows = db.execute(
+        "SELECT attempt,plan,approval,submission,state FROM queue_history "
+        "WHERE id=? ORDER BY rowid",
+        (run,),
+    ).fetchall()
+    active = db.execute(
+        "SELECT attempt,plan,approval,submission,state FROM runs WHERE id=?", (run,)
+    ).fetchone()
+    require(bool(active) == bool(linked), "QUEUE_LEDGER_CONFLICT", 5)
+    if active:
+        ledger.load(db, run)
+        rows.append(active)
+    require(len(rows) == len(linked), "QUEUE_LEDGER_CONFLICT", 5)
+    for attempt, (key, preview, approval, submission, state) in zip(linked, rows, strict=True):
+        entry = db.execute("SELECT digest,body FROM plans WHERE id=?", (preview,)).fetchone()
+        require(entry, "QUEUE_LEDGER_CONFLICT", 5)
+        body = decode(entry[1])
+        link = attempt["intent"]
+        sub = decode(submission)
+        approved = decode(approval)
+        require(
+            body.get("mode") == "queue-fixture"
+            and entry[0] == codec.fingerprint("plan", body) == link["plan_digest"]
+            and preview == body["plan_id"] == link["plan_id"]
+            and key == attempt["attempt_id"] == body["attempt_id"] == sub["attempt_id"]
+            and run == body["run_id"] == sub["run_id"]
+            and body["queue_digest"] == plan_hash(plan)
+            and body["reservation"] == attempt["binding"]
+            and body["target"] == attempt["target"] == plan["selected"]
+            and sub["submission_digest"] == link["submission_digest"]
+            and approved["approval_id"] == link["approval_id"] == sub["approval_id"]
+            and digest([approved, sub, decode(state)]) == link["record_digest"],
+            "QUEUE_LEDGER_CONFLICT",
+            5,
+        )
+    if linked and linked[-1]["state"] in ("PREPARING", "IN_FLIGHT"):
+        require(
+            linked[-1] == item["attempts"][-1] and item["phase"] == linked[-1]["state"],
+            "QUEUE_LEDGER_CONFLICT",
+            5,
+        )
 
 
 def save(db: sqlite3.Connection, plan: Record, item: Record, action: str) -> None:
@@ -75,6 +126,11 @@ def save(db: sqlite3.Connection, plan: Record, item: Record, action: str) -> Non
 
 
 def keys(db: sqlite3.Connection) -> list[str]:
+    orphan = db.execute(
+        "SELECT 1 FROM runs r JOIN plans p ON r.plan=p.id LEFT JOIN queue_runs q ON r.id=q.id "
+        "WHERE p.source='queue-fixture' AND q.id IS NULL LIMIT 1"
+    ).fetchone()
+    require(not orphan, "QUEUE_LEDGER_CONFLICT", 5)
     return [row[0] for row in db.execute("SELECT id FROM queue_runs ORDER BY rowid DESC")]
 
 
@@ -84,7 +140,12 @@ def reservations(db: sqlite3.Connection, source: str, exclude: str | None = None
         if key == exclude:
             continue
         plan, item = load(db, key)
-        if plan["observation_source"] != source or item["phase"] not in ("RESERVED", "AMBIGUOUS"):
+        if plan["observation_source"] != source or item["phase"] not in (
+            "RESERVED",
+            "AMBIGUOUS",
+            "PREPARING",
+            "IN_FLIGHT",
+        ):
             continue
         target = plan["selected"]
         obs = next(r["observed"] for r in plan["candidates"] if r["host"] == target["host"])

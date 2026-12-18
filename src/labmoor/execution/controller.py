@@ -143,6 +143,10 @@ def _exchange(
 
 def _hello(home: Path, host: Host, bound: str, digest: str, *, snapshot: bool = False) -> Record:
     result = _exchange(home, host, bound, digest, "hello", {}, snapshot=snapshot)
+    return verify_hello(result, digest, snapshot=snapshot)
+
+
+def verify_hello(result: Record, digest: str, *, snapshot: bool) -> Record:
     fields(result, "runner version uid boot")
     integer(result["uid"], 1, 2**32 - 2)
     uuid(result["boot"])
@@ -170,6 +174,7 @@ def inspect(home: Path, host_id: str, *, snapshot: bool = False) -> Record:
 
 def apply(home: Path, key: str, confirm: str) -> tuple[Record, int]:
     plan, source, prior = ledger.preview(home, key, confirm)
+    require(plan.get("mode") != "queue-fixture", "LOCAL_FIXTURE_ONLY", 3)
     if prior:
         return dict(run=ledger.view(home, prior), repeated=True), 0
     require(plan["created_at"] <= now() < plan["expires_at"], "APPROVAL_EXPIRED", 3)
@@ -199,7 +204,8 @@ def query(
     require(
         op in ("receipt", "status", "events", "logs", "cancel", "reconcile"), "INVALID_OPERATION"
     )
-    sub, _ = ledger.read_run(home, run)
+    sub, current = ledger.read_run(home, run)
+    require(not current.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
     request = reference(sub)
     if op == "logs":
         request.update(stream=stream, offset=offset, limit=limit)
@@ -236,6 +242,7 @@ def _remote(
     home: Path, run: str, op: str, request: Record | None = None, *, frozen: bytes | None = None
 ) -> tuple[Record, int]:
     sub, state = ledger.read_run(home, run)
+    require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
     snapshot = "workflow" in state
     spec = sub["spec"]
     try:
