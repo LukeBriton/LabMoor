@@ -128,6 +128,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P03/residual.md`
 - `docs/evidence/P03/residual.py`
 - `docs/evidence/P03/residual_check.py`
+- `docs/evidence/P04/README.md`
+- `docs/evidence/P04/qualification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`

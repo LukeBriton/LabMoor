@@ -58,3 +58,7 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 ## P02 覆盖范围
 
 [最终矩阵](evidence/P02/acceptance.md)逐项列出 Q04–Q08、Q21、Q23、Q27。T1 在本机 WSL 运行真实监督者和程序，本地管道代替 SSH。T3 在 p10 经系统 OpenSSH 运行三个获准 CPU Attempt。D 缺运行中观测，D、E 组合满足恢复要求。E 在控制端注入确认丢失，F 验证直接子进程取消。[G1 与 G2](evidence/P02/gates.md)核查并移除 17 项。真实远端重启、实际断网注入、完整日志续传及可选 Q28 均未验证。
+
+## P04 本地覆盖范围
+
+[本地证据](evidence/P04/README.md)逐项映射 Q13–Q15、Q23、Q24。Windows 全量回归与 WSL 真实临时 venv、CPU 进程和受控故障验证完成。E3 限同一控制端两次独立合成构建。Q23 仅覆盖本地环境和资源绑定及旧协议回归，环境感知的远端提交尚未实现。[后续计划](evidence/P04/qualification.md)先核对既有外部 Conda，再考虑离线受管试验。两个节点独立验证前不作 E4 声明。
