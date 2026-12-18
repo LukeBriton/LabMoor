@@ -173,10 +173,13 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/batch-ii.md`
 - `docs/evidence/P05/batch-iii.md`
 - `docs/evidence/P05/batch-iv.md`
+- `docs/evidence/P05/check_cleanup.py`
 - `docs/evidence/P05/check_cpu.py`
+- `docs/evidence/P05/cleanup_cpu.py`
 - `docs/evidence/P05/cpu-field.md`
 - `docs/evidence/P05/cpu.md`
 - `docs/evidence/P05/field-iv.md`
+- `docs/evidence/P05/field-results.md`
 - `docs/evidence/P05/field_cpu.py`
 - `docs/evidence/P05/local.md`
 - `docs/evidence/P05/p05-b.md`

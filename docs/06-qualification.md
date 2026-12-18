@@ -83,6 +83,6 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 
 [23 项初始集成回归](evidence/P05/local.md)与[5 项补充及四格资格](evidence/P05/batch-iii.md)覆盖 Q04–Q06、Q09、Q10、Q12、Q16、Q17、Q21–Q23、Q25 的受控子集。T0/T2 使用合成消息与故障注入，T1 使用真实临时 Linux 子进程、管道和新控制器。无 P05-B 研究节点或 T4 证据。
 
-## P05-C 本地与托管覆盖范围
+## P05-C 本地、托管与现场覆盖范围
 
-[适配器回归](evidence/P05/cpu.md)及 [Batch IV](evidence/P05/batch-iv.md)覆盖 Q02–Q10、Q12、Q16、Q17、Q21–Q23、Q25 的本地与托管子集。T0/T2 覆盖审批、噪声、丢确认与预算，T1 含受测 wheel、Linux 实进程与 81 B 管道。[现场方案](evidence/P05/field-iv.md)待批，尚无生产适配器 T3/T4 证据。
+[适配器回归](evidence/P05/cpu.md)及 [Batch IV](evidence/P05/batch-iv.md)覆盖 Q02–Q10、Q12、Q16、Q17、Q21–Q23、Q25 的本地与托管子集。T0/T2 覆盖审批、噪声、丢确认与预算，T1 含受测 wheel、Linux 实进程与 81 B 管道。[现场记录](evidence/P05/field-results.md)限原 p10、单个 CPU 作业、首次回执仅 accepted 后原尝试校对及取回。无现场丢确认或 GPU 验证。
