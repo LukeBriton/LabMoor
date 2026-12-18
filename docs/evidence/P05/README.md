@@ -1,5 +1,7 @@
 # P05-A · 多节点离线规划与本地队列验证
 
+此页保留首轮候选及失败。最终裁决与修正见 [Batch II 资格记录](batch-ii.md)。
+
 2026-12-18 UTC。**仅本地评审。** [P04 Core](../P04/acceptance.md) 已按维护者决定关闭。Field 仍因 `other_write` 阻断，Advanced 暂缓。没有重新访问该路径。P05-A 未验收，[ADR-0015](../../adr/0015-local-queue.md) 待审。[操作手册](../../19-local-queue.md)含可运行示例与边界。
 
 ## 基线与范围

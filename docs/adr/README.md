@@ -18,4 +18,4 @@
 | [0012](0012-existing-run.md) | accepted in scope | 原控制端与 p10，协作共享 UID、节点本地存储、已有 CPU 入口、直接子进程、台账及回执。个人 UID 未实测 |
 | [0013](0013-snapshot-workflow.md) | accepted in scope | P03 单节点快照、独立协议 2 和按 Attempt 核验输入及回收。限 p10 单写者与顺序 CPU 作业，协议 2 限定冻结 |
 | [0014](0014-local-environments.md) | accepted in scope | [P04 Core](../evidence/P04/acceptance.md) 本地已验证能力。Field 受阻，Advanced 另审 |
-| [0015](0015-local-queue.md) | proposed | 离线候选、同一 SQLite 台账与协作预留，原 Attempt 不跨机 |
+| [0015](0015-local-queue.md) | accepted in scope | [P05-A 限定验收](../evidence/P05/batch-ii.md)，仅离线选择、不可变队列与本机协作预留 |

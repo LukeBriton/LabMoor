@@ -1,6 +1,6 @@
 # 多节点离线规划与本地队列
 
-`labmoor queue` 复用私有 `--home`、[本机 Git 快照](17-snapshot-run.md)、授权确认与 SQLite 台账。[ADR-0015](adr/0015-local-queue.md)仍为提案。P05-A 只做离线判断、冻结和协作预留。没有后台调度、网络刷新或提交入口。`dispatch_eligible` 恒为 false。`ELIGIBLE` 仅表示在检查时满足本地资源条件。
+`labmoor queue` 复用私有 `--home`、[本机 Git 快照](17-snapshot-run.md)、授权确认与 SQLite 台账。[ADR-0015](adr/0015-local-queue.md)已按本地范围通过。P05-A 只做离线判断、冻结和协作预留。没有后台调度、网络刷新或提交入口。`dispatch_eligible` 恒为 false。`ELIGIBLE` 仅表示在检查时满足本地资源条件。
 
 ## 快速试用
 

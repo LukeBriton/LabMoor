@@ -1,6 +1,8 @@
 # ADR-0015 多节点离线选择与本地排队
 
-Status: proposed · P05-A
+Status: accepted in scope · P05-A
+
+维护者在 [Batch II](../evidence/P05/batch-ii.md) 的附条件验收已满足。仅接受受测的离线选择、冻结、手工预留和保守隔离。原两表外另用 `queue_order` 留存确认前的样本时间和摘要。未接受派发、跨控制端排他或现场能力。下文保留设计依据。
 
 ## 背景和选择
 
