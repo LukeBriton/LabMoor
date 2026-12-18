@@ -65,7 +65,7 @@ class Service:
         params = args["params"]
         require(type(op) is str and type(params) is dict, "INVALID_REQUEST")
         cat = Catalog(self.home)
-        if op in ("observe", "refresh"):
+        if op in ("observe", "refresh", "measure"):
             codec.fields(params, "host")
             params = dict(host=cat.host(params["host"]))
         if op == "sync":

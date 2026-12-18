@@ -6,7 +6,7 @@ import {
 const dialog=/** @type {HTMLDialogElement} */ (byId("dialog"));
 const verbs={
   launch:"提交实验",observe:"刷新硬件",refresh:"刷新节点与环境",status:"核对原实验状态",
-  sync:"增量同步",cancel:"请求取消"
+  sync:"增量同步",cancel:"请求取消",measure:"核算留存占用"
 };
 
 /** @param {string} title @param {ReturnType<typeof html>} body @param {string} [positive]
@@ -53,6 +53,7 @@ export function authorize(data,review) {
       ${review.run && pairRow("原始 Run",hash(review.run,16))}
       ${review.attempt && pairRow("原始 Attempt",hash(review.attempt,16))}
       ${op==="sync" && pairRow("选中内容",review.names.join(" · "))}
+      ${op==="measure" && [pairRow("Runner SHA-256",hash(review.runner)),pairRow("已结束的实验",String(review.attempts))]}
       ${op==="refresh" && [
         pairRow("已有环境",review.environments?.join("、") || "无"),
         pairRow("远端引用",review.resources?.join("、") || "无"),
@@ -87,6 +88,7 @@ export function authorize(data,review) {
     ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}
     ${op==="sync" && note("仅向原 Attempt 请求所选文件的下一个片段。每项最多 512 KiB，终态封存后才能验证完整内容。")}
     ${op==="status" && note("只核对原节点留存的执行证据，不会重新提交。")}
+    ${op==="measure" && note("只统计这个部署和已结束的实验。核对归档与回执，不读取日志、数据集或检查点内容。")}
     ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
   `;
   return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",

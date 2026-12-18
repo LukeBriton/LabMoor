@@ -196,6 +196,7 @@ async function remote(operation,params) {
   if (operation==="refresh" || operation==="observe") plan=null;
   await load();
   notice(({refresh:"节点与环境观测已更新",observe:"硬件观测已更新",
+    measure:"已核对受管目录和历史回执，留存统计已更新",
     sync:"读取完成，可查看最新校验进度",status:"已核对原 Attempt",cancel:"已提交取消请求，请核对退出证据",
     launch:"实验记录已更新"})[operation]);
 }
@@ -234,7 +235,7 @@ async function press(action,value) {
     const intent=plan?.id===value ? plan : data.plans.find(p=>p.id===value);
     if (!intent) throw new LocalError("APPROVAL_EXPIRED");
     await remote("launch",{plan:intent.id,confirm:intent.confirm});
-  } else if (action==="refresh" || action==="observe") await remote(action,{host:value});
+  } else if (action==="refresh" || action==="observe" || action==="measure") await remote(action,{host:value});
   else if (action==="status" || action==="cancel") await remote(action,{run:value});
   else if (action==="compare") go("compare");
   else if (action==="clear-filters") { filter=filters(); render(); }

@@ -29,6 +29,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "register",
         "observe",
         "refresh",
+        "measure",
         "install",
         "plan",
         "launch",
@@ -42,7 +43,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         sub = choices.add_parser(name)
         sub.add_argument("--json", action="store_true")
-        if name in ("observe", "refresh", "configure", "install"):
+        if name in ("observe", "refresh", "measure", "configure", "install"):
             sub.add_argument("--host", required=True)
         if name in ("configure", "register", "plan"):
             sub.add_argument("--file", type=Path, required=True, help="private local TOML")
@@ -256,7 +257,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         )
         control.abandon_unsent(home, args.run)
         return dict(released=True, run=args.run)
-    if op in ("observe", "refresh"):
+    if op in ("observe", "refresh", "measure"):
         params = dict(host=args.host)
     elif op == "launch":
         params = dict(plan=args.plan, confirm=args.confirm)
@@ -271,6 +272,6 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         require(public["plan"]["settings"] is not None, "PRIVATE_INPUT", 3)
     operation.confirm(json.dumps(public, indent=2), op + " " + digest(review)[:12])
     response = actions.perform(home, review, actions.approved(review, "terminal"))
-    if op in ("observe", "refresh"):
+    if op in ("observe", "refresh", "measure"):
         return response
     return dict(experiment=views.detail(home, response["run"]))

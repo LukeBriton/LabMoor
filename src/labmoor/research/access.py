@@ -18,7 +18,7 @@ from ..private import Problem, Record, decode, digest, encode, require, write
 from ..scheduling import spec, store
 from ..snapshot import policy
 
-INSPECT = frozenset({"observe", "survey"})
+INSPECT = frozenset({"observe", "survey", "measure"})
 RECOVER = frozenset({"hello", "status", "read", "cancel"})
 OPERATIONS = INSPECT | RECOVER | {"install", "submit", "preflight", "validate"}
 MAX_STORAGE = 5 * 1024**3

@@ -18,12 +18,15 @@ type EnvironmentRow = {
   drift: boolean; error: string | null;
   runtime: (Runtime & { at: string; fingerprint: string }) | null;
 };
+type StorageCounts = {files: number; directories: number; logical: number; allocated: number};
+type Retained = StorageCounts & {attempts: number; groups: Record<string,StorageCounts>};
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
   observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   runner: { version: string; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
+  retention: {at: string; error: string | null; totals: Retained | null} | null;
   environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
   survey_fresh: boolean; survey_at: TimeValue; survey_error: string | null;
 };
@@ -81,12 +84,13 @@ type Dashboard = {
   counts: Record<"running"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
 };
-type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel";
+type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure";
 type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]};
 type Review = {
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
   run: string | null; attempt: string | null; names: string[]; scope: string;
   plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
+  attempts?: number; runner?: string;
 };
 type Applied = {applied: boolean; run: string | null; attempt: string | null};
 type ApiMap = {

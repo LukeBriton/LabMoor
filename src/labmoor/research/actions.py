@@ -14,7 +14,8 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import spec
-from . import access, control, records, results, survey, workspace
+from . import access, control, records, results, survey, usage, workspace
+from . import protocol as wire
 
 RECOVERY = {"status": "status", "sync": "read", "cancel": "cancel"}
 
@@ -42,6 +43,12 @@ def request(home: Path, op: str, args: Record) -> Record:
         scope = digest(profile["target"])
         actions = ["observe"] + (["survey"] if op == "refresh" else [])
         details = dict(profile=digest(profile), target=profile["target"])
+    elif op == "measure":
+        codec.fields(args, "host")
+        name = args["host"]
+        details = usage.selection(home, name)
+        scope = wire.h("retained", details)
+        actions = ["hello", "measure"]
     elif op == "launch":
         codec.fields(args, "plan confirm")
         codec.uuid(args["plan"])
@@ -192,6 +199,9 @@ def perform(home: Path, review: Record, approval: Decision) -> Record:
                 if op == "refresh":
                     survey.inspect(home, host, key, req["details"]["target"])
                 return dict(updated=True)
+        if op == "measure":
+            with access.writer(home):
+                return usage.measure(home, req["host"], key, req["scope"])
         if op == "launch":
             return control.apply(home, args["plan"], args["confirm"], key)
         return control.recover(

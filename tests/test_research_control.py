@@ -17,12 +17,14 @@ from labmoor.execution import codec
 from labmoor.private import Problem, digest
 from labmoor.research import (
     access,
+    actions,
     control,
     deployment,
     evidence,
     records,
     results,
     survey,
+    views,
     worker,
     workspace,
 )
@@ -407,3 +409,9 @@ def test_linux_adapted_controller_end_to_end(tmp_path):
             assert json.loads(metrics.read_bytes()) == {"loss": 0.25}
             with records.transaction(home) as db:
                 assert not store.reservations(db, "p01-cache")
+            review = actions.preview(home, "measure", dict(host=host.id))
+            totals = actions.perform(home, review, actions.approved(review, "terminal"))
+            assert totals["attempts"] == 1
+            assert totals["groups"]["source"]["logical"] == len(SAMPLE)
+            assert totals["groups"]["logs"]["logical"] == len(b"before\nafter\nerror message\n")
+            assert views.index(home)["nodes"][0]["retention"]["totals"] == totals

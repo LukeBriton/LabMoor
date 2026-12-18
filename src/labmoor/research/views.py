@@ -90,6 +90,7 @@ def node(
         cards=[],
         driver_cuda=None,
         runner=None,
+        retention=None,
         environments=[],
         resources=[],
         survey_at=None,
@@ -110,6 +111,17 @@ def node(
                 sha256=install["target"]["runner"],
                 cooperative=install["target"]["cooperative"],
             )
+            stored = access.latest(db, name, "retained")
+            if (
+                stored
+                and stored["binding"] == profile["binding"]
+                and stored["body"]["deployment"] == digest(install["target"])
+            ):
+                row["retention"] = dict(
+                    at=stored["at"],
+                    error=code(stored["error"]),
+                    totals=stored["body"].get("totals"),
+                )
         system = access.latest(db, name, "system")
         if system and system["binding"] == profile["binding"]:
             info = system["body"]
@@ -353,6 +365,8 @@ def review(cat: Catalog, decision: Record) -> Record:
             environments=[cat.title(k) for k in target["environments"]],
             listings=len(target["catalog"]),
         )
+    if req["operation"] == "measure":
+        shown.update(attempts=len(detail["attempts"]), runner=detail["install"]["target"]["runner"])
     return shown
 
 

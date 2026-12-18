@@ -122,6 +122,28 @@ function environment(env,current) {
   </tr>`;
 }
 
+/** @param {NodeRow} n */
+function retention(n) {
+  if (!n.runner) return null;
+  const row=n.retention;
+  const totals=row?.totals;
+  /** @type {Record<string,string>} */
+  const titles={runner:"Runner",metadata:"回执与目录",logs:"实验日志",source:"源码快照",output:"产物与检查点",scratch:"临时目录与缓存"};
+  return html`<section class="section"><header class="section-heading"><div><h2>受管目录占用</h2>
+    <span class="micro">${row?html`核算于 ${time(row.at,true)}`:"尚未核算"}</span></div>
+    ${button("measure","核算留存占用","box","subtle small",n.key,n.runner.state!=="VERIFIED")}</header>
+    ${row?.error && note(explain(row.error),"warn")}
+    ${totals && html`<div class="panel"><div class="table-wrap">
+       <table><thead><tr><th>内容</th><th>文件</th><th>目录</th><th>文件大小</th><th>占用块</th></tr></thead><tbody>
+       ${Object.entries(totals.groups).map(([key,g])=>html`<tr><td>${titles[key]}</td><td>${g.files}</td>
+          <td>${g.directories}</td><td>${bytes(g.logical)}</td><td>${bytes(g.allocated)}</td></tr>`)}
+       <tr><td><strong>合计 · ${totals.attempts} 次实验</strong></td><td>${totals.files}</td>
+         <td>${totals.directories}</td><td>${bytes(totals.logical)}</td><td>${bytes(totals.allocated)}</td></tr>
+       </tbody></table></div></div>`}
+    <p class="micro">只核算当前部署和已结束的实验。占用块包含目录，不含关联数据集和环境。数值反映核算时的留存，无法推算运行峰值。</p>
+  </section>`;
+}
+
 /** @param {Dashboard} data @param {string} key */
 export function nodes(data,key) {
   const n=data.nodes.find(h=>h.key===key) || data.nodes[0];
@@ -168,6 +190,7 @@ export function nodes(data,key) {
       </table></div>`:empty("尚未关联可展示的环境","通过私有配置绑定现有 Python 或 Conda 前缀。","box")}
     </div>
   </section>
+  ${retention(n)}
   <section class="section"><header class="section-heading"><div><h2>远端输入</h2>
     <span class="micro">使用已核验路径的本机别名</span></div></header>
     <div class="panel">${n.resources.length ? html`<ul class="resource-list">
