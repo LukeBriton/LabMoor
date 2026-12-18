@@ -116,6 +116,9 @@ Project files, relative to the repository root.
 - `docs/evidence/P03/q6.md`
 - `docs/evidence/P03/q7.md`
 - `docs/evidence/P03/qualification.md`
+- `docs/evidence/P03/residual.md`
+- `docs/evidence/P03/residual.py`
+- `docs/evidence/P03/residual_check.py`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
