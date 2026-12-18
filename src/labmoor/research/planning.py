@@ -11,7 +11,7 @@ from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import planner, spec, store
 from ..snapshot import policy
-from . import access, deployment, records, workspace
+from . import access, bindings, deployment, records, workspace
 from . import protocol as wire
 
 
@@ -73,12 +73,20 @@ def readiness(
         return dict(row, issue="SURVEY_STALE"), detail
     report = survey["body"]["report"]
     row["survey_id"] = survey["id"]
+    if report["storage"]["ok"] is not True:
+        return dict(row, issue="STORAGE_UNAVAILABLE"), detail
+    storage = report["storage"]["result"]
+    if not all(storage[k] is True for k in ("owner", "writable", "local")):
+        return dict(row, issue="UNSAFE_STORAGE"), detail
+    if storage["free_bytes"] < 1024**3 + 2 * settings["log_bytes"] + settings["artifact_bytes"]:
+        return dict(row, issue="STORAGE_LOW"), detail
     env_key = settings["environment"]
     if env_key:
         found = report["environments"].get(env_key)
         if not found or not found["ok"]:
             return dict(row, issue="ENVIRONMENT_UNAVAILABLE"), detail
         observed = found["result"]
+        bindings.environment(profile["target"], env_key, observed)
         prefix = observed["evidence"]
         if settings["gpu_count"] and not prefix["torch"]:
             return dict(row, issue="TORCH_UNAVAILABLE"), detail
@@ -96,18 +104,21 @@ def readiness(
         resource = report["resources"].get(ref["name"])
         if not resource or not resource["ok"]:
             return dict(row, issue="RESOURCE_MISSING"), detail
-        desc = resource["result"]["path"]
-        if not desc["physical"].startswith(profile["target"]["root"] + "/") or desc["aliases"]:
-            return dict(row, issue="RESOURCE_OUTSIDE_ROOT"), detail
+        desc = bindings.resource(
+            profile["target"], ref["name"], resource["result"]["path"], storage["path"]
+        )
         detail["refs"].append(dict(ref, path=desc["physical"], identity=digest(desc)))
     if not profile["install"]:
         return dict(row, issue="RUNNER_MISSING"), detail
     install = deployment.load(db, profile["install"])
     if (
         install["state"] != "VERIFIED"
+        or install["host"] != name
+        or install["target"]["root"] != profile["target"]["root"]
         or install["binding"] != bound
         or install["node"] != report["node"]
-        or install["target"]["storage"] != digest(report["storage"]["result"]["path"])
+        or install["target"]["node"] != digest(report["node"])
+        or install["target"]["storage"] != digest(storage["path"])
         or install["bootstrap"] != digest(deployment.command())
         or install["target"]["runner"] != policy.hash_bytes(deployment.archive())
     ):
@@ -131,6 +142,8 @@ def evaluate(
             nodes[name] = dict(
                 host=name, issue=exc.code if isinstance(exc, Problem) else "UNAVAILABLE"
             )
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
+            nodes[name] = dict(host=name, issue="INVALID_OBSERVATION")
     preferred = settings["preferred_host"]
     key = settings["gpu_uuid"]
     request = dict(

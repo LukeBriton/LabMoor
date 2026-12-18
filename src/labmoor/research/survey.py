@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import re
 import shlex
+import stat
 import time
 import zlib
 from pathlib import Path
@@ -12,7 +13,8 @@ from pathlib import Path
 from ..execution import codec
 from ..inventory import Host, token
 from ..private import Problem, Record, decode, digest, encode, require
-from . import access, physical
+from . import access, bindings, physical
+from .bindings import path
 
 
 def fixed(program: str) -> str:
@@ -25,14 +27,6 @@ def fixed(program: str) -> str:
 def command() -> str:
     source = Path(physical.__file__).read_text(encoding="utf-8")
     return fixed(source + "\nsurvey_main()\n")
-
-
-def path(value: str) -> str:
-    try:
-        physical.split(value)
-    except physical.Refused as exc:
-        raise Problem(exc.code, 3) from exc
-    return value
 
 
 def validate(target: Record) -> str:
@@ -63,10 +57,26 @@ def validate(target: Record) -> str:
                     "RESOURCE_OUTSIDE_ROOT",
                     3,
                 )
+    bindings.validate(target)
     return digest(target)
 
 
 def verify(raw: bytes, request: Record) -> Record:
+    try:
+        return _verify(raw, request)
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        OverflowError,
+        RecursionError,
+    ) as exc:
+        raise Problem("INVALID_OBSERVATION", 5) from exc
+
+
+def _verify(raw: bytes, request: Record) -> Record:
     reply = decode(raw, "INVALID_OBSERVATION")
     codec.fields(reply, "request data error")
     require(
@@ -84,8 +94,11 @@ def verify(raw: bytes, request: Record) -> Record:
     codec.integer(node["uid"], 1, 2**32 - 2)
     codec.uuid(node["boot"])
     codec.sha(node["machine"])
+    bindings.identity(node["python"], stat.S_IFREG)
     require(
         type(node["pidfd"]) is bool
+        and isinstance(node["arch"], str)
+        and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", node["arch"])
         and type(node["system"]) is list
         and len(node["system"]) == 3
         and all(type(v) is int for v in node["system"])
@@ -95,6 +108,7 @@ def verify(raw: bytes, request: Record) -> Record:
         3,
     )
     target = request["target"]
+    validate(target)
     for key in ("resources", "environments", "catalog"):
         require(
             type(data[key]) is dict and set(data[key]) == set(target[key]), "INVALID_OBSERVATION", 5
@@ -118,11 +132,20 @@ def verify(raw: bytes, request: Record) -> Record:
                 "INVALID_OBSERVATION",
                 5,
             )
-    for item in data["environments"].values():
+    if data["storage"]["ok"]:
+        bindings.storage(target, target["root"], data["storage"]["result"])
+    for key, item in data["resources"].items():
         if item["ok"]:
-            result = item["result"]
-            codec.fields(result, "evidence fingerprint")
-            require(result["fingerprint"] == digest(result["evidence"]), "INVALID_OBSERVATION", 5)
+            bindings.storage(target, target["resources"][key], item["result"])
+    for key, item in data["catalog"].items():
+        if item["ok"]:
+            resolved, _ = bindings.resolve(
+                target["catalog"][key], target["aliases"], target["root"]
+            )
+            require(item["result"].get("physical") == resolved, "PATH_CHANGED", 3)
+    for key, item in data["environments"].items():
+        if item["ok"]:
+            bindings.environment(target, key, item["result"])
     return dict(data)
 
 

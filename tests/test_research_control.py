@@ -353,10 +353,20 @@ def test_linux_adapted_controller_end_to_end(tmp_path):
     home = tmp_path.resolve() / "controller"
     root = tmp_path.resolve() / "lab"
     root.mkdir(mode=0o700)
+    dataset = root / "input"
+    dataset.mkdir()
+    alias = root / "alias"
+    alias.symlink_to(dataset)
     original = target(home)
     host = replace(original, user=pwd.getpwuid(os.getuid()).pw_name)
     write(home / "inventory.json", dict(version=1, hosts=[asdict(host)]))
-    config = dict(root=str(root), resources={}, aliases={}, catalog={}, environments={})
+    config = dict(
+        root=str(root),
+        resources={"samples": str(alias)},
+        aliases={str(alias): str(dataset)},
+        catalog={},
+        environments={},
+    )
     scope = survey.validate(config)
     auth = authorize(home, host, ["survey", "observe"], scope)
     real_run = transport._run
@@ -380,8 +390,14 @@ def test_linux_adapted_controller_end_to_end(tmp_path):
             info = deployment.deploy(home, host, install, key)
             workspace.associate(home, host.id, config, install=info["target"]["folder"])
             settings = register(home, tmp_path.resolve() / "project", host)
+            settings["references"] = [dict(name="samples", kind="dataset")]
             plan = control.prepare(home, settings)
             assert plan["ready"]
+            ref = plan["contract"]["references"][0]
+            assert ref["path"] == str(dataset)
+            # The launch contract contains only the original physical path.
+            alias.unlink()
+            alias.symlink_to(tmp_path)
             confirm = records.plan_digest(plan)
             grant = authorize(home, host, ["hello", "preflight", "submit"], confirm)
             view = control.apply(home, plan["id"], confirm, grant)
