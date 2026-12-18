@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 
 from .. import state
@@ -14,6 +15,7 @@ from . import (
     access,
     control,
     deployment,
+    planning,
     provenance,
     records,
     results,
@@ -141,7 +143,7 @@ def node(
                 state="UNREACHABLE"
                 if system["error"]
                 else "FRESH"
-                if fresh(system["at"], 120)
+                if fresh(system["at"], planning.SYSTEM_AGE)
                 else "STALE",
                 error=code(system["error"]),
                 observed_at=system["at"],
@@ -167,7 +169,7 @@ def node(
             row.update(survey_at=survey["at"], survey_error=code(survey["error"]))
             if not survey["error"] and survey["body"]["scope"] == digest(target):
                 report = survey["body"]["report"]
-                row["survey_fresh"] = fresh(survey["at"], 3600)
+                row["survey_fresh"] = fresh(survey["at"], planning.SURVEY_AGE)
                 if row["runner"]:
                     storage = report["storage"]
                     if (
@@ -266,6 +268,7 @@ def preview(cat: Catalog, plan: Record) -> Record:
     env = contract.get("env")
     manifest = contract.get("inputs", {}).get("manifest")
     prior = plan.get("prior")
+    deadline = planning.review_until(plan)
     baseline = None
     if prior:
         baseline = dict(
@@ -288,6 +291,8 @@ def preview(cat: Catalog, plan: Record) -> Record:
         created=plan["created"],
         expires=plan["expires"],
         ready=plan["ready"],
+        review_until=deadline,
+        can_launch=bool(plan["ready"] and plan["created"] <= codec.now() < deadline),
         snapshot=plan["snapshot"],
         input=plan["input_identity"],
         placement=cat.placement(plan["placement"]),
@@ -302,6 +307,26 @@ def preview(cat: Catalog, plan: Record) -> Record:
             for r in contract.get("references", [])
         ],
     )
+
+
+def next_change(
+    at: str, nodes: list[Record], runs: list[Record], plans: list[Record]
+) -> str | None:
+    """Next time-based change in local projections. Never requests a remote update."""
+    limits = [p[k] for p in plans for k in ("expires", "review_until")]
+
+    def add(stamp: str, age: int) -> None:
+        limits.append((spec.timestamp(stamp) + timedelta(seconds=age)).isoformat())
+
+    for host in nodes:
+        if host["state"] == "FRESH":
+            add(host["observed_at"], planning.SYSTEM_AGE)
+        if host["survey_fresh"]:
+            add(host["survey_at"], planning.SURVEY_AGE)
+    for row in runs:
+        if row["held"] and row["observation"] == "FRESH":
+            add(row["observed_at"], records.STATUS_AGE)
+    return min((str(t) for t in limits if t > at), default=None)
 
 
 def index(home: Path) -> Record:
@@ -337,6 +362,9 @@ def index(home: Path) -> Record:
         running=0, waiting=0, completed=0, failed=0, uncertain=0, cancelled=0, blocked=0, ready=0
     )
     for item in plans:
+        if item["ready"] and not item["can_launch"]:
+            counts["waiting"] += 1
+            continue
         counts[
             {"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[
                 item["choices"][0]["status"]
@@ -360,6 +388,7 @@ def index(home: Path) -> Record:
             ] += 1
     return dict(
         at=at,
+        next_change=next_change(at, nodes, rows, plans),
         nodes=nodes,
         runs=rows,
         projects=cat.projects(),

@@ -14,6 +14,9 @@ from ..snapshot import policy
 from . import access, bindings, deployment, limits, provenance, records, workspace
 from . import protocol as wire
 
+SYSTEM_AGE = 120
+SURVEY_AGE = 3600
+
 
 def readiness(
     home: Path, db: sqlite3.Connection, name: str, settings: Record, now: str
@@ -69,10 +72,11 @@ def readiness(
     ):
         return dict(row, issue="SURVEY_REQUIRED"), detail
     age = (spec.timestamp(now) - spec.timestamp(survey["at"])).total_seconds()
-    if age < 0 or age >= 3600:
+    if age < 0 or age >= SURVEY_AGE:
         return dict(row, issue="SURVEY_STALE"), detail
     report = survey["body"]["report"]
     row["survey_id"] = survey["id"]
+    row["survey_until"] = (spec.timestamp(survey["at"]) + timedelta(seconds=SURVEY_AGE)).isoformat()
     if report["storage"]["ok"] is not True:
         return dict(row, issue="STORAGE_UNAVAILABLE"), detail
     storage = report["storage"]["result"]
@@ -160,7 +164,7 @@ def evaluate(
         cpu=settings["cpu"],
         memory_mib=settings["memory_mib"],
         min_free_mib=settings["min_free_mib"],
-        max_age_seconds=120,
+        max_age_seconds=SYSTEM_AGE,
         environment=None,
         resources=[],
     )
@@ -259,6 +263,16 @@ def identifiers() -> Record:
         created=start.isoformat(),
         expires=(start + timedelta(seconds=300)).isoformat(),
     )
+
+
+def review_until(plan: Record) -> str:
+    """Ageing of any fresh candidate can change the exact placement comparison."""
+    deadlines = [plan["expires"]]
+    for row in plan["choice"]["candidates"]:
+        for limit in (row["fresh_until"], row["observed"].get("survey_until")):
+            if limit and limit > plan["created"]:
+                deadlines.append(limit)
+    return str(min(deadlines))
 
 
 def identity(plan: Record) -> Record:

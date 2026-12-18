@@ -14,7 +14,7 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import spec
-from . import access, control, records, results, survey, usage, workspace
+from . import access, control, planning, records, results, survey, usage, workspace
 from . import protocol as wire
 
 RECOVERY = {
@@ -63,6 +63,7 @@ def request(home: Path, op: str, args: Record) -> Record:
         scope = records.plan_digest(plan)
         require(scope == args["confirm"] and plan["ready"], "APPROVAL_MISMATCH", 3)
         require(plan["created"] <= codec.now() < plan["expires"], "APPROVAL_EXPIRED", 3)
+        require(codec.now() < planning.review_until(plan), "OBSERVATION_EXPIRED", 3)
         name = plan["placement"]["host"]
         seconds = plan["settings"]["seconds"]
         actions = ["hello", "preflight", "submit"]
@@ -90,6 +91,11 @@ def request(home: Path, op: str, args: Record) -> Record:
                         )
             if op == "cancel":
                 control.cancellable(plan, entry)
+            if op in ("cancel", "follow"):
+                details["fresh_until"] = (
+                    spec.timestamp(entry["status"]["observed_at"])
+                    + timedelta(seconds=records.STATUS_AGE)
+                ).isoformat()
         recovery = plan["attempt"]
         name = plan["placement"]["host"]
         actions = ["hello", RECOVERY[op]]
@@ -121,13 +127,20 @@ def request(home: Path, op: str, args: Record) -> Record:
 
 def preview(home: Path, op: str, args: Record) -> Record:
     issued = state.now()
+    req = request(home, op, args)
+    end = (issued + timedelta(seconds=90)).isoformat()
+    if op == "launch":
+        end = min(end, planning.review_until(req["details"]["plan"]))
+    if op in ("cancel", "follow"):
+        end = min(end, req["details"]["fresh_until"])
+    require(end > codec.now(), "APPROVAL_EXPIRED", 3)
     return dict(
         id=codec.identifier(),
         issued=issued.isoformat(),
-        expires=(issued + timedelta(seconds=90)).isoformat(),
+        expires=end,
         operator=ledger.actor(),
         home=str(home.absolute()),
-        request=request(home, op, args),
+        request=req,
     )
 
 

@@ -163,13 +163,16 @@ def cost(preview: Record) -> int:
     return allowance(preview["contract"]["inputs"], preview["scratch_bytes"])
 
 
+STATUS_AGE = 60
+
+
 def describe(preview: Record, entry: Record) -> Record:
     status = entry["status"]
     from .. import state
 
     observed = status["observed_at"] if status else None
     age = (state.now() - spec.timestamp(observed)).total_seconds() if observed else None
-    fresh = age is not None and 0 <= age < 60 and not entry["error"]
+    fresh = age is not None and 0 <= age < STATUS_AGE and not entry["error"]
     return dict(
         run=preview["run"],
         attempt=preview["attempt"],
