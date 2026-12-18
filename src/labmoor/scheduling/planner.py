@@ -1,5 +1,6 @@
 """Pure capacity and identity decisions. No authority to start a process."""
 
+from collections import defaultdict
 from datetime import timedelta
 
 from ..private import Record
@@ -21,6 +22,28 @@ def capabilities(job: Record, synthetic: bool) -> list[str]:
     return limits
 
 
+def gpu_conflicts(job: Record, nodes: dict[str, Record]) -> set[str]:
+    """Don't resolve contradictory device observations by ranking one above the other."""
+    if not job["gpu_count"]:
+        return set()
+    owners: dict[str, set[str]] = defaultdict(set)
+    samples: dict[tuple[str, str, str], set[tuple[int | None, int | None]]] = defaultdict(set)
+    hosts: dict[str, set[str]] = defaultdict(set)
+    for name in job["hosts"]:
+        obs = nodes.get(name, {})
+        group = obs.get("capacity_group") or obs.get("profile") or name
+        for gpu in obs.get("gpus") or []:
+            key = gpu["uuid"].lower()
+            owners[key].add(group)
+            hosts[key].add(name)
+            samples[group, key, obs.get("observed_at") or ""].add(
+                (gpu.get("total_mib"), gpu["free_mib"])
+            )
+    disputed = {key for key in owners if len(owners[key]) > 1}
+    disputed.update(k for (_, k, _), values in samples.items() if len(values) > 1)
+    return {host for key in disputed for host in hosts[key]}
+
+
 def devices(
     job: Record,
     obs: Record,
@@ -36,7 +59,13 @@ def devices(
     if obs.get("gpus") is None:
         wait.append("GPU_UNKNOWN")
         return list(fixed), 0
+    if obs.get("mode") in ("native", "external-overlay") and any(
+        not card.get("total_mib") for card in obs["gpus"]
+    ):
+        wait.append("GPU_CAPACITY_UNKNOWN")
     free = {card["uuid"].lower(): card["free_mib"] for card in obs["gpus"]}
+    if len(free) != len(obs["gpus"]):
+        blocked.append("GPU_IDENTITY_CONFLICT")
     if len(free) < count:
         blocked.append("GPU_COUNT")
     if fixed and not set(fixed) <= free.keys():
@@ -57,10 +86,21 @@ def devices(
 
 
 def candidate(
-    job: Record, host: str, obs: Record, now: str, holds: list[Record], pinned: Record | None = None
+    job: Record,
+    host: str,
+    obs: Record,
+    now: str,
+    holds: list[Record],
+    pinned: Record | None = None,
+    *,
+    conflict: bool = False,
 ) -> Record:
     blocked: list[str] = []
     wait: list[str] = []
+    if conflict:
+        blocked.append("GPU_IDENTITY_CONFLICT")
+    if job["gpu_count"] and obs.get("gpu_authorized") is False:
+        blocked.append("GPU_NOT_AUTHORIZED")
     if not obs:
         blocked.append("HOST_UNKNOWN")
     if obs.get("issue"):
@@ -103,7 +143,7 @@ def candidate(
             blocked.append(label + "_CAPACITY")
         elif available - used < job[key]:
             wait.append(label + "_RESERVED")
-    held = {uuid for r in holds for uuid in r["devices"]}
+    held = {uuid.lower() for r in holds for uuid in r["devices"]}
     chosen, margin = devices(job, obs, held, pinned, blocked, wait)
     if job["environment"]:
         evidence = obs.get("environment")
@@ -147,7 +187,11 @@ def candidate(
 
 
 def evaluate(job: Record, nodes: dict[str, Record], now: str, holds: list[Record]) -> Record:
-    rows = [candidate(job, h, nodes.get(h, {}), now, holds) for h in job["hosts"]]
+    conflicts = gpu_conflicts(job, nodes)
+    rows = [
+        candidate(job, h, nodes.get(h, {}), now, holds, conflict=h in conflicts)
+        for h in job["hosts"]
+    ]
     priority = {"ELIGIBLE": 0, "WAITING": 1, "BLOCKED": 2}
     rows.sort(key=lambda row: (priority[row["status"]], row["rank"]))
     target = next(

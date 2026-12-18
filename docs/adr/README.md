@@ -21,3 +21,4 @@
 | [0015](0015-local-queue.md) | accepted in scope | [P05-A 限定验收](../evidence/P05/batch-ii.md)，仅离线选择、不可变队列与本机协作预留 |
 | [0016](0016-queue-execution.md) | accepted in scope | [受控 CPU 夹具](../evidence/P05/batch-iii.md)、台账衔接、意图和恢复 |
 | [0017](0017-queue-cpu.md) | accepted in scope | 单控制端、协作共享账户、[单节点生产 CPU](../evidence/P05/acceptance-c.md) |
+| [0018](0018-placement.md) | proposed | P05-D 同一冻结 Run 在产生执行意图前显式修订目标和重新批准 |

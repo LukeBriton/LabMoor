@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from ..private import Record
-from . import authority, production, queue, recovery
+from . import authority, placement, production, queue, recovery
 
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
@@ -51,6 +51,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "plan",
             "preview explicit Git inputs and rank hosts using cached or synthetic observations",
         ),
+        ("replan", "preview an eligible new host or device choice for the same frozen Run"),
+        ("revise", "approve a replacement placement before any execution intent"),
         ("explain", "show the original plan and its decision reasons"),
         ("enqueue", "approve and freeze one plan locally, requires an interactive terminal"),
         ("list", "list local queue items"),
@@ -70,7 +72,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         elif name != "list":
             cmd.add_argument("key", metavar="PLAN" if name in ("enqueue", "explain") else "RUN")
-        if name in ("reserve", "enqueue"):
+        if name == "replan":
+            cmd.add_argument("--host", required=True)
+        if name in ("reserve", "enqueue", "revise"):
             cmd.add_argument("--confirm", required=True, help="approved plan SHA-256")
         if name == "reserve":
             cmd.add_argument(
@@ -108,6 +112,10 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
     op = a.operation
     if op == "plan":
         body = queue.preview(home, a.file, a.observations)
+    elif op == "replan":
+        body = placement.preview(home, a.key, a.host)
+    elif op == "revise":
+        body = placement.approve(home, a.key, a.confirm)
     elif op == "explain":
         body = queue.explain(home, a.key)
     elif op == "list":
@@ -144,6 +152,8 @@ def display(body: Record) -> None:
                 *row["waiting"],
                 *row["target"]["devices"],
             )
+        if "prior_target" in plan:
+            print("Replaces", plan["prior_target"]["host"], *plan["prior_target"]["devices"])
         selected = plan["selected"]
         print("Selected", selected["host"] if selected else "none", plan["selection_reason"])
         print("Dispatch blocked", *plan["dispatch_blocks"])

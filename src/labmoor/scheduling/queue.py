@@ -18,7 +18,7 @@ def preview(home: Path, path: Path, fixture: Path | None = None) -> Record:
         held = store.reservations(db, origin)
     inputs, _ = spec.inputs(home, path, fixture)
     job = inputs["job"]
-    nodes = spec.observations(home, job["hosts"], fixture)
+    nodes = spec.observations(home, job["hosts"], fixture, gpu=bool(job["gpu_count"]))
     now = codec.now()
     evaluation = planner.evaluate(job, nodes, now, held)
     plan = dict(
@@ -79,21 +79,61 @@ def evaluate(
     require(target, "NO_CANDIDATE", 3)
     host = target["host"]
     held = store.reservations(db, plan["observation_source"], plan["run_id"])
-    nodes = spec.observations(home, [host], fixture_of(plan))
+    job = plan["input"]["job"]
+    gpu = bool(job["gpu_count"])
+    nodes = spec.observations(home, job["hosts"] if gpu else [host], fixture_of(plan), gpu=gpu)
     now = codec.now()
-    row = planner.candidate(plan["input"]["job"], host, nodes.get(host, {}), now, held, target)
+    row = planner.candidate(
+        job,
+        host,
+        nodes.get(host, {}),
+        now,
+        held,
+        target,
+        conflict=host in planner.gpu_conflicts(job, nodes),
+    )
+    return ordered(db, plan, row, now, target, previous)
+
+
+def ordered(
+    db: sqlite3.Connection,
+    plan: Record,
+    row: Record,
+    now: str,
+    target: Record,
+    previous: Record | None = None,
+) -> Record:
+    """Keep the per-Run, per-endpoint floor even after a refused change of placement."""
+    host = target["host"]
     original = next(r for r in plan["candidates"] if r["host"] == host)
-    floor = original["observed_at"]
-    sample: str | None = digest(original["observed"])
-    if previous is None:
-        # Preserve the order across both sides of confirmation and rejected enqueue calls.
-        prior = db.execute(
-            "SELECT at,sample FROM queue_order WHERE plan=?", (plan["plan_id"],)
-        ).fetchone()
-        if prior:
-            floor, sample = prior
-    else:
+    fields = ("host", "profile", "mode", "binding")
+    floor = None
+    sample: str | None = None
+    if all(original["target"][k] == target[k] for k in fields) and not any(
+        code in original["blocked"]
+        for code in (
+            "OBSERVATION_FUTURE",
+            "TRUST_UNVERIFIED",
+            "NOT_AUTHORIZED",
+            "ISOLATED",
+            "ISOLATION_UNKNOWN",
+        )
+    ):
+        floor = original["observed_at"]
+        sample = digest(original["observed"])
+    if previous and previous["latest_observation"]:
         floor, sample = previous["latest_observation"], previous.get("latest_digest")
+    key = digest(["queue-order-v1", plan["run_id"], [target[k] for k in fields]])
+    # Also honor an unconsumed pre-D enqueue watermark.
+    keys = [key]
+    if plan["selected"]["host"] == host and target == plan["selected"]:
+        keys.append(plan["plan_id"])
+    for ident in keys:
+        prior = db.execute("SELECT at,sample FROM queue_order WHERE plan=?", (ident,)).fetchone()
+        if prior and (not floor or prior[0] > floor):
+            floor, sample = prior
+        elif prior and prior[0] == floor and prior[1] != sample:
+            sample = None
     observed = row["observed"]
     at = row["observed_at"]
     if (
@@ -115,10 +155,7 @@ def evaluate(
             # No causal order within one clock tick. Require a strictly newer observation.
             sample = None
             row["blocked"].append("OBSERVATION_CONFLICT")
-        if previous is None:
-            db.execute(
-                "INSERT OR REPLACE INTO queue_order VALUES(?,?,?)", (plan["plan_id"], floor, sample)
-            )
+        db.execute("INSERT OR REPLACE INTO queue_order VALUES(?,?,?)", (key, floor, sample))
     if row["blocked"]:
         row["status"] = "BLOCKED"
     return dict(row, checked_at=now, latest_observation=floor, latest_digest=sample)
@@ -172,6 +209,7 @@ def view(plan: Record, item: Record, *, detail: bool = True) -> Record:
         result[kind] = dict(attempt_id=last["attempt_id"], **last["intent"])
     if detail:
         result.update(
+            placement_history=item.get("placement_history", []),
             approval=item["approval"],
             attempts=item["attempts"],
             last_check=check,
@@ -207,6 +245,7 @@ def confirm(body: Record, words: str) -> None:
 def enqueue(home: Path, key: str, expected: str) -> Record:
     with store.transaction(home) as db:
         plan = store.load_plan(db, key)
+        require(plan["action"] == "freeze-local-queue", "NOT_ENQUEUE_PLAN", 3)
         require(store.plan_hash(plan) == expected, "APPROVAL_MISMATCH", 3)
         run = plan["run_id"]
         if db.execute("SELECT 1 FROM queue_runs WHERE plan=?", (key,)).fetchone():

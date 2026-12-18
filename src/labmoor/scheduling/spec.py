@@ -211,7 +211,7 @@ def capacity_group(address: str) -> str:
     return digest(["address", normalized])
 
 
-def cached(home: Path, h: Host, runner: str) -> Record:
+def cached(home: Path, h: Host, runner: str, *, gpu: bool = False) -> Record:
     row: Record = dict(
         host=h.id,
         capacity_group=capacity_group(h.address),
@@ -232,6 +232,8 @@ def cached(home: Path, h: Host, runner: str) -> Record:
             binding=digest([grant["binding"], controller.binding(home, h, runner)]),
             trusted=True,
         )
+        if gpu and not grant["scope"]["gpu"]:
+            row["gpu_authorized"] = False
         record = state.observe(home, h, False)
         if record["state"] == "identity_unverified":
             return dict(row, isolated=True)
@@ -248,7 +250,9 @@ def cached(home: Path, h: Host, runner: str) -> Record:
     return row
 
 
-def observations(home: Path, hosts: list[str], fixture: Path | None) -> dict[str, Record]:
+def observations(
+    home: Path, hosts: list[str], fixture: Path | None, *, gpu: bool = False
+) -> dict[str, Record]:
     if fixture is not None:
         for h in inventory(home):
             for name in (h.identity_file, h.known_hosts):
@@ -256,4 +260,4 @@ def observations(home: Path, hosts: list[str], fixture: Path | None) -> dict[str
                 require(not ref.exists() or not fixture.samefile(ref), "PROTECTED_FILE", 3)
         return synthetic(fixture)
     runner = bundle.build(snapshot=True)["runner"]
-    return {h.id: cached(home, h, runner) for h in inventory(home) if h.id in hosts}
+    return {h.id: cached(home, h, runner, gpu=gpu) for h in inventory(home) if h.id in hosts}

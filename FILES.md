@@ -51,6 +51,7 @@ Project files, relative to the repository root.
 - `docs/adr/0015-local-queue.md`
 - `docs/adr/0016-queue-execution.md`
 - `docs/adr/0017-queue-cpu.md`
+- `docs/adr/0018-placement.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -250,6 +251,7 @@ Project files, relative to the repository root.
 - `src/labmoor/scheduling/authority.py`
 - `src/labmoor/scheduling/commands.py`
 - `src/labmoor/scheduling/dispatch.py`
+- `src/labmoor/scheduling/placement.py`
 - `src/labmoor/scheduling/planner.py`
 - `src/labmoor/scheduling/production.py`
 - `src/labmoor/scheduling/queue.py`
@@ -282,6 +284,7 @@ Project files, relative to the repository root.
 - `tests/test_managed.py`
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
+- `tests/test_placement.py`
 - `tests/test_production.py`
 - `tests/test_provider.py`
 - `tests/test_queue.py`

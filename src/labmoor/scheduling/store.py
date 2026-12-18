@@ -52,17 +52,58 @@ def load_plan(db: sqlite3.Connection, key: str) -> Record:
 def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
     row = db.execute("SELECT plan,digest,body FROM queue_runs WHERE id=?", (key,)).fetchone()
     require(row, "UNKNOWN_QUEUE_RUN")
-    plan = load_plan(db, row[0])
     item = decode(row[2])
+    plan = load_plan(db, item.get("placement_id", row[0]))
     require(
         row[1] == digest(item)
         and item["run_id"] == plan["run_id"] == key
-        and item["approval"]["plan_digest"] == plan_hash(plan),
+        and item["approval"]["plan_digest"] == plan_hash(plan)
+        and item["approval"]["target"] == plan["selected"],
         "QUEUE_CORRUPT",
         5,
     )
+    if "placement_id" in item or plan["plan_id"] != row[0] or item.get("placement_history"):
+        verify_placements(db, row[0], plan, item)
     verify_attempts(db, plan, item)
     return plan, item
+
+
+def verify_placements(db: sqlite3.Connection, first: str, plan: Record, item: Record) -> None:
+    """Follow approved changes back to the original enqueue, never a second Run."""
+    history = item.get("placement_history")
+    require(history and item.get("placement_id") == plan["plan_id"], "QUEUE_CORRUPT", 5)
+    assert history is not None
+    current = plan
+    for number, prior in reversed(list(enumerate(history, 1))):
+        old = load_plan(db, prior["plan_id"])
+        require(
+            current["action"] == "revise-placement"
+            and current["revision"] == number
+            and current["previous"] == digest(prior)
+            and current["prior_plan"] == plan_hash(old)
+            and current["prior_target"] == old["selected"]
+            and prior["approval"]["plan_digest"] == plan_hash(old)
+            and prior["approval"]["target"] == old["selected"]
+            and all(
+                old[k] == current[k]
+                for k in (
+                    "run_id",
+                    "input",
+                    "input_digest",
+                    "observation_source",
+                    "fixture",
+                    "declaration",
+                )
+            ),
+            "QUEUE_CORRUPT",
+            5,
+        )
+        current = old
+    require(
+        current["plan_id"] == first and current["action"] == "freeze-local-queue",
+        "QUEUE_CORRUPT",
+        5,
+    )
 
 
 def verify_attempts(db: sqlite3.Connection, plan: Record, item: Record) -> None:

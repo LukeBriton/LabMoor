@@ -94,6 +94,7 @@ def authorize(home: Path, run: str, path: Path) -> Record:
         plan, item = store.load(db, run)
         body = contract(home, path, plan)
         require(not item.get("grants") or body == item["contract"], "REPLAN_REQUIRED", 3)
+        require(body["connections"] <= item.get("connection_limit", 96), "CONNECTION_LIMIT", 3)
         require(item["phase"] != "PREPARING", "ABORT_FIRST", 3)
         review = dict(
             contract=body,
