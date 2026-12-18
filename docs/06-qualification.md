@@ -68,3 +68,5 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 [Batch III](evidence/P04/batch-iii.md)在原路径第一个相对分量确认符号链接。Q26 有按拒绝策略停止的实测证据，未获准读取链接文本或目标，尚无 E0 和静态指纹。
 
 [Batch IV](evidence/P04/batch-iv.md)按独立批准核实链接本身。物理目录核查首步失败，未取得目录链或 Conda 标记，后两项未执行。Q26 增加按授权分段停止的实测，Q24 的重复静态观测与漂移拒绝仅有本机合成证据。
+
+[Batch V](evidence/P04/batch-v.md) 实测物理第 2 段因其他用户写位触发策略拒绝，Q26 有分量和判据证据。Q24 的新工具重采、冲突与漂移检查仅在[本机临时夹具](evidence/P04/check_site.py)验证。保持原四格托管覆盖范围。

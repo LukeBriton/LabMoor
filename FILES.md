@@ -138,6 +138,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/batch-iv-review.md`
 - `docs/evidence/P04/batch-iv.md`
 - `docs/evidence/P04/batch-v-review.md`
+- `docs/evidence/P04/batch-v.md`
 - `docs/evidence/P04/check_alias_text.py`
 - `docs/evidence/P04/check_capture.py`
 - `docs/evidence/P04/check_conda_read.py`
