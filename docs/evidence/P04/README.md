@@ -2,6 +2,8 @@
 
 **当前状态**　维护者接受[Batch I](batch-i.md)为资格证据。[Batch II 现场记录](batch-ii.md)中，唯一首检未能识别目标，未进入[后续指纹程序](batch-ii-review.md)。现场 SSH 1 次，无 E0。P04 待补充现场证据，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
 
+[后续资格与执行集成提案](next.md)列明 p10 未知结果的诊断边界、p11 的触发条件、E4 的实测要求和协议 v3 的最小改动。均未获执行授权。
+
 ## 首版记录 · 以下为 Batch I 之前的本地结果
 
 **2026-12-18 UTC，review-ready 限本地实现。** [操作手册](../../18-environments.md) · [ADR-0014 提案](../../adr/0014-local-environments.md) · [现场计划（已更新）](qualification.md)。当时尚无 P04 托管、真实研究节点、跨节点或 GPU 资格。维护者尚未验收 P04，P05 未开始。
