@@ -1,6 +1,6 @@
 # Evidence
 
-[P05-A 本地队列验证](P05/README.md)
+[P05-A 本地队列验证](P05/README.md) · [后续授权草案和 P05-B 集成](P05/p05-b.md)
 
 [P04 Core 限定验收](P04/acceptance.md) · [Field 历史与本地证据](P04/README.md)
 

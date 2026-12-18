@@ -13,6 +13,7 @@
 | P04 Field | blocked | [Batch V](evidence/P04/batch-v.md) 物理基目录 `other_write`，累计 SSH 5 次，无剩余许可。无现场关联或指纹，单独跟踪 |
 | P04 Advanced | deferred | 项目兼容、通用 Conda、GPU、E4 与环境感知执行另行实施和验证 |
 | P05-A | review-ready · local only | [离线规划和队列](19-local-queue.md)已实现。[本地证据及 WSL 限制](evidence/P05/README.md)待评审，[ADR-0015](adr/0015-local-queue.md) 仍为提案。未授权托管、派发或现场 |
-| P05-B、P06–P09 | pending | 集成与现场均须独立授权 |
+| P05-B | pending | [集成提案与后续验证顺序](evidence/P05/p05-b.md)仅供裁决。拟先单独批准 P05-A 托管验证，集成和实机均未授权 |
+| P06–P09 | pending | 尚未启动 |
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。
