@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .. import operation
 from ..execution import codec as c
-from ..execution import controller, ledger, runtime
+from ..execution import ledger, runtime
 from ..private import Problem, Record, decode, encode, require
 from ..snapshot import policy, results
 from . import authority, dispatch, production, queue, store
@@ -117,13 +117,24 @@ def cancellable(state: Record) -> None:
     )
 
 
+def observable(item: Record, state: Record, action: str) -> None:
+    # A short job may have exited by the time submit returns. Only compare its exact receipt.
+    terminal = (
+        action == "reconcile"
+        and state["execution"] in ("SUCCEEDED", "FAILED", "CANCELLED")
+        and state["verified"]
+        and state["receipt"]
+    )
+    require(item["phase"] == "IN_FLIGHT" or terminal, "RECONCILE_FIRST", 3)
+
+
 def review(home: Path, run: str, attempt: str, action: str, blocks: int) -> Record:
     with store.transaction(home) as db:
         plan, item, sub, state = production.active(db, run, attempt)
         count = 2
         selection: Record = {}
         if action in ("cancel", "reconcile"):
-            require(item["phase"] == "IN_FLIGHT", "RECONCILE_FIRST", 3)
+            observable(item, state, action)
             if action == "cancel":
                 cancellable(state)
                 selection = dict(
@@ -201,7 +212,7 @@ def charge(home: Path, ticket: Record, op: str) -> tuple[Record, Record]:
                 )
             )
         if action in ("cancel", "reconcile"):
-            require(item["phase"] == "IN_FLIGHT", "RECONCILE_FIRST", 3)
+            observable(item, state, action)
         if action == "cancel":
             cancellable(state)
             require(
@@ -215,15 +226,8 @@ def charge(home: Path, ticket: Record, op: str) -> tuple[Record, Record]:
         item["spent"] += 1
         dispatch.persist(db, plan, item, state, "cpu-" + ticket["action"] + "/" + op)
     ticket["used"] += 1
-    if op == "hello":
-        data = controller._hello(home, host, sub["binding"], sub["runner"], snapshot=True)
-        require(data["uid"] == sub["spec"]["uid"], "IDENTITY_MISMATCH", 5)
-    else:
-        payload = ticket["request"] if op == "pull" else c.reference(sub)
-        data = controller._exchange(
-            home, host, sub["binding"], sub["runner"], op, payload, snapshot=True
-        )
-    require(data.get("boot") == state["boot_expected"], "BOOT_CHANGED", 5)
+    payload = ticket["request"] if op == "pull" else {} if op == "hello" else c.reference(sub)
+    data = production.exchange(home, host, sub, state, item["spent"], op, payload, ticket["grant"])
     return sub, data
 
 

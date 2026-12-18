@@ -281,4 +281,5 @@ Project files, relative to the repository root.
 - `tests/test_snapshot_budget.py`
 - `tests/test_snapshot_install.py`
 - `tests/test_snapshot_linux.py`
+- `tests/test_transport_evidence.py`
 - `tests/test_winroutes.py`

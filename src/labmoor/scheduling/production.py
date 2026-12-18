@@ -4,9 +4,10 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
-from .. import operation
+from .. import operation, transport
 from ..execution import codec as c
 from ..execution import controller, ledger, runtime
+from ..inventory import Host
 from ..private import Problem, Record, digest, encode, require
 from ..snapshot import policy, wire
 from . import authority, dispatch, queue, store
@@ -238,15 +239,37 @@ def _send(home: Path, review: Record, sub: Record, raw: bytes, op: str, payload:
             dispatch.persist(db, plan, item, state, "cpu-intent/" + op)
     require(ok, "RESOURCE_RECHECK", 3)
     queue.unexpired(review, c.now())
-    if op == "hello":
-        result = controller._hello(home, host, sub["binding"], sub["runner"], snapshot=True)
-        require(result["uid"] == sub["spec"]["uid"], "IDENTITY_MISMATCH", 5)
-    else:
-        result = controller._exchange(
-            home, host, sub["binding"], sub["runner"], op, payload, snapshot=True
-        )
-    require(result.get("boot") == state["boot_expected"], "BOOT_CHANGED", 5)
-    return result
+    return exchange(home, host, sub, state, item["spent"], op, payload, review["grant"])
+
+
+def exchange(
+    home: Path,
+    host: Host,
+    sub: Record,
+    state: Record,
+    ordinal: int,
+    op: str,
+    payload: Record,
+    grant: str,
+) -> Record:
+    context = dict(
+        **c.reference(sub),
+        ordinal=ordinal,
+        grant=grant,
+        operation=op,
+        binding=sub["binding"],
+        profile=host.profile,
+    )
+    with transport.recording(home, context):
+        if op == "hello":
+            result = controller._hello(home, host, sub["binding"], sub["runner"], snapshot=True)
+            require(result["uid"] == sub["spec"]["uid"], "IDENTITY_MISMATCH", 5)
+        else:
+            result = controller._exchange(
+                home, host, sub["binding"], sub["runner"], op, payload, snapshot=True
+            )
+        require(result.get("boot") == state["boot_expected"], "BOOT_CHANGED", 5)
+        return result
 
 
 def apply(home: Path, run: str, expected: str) -> Record:

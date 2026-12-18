@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from typing import TypeVar
 
-from . import easytier, managed_cache, operation, provider
+from . import easytier, managed_cache, operation, provider, transport
 from .environments import commands as environments
 from .execution import commands as execution
 from .inventory import Host, import_ssh, inventory, local_path, save
@@ -120,6 +120,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     mode = doctor.add_mutually_exclusive_group()
     mode.add_argument("--cached", action="store_true", help="offline (default)")
     mode.add_argument("--refresh", action="store_true", help="connect to authorized profiles only")
+    doctor.add_argument(
+        "--record-transport",
+        action="store_true",
+        help="strict private evidence for one direct system-only refresh",
+    )
     doctor.add_argument("--json", action="store_true")
     gpu = commands.add_parser("gpu", help="offline per-device observations")
     gpu.add_argument("operation", choices=["list"])
@@ -227,6 +232,27 @@ def inspection(
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if getattr(a, "record_transport", False):
+        require(
+            a.host
+            and (
+                (a.action == "doctor" and a.refresh and a.via != "managed")
+                or (a.action == "runner" and a.operation == "inspect" and a.snapshot)
+            ),
+            "SINGLE_HOST_REQUIRED",
+            3,
+        )
+        root = local_file(a.home)
+        host = find(inventory(root), a.host)
+        context = dict(
+            operation="hello" if a.action == "runner" else "system", profile=host.profile
+        )
+        with transport.recording(root, context):
+            return _execute(a)
+    return _execute(a)
+
+
+def _execute(a: argparse.Namespace) -> tuple[Record, int]:
     if a.action in ("queue", "cpu"):
         return scheduling.execute(a)
     if a.action == "env":

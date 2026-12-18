@@ -50,6 +50,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             build.add_argument("--json", action="store_true")
             p = actions.add_parser("inspect")
             p.add_argument("--snapshot", action="store_true", help="inspect p03.1")
+            p.add_argument(
+                "--record-transport",
+                action="store_true",
+                help="strict private evidence for p03.1 inspection",
+            )
             p.add_argument("--host", required=True)
         elif name == "runs":
             p.add_argument("operation", choices=["list"])

@@ -127,6 +127,7 @@ def _exchange(
     else:
         validate_request(op, payload)
         message = frame(request, op, payload)
+    require(host == target(home, host.id), "IDENTITY_INVALIDATED", 3)
     require(bound == binding(home, host, digest), "IDENTITY_INVALIDATED", 3)
     args = [*transport.client_args(host), bundle.command(digest)]
     try:
