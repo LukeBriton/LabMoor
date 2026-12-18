@@ -168,7 +168,8 @@ def view(plan: Record, item: Record, *, detail: bool = True) -> Record:
         result["required_action"] = "CHECK_UNSENT_INTENT"
     if item["attempts"] and "intent" in item["attempts"][-1]:
         last = item["attempts"][-1]
-        result["local_fixture"] = dict(attempt_id=last["attempt_id"], **last["intent"])
+        kind = "queue_cpu" if plan["observation_source"] == "p01-cache" else "local_fixture"
+        result[kind] = dict(attempt_id=last["attempt_id"], **last["intent"])
     if detail:
         result.update(
             approval=item["approval"],

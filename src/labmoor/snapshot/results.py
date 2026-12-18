@@ -63,53 +63,57 @@ def append(path: Path, old: Record, chunk: bytes, part: Record) -> None:
     require(stable(path, offset + len(chunk)) == prefix + chunk, "CONFLICT", 5)
 
 
+def save_log(home: Path, sub: Record, state: Record, name: str, part: Record) -> bool:
+    streams = state["streams"]
+    old = streams.get(name, dict(offset=0, sha256=hash_bytes(b"")))
+    offset = old["offset"]
+    req = request(sub, "log", name, offset)
+    chunk = checked(part, req, sub["spec"]["output_bytes"])
+    require(
+        part["generation"] == state["verified"][name] == old.get("generation", part["generation"]),
+        "CONFLICT",
+        5,
+    )
+    size = part["size"]
+    require(size >= old.get("size", 0), "TRUNCATED", 5)
+    if size == old.get("size"):
+        require(part["sha256"] == old["remote_sha256"], "CONFLICT", 5)
+    output = state.get("output", {})
+    end = output.get(name + "_bytes")
+    if end is not None:
+        require(size == end, "TRUNCATED" if size < end else "CONFLICT", 5)
+    path = location(home, sub) / name
+    append(path, old, chunk, part)
+    cursor = offset + len(chunk)
+    done = cursor == end and not state.get("output_error")
+    truncated = output.get(name + "_truncated", False)
+    status = "TRUNCATED" if truncated else "COMPLETE" if done else "PARTIAL"
+    streams[name] = dict(
+        offset=cursor,
+        size=size,
+        generation=part["generation"],
+        sha256=part["prefix"],
+        remote_sha256=part["sha256"],
+        synced_at=c.now(),
+        end=end,
+        saved_complete=done,
+        status=status,
+        path=str(path),
+        truncated=truncated,
+    )
+    state["logs_synced"] = all(streams.get(k, {}).get("status") == "COMPLETE" for k in STREAMS)
+    return bool(cursor == size)
+
+
 def commit_log(home: Path, run: str, name: str, part: Record) -> bool:
     with ledger.transaction(home) as db:
         sub, state = ledger.load(db, run)
-        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
-        streams = state["streams"]
-        old = streams.get(name, dict(offset=0, sha256=hash_bytes(b"")))
-        offset = old["offset"]
-        req = request(sub, "log", name, offset)
-        chunk = checked(part, req, sub["spec"]["output_bytes"])
-        require(
-            part["generation"]
-            == state["verified"][name]
-            == old.get("generation", part["generation"]),
-            "CONFLICT",
-            5,
-        )
-        size = part["size"]
-        require(size >= old.get("size", 0), "TRUNCATED", 5)
-        if size == old.get("size"):
-            require(part["sha256"] == old["remote_sha256"], "CONFLICT", 5)
-        output = state.get("output", {})
-        end = output.get(name + "_bytes")
-        if end is not None:
-            require(size == end, "TRUNCATED" if size < end else "CONFLICT", 5)
-        path = location(home, sub) / name
-        append(path, old, chunk, part)
-        cursor = offset + len(chunk)
-        done = cursor == end and not state.get("output_error")
-        truncated = output.get(name + "_truncated", False)
-        status = "TRUNCATED" if truncated else "COMPLETE" if done else "PARTIAL"
-        streams[name] = dict(
-            offset=cursor,
-            size=size,
-            generation=part["generation"],
-            sha256=part["prefix"],
-            remote_sha256=part["sha256"],
-            synced_at=c.now(),
-            end=end,
-            saved_complete=done,
-            status=status,
-            path=str(path),
-            truncated=truncated,
-        )
-        state["logs_synced"] = all(streams.get(k, {}).get("status") == "COMPLETE" for k in STREAMS)
+        ledger.standalone(state)
+        done = save_log(home, sub, state, name, part)
+        status = state["streams"][name]["status"]
         db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
         ledger.audit(db, run, "sync/" + name, status)
-        return bool(cursor == size)
+        return done
 
 
 def read_artifact(
@@ -150,51 +154,61 @@ def read_artifact(
     return bytes(body), stamp
 
 
+def save_artifact(
+    home: Path, sub: Record, state: Record, p: Record, name: str, body: bytes, stamp: Record
+) -> None:
+    saved = state["artifacts"]
+    previous = saved.get(name, {})
+    require(
+        not previous or all(previous.get(k) == v for k, v in stamp.items()),
+        "ARTIFACT_CHANGED",
+        5,
+    )
+    size = sum(item["size"] for key, item in saved.items() if key != name) + len(body)
+    require(size <= p["total_bytes"], "ARTIFACT_LIMIT", 5)
+    parts = name.split("/")
+    path = folder(location(home, sub), "artifacts", *parts[:-1]) / parts[-1]
+    publish(path, bytes(body))
+    require(stable(path, len(body)) == body, "CONFLICT", 5)
+    saved[name] = dict(**stamp, path=str(path), synced_at=c.now(), status="VERIFIED")
+
+
 def retrieve(home: Path, sub: Record, p: Record, name: str, fetch: Fetch, used: int = 0) -> int:
     body, stamp = read_artifact(sub, p, name, fetch, used)
     run = sub["run_id"]
     with ledger.transaction(home) as db:
         _, state = ledger.load(db, run)
-        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
-        saved = state["artifacts"]
-        previous = saved.get(name, {})
-        require(
-            not previous or all(previous.get(k) == v for k, v in stamp.items()),
-            "ARTIFACT_CHANGED",
-            5,
-        )
-        size = sum(item["size"] for key, item in saved.items() if key != name) + len(body)
-        require(size <= p["total_bytes"], "ARTIFACT_LIMIT", 5)
-        parts = name.split("/")
-        path = folder(location(home, sub), "artifacts", *parts[:-1]) / parts[-1]
-        publish(path, bytes(body))
-        require(stable(path, len(body)) == body, "CONFLICT", 5)
-        saved[name] = dict(**stamp, path=str(path), synced_at=c.now(), status="VERIFIED")
+        ledger.standalone(state)
+        save_artifact(home, sub, state, p, name, body, stamp)
         db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
         ledger.audit(db, run, "artifacts/" + name, "VERIFIED")
     return len(body)
 
 
+def mark_failed(state: Record, action: str, name: str, code: str) -> None:
+    state["retrieval_error"] = dict(operation=action, name=name, at=c.now(), code=code)
+    if action == "sync":
+        state["logs_synced"] = False
+        for key in [name] if name else STREAMS:
+            cursor = state["streams"].setdefault(key, dict(offset=0, sha256=hash_bytes(b"")))
+            cursor.update(
+                status=code if code in ("GAP", "TRUNCATED", "CONFLICT") else "UNAVAILABLE",
+                saved_complete=False,
+            )
+
+
 def failure(home: Path, run: str, action: str, name: str, code: str) -> None:
     with ledger.transaction(home) as db:
         _, state = ledger.load(db, run)
-        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
-        state["retrieval_error"] = dict(operation=action, name=name, at=c.now(), code=code)
-        if action == "sync":
-            state["logs_synced"] = False
-            for key in [name] if name else STREAMS:
-                cursor = state["streams"].setdefault(key, dict(offset=0, sha256=hash_bytes(b"")))
-                cursor.update(
-                    status=code if code in ("GAP", "TRUNCATED", "CONFLICT") else "UNAVAILABLE",
-                    saved_complete=False,
-                )
+        ledger.standalone(state)
+        mark_failed(state, action, name, code)
         db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
         ledger.audit(db, run, action, code)
 
 
 def synchronize(home: Path, run: str, action: str, blocks: int = 4) -> tuple[Record, int]:
     sub, state = ledger.read_run(home, run)
-    require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+    ledger.standalone(state)
     c.integer(blocks, 1, 16)
     require("workflow" in state and state["verified"], "RECONCILE_SNAPSHOT_FIRST", 3)
     p = state["workflow"]["artifacts"]

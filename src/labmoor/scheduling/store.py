@@ -1,4 +1,4 @@
-"""Additive local tables in the existing ledger. No remote submission rows."""
+"""Additive local tables in the existing ledger. Cross-check queue and execution records."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -88,8 +88,27 @@ def verify_attempts(db: sqlite3.Connection, plan: Record, item: Record) -> None:
         link = attempt["intent"]
         sub = decode(submission)
         approved = decode(approval)
+        if body.get("mode") == "queue-cpu":
+            record = decode(state)
+            require(
+                record.get("queue_cpu") is True
+                and body["contract"] == item.get("contract")
+                and record["boot_expected"] == body["contract"]["boot"]
+                and record["execution"] == link["execution"]
+                and any(
+                    g["grant_id"] == record["grant"] == body["grant"]
+                    and g["contract"] == body["contract"]
+                    for g in item.get("grants", [])
+                ),
+                "QUEUE_LEDGER_CONFLICT",
+                5,
+            )
         require(
-            body.get("mode") == "queue-fixture"
+            body.get("mode")
+            == ("queue-cpu" if plan["observation_source"] == "p01-cache" else "queue-fixture")
+            and body["queue_input"] == plan["input_digest"] == attempt["input_digest"]
+            and attempt["plan_digest"] == plan_hash(plan)
+            and body["number"] == attempt["number"]
             and entry[0] == codec.fingerprint("plan", body) == link["plan_digest"]
             and preview == body["plan_id"] == link["plan_id"]
             and key == attempt["attempt_id"] == body["attempt_id"] == sub["attempt_id"]
@@ -128,7 +147,7 @@ def save(db: sqlite3.Connection, plan: Record, item: Record, action: str) -> Non
 def keys(db: sqlite3.Connection) -> list[str]:
     orphan = db.execute(
         "SELECT 1 FROM runs r JOIN plans p ON r.plan=p.id LEFT JOIN queue_runs q ON r.id=q.id "
-        "WHERE p.source='queue-fixture' AND q.id IS NULL LIMIT 1"
+        "WHERE p.source IN ('queue-fixture','queue-cpu') AND q.id IS NULL LIMIT 1"
     ).fetchone()
     require(not orphan, "QUEUE_LEDGER_CONFLICT", 5)
     return [row[0] for row in db.execute("SELECT id FROM queue_runs ORDER BY rowid DESC")]

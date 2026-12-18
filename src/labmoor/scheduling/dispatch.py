@@ -170,10 +170,16 @@ def consume(
 ) -> Record:
     approval, sub, state = ledger.build_intent(preview, expected)
     run = sub["run_id"]
-    state.update(local_fixture=True, fixture=preview["fixture"], target=plan["selected"])
+    state.update(target=plan["selected"])
+    if preview["mode"] == "queue-cpu":
+        state.update(
+            queue_cpu=True, grant=preview["grant"], boot_expected=preview["contract"]["boot"]
+        )
+    else:
+        state.update(local_fixture=True, fixture=preview["fixture"])
     key = preview["plan_id"]
     db.execute(
-        "INSERT INTO plans VALUES(?,?,?,?)", (key, expected, "queue-fixture", encode(preview))
+        "INSERT INTO plans VALUES(?,?,?,?)", (key, expected, preview["mode"], encode(preview))
     )
     # The previous terminal row stays immutable and remains bound to its original plan.
     if db.execute("SELECT 1 FROM runs WHERE id=?", (run,)).fetchone():
@@ -203,6 +209,7 @@ def consume(
 def validate_preview(
     plan: Record, item: Record, attempt: str, fixture: Fixture, expected: str
 ) -> Record:
+    require(plan["observation_source"] == "synthetic", "FIXTURE_REQUIRED", 3)
     last = current(item, attempt)
     if "intent" in last:
         require(last["intent"]["plan_digest"] == expected, "APPROVAL_MISMATCH", 3)
@@ -272,7 +279,7 @@ def _send(home: Path, sub: Record, d: Record, raw: bytes, fixture: Fixture) -> R
         require(
             item["phase"] == "PREPARING"
             and saved == sub
-            and state["fixture"] == fixture.identity()
+            and state.get("fixture") == fixture.identity()
             and d == state["workflow"]
             and queue.snapshot(home, plan) == raw,
             "ATTEMPT_CONFLICT",
@@ -300,7 +307,7 @@ def _send(home: Path, sub: Record, d: Record, raw: bytes, fixture: Fixture) -> R
         require(
             item["phase"] == "PREPARING"
             and sub == saved
-            and state["fixture"] == fixture.identity(),
+            and state.get("fixture") == fixture.identity(),
             "ATTEMPT_CONFLICT",
             3,
         )
@@ -329,7 +336,8 @@ def finish(plan: Record, item: Record, outcome: str) -> None:
 
 def abort_unsent(home: Path, run: str, attempt: str) -> Record:
     with store.transaction(home) as db:
-        _, item = store.load(db, run)
+        plan, item = store.load(db, run)
+        require(plan["observation_source"] == "synthetic", "FIXTURE_REQUIRED", 3)
         current(item, attempt)
         require(item["phase"] == "PREPARING", "RECONCILE_FIRST", 3)
     operation.confirm(
@@ -352,6 +360,7 @@ def _accept(home: Path, run: str, attempt: str, data: Record) -> Record:
         plan, item = store.load(db, run)
         current(item, attempt)
         sub, state = ledger.load(db, run)
+        require(state.get("local_fixture"), "FIXTURE_REQUIRED", 3)
         if item["phase"] != "IN_FLIGHT":
             require(
                 state["receipt"]
@@ -375,7 +384,7 @@ def reconcile(home: Path, run: str, attempt: str, fixture: Fixture) -> Record:
         last = current(item, attempt)
         require("intent" in last, "ATTEMPT_CONFLICT", 3)
         sub, state = ledger.load(db, run)
-        require(state["fixture"] == fixture.identity(), "TARGET_CHANGED", 3)
+        require(state.get("fixture") == fixture.identity(), "TARGET_CHANGED", 3)
         if item["phase"] != "IN_FLIGHT":
             return queue.view(plan, item)
     require(hello(fixture, sub) == state["fixture_boot"], "BOOT_CHANGED", 5)
@@ -388,7 +397,9 @@ def recover(home: Path, run: str, attempt: str, fixture: Fixture) -> Record:
         last = current(item, attempt)
         require(last["state"] in ("SUCCEEDED", "FAILED", "CANCELLED"), "ARTIFACT_DENIED", 3)
         sub, state = ledger.load(db, run)
-        require(state["verified"] and state["fixture"] == fixture.identity(), "ARTIFACT_DENIED", 3)
+        require(
+            state["verified"] and state.get("fixture") == fixture.identity(), "ARTIFACT_DENIED", 3
+        )
     rule = state["workflow"]["artifacts"]
     review = dict(selection=rule, reference=c.reference(sub), fixture=fixture.identity())
     operation.confirm(json.dumps(review, sort_keys=True), "RECOVER LOCAL " + attempt)

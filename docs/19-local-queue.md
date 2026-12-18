@@ -1,6 +1,6 @@
 # 多节点离线规划与本地队列
 
-P05-B 在独立的[受控 CPU 夹具接口](20-queue-execution.md)中验证执行状态，下面的 P05-A 操作仍不授予远端提交权。
+P05-B 在独立的[受控 CPU 夹具接口](20-queue-execution.md)中验证执行状态，下面的 P05-A 操作仍不授予远端提交权。 [P05-C 候选接口](21-queue-cpu.md)另行处理生产批准与恢复。
 
 `labmoor queue` 复用私有 `--home`、[本机 Git 快照](17-snapshot-run.md)、授权确认与 SQLite 台账。[ADR-0015](adr/0015-local-queue.md)已按本地范围通过。P05-A 只做离线判断、冻结和协作预留。没有后台调度、网络刷新或提交入口。`dispatch_eligible` 恒为 false。`ELIGIBLE` 仅表示在检查时满足本地资源条件。
 
@@ -42,7 +42,7 @@ labmoor --home $store queue reserve $q.run_id --number 1 --confirm $p.plan_diges
 
 ## 解释与状态转换
 
-`--json` 返回 `schema_version=1`、成功操作的 `queue_version=1` 和 `execution=not_submitted`。`ok` 表示操作本身完成。先看计划的 `selected`、`selection_reason` 及每台的 `status`、`blocked`、`waiting`、`observed`、`available`、`reservations` 和 `rank`。无可绑定候选时 selected 为 null，保留原因。结构或输入错误沿用 CLI 的 error.code，审批或状态冲突通常退出 3，存储和完整性错误通常退出 5。
+`--json` 返回 `schema_version=1`、成功操作的 `queue_version=1` 和 `execution=not_submitted`。`ok` 表示操作本身完成。先看计划的 `selected`、`selection_reason` 及每台的 `status`、`blocked`、`waiting`、`observed`、`available`、`reservations` 和 `rank`。无可绑定候选时 selected 为 null，保留原因。结构或输入错误沿用 CLI 的 error.code，审批或状态冲突通常退出 3，存储和完整性错误通常退出 5。 有生产意图的单项视图另含 `queue_cpu` 并报告对应 `execution`。列表顶层仅说明本地命令本身。
 
 1. 候选顺序为 ELIGIBLE、WAITING、BLOCKED。同级按偏好列表位置、所选卡最低可用显存降序、扣除本地预留后的 CPU 和内存降序、host ID 升序。选卡优先未预留、已知且显存高者，同分按 UUID。暂缺可用显存、观测过时、网络不可用或合作预留冲突可等待。不可用的主机身份、信任、许可、设备集合、兼容条件或容量不足不能作为有效选择。缺少足够可绑定 UUID 的等待节点不能入队。
 2. `plan` 在本地保存预览，`explain PLAN` 读取原始决策，不表示当前资源。`enqueue PLAN --confirm DIGEST` 仅确认一次本地冻结及限额内手工预留。批准前后重读工作区和声明，选定主机变化、输入改变、确认错误或超期拒绝。按快照摘要发布并复读校验，随后在同一 SQLite 写事务消费批准、入队与审计。重复消费返回已有 Run。冻结后独立于工作区。

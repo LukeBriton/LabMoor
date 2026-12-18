@@ -31,11 +31,13 @@ Use `labmoor env target --json` to identify the local Python, ABI and platform. 
 
 ## P05-A · Offline queue / 本地队列
 
-The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). Field association remains blocked. Use `labmoor queue plan` with existing private inspection caches or explicit synthetic observations. Review ranked hosts, freeze a local Run, recheck capacity and track cooperative reservations. Remote dispatch is unavailable.
+The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). Field association remains blocked. Use `labmoor queue plan` with existing private inspection caches or explicit synthetic observations. Review ranked hosts, freeze a local Run, recheck capacity and track cooperative reservations. Queue commands stay offline.
 
 [多节点规划和队列手册](docs/19-local-queue.md)提供可运行的本地示例。`queue explain` 给出每台主机的等待或拒绝原因。`queue enqueue` 经交互批准后冻结输入。合成判断不代表真实 GPU 可用，任何队列命令均不会提交远端任务。
 
-P05-B adds a local CPU test interface with a separate execution approval. See [本地执行夹具与恢复](docs/20-queue-execution.md). It has no SSH dispatch adapter.
+P05-B Local [passed controlled fixture qualification](docs/evidence/P05/batch-iii.md). Its [fixture interface](docs/20-queue-execution.md) has no SSH transport. The separate [CPU adapter](docs/21-queue-cpu.md) is a local candidate awaiting review and field qualification.
+
+`labmoor cpu` 在独立批准后处理生产队项的准备、执行、核对与取回。当前仅在本地替身和临时 CPU 进程上验证。合成队项不能转为生产许可，真实操作须另批。
 
 ## Goals / 目标
 

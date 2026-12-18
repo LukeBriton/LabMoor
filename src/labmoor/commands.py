@@ -227,7 +227,7 @@ def inspection(
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
-    if a.action == "queue":
+    if a.action in ("queue", "cpu"):
         return scheduling.execute(a)
     if a.action == "env":
         return environments.execute(a)

@@ -149,7 +149,7 @@ def build_intent(plan: Record, confirm: str) -> tuple[Record, Record, Record]:
         expires_at=plan["expires_at"],
         action="submit",
     )
-    snapshot = plan["mode"] in ("snapshot", "queue-fixture")
+    snapshot = plan["mode"] in ("snapshot", "queue-fixture", "queue-cpu")
     if snapshot:
         approval.update(action="freeze-upload-submit", connections=plan["connections"])
     if plan["mode"] == "queue-fixture":
@@ -187,7 +187,7 @@ def build_intent(plan: Record, confirm: str) -> tuple[Record, Record, Record]:
 
 def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
     sub, state = load_current(db, run)
-    if state.get("local_fixture"):
+    if state.get("local_fixture") or state.get("queue_cpu"):
         from ..scheduling import store
 
         store.load(db, run)
@@ -206,7 +206,9 @@ def load_current(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
     validate_submission(sub)
     fixture = plan.get("mode") == "queue-fixture"
     require(state.get("local_fixture", False) is fixture, "CONFLICT", 5)
-    if fixture or plan.get("mode") == "snapshot":
+    cpu = plan.get("mode") == "queue-cpu"
+    require(state.get("queue_cpu", False) is cpu, "CONFLICT", 5)
+    if fixture or cpu or plan.get("mode") == "snapshot":
         require(
             plan.get("protocol") == 2
             and state.get("workflow") == plan["descriptor"]
@@ -240,7 +242,7 @@ def load_current(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
         5,
     )
     require(plan.get("operator") == actor(), "OPERATOR_MISMATCH", 3)
-    if fixture:
+    if fixture or cpu:
         row = db.execute("SELECT digest,body FROM queue_runs WHERE id=?", (run,)).fetchone()
         require(row, "QUEUE_LEDGER_CONFLICT", 5)
         item = decode(row[1])
@@ -265,7 +267,11 @@ def read_run(home: Path, run: str) -> tuple[Record, Record]:
 
 
 def view(home: Path, run: str, *, events: bool = False) -> Record:
-    sub, state = read_run(home, run)
+    return render(*read_run(home, run), events=events)
+
+
+def render(sub: Record, state: Record, *, events: bool = False) -> Record:
+    state = state.copy()
     receipt = state.pop("receipt")
     if state["observation"] == "FRESH":
         age = (
@@ -286,10 +292,15 @@ def runs(home: Path) -> list[Record]:
     return [view(home, key) for key in keys]
 
 
+def standalone(state: Record) -> None:
+    require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+    require(not state.get("queue_cpu"), "QUEUE_CONTROL_REQUIRED", 3)
+
+
 def intent(home: Path, run: str, op: str) -> None:
     with transaction(home) as db:
         _, state = load(db, run)
-        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+        standalone(state)
         if op == "cancel":
             require(
                 state["execution"] == "RUNNING"
@@ -311,7 +322,7 @@ def intent(home: Path, run: str, op: str) -> None:
 def failure(home: Path, run: str, op: str, code: str) -> None:
     with transaction(home) as db:
         _, state = load(db, run)
-        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+        standalone(state)
         state.update(
             observation="UNREACHABLE" if code.startswith("SSH_") else "STALE",
             failure=dict(code=code, at=now()),
@@ -323,7 +334,7 @@ def failure(home: Path, run: str, op: str, code: str) -> None:
 def record(home: Path, run: str, op: str, data: Record, log: Record | None = None) -> None:
     with transaction(home) as db:
         sub, state = load(db, run)
-        require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+        standalone(state)
         merge_observation(sub, state, op, data, log)
         db.execute("UPDATE runs SET state=? WHERE id=?", (encode(state), run))
         audit(db, run, op, state["execution"])

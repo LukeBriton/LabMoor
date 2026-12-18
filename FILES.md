@@ -33,6 +33,7 @@ Project files, relative to the repository root.
 - `docs/18-environments.md`
 - `docs/19-local-queue.md`
 - `docs/20-queue-execution.md`
+- `docs/21-queue-cpu.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -49,6 +50,7 @@ Project files, relative to the repository root.
 - `docs/adr/0014-local-environments.md`
 - `docs/adr/0015-local-queue.md`
 - `docs/adr/0016-queue-execution.md`
+- `docs/adr/0017-queue-cpu.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -233,10 +235,13 @@ Project files, relative to the repository root.
 - `src/labmoor/route_audit.py`
 - `src/labmoor/routes.py`
 - `src/labmoor/scheduling/__init__.py`
+- `src/labmoor/scheduling/authority.py`
 - `src/labmoor/scheduling/commands.py`
 - `src/labmoor/scheduling/dispatch.py`
 - `src/labmoor/scheduling/planner.py`
+- `src/labmoor/scheduling/production.py`
 - `src/labmoor/scheduling/queue.py`
+- `src/labmoor/scheduling/recovery.py`
 - `src/labmoor/scheduling/spec.py`
 - `src/labmoor/scheduling/store.py`
 - `src/labmoor/snapshot/__init__.py`
@@ -265,6 +270,7 @@ Project files, relative to the repository root.
 - `tests/test_managed.py`
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
+- `tests/test_production.py`
 - `tests/test_provider.py`
 - `tests/test_queue.py`
 - `tests/test_residual.py`

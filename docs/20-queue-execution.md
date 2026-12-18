@@ -4,7 +4,7 @@
 
 ## 接口与验证入口
 
-使用现有 `queue plan`、`enqueue` 和 `reserve`，仅接收带明确 synthetic 来源的 CPU 请求。`gpu_count` 和 `min_free_mib` 均为 0，无逻辑资源、外部解释器或环境指纹要求。执行入口在 [scheduling.dispatch](../src/labmoor/scheduling/dispatch.py)。传输由测试代码显式注入，包中没有默认传输、字符串加载插件、SSH 入口或自动调度。不要把不可信 Python、任意程序或实际网络适配器传入测试接口。
+使用现有 `queue plan`、`enqueue` 和 `reserve`，仅接收带明确 synthetic 来源的 CPU 请求。`gpu_count` 和 `min_free_mib` 均为 0，无逻辑资源、外部解释器或环境指纹要求。执行入口在 [scheduling.dispatch](../src/labmoor/scheduling/dispatch.py)。传输由测试代码显式注入，此夹具接口没有默认传输、字符串加载插件、SSH 入口或自动调度。[生产 CPU 候选](21-queue-cpu.md)另有入口，不接受合成队项。不要把不可信 Python、任意程序或实际网络适配器传入测试接口。
 
 ```python
 from labmoor.scheduling import dispatch

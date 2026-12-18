@@ -175,6 +175,7 @@ def inspect(home: Path, host_id: str, *, snapshot: bool = False) -> Record:
 def apply(home: Path, key: str, confirm: str) -> tuple[Record, int]:
     plan, source, prior = ledger.preview(home, key, confirm)
     require(plan.get("mode") != "queue-fixture", "LOCAL_FIXTURE_ONLY", 3)
+    require(plan.get("mode") != "queue-cpu", "QUEUE_CONTROL_REQUIRED", 3)
     if prior:
         return dict(run=ledger.view(home, prior), repeated=True), 0
     require(plan["created_at"] <= now() < plan["expires_at"], "APPROVAL_EXPIRED", 3)
@@ -205,7 +206,7 @@ def query(
         op in ("receipt", "status", "events", "logs", "cancel", "reconcile"), "INVALID_OPERATION"
     )
     sub, current = ledger.read_run(home, run)
-    require(not current.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+    ledger.standalone(current)
     request = reference(sub)
     if op == "logs":
         request.update(stream=stream, offset=offset, limit=limit)
@@ -242,7 +243,7 @@ def _remote(
     home: Path, run: str, op: str, request: Record | None = None, *, frozen: bytes | None = None
 ) -> tuple[Record, int]:
     sub, state = ledger.read_run(home, run)
-    require(not state.get("local_fixture"), "LOCAL_FIXTURE_ONLY", 3)
+    ledger.standalone(state)
     snapshot = "workflow" in state
     spec = sub["spec"]
     try:
