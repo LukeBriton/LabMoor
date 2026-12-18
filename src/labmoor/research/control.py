@@ -187,13 +187,35 @@ def recovery_scope(entry: Record) -> str:
     return wire.h("recovery", wire.reference(entry["submission"]))
 
 
-def recover(home: Path, run: str, op: str, grant: str, *, names: list[str] | None = None) -> Record:
+def cancellable(plan: Record, entry: Record) -> None:
+    view = records.describe(plan, entry)
+    require(
+        view["execution"] == "RUNNING"
+        and view["observation"] == "FRESH"
+        and not entry["cancel"]
+        and not entry["status"]["pending"]
+        and not entry["status"]["reason"],
+        "CANCEL_UNVERIFIED",
+        3,
+    )
+
+
+def recover(
+    home: Path,
+    run: str,
+    op: str,
+    grant: str,
+    *,
+    names: list[str] | None = None,
+    expected: str | None = None,
+) -> Record:
     """Explicit single status, cursor-bounded read or independently approved cancellation."""
     require(op in ("status", "read", "cancel"), "RECOVERY_ONLY", 3)
     with access.writer(home):
         with records.transaction(home) as db:
             plan, entry = records.load(db, run)
             require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
+            require(expected is None or expected == digest(entry), "REVIEW_REQUIRED", 3)
             sub = entry["submission"]
             attempt = sub["attempt"]
             host = controller.target(home, plan["placement"]["host"])
@@ -205,16 +227,7 @@ def recover(home: Path, run: str, op: str, grant: str, *, names: list[str] | Non
             if op == "read":
                 body["reads"] = results.requests(db, entry, names or list(wire.LOGS))
             if op == "cancel":
-                view = records.describe(plan, entry)
-                require(
-                    view["execution"] == "RUNNING"
-                    and view["observation"] == "FRESH"
-                    and not entry["cancel"]
-                    and not entry["status"]["pending"]
-                    and not entry["status"]["reason"],
-                    "CANCEL_UNVERIFIED",
-                    3,
-                )
+                cancellable(plan, entry)
                 entry["cancel"] = dict(requested_at=codec.now(), grant=grant)
                 records.save(db, entry, "cancel-intent")
         try:
