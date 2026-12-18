@@ -8,7 +8,7 @@
 | P01-N-I · 生产 CLI 集成 | accepted in scope | [维护者限定验收](evidence/P01/integration-acceptance.md)。fd78e48 [四项托管验证](evidence/P01/integration-qualification.md)通过。p10 一次撤销、两次独立巡检、清理及离线核验通过。范围见 [ADR-0011](adr/0011-managed-integration.md) |
 | P01 | closed | 2026-12-16 按当前已验证的产品范围关闭。保留 [p9 NVIDIA 故障](evidence/P01/nvidia-incident.md)及首次 Windows 路由差异。每次真实操作仍须独立授权 |
 | P02 | accepted and closed in scope | 2026-12-17 UTC [维护者限定验收](evidence/P02/acceptance.md)。原 Windows 控制端、p10 协作共享 UID、节点本地存储、既有覆盖网、CPU 直接子进程。D 仍未通过，D 与 E 合并满足运行中恢复，F 在直接子进程范围通过。[G1 核查](evidence/P02/p10-residual.md)及 [G2 清理](evidence/P02/gates.md)完成，SSH 38/38，17 项均已移除。[协议 v1](03-protocol.md) 限定冻结，[ADR-0012](adr/0012-existing-run.md) 按实测范围通过 |
-| P03 | awaiting field qualification | 保留[Q2 失败与 Q3 修正](evidence/P03/q3.md)。维护者接受 [Q4 托管复验](evidence/P03/q4.md)、[Q5 预检](evidence/P03/q5.md)及 [Q6 排他安装](evidence/P03/q6.md)。[Q7+ 两批现场验证](evidence/P03/qualification.md)有条件授权，起点 SSH 2/32，关机前后各限 9、19 次，清点和清理另批。[ADR-0013](adr/0013-snapshot-workflow.md) 限资格候选，P03 未验收，协议 v2 未冻结 |
+| P03 | awaiting field qualification | 保留[Q2 失败与 Q3 修正](evidence/P03/q3.md)。维护者接受 [Q4 托管复验](evidence/P03/q4.md)、[Q5 预检](evidence/P03/q5.md)及 [Q6 排他安装](evidence/P03/q6.md)。[Q7+ 两批现场验证](evidence/P03/field-matrix.md)通过，含实际关机恢复与双工作副本。SSH 30/32，清点和清理各须另批。[ADR-0013](adr/0013-snapshot-workflow.md) 限资格候选，P03 未验收，协议 v2 未冻结 |
 | P04–P09 | pending | 尚未开始，实施须另行授权 |
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。
