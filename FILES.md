@@ -108,6 +108,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P03/field-matrix.md`
 - `docs/evidence/P03/field-recovery.md`
 - `docs/evidence/P03/first_install.py`
+- `docs/evidence/P03/inspection.md`
 - `docs/evidence/P03/preflight.py`
 - `docs/evidence/P03/q1.md`
 - `docs/evidence/P03/q3.md`
