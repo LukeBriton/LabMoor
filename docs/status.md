@@ -16,6 +16,7 @@
 | P05-B Local | accepted in scope | [Batch III](evidence/P05/batch-iii.md)，`713f531` 四格通过。[ADR-0016](adr/0016-queue-execution.md) 限受控 CPU 夹具、台账衔接、独立批准与恢复 |
 | P05-C | accepted in scope | [维护者裁决](evidence/P05/acceptance-c.md)与 [ADR-0017](adr/0017-queue-cpu.md) 限 `b35d804` 单节点生产 CPU，首份回执仅 accepted，校对原 Attempt 后确认成功。SSH 17/19，16 项均缺位，无后续许可。P05 仍开放 |
 | P05-D | review-ready (local) | `06e28ac` [本机与托管四格](evidence/P05/batch-v.md)通过。[ADR-0018](adr/0018-placement.md) 与显式修订待裁决，现场多机未验证，GPU 只规划，P05 开放 |
+| P05 · 新执行模式 | proposed | [ADR-0019](adr/0019-execution-modes.md)、[v3 草案](22-runner-v3-draft.md)与[分阶段现场提案](evidence/P05/field-v.md)。未实现、未冻结，现场无许可 |
 | P06–P09 | pending | 尚未启动 |
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。

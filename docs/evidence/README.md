@@ -1,6 +1,6 @@
 # Evidence
 
-[P05-D · Batch V 多机放置资格](P05/batch-v.md)
+[P05-D · Batch V 多机放置资格](P05/batch-v.md) · [多机与新执行模式现场提案](P05/field-v.md)（无授权）
 
 [P05-C 限定验收](P05/acceptance-c.md) · [P05-C 本地验证](P05/cpu.md) · [初次申请](P05/cpu-field.md) · [Batch IV 托管资格](P05/batch-iv.md) · [现场合并申请](P05/field-iv.md) · [现场与清点](P05/field-results.md) · [清理与限定验收提案](P05/closeout.md)
 

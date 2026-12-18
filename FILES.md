@@ -34,6 +34,7 @@ Project files, relative to the repository root.
 - `docs/19-local-queue.md`
 - `docs/20-queue-execution.md`
 - `docs/21-queue-cpu.md`
+- `docs/22-runner-v3-draft.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -52,6 +53,7 @@ Project files, relative to the repository root.
 - `docs/adr/0016-queue-execution.md`
 - `docs/adr/0017-queue-cpu.md`
 - `docs/adr/0018-placement.md`
+- `docs/adr/0019-execution-modes.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -184,6 +186,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/cpu.md`
 - `docs/evidence/P05/field-iv.md`
 - `docs/evidence/P05/field-results.md`
+- `docs/evidence/P05/field-v.md`
 - `docs/evidence/P05/field_cpu.py`
 - `docs/evidence/P05/local.md`
 - `docs/evidence/P05/p05-b.md`

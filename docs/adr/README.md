@@ -22,3 +22,4 @@
 | [0016](0016-queue-execution.md) | accepted in scope | [受控 CPU 夹具](../evidence/P05/batch-iii.md)、台账衔接、意图和恢复 |
 | [0017](0017-queue-cpu.md) | accepted in scope | 单控制端、协作共享账户、[单节点生产 CPU](../evidence/P05/acceptance-c.md) |
 | [0018](0018-placement.md) | proposed | P05-D 同一冻结 Run 在产生执行意图前显式修订目标和重新批准 |
+| [0019](0019-execution-modes.md) | proposed | 独立 Runner 版本、受信前缀、物理设备、时限与分段取回，未授权实施 |
