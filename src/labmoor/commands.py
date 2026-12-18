@@ -12,6 +12,7 @@ from .execution import commands as execution
 from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
+from .research import commands as research
 from .scheduling import commands as scheduling
 from .state import authorize, observe, record_path, transfer
 from .transport import KEEPALIVE_POLICY
@@ -34,6 +35,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    research.register(commands)
     environments.register(commands)
     scheduling.register(commands)
     execution.register(commands)
@@ -253,6 +255,8 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
 
 
 def _execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action == "research":
+        return research.execute(a)
     if a.action in ("queue", "cpu"):
         return scheduling.execute(a)
     if a.action == "env":
