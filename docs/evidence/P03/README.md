@@ -1,6 +1,6 @@
 # P03 实现与资格证据
 
-[最终只读清点](inspection.md)通过，实测 33 项，四个历史进程身份均缺位。累计 31/32 次 SSH。保留[原始申请](residual.md)与[合成测试](residual_check.py)。清理须绑定实际清单并另批。
+[最终只读清点](inspection.md)通过，实测 33 项，四个历史进程身份均缺位。累计 31/32 次 SSH。操作者已批准绑定实测清单的[一次限定清理](cleanup.md)。保留[原始申请](residual.md)与[合成测试](residual_check.py)。
 
 **[两批现场验证矩阵](field-matrix.md)** · [Q7 协议 v2 握手](q7.md) · [A 执行与前缀](field-a.md) · [实际关机与恢复](field-recovery.md) · [B 与工作副本隔离](field-b.md)
 
