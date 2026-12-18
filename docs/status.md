@@ -12,7 +12,7 @@
 | P04 Core | accepted and closed in scope | [维护者限定验收](evidence/P04/acceptance.md)与 [ADR-0014](adr/0014-local-environments.md) 限 `be380e7` 的本机外部关联、可信 CPU 检查、受限离线构建与同机复建、逻辑资源映射和证据边界 |
 | P04 Field | blocked | [Batch V](evidence/P04/batch-v.md) 物理基目录 `other_write`，累计 SSH 5 次，无剩余许可。无现场关联或指纹，单独跟踪 |
 | P04 Advanced | deferred | 项目兼容、通用 Conda、GPU、E4 与环境感知执行另行实施和验证 |
-| P05-A | local development | P04 Core 已满足本地前提，仅授权离线规划和队列 |
+| P05-A | review-ready · local only | [离线规划和队列](19-local-queue.md)已实现。[本地证据及 WSL 限制](evidence/P05/README.md)待评审，[ADR-0015](adr/0015-local-queue.md) 仍为提案。未授权托管、派发或现场 |
 | P05-B、P06–P09 | pending | 集成与现场均须独立授权 |
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。

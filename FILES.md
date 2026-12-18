@@ -165,6 +165,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/qualification.md`
 - `docs/evidence/P04/site_read.py`
 - `docs/evidence/P04/site_result.py`
+- `docs/evidence/P05/README.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
@@ -256,6 +257,7 @@ Project files, relative to the repository root.
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
 - `tests/test_provider.py`
+- `tests/test_queue.py`
 - `tests/test_residual.py`
 - `tests/test_runner_linux.py`
 - `tests/test_snapshot.py`
