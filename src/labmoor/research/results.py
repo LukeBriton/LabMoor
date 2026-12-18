@@ -11,6 +11,50 @@ from ..snapshot import policy
 from . import protocol as wire
 from . import records, workspace
 
+SERIES = frozenset({"follow", "collect"})
+
+
+def followable(entry: Record) -> bool:
+    status = entry["status"]
+    return bool(
+        status
+        and entry["phase"] == "OBSERVED"
+        and status["execution"] == "RUNNING"
+        and not entry["cancel"]
+        and not entry["error"]
+        and not status["pending"]
+        and not status["reason"]
+    )
+
+
+def window(mode: str, entry: Record, reads: list[Record]) -> Record:
+    """The server, never a client timer, limits each approved read sequence."""
+    require(mode in SERIES, "INVALID_READ", 3)
+    status = entry["status"]
+    names = [r["name"] for r in reads]
+    if mode == "follow":
+        require(names == list(wire.LOGS), "INVALID_READ", 3)
+        require(followable(entry), "FOLLOW_UNAVAILABLE", 3)
+    else:
+        require(status and entry["phase"] in records.DONE, "NOT_TERMINAL", 3)
+        sealed = {
+            r["name"]
+            for r in status["files"]
+            if not r["error"] and r["kind"] in ("artifact", "log")
+        }
+        require(all(n in sealed for n in names), "ARTIFACT_UNAVAILABLE", 3)
+        require(
+            all(not entry["copies"].get(n, {}).get("verified") for n in names),
+            "ALREADY_VERIFIED",
+            3,
+        )
+    return dict(
+        rounds=12 if mode == "follow" else 16,
+        interval=10 if mode == "follow" else 0,
+        seconds=180,
+        chunk=wire.CHUNK,
+    )
+
 
 def content(db: sqlite3.Connection, entry: Record, name: str) -> bytes:
     run = entry["submission"]["run"]

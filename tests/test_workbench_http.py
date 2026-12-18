@@ -118,6 +118,8 @@ def test_loopback_session_strict_headers_and_no_logging(peer, capsys):
         assert call(app, body=payload, bearer=bearer)[0] == 200
         app.session.deadline = 0
         assert call(app, body=payload, bearer=bearer)[0] == 401
+        # Rejected authorization must not parse even a large invalid body.
+        assert call(app, body=b"x" * 120000, bearer=bearer)[0] == 401
     assert capsys.readouterr() == ("", "")
 
 

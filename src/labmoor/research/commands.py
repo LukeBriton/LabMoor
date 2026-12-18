@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+import time
 from datetime import timedelta
 from pathlib import Path
 from typing import TypeVar
@@ -13,7 +15,18 @@ from ..execution import codec, controller
 from ..inventory import token
 from ..private import Problem, Record, digest, local_file, require, write
 from ..snapshot import policy
-from . import access, actions, control, deployment, records, results, survey, views, workspace
+from . import (
+    access,
+    actions,
+    control,
+    deployment,
+    reading,
+    records,
+    results,
+    survey,
+    views,
+    workspace,
+)
 from . import protocol as wire
 from .exposure import Catalog, ref
 
@@ -35,6 +48,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "launch",
         "status",
         "sync",
+        "follow",
+        "collect",
         "detail",
         "cancel",
         "export",
@@ -53,11 +68,24 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--plan", required=True)
         if name == "install":
             sub.add_argument("--cooperative", action="store_true", help="review shared root risk")
-        if name in ("status", "sync", "detail", "cancel", "export", "locate", "release-unsent"):
+        if name in (
+            "status",
+            "sync",
+            "follow",
+            "collect",
+            "detail",
+            "cancel",
+            "export",
+            "locate",
+            "release-unsent",
+        ):
             sub.add_argument("--run", required=True)
-        if name == "sync":
+        if name in ("sync", "collect"):
             sub.add_argument(
-                "--name", action="append", help="up to three approved streams or outputs"
+                "--name",
+                action="append",
+                required=name == "collect",
+                help="up to three approved streams or outputs",
             )
         if name == "export":
             sub.add_argument("--name", required=True)
@@ -261,8 +289,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         params = dict(host=args.host)
     elif op == "launch":
         params = dict(plan=args.plan, confirm=args.confirm)
-    elif op == "sync":
-        params = dict(run=args.run, names=args.name or list(wire.LOGS))
+    elif op in ("sync", "collect", "follow"):
+        params = dict(run=args.run, names=getattr(args, "name", None) or list(wire.LOGS))
     else:
         params = dict(run=args.run)
     review = actions.preview(home, op, params)
@@ -271,6 +299,24 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op == "launch":
         require(public["plan"]["settings"] is not None, "PRIVATE_INPUT", 3)
     operation.confirm(json.dumps(public, indent=2), op + " " + digest(review)[:12])
+    if op in results.SERIES:
+        reader = reading.Reader(home)
+        try:
+            step = reader.start(review, actions.approved(review, "terminal"))
+            while step["ticket"]:
+                if step["completed"] and step["interval"]:
+                    time.sleep(step["interval"])
+                step = reader.step(step["ticket"])
+                if not args.json:
+                    print(
+                        f"{op} {step['completed']}/{step['rounds']} · "
+                        f"{step['bytes']} B · {step['outcome']}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            return dict(transfer=step, experiment=views.detail(home, args.run))
+        finally:
+            reader.close()
     response = actions.perform(home, review, actions.approved(review, "terminal"))
     if op in ("observe", "refresh", "measure"):
         return response

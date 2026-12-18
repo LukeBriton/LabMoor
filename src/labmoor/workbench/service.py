@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Problem, Record, digest, require
-from ..research import access, actions, control, records, results, views
+from ..research import access, actions, control, reading, records, results, views
 from ..research.exposure import Catalog
 
 Authorizer = Callable[[Record], actions.Decision]
@@ -20,6 +20,7 @@ class Service:
         self.authorize = authorize
         self.reviews: dict[str, tuple[Record, str]] = {}
         self.lock = threading.Lock()
+        self.reader = reading.Reader(self.home)
 
     def handle(self, action: str, args: Record) -> Record:
         require(type(action) is str and type(args) is dict, "INVALID_REQUEST")
@@ -40,6 +41,9 @@ class Service:
                 return self.review(args)
             if action == "approve":
                 return self.approve(args)
+            if action in ("pull", "stop"):
+                codec.fields(args, "ticket")
+                return self.reader.step(args["ticket"], stop=action == "stop")
             if action == "export":
                 codec.fields(args, "run name")
                 codec.uuid(args["run"])
@@ -68,7 +72,7 @@ class Service:
         if op in ("observe", "refresh", "measure"):
             codec.fields(params, "host")
             params = dict(host=cat.host(params["host"]))
-        if op == "sync":
+        if op == "sync" or op in results.SERIES:
             require(
                 type(params.get("names")) is list and all(cat.clean(x) for x in params["names"]),
                 "INVALID_READ",
@@ -100,5 +104,10 @@ class Service:
             require(decision.channel == "private-policy", "OPERATOR_REQUIRED", 3)
         else:
             decision = actions.approved(item, "workbench")
+        if item["request"]["operation"] in results.SERIES:
+            active = self.reader.start(item, decision)
+            return dict(
+                applied=True, run=active["run"], attempt=item["request"]["recovery"], window=active
+            )
         result = actions.perform(self.home, item, decision)
         return dict(applied=True, run=result.get("run"), attempt=result.get("attempt"))

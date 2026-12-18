@@ -17,7 +17,13 @@ from ..scheduling import spec
 from . import access, control, records, results, survey, usage, workspace
 from . import protocol as wire
 
-RECOVERY = {"status": "status", "sync": "read", "cancel": "cancel"}
+RECOVERY = {
+    "status": "status",
+    "sync": "read",
+    "cancel": "cancel",
+    "follow": "read",
+    "collect": "read",
+}
 
 
 @dataclass(frozen=True)
@@ -62,23 +68,34 @@ def request(home: Path, op: str, args: Record) -> Record:
         actions = ["hello", "preflight", "submit"]
         details = dict(plan=plan)
     elif op in RECOVERY:
-        codec.fields(args, "run names" if op == "sync" else "run")
+        reading = RECOVERY[op] == "read"
+        codec.fields(args, "run names" if reading else "run")
         codec.uuid(args["run"])
         with records.transaction(home) as db:
             plan, entry = records.load(db, args["run"])
             require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
-            if op == "sync":
+            if reading:
                 names = args["names"]
                 require(
                     type(names) is list and all(isinstance(n, str) for n in names), "INVALID_READ"
                 )
                 details["reads"] = results.requests(db, entry, names)
+                if op in results.SERIES:
+                    details["window"] = results.window(op, entry, details["reads"])
+                    if op == "follow":
+                        require(
+                            records.describe(plan, entry)["observation"] == "FRESH",
+                            "FOLLOW_UNAVAILABLE",
+                            3,
+                        )
             if op == "cancel":
                 control.cancellable(plan, entry)
         recovery = plan["attempt"]
         name = plan["placement"]["host"]
         actions = ["hello", RECOVERY[op]]
         scope = control.recovery_scope(entry)
+        if op in results.SERIES:
+            scope = wire.h("series", [scope, op, details])
         details.update(
             state=digest(entry),
             submission=entry["submission_digest"],
@@ -182,6 +199,7 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
 
 
 def perform(home: Path, review: Record, approval: Decision) -> Record:
+    require(review["request"]["operation"] not in results.SERIES, "SERIES_REQUIRED", 3)
     key = consume(home, review, approval)
     req = review["request"]
     args = req["args"]

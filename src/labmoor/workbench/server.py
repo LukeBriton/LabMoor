@@ -9,9 +9,10 @@ import sqlite3
 import struct
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -78,6 +79,7 @@ class Server(ThreadingHTTPServer):
 
     def service_actions(self) -> None:
         self.session.expire()
+        self.app.reader.expire()
 
     def process_request(self, request: Request, client_address: Any) -> None:
         if client_address[0] != "127.0.0.1" or not self.slots.acquire(blocking=False):
@@ -141,6 +143,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status: int, data: Record) -> None:
         self.send(status, "application/json; charset=utf-8", encode(data))
+        if status >= 400 and sys.platform == "win32" and getattr(self, "command", None) == "POST":
+            # A Winsock close racing an unread POST body can reset a valid 401/403 reply.
+            # Half-close first, then discard at most one bounded frame without parsing it.
+            with suppress(OSError):
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+                remaining = LIMIT
+                deadline = time.monotonic() + 0.1
+                while remaining and (wait := deadline - time.monotonic()) > 0:
+                    self.connection.settimeout(wait)
+                    chunk = self.connection.recv(min(8192, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
 
     def header(self, name: str) -> str:
         items = self.headers.get_all(name) or []
@@ -232,6 +248,7 @@ def serving(home: Path, port: int = 0, *, authorize: Authorizer | None = None) -
             yield server
         finally:
             server.session.close()
+            server.app.reader.close()
 
 
 def run(home: Path, port: int, auto_open: bool) -> None:

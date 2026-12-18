@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import state
 from ..execution import codec, controller, ledger
-from ..private import Problem, Record, digest, encode, require
+from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
 from . import access, deployment, evidence, planning, records, results, workspace
 from . import protocol as wire
@@ -212,42 +212,93 @@ def recover(
     """Explicit single status, cursor-bounded read or independently approved cancellation."""
     require(op in ("status", "read", "cancel"), "RECOVERY_ONLY", 3)
     with access.writer(home):
+        return _recover(home, run, op, grant, names, expected)
+
+
+def read_round(
+    home: Path,
+    run: str,
+    grant: str,
+    scope: str,
+    names: list[str],
+    expected: str,
+    completed: int,
+) -> Record:
+    """Continue only after this same lease completed its handshake and all previous reads."""
+    require(type(completed) is int and 0 <= completed < 16, "SERIES_CLOSED", 3)
+    with access.writer(home):
         with records.transaction(home) as db:
-            plan, entry = records.load(db, run)
-            require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
-            require(expected is None or expected == digest(entry), "REVIEW_REQUIRED", 3)
-            sub = entry["submission"]
-            attempt = sub["attempt"]
-            host = controller.target(home, plan["placement"]["host"])
-            install = deployment.load(db, plan["deployment"])
-            scope = recovery_scope(entry)
-            auth = access.check(db, home, host, grant, op, scope, attempt, 95)
-            require(auth["recovery"] == attempt, "RECOVERY_ONLY", 3)
-            body: Record = dict(ref=wire.reference(sub))
-            if op == "read":
-                body["reads"] = results.requests(db, entry, names or list(wire.LOGS))
-            if op == "cancel":
-                cancellable(plan, entry)
-                entry["cancel"] = dict(requested_at=codec.now(), grant=grant)
-                records.save(db, entry, "cancel-intent")
-        try:
+            calls = db.execute(
+                "SELECT intent,outcome FROM research_calls WHERE grant_id=? ORDER BY rowid",
+                (grant,),
+            ).fetchall()
+            previous = ["hello", *(["read"] * completed)] if completed else []
+            require(
+                len(calls) == len(previous)
+                and all(
+                    outcome == "TRANSPORT_OK"
+                    and decode(raw)["operation"] == op
+                    and decode(raw)["scope"] == scope
+                    for (raw, outcome), op in zip(calls, previous, strict=True)
+                ),
+                "SERIES_CLOSED",
+                3,
+            )
+        _recover(
+            home, run, "read", grant, names, expected, series_scope=scope, continuing=completed > 0
+        )
+        return existing(home, run)[1]
+
+
+def _recover(
+    home: Path,
+    run: str,
+    op: str,
+    grant: str,
+    names: list[str] | None,
+    expected: str | None,
+    *,
+    series_scope: str | None = None,
+    continuing: bool = False,
+) -> Record:
+    require(not continuing or (op == "read" and series_scope and expected), "RECOVERY_ONLY", 3)
+    with records.transaction(home) as db:
+        plan, entry = records.load(db, run)
+        require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
+        require(expected is None or expected == digest(entry), "REVIEW_REQUIRED", 3)
+        sub = entry["submission"]
+        attempt = sub["attempt"]
+        host = controller.target(home, plan["placement"]["host"])
+        install = deployment.load(db, plan["deployment"])
+        scope = series_scope or recovery_scope(entry)
+        auth = access.check(db, home, host, grant, op, scope, attempt, 95)
+        require(auth["recovery"] == attempt, "RECOVERY_ONLY", 3)
+        body: Record = dict(ref=wire.reference(sub))
+        if op == "read":
+            body["reads"] = results.requests(db, entry, names or list(wire.LOGS))
+        if op == "cancel":
+            cancellable(plan, entry)
+            entry["cancel"] = dict(requested_at=codec.now(), grant=grant)
+            records.save(db, entry, "cancel-intent")
+    try:
+        if not continuing:
             deployment.rpc(home, host, install, grant, scope, "hello", {}, attempt=attempt)
-            response = deployment.rpc(home, host, install, grant, scope, op, body, attempt=attempt)
-            if op == "read":
-                codec.fields(response, "status chunks")
-                return record(
-                    home,
-                    run,
-                    response["status"],
-                    op,
-                    reads=body["reads"],
-                    chunks=response["chunks"],
-                )
-            return record(home, run, response, op)
-        except (Problem, OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
-            error = exc.code if isinstance(exc, Problem) else "CLIENT_ERROR"
-            fail(home, run, op, error)
-            raise Problem(error, 5) from exc
+        response = deployment.rpc(home, host, install, grant, scope, op, body, attempt=attempt)
+        if op == "read":
+            codec.fields(response, "status chunks")
+            return record(
+                home,
+                run,
+                response["status"],
+                op,
+                reads=body["reads"],
+                chunks=response["chunks"],
+            )
+        return record(home, run, response, op)
+    except (Problem, OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        error = exc.code if isinstance(exc, Problem) else "CLIENT_ERROR"
+        fail(home, run, op, error)
+        raise Problem(error, 5) from exc
 
 
 def abandon_unsent(home: Path, run: str) -> None:

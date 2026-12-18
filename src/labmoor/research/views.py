@@ -367,6 +367,8 @@ def review(cat: Catalog, decision: Record) -> Record:
         )
     if req["operation"] == "measure":
         shown.update(attempts=len(detail["attempts"]), runner=detail["install"]["target"]["runner"])
+    if "window" in detail:
+        shown["window"] = detail["window"]
     return shown
 
 
@@ -396,8 +398,14 @@ def outputs(cat: Catalog, entry: Record) -> list[Record]:
                     available=copy.get("available"),
                     synced_at=copy.get("synced_at"),
                     verified=bool(copy.get("verified")),
-                    can_read=kind == "log"
-                    or (kind == "artifact" and bool(item) and not item["error"]),
+                    can_read=cat.clean(name)
+                    and not item.get("error")
+                    and (kind == "log" or (kind == "artifact" and bool(item))),
+                    can_collect=cat.clean(name)
+                    and kind in ("log", "artifact")
+                    and bool(item)
+                    and not item["error"]
+                    and not copy.get("verified"),
                 )
             )
     return items
@@ -431,6 +439,7 @@ def detail(home: Path, run: str) -> Record:
         preview_data = preview(cat, plan)
         return dict(
             **view,
+            can_follow=results.followable(entry) and view["observation"] == "FRESH",
             files=files,
             logs=logs,
             events=events,

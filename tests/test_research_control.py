@@ -109,6 +109,8 @@ class Local:
         self.events = []
         self.raw = b"hello\n"
         self.pending = False
+        self.payloads = {}
+        self.live = True
 
     def update(self):
         access.keep(self.home, self.host, "system", self.binding, capacity())
@@ -204,7 +206,7 @@ class Local:
             answer = dict(
                 ref=self.ref,
                 events=self.events,
-                live=True,
+                live=self.live,
                 pending=self.pending,
                 boot=self.node["boot"],
             )
@@ -213,13 +215,14 @@ class Local:
             if op == "read":
                 chunks = []
                 for req in body["reads"]:
-                    raw = self.raw[req["offset"] :]
+                    source = self.payloads.get(req["name"], self.raw)
+                    raw = source[req["offset"] : req["offset"] + wire.CHUNK]
                     chunks.append(
                         dict(
                             req,
                             identity=digest("stream"),
                             length=len(raw),
-                            available=len(self.raw),
+                            available=len(source),
                             sha256=policy.hash_bytes(raw),
                             data=wire.b64(raw),
                         )
