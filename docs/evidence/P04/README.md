@@ -1,6 +1,6 @@
 # P04 环境与逻辑资源 · 资格证据
 
-**当前状态**　[Batch I 审查与托管验证](batch-i.md)完成。`be380e7` 四格均通过，P04 待[现场合并授权](qualification.md)。[ADR-0014](../../adr/0014-local-environments.md)仍为提案，尚无真实研究环境、跨节点、GPU 或实验执行结论。
+**当前状态**　维护者接受[Batch I](batch-i.md)为资格证据。[Batch II 现场记录](batch-ii.md)中，唯一首检未能识别目标，未进入[后续指纹程序](batch-ii-review.md)。现场 SSH 1 次，无 E0。P04 待补充现场证据，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
 
 ## 首版记录 · 以下为 Batch I 之前的本地结果
 

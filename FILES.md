@@ -131,8 +131,10 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/README.md`
 - `docs/evidence/P04/batch-i.md`
 - `docs/evidence/P04/batch-ii-review.md`
+- `docs/evidence/P04/batch-ii.md`
 - `docs/evidence/P04/check_capture.py`
 - `docs/evidence/P04/check_conda_read.py`
+- `docs/evidence/P04/check_initial.py`
 - `docs/evidence/P04/conda_read.py`
 - `docs/evidence/P04/field_capture.py`
 - `docs/evidence/P04/field_check.py`
