@@ -1,8 +1,8 @@
 # P04 环境与逻辑资源 · 资格证据
 
-**当前状态**　维护者认可 [Batch I](batch-i.md) 资格证据和 [Batch II](batch-ii.md) 的失败记录与停止处理。[Batch III 现场诊断](batch-iii.md)确认首个相对分量为链接，按[条件顺序](batch-iii-review.md)停止。无 E0 或现场指纹，P04 开放，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
+**当前状态**　维护者已认可 [Batch I](batch-i.md)、[Batch II 未识别与停止](batch-ii.md)及 [Batch III 链接定位](batch-iii.md)。[Batch IV](batch-iv.md) 独立核实链接原文，经操作者确认目标和另批后在物理目录阶段停止。未到达 Conda 标记，无现场 E0 或静态指纹。P04 开放，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
 
-[物理根兼容候选](physical-prefix.md)只通过离线夹具，尚无现场执行入口。优先核实同一逻辑前缀的授权物理根。[早期后续提案](next.md)中的首次诊断已由 Batch III 的条件批次取代，p11、E4 和环境感知执行仍未授权。
+[Batch IV 固定材料、边界和测试](batch-iv-review.md)扩展了[离线原型](physical-prefix.md)。下一步见[最小诊断提案](qualification.md)和[执行集成设计](next.md)。P04 已用 SSH 4 次，剩余授权为零。未进入产品接入、跨节点或执行。
 
 ## 首版记录 · 以下为 Batch I 之前的本地结果
 

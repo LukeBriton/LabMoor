@@ -136,6 +136,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/batch-iii-review.md`
 - `docs/evidence/P04/batch-iii.md`
 - `docs/evidence/P04/batch-iv-review.md`
+- `docs/evidence/P04/batch-iv.md`
 - `docs/evidence/P04/check_alias_text.py`
 - `docs/evidence/P04/check_capture.py`
 - `docs/evidence/P04/check_conda_read.py`
@@ -143,6 +144,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/check_path.py`
 - `docs/evidence/P04/check_physical.py`
 - `docs/evidence/P04/check_physical_read.py`
+- `docs/evidence/P04/check_physical_stop.py`
 - `docs/evidence/P04/conda_read.py`
 - `docs/evidence/P04/field_capture.py`
 - `docs/evidence/P04/field_check.py`
