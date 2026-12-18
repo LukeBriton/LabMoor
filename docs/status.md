@@ -9,7 +9,10 @@
 | P01 | closed | 2026-12-16 按当前已验证的产品范围关闭。保留 [p9 NVIDIA 故障](evidence/P01/nvidia-incident.md)及首次 Windows 路由差异。每次真实操作仍须独立授权 |
 | P02 | accepted and closed in scope | 2026-12-17 UTC [维护者限定验收](evidence/P02/acceptance.md)。原 Windows 控制端、p10 协作共享 UID、节点本地存储、既有覆盖网、CPU 直接子进程。D 仍未通过，D 与 E 合并满足运行中恢复，F 在直接子进程范围通过。[G1 核查](evidence/P02/p10-residual.md)及 [G2 清理](evidence/P02/gates.md)完成，SSH 38/38，17 项均已移除。[协议 v1](03-protocol.md) 限定冻结，[ADR-0012](adr/0012-existing-run.md) 按实测范围通过 |
 | P03 | accepted and closed in scope | 2026-12-18 UTC [限定验收矩阵](evidence/P03/acceptance.md)经维护者批准。保留[Q2 失败与 Q3 修正](evidence/P03/q3.md)。[Q4 复验](evidence/P03/q4.md)、[A/B 与控制端关机恢复](evidence/P03/field-matrix.md)通过。[清点](evidence/P03/inspection.md)及[清理](evidence/P03/closeout.md)完成，33 项均缺位，SSH 32/32。[ADR-0013](adr/0013-snapshot-workflow.md) 限定通过，[协议 v2](evidence/P03/protocol-v2.md) 限定冻结 |
-| P04 | qualification candidate · field blocked | [Core 限定验收建议](evidence/P04/core-proposal.md)依据 [Batch I](evidence/P04/batch-i.md) 受测生产版本和本机复验，待维护者裁决。保留 [II](evidence/P04/batch-ii.md)、[III](evidence/P04/batch-iii.md)、[IV](evidence/P04/batch-iv.md) 记录。[Batch V](evidence/P04/batch-v.md) 物理基目录其他用户写位触发拒绝，SSH 1/3，累计 5 次，无剩余授权。Field 未取得 E0 或静态指纹，无生产接入。Advanced 另审。[ADR-0014](adr/0014-local-environments.md) 仍为提案，P04 未验收 |
-| P05–P09 | pending | 尚未开始，实施须另行授权 |
+| P04 Core | accepted and closed in scope | [维护者限定验收](evidence/P04/acceptance.md)与 [ADR-0014](adr/0014-local-environments.md) 限 `be380e7` 的本机外部关联、可信 CPU 检查、受限离线构建与同机复建、逻辑资源映射和证据边界 |
+| P04 Field | blocked | [Batch V](evidence/P04/batch-v.md) 物理基目录 `other_write`，累计 SSH 5 次，无剩余许可。无现场关联或指纹，单独跟踪 |
+| P04 Advanced | deferred | 项目兼容、通用 Conda、GPU、E4 与环境感知执行另行实施和验证 |
+| P05-A | local development | P04 Core 已满足本地前提，仅授权离线规划和队列 |
+| P05-B、P06–P09 | pending | 集成与现场均须独立授权 |
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。

@@ -129,6 +129,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P03/residual.py`
 - `docs/evidence/P03/residual_check.py`
 - `docs/evidence/P04/README.md`
+- `docs/evidence/P04/acceptance.md`
 - `docs/evidence/P04/alias_text.py`
 - `docs/evidence/P04/batch-i.md`
 - `docs/evidence/P04/batch-ii-review.md`

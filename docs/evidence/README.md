@@ -1,5 +1,7 @@
 # Evidence
 
+[P04 Core 限定验收](P04/acceptance.md) · [Field 历史与本地证据](P04/README.md)
+
 Use one directory per phase, sanitized and reviewable. Record actual command, environment/version, exit status, expected/observed result, requirement IDs, source revision, limitations and artifact location. Keep private host details and raw logs outside Git. Do not fake missing results. Use template below.
 
 ```markdown
