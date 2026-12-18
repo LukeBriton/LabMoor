@@ -280,6 +280,11 @@ def _send(home: Path, sub: Record, d: Record, raw: bytes, fixture: Fixture) -> R
         )
     boot = hello(fixture, sub)
     for offset in range(0, len(raw), policy.BLOCK):
+        # A fence cannot recall an outstanding put. Check again before each new block.
+        with store.transaction(home) as db:
+            _, item = store.load(db, run)
+            current(item, attempt)
+            require(item["phase"] == "PREPARING", "ATTEMPT_CONFLICT", 3)
         require(c.now() < sub["expires_at"], "APPROVAL_EXPIRED", 3)
         chunk = wire.block(offset, raw[offset : offset + policy.BLOCK])
         reply = rpc(fixture, "put", dict(submission=sub, descriptor=d, block=chunk))
@@ -385,11 +390,22 @@ def recover(home: Path, run: str, attempt: str, fixture: Fixture) -> Record:
         sub, state = ledger.load(db, run)
         require(state["verified"] and state["fixture"] == fixture.identity(), "ARTIFACT_DENIED", 3)
     rule = state["workflow"]["artifacts"]
-    operation.confirm(json.dumps(rule, sort_keys=True), "RECOVER LOCAL " + attempt)
+    review = dict(selection=rule, reference=c.reference(sub), fixture=fixture.identity())
+    operation.confirm(json.dumps(review, sort_keys=True), "RECOVER LOCAL " + attempt)
+
+    def recheck() -> None:
+        with store.transaction(home) as db:
+            _, latest = store.load(db, run)
+            current(latest, attempt)
+            saved, _ = ledger.load_current(db, run)
+            require(saved == sub, "ATTEMPT_CONFLICT", 3)
+
+    recheck()
     boot = hello(fixture, sub)
     require(boot == state["fixture_boot"], "BOOT_CHANGED", 5)
 
     def fetch(req: Record) -> Record:
+        recheck()
         reply = rpc(fixture, "pull", req)
         require(reply.get("boot") == boot, "BOOT_CHANGED", 5)
         return reply

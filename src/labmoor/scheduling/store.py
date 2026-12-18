@@ -78,7 +78,7 @@ def verify_attempts(db: sqlite3.Connection, plan: Record, item: Record) -> None:
     ).fetchone()
     require(bool(active) == bool(linked), "QUEUE_LEDGER_CONFLICT", 5)
     if active:
-        ledger.load(db, run)
+        ledger.load_current(db, run)
         rows.append(active)
     require(len(rows) == len(linked), "QUEUE_LEDGER_CONFLICT", 5)
     for attempt, (key, preview, approval, submission, state) in zip(linked, rows, strict=True):

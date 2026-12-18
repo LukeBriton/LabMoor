@@ -471,6 +471,67 @@ class Boundaries(Base):
         self.assertEqual([r["phase"] for r in rows], ["SUCCEEDED"] * 2)
         self.assertEqual(self.peer.ops.count("submit"), 1)
 
+    def test_abort_after_hello_prevents_starting_transfer(self):
+        def cancel(raw):
+            response = self.peer.frame(raw)
+            if wire.parse(raw)["operation"] == "hello":
+                dispatch.abort_unsent(self.home, self.run, self.attempt)
+            return response
+
+        self.fixture = replace(self.fixture, exchange=cancel)
+        with self.assertRaisesRegex(Problem, "ATTEMPT_CONFLICT"):
+            self.apply()
+        self.assertEqual(self.peer.ops, ["hello"])
+        self.assertEqual(self.show()["phase"], "QUEUED")
+
+    def test_ledger_view_checks_attempt_column(self):
+        self.apply()
+        with store.transaction(self.home) as db:
+            db.execute("UPDATE runs SET attempt=?", (codec.identifier(),))
+        with self.assertRaises(Problem):
+            ledger.view(self.home, self.run)
+
+    def test_ledger_view_checks_archived_attempts(self):
+        self.peer.exit = 2
+        self.apply()
+        self.reserve(2)
+        self.prepare()
+        self.apply()
+        with store.transaction(self.home) as db:
+            db.execute("DELETE FROM queue_history")
+        with self.assertRaises(Problem):
+            ledger.view(self.home, self.run)
+
+    def test_recovery_rechecks_attempt_after_approval(self):
+        self.peer.exit = 2
+        self.apply()
+        ops = self.peer.ops.copy()
+        self.confirm.side_effect = lambda *_: self.reserve(2)
+        with self.assertRaisesRegex(Problem, "ATTEMPT_CONFLICT"):
+            dispatch.recover(self.home, self.run, self.attempt, self.fixture)
+        self.assertEqual(self.peer.ops, ops)
+
+    def test_missing_receipt_keeps_claim(self):
+        self.peer.lose = True
+        with self.assertRaises(TimeoutError):
+            self.apply()
+
+        def missing(raw):
+            msg = wire.parse(raw)
+            if msg["operation"] != "reconcile":
+                return self.peer.frame(raw)
+            return wire.frame(
+                msg["request_id"], "reconcile", {}, reply=True, error="MISSING_RECEIPT"
+            )
+
+        self.fixture = replace(self.fixture, exchange=missing)
+        with self.assertRaisesRegex(Problem, "MISSING_RECEIPT"):
+            self.recover()
+        self.assertEqual(self.apply()["phase"], "IN_FLIGHT")
+        self.assertEqual(self.peer.ops.count("submit"), 1)
+        with store.transaction(self.home) as db:
+            self.assertEqual(len(store.reservations(db, "synthetic")), 1)
+
     def test_changed_snapshot(self):
         dest = self.home / "snapshots" / self.plan["input"]["source"]["snapshot"]
         dest.write_bytes(b"tampered")

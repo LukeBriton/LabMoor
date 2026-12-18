@@ -186,6 +186,16 @@ def build_intent(plan: Record, confirm: str) -> tuple[Record, Record, Record]:
 
 
 def load(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
+    sub, state = load_current(db, run)
+    if state.get("local_fixture"):
+        from ..scheduling import store
+
+        store.load(db, run)
+    return sub, state
+
+
+def load_current(db: sqlite3.Connection, run: str) -> tuple[Record, Record]:
+    """Validate the active execution row. Queue readers also check the entire lineage."""
     row = db.execute(
         "SELECT submission,state,approval,body FROM runs JOIN plans ON runs.plan=plans.id "
         "WHERE runs.id=?",
