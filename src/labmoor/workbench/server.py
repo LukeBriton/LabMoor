@@ -144,8 +144,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status: int, data: Record) -> None:
         self.send(status, "application/json; charset=utf-8", encode(data))
-        if status >= 400 and sys.platform == "win32" and getattr(self, "command", None) == "POST":
-            # A Winsock close racing an unread POST body can reset a valid 401/403 reply.
+        if status >= 400 and getattr(self, "command", None) == "POST":
+            # Closing TCP with unread POST data can reset a valid 401/403 reply.
             # Half-close first, then discard at most one bounded frame without parsing it.
             with suppress(OSError):
                 self.wfile.flush()
