@@ -169,7 +169,9 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/site_result.py`
 - `docs/evidence/P05/README.md`
 - `docs/evidence/P05/batch-ii.md`
+- `docs/evidence/P05/local.md`
 - `docs/evidence/P05/p05-b.md`
+- `docs/evidence/P05/qualification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
