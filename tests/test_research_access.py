@@ -248,3 +248,24 @@ def test_writer_released_on_context_exit(approved):
     with access.writer(home):
         assert acquire() == b"CONTROLLER_BUSY"
     assert acquire() == b""
+
+
+def test_bulk_requires_dedicated_journal(tmp_path):
+    argv = [
+        sys.executable,
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())",
+    ]
+    data = b"X" * 100000
+    with pytest.raises(Problem, match="RESEARCH_EVIDENCE_REQUIRED"):
+        transport.bounded(argv, data, request_limit=transport.RESEARCH_IN, bulk=True)
+    with pytest.raises(Problem, match="REQUEST_LIMIT"):
+        transport.bounded(argv, data, request_limit=transport.RESEARCH_IN)
+    with transport.recording(tmp_path.resolve(), dict(operation="submit")):
+        assert transport.bounded(argv, data, request_limit=transport.RESEARCH_IN, bulk=True) == data
+    with transport.recording(tmp_path.resolve(), dict(operation="observe")):
+        with pytest.raises(Problem, match="RESEARCH_EVIDENCE_REQUIRED"):
+            transport.bounded(argv, data, request_limit=transport.RESEARCH_IN, bulk=True)

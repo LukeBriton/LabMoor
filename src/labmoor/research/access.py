@@ -179,6 +179,9 @@ def exchange(
     """Transport primitive for fixed internal adapters. Never expose command to a client."""
     require(type(timeout) is int and 1 <= timeout <= 120, "INVALID_WINDOW", 3)
     argv = [*transport.client_args(host), command]
+    bulk = action in ("install", "submit", "read")
+    limit = transport.RESEARCH_IN if bulk else 65536
+    require(len(payload) <= limit, "REQUEST_LIMIT")
     key = token_hex(16)
     with transaction(home) as db:
         grant = check(db, home, host, grant_id, action, scope, attempt, timeout)
@@ -195,7 +198,7 @@ def exchange(
             argv=digest(argv),
             stdin=policy.hash_bytes(payload),
             sent_bytes=len(payload),
-            response_limit=65536,
+            response_limit=transport.RESEARCH_OUT if bulk else 65536,
             stderr_limit=8192,
         )
         db.execute(
@@ -209,7 +212,10 @@ def exchange(
         with transport.recording(home, intent):
             with transaction(home) as db:
                 check(db, home, host, grant_id, action, scope, attempt, timeout)
-            raw = transport.bounded(argv, payload, timeout, request_limit=65536)
+            if bulk:
+                raw = transport.bounded(argv, payload, timeout, request_limit=limit, bulk=True)
+            else:
+                raw = transport.bounded(argv, payload, timeout, request_limit=limit)
         size = len(raw)
         result = "TRANSPORT_OK"
         return raw

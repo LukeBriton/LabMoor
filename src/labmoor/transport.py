@@ -21,6 +21,8 @@ from .snapshot import policy
 
 # Short probes use fixed liveness settings regardless of imported defaults.
 KEEPALIVE_POLICY = ("TCPKeepAlive=yes", "ServerAliveInterval=0", "ServerAliveCountMax=3")
+RESEARCH_IN = 12 * 1024**2
+RESEARCH_OUT = 3 * 1024**2
 POLICY = (
     *KEEPALIVE_POLICY,
     "BatchMode=yes",
@@ -187,9 +189,10 @@ def capture(
 
 
 def _run(
-    argv: list[str], payload: bytes, timeout: float, *, request_limit: int
+    argv: list[str], payload: bytes, timeout: float, *, request_limit: int, bulk: bool = False
 ) -> tuple[subprocess.Popen[bytes] | None, Capture]:
-    require(len(payload) <= request_limit <= 65536, "REQUEST_LIMIT")
+    require(len(payload) <= request_limit <= (RESEARCH_IN if bulk else 65536), "REQUEST_LIMIT")
+    reply_limit = RESEARCH_OUT if bulk else 65536
     keys = ("SystemRoot", "WINDIR", "ProgramData") if os.name == "nt" else ()
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(LC_ALL="C", SSH_ASKPASS_REQUIRE="never")
@@ -230,7 +233,7 @@ def _run(
     assert proc.stdin and proc.stdout and proc.stderr
     threads = [
         Thread(target=drain, args=(stream, name, size), daemon=True)
-        for stream, name, size in ((proc.stdout, "out", 65536), (proc.stderr, "err", 8192))
+        for stream, name, size in ((proc.stdout, "out", reply_limit), (proc.stderr, "err", 8192))
     ]
     threads.append(Thread(target=send, args=(proc.stdin,), daemon=True))
     fault = ""
@@ -255,7 +258,7 @@ def _run(
                 t.join(1)
 
     out, err = output.get("out"), output.get("err")
-    out_limit = len(out or b"") > 65536
+    out_limit = len(out or b"") > reply_limit
     err_limit = len(err or b"") > 8192
     if fault:
         outcome = fault
@@ -272,7 +275,7 @@ def _run(
     else:
         outcome = "UNEXPECTED_STDERR" if err else "OK"
     return proc, Capture(
-        out[:65536] if out is not None else None,
+        out[:reply_limit] if out is not None else None,
         err[:8192] if err is not None else None,
         proc.returncode,
         outcome,
@@ -349,16 +352,30 @@ def _save(
 
 
 def bounded(
-    argv: list[str], payload: bytes, timeout: float = 20, *, request_limit: int = 4096
+    argv: list[str],
+    payload: bytes,
+    timeout: float = 20,
+    *,
+    request_limit: int = 4096,
+    bulk: bool = False,
 ) -> bytes:
     journal = _journal.get()
+    if bulk:
+        require(
+            journal and journal.context.get("operation") in ("install", "submit", "read"),
+            "RESEARCH_EVIDENCE_REQUIRED",
+            3,
+        )
     if journal:
         require(not journal.used, "TRANSPORT_CONFLICT", 5)
         journal.used = True
     started = datetime.now(UTC).isoformat()
     start = time.monotonic_ns()
     # Retain the actual child for the original Gate E/F process audit.
-    proc, result = _run(argv, payload, timeout, request_limit=request_limit)
+    if bulk:
+        proc, result = _run(argv, payload, timeout, request_limit=request_limit, bulk=True)
+    else:
+        proc, result = _run(argv, payload, timeout, request_limit=request_limit)
     if journal:
         try:
             _save(
