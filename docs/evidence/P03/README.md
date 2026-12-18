@@ -1,5 +1,7 @@
 # P03 本地实现交接
 
+[Q2 托管失败与 Q3 本地修正](q3.md)记录 Windows 上 CPython 3.11 的两次时间戳相等、Gate E 断言修正和回归结果。Q2 结论仍为失败。修正版尚待独立推送许可和新一轮四格验证，现场未授权。
+
 以下为初版 `961685681fff09a5e4ea1140069b72e43656f22a` 的本地交接存档。当前候选、归档替换、维护者架构裁决与新增验证见 [P03-Q1](q1.md)，现场只按[更新后的计划](qualification.md)申请许可。
 
 起点为 `04322372df25c9150219accb57979dd8dec1f6a9`，本地 HEAD 和 origin/main 相同。开始时 `git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。本次仅提交本地 P03。精确提交与父项由 `git log -1 --format='%H %P %s%n%(trailers:key=Assisted-by)'` 给出。未推送、派发 hosted CI、访问研究服务器或原 P02 私有台账，未实机关机。
