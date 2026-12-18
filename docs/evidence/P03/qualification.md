@@ -2,7 +2,7 @@
 
 [候选与本地结果](q1.md) · [Q2 失败及 Q3 修正](q3.md) · [Q4 托管复验](q4.md) · [生产命令契约](../../17-snapshot-run.md) · [P02 已关闭](../P02/acceptance.md)
 
-P03 等待现场资格验证。[Q5 只读预检](q5.md)已使用 1/32 次 SSH，剩余 31 次均未授权。P02 的 38 次已耗尽，原试验对象已清理。不得沿用旧许可、旧主机事实或初版归档。既有多版本安装命令不用于首次资格部署。
+P03 等待现场资格验证。[Q5 只读预检](q5.md)和 [Q6 排他安装](q6.md)各用一次 SSH，累计 2/32，剩余 30 次均未授权。p03.1 已安装，尚未启动。P02 的 38 次已耗尽，原试验对象已清理。不得沿用旧许可、旧主机事实或初版归档。
 
 ## 托管 CI
 
@@ -18,13 +18,13 @@ P03 等待现场资格验证。[Q5 只读预检](q5.md)已使用 1/32 次 SSH，
 4. 核对同一非 root UID、规范 HOME 及属主权限、空间和读写标志、架构、UTC 与控制端时间偏差、boot、探针自身 procfs 启动计数及父进程、选择器、setsid、pipe、waitpid、fsync、replace、link、O_NOFOLLOW。只核对系统 Python ≥3.11 的规范路径、版本、/proc/self/exe 一致性及系统 ELF 的摘要、权限和大小，限 128 MiB。只 lstat 固定 `$HOME/.labmoor-runner-v1` 判断缺位，存在即停，不枚举目录或检查旧试验文件。禁止查 GPU、其他进程或凭据。无文件创建、锁、Runner 或项目执行。
 5. 只取本进程 fdinfo 前 4096 B 的 mnt_id，按设备号及 ID 在自身 mountinfo 中查 HOME 文件系统类型，限 1 MiB 加越界检测。ext4、xfs、btrfs 仅为候选。网络盘、overlay、FUSE、未知或共享情况不明均暂停。须由操作者独立确认节点本地盘、其他节点不可写、配额、排他 mkdir、同盘硬链接及替换、文件和目录 fsync、可信父目录和脱离会话的站点政策。只读 API 检查不能证明持久性。预检后停止，提交脱敏结果供单独部署决策。
 
-## 下一项独立申请 · 首次排他安装一次（未授权）
+## Q6 首次排他安装 · 已完成
 
-请有权操作者重新确认站点允许本次写入、共享账户协作窗口、单写者、非交互登录初始化、节点本地存储和配额，接受同 UID 无隔离和中断可能留残件的风险。仅申请原控制端经原 external-overlay 对原 p10 账户发起一次 SSH，发送下表固定安装命令及 57525 B 输入，创建缺位根和惰性归档，同次同步并读回。按启动计次，无重试。任何结果均停止，不握手、不执行归档、不自动清理。
+原操作者单独确认了本次站点写入许可、共享账户协作窗口、单写者、非交互登录初始化、节点本地存储和配额，接受同 UID 无隔离及中断留残风险。原控制端经原 external-overlay 对原 p10 账户发起一次 SSH，发送下表固定安装命令及 57525 B 输入。已排他创建缺位根与归档，同次同步并读回。按启动计次，许可已用完。未重试、握手、执行归档或清理。以下保留[已核验的材料与判据](q6.md)，不得重复安装。
 
-申请绑定 [Q5 私有复核清单](q5.md) `review.json` 的 SHA-256 `b2abdfa8e9e9b085515d8333346884e8921689cefc2ea2706a48034f6db6e099`。仅使用原控制端保存的本次预检原始响应。发起前独立复算清单、双流、预检绑定和完整输入摘要，核对原操作者、库存、凭据文件标识、信任绑定、隔离状态和活动路由。沿用上节严格客户端策略、超时和双流上限，核实 stderr 为空。传输或身份存在歧义即停。原始身份与输入摘要仅保存在私有目录。
+本次授权绑定 [Q5 私有复核清单](q5.md) `review.json` 的 SHA-256 `b2abdfa8e9e9b085515d8333346884e8921689cefc2ea2706a48034f6db6e099`。仅使用原控制端保存的 Q5 预检原始响应。发起前已独立复算清单、双流、预检绑定和完整输入摘要，核对原操作者、库存、凭据文件标识、信任绑定、隔离状态和活动路由。沿用上节严格客户端策略、超时和双流上限，核实 stderr 为空。原始身份与输入摘要仅保存在私有目录。
 
-[首次安装工具](first_install.py)从 [P02 排他安装](../P02/first_install.py)收窄而来。只创建 0700 的缺位根和该根下按摘要命名的 0600 单链接归档。禁止复用已有根、覆盖、自动删除、启动归档或追加部署。操作者需另批命令、输入、协作窗口和存储预算。核对新的预检绑定，任一变化即停。
+[首次安装工具](first_install.py)从 [P02 排他安装](../P02/first_install.py)收窄而来。只创建 0700 的缺位根和该根下按摘要命名的 0600 单链接归档。安装禁止复用已有根、覆盖、自动删除、启动归档或追加部署。
 
 | 材料 | 字节 | SHA-256 |
 |---|---:|---|
@@ -33,16 +33,23 @@ P03 等待现场资格验证。[Q5 只读预检](q5.md)已使用 1/32 次 SSH，
 | 新 p03.1 归档 | 57461 | `aa97ea674d6d898e044fb789c057af5ea2e72a1e680a3b431fdf416abfc82604` |
 | 后续独立 RPC 固定命令 | 781 | `d8ab0502b87a916ac9ee572223529a7a6de035b3cd995e63e05c2e6314a12538` |
 
-stdin 恰为 57525 B。先按[绑定函数](../../../tests/test_snapshot_install.py)对预检的 uid、boot、home、HOME 设备号、inode、权限、系统 Python 版本和路径、解释器摘要、设备号、inode、大小、权限组成的有序数组做规范 JSON 编码，取 SHA-256 的 64 个小写 ASCII 十六进制字符。之后直接接归档原始字节，不加 LF。独立核对本次输入摘要后再申请。先验全长、包摘要及现场身份，再通过目录描述符、O_NOFOLLOW 和排他创建写入。文件、根和 HOME 均同步，独立重开读回，复核设备、inode、权限、链接数、内容与解释器。只接受退出 0 且一行至多 8192 B 的规范成功报告，ok=true、stage=complete、创建两项、同步三项、written=read_bytes=57461、links=1，逐项匹配身份及摘要。部分写入或确认丢失均留痕，禁止盲重试。握手、试验 A 和 B 均另批。
+stdin 恰为 57525 B。先按[绑定函数](../../../tests/test_snapshot_install.py)对预检的 uid、boot、home、HOME 设备号、inode、权限、系统 Python 版本和路径、解释器摘要、设备号、inode、大小、权限组成的有序数组做规范 JSON 编码，取 SHA-256 的 64 个小写 ASCII 十六进制字符。之后直接接归档原始字节，不加 LF。先验全长、包摘要及现场身份，再通过目录描述符、O_NOFOLLOW 和排他创建写入。文件、根和 HOME 均同步，独立重开读回，复核设备、inode、权限、链接数、内容与解释器。只接受退出 0、stderr 为空且一行至多 8192 B 的规范成功报告，ok=true、stage=complete、创建两项、同步三项、input_bytes=57525、written=read_bytes=57461、links=1，逐项匹配身份及摘要。部分写入或确认丢失均留痕，禁止盲重试。握手、试验 A 和 B 均另批。
+
+## 下一项独立申请 · 一次 Runner 检查与协议 v2 握手（未授权）
+
+请有权操作者另行确认站点允许首次执行已安装归档、共享账户协作窗口与不干预承诺仍有效、单写者、节点本地存储、配额及登录初始化条件未变，接受同 UID 风险。申请范围仅为下列准备和一次检查。
+
+1. 先在原 Windows 控制端建立独立的 P03 私有库存和空试验台账，仅使用原 p10 登记与凭据引用，不复制私钥、不迁移或写入 P02 台账。复算 [Q6 私有清单](q6.md) `review.json` 的 SHA-256 `e2b60b21cd17216ac4c049ec975e11a47b84c9c3e1976d9cbaf6d78369d3d67c` 及所绑定的 Q5 和 Q6 记录。对照两份库存核实操作者、端点、账户、profile、系统客户端、凭据文件标识、完整信任文件与固定主机密钥、两类隔离标志、p03.1 绑定及原有直达覆盖网路由。条件不明或发生变化则不连接。
+2. 在私有终端仅运行 `labmoor --home $store runner inspect --snapshot --host p10 --json`。由操作者核实提示并键入 `INSPECT p10`，允许在新台账记录 hello 审计。沿用严格 SSH 策略和 5/20 秒限制。只允许一次 SSH 启动，使用上表 781 B 的 [RPC 命令](../../../src/labmoor/execution/bundle.py)校验并首次启动 p03.1。stdin 仅一帧 [v2 hello](../../../src/labmoor/snapshot/wire.py)，schema 1、新 UUIDv4、空对象载荷、规范 JSON 含 LF 共 127 B，随即关闭。
+3. 独立留存 SSH 双流及退出状态，区分本地交互提示。上限 stdout 65536 B、stderr 8192 B。要求退出 0、SSH stderr 为空、唯一规范响应帧、对应请求 ID 与操作、协议 2、schema 1、error=null。核对 CLI 成功、版本 p03.1、归档摘要及与 Q5、Q6 一致的 UID 和 boot。握手不返回 HOME、解释器或对象 inode，不能据此证明这些标识未变。异常、超限、身份变化或不确定即停，255 按原规则隔离。任何结果均不重试、不追加探测、不部署、不上传项目、不提交、不清理。
 
 ## 项目、命令与关机交接
 
-另获批准后创建独立私有库存和空试验台账，保持原 P02 记录和备份不变。准备独立普通 Git 项目，main.py 和 helper.py 已在索引，令 helper.py 有实际未提交编辑，message.txt 显式未跟踪。磁盘内容逐字节匹配[三文件样例](../../../examples/snapshot-project/main.py)。合计 532 B，LF 版本 snapshot 为 `e51e41326cfa9c0500aba9f4979f6a12a0558ca7196dde63a448b81ca1bab4be`。按[样例声明](../../../examples/snapshot.toml)把项目绝对路径、实际 p10、UID、HOME 和系统 Python 真实路径与摘要填入仓库外两份 TOML。A 为 argv=["420"]、seconds=540，B 为 argv=["10"]、seconds=30。两者均为单个 CPU 直接子进程，OMP_NUM_THREADS=1，output_bytes=16384 每流，grace_seconds=2，escalate=false。只允许 `out/report.txt`，count=1，单项与总量各 4096 B。无 GPU 和环境构建。
+握手通过并另获试验批准后，沿用该独立库存与试验台账，保持原 P02 记录和备份不变。准备独立普通 Git 项目，main.py 和 helper.py 已在索引，令 helper.py 有实际未提交编辑，message.txt 显式未跟踪。磁盘内容逐字节匹配[三文件样例](../../../examples/snapshot-project/main.py)。合计 532 B，LF 版本 snapshot 为 `e51e41326cfa9c0500aba9f4979f6a12a0558ca7196dde63a448b81ca1bab4be`。按[样例声明](../../../examples/snapshot.toml)把项目绝对路径、实际 p10、UID、HOME 和系统 Python 真实路径与摘要填入仓库外两份 TOML。A 为 argv=["420"]、seconds=540，B 为 argv=["10"]、seconds=30。两者均为单个 CPU 直接子进程，OMP_NUM_THREADS=1，output_bytes=16384 每流，grace_seconds=2，escalate=false。只允许 `out/report.txt`，count=1，单项与总量各 4096 B。无 GPU 和环境构建。
 
-下面使用私有路径变量 `$store`、`$jobA` 和 `$jobB`。先独立批准 inspect，再审批每个动作，每步检查退出值和 ok。示例逐行使用，遇到错误即停。先核对握手的版本、归档、boot 和 UID。预览应显示 3 次连接和上述快照，另核对实际参数、排除项和有效期，五分钟内交互确认。
+下面使用私有路径变量 `$store`、`$jobA` 和 `$jobB`。前述 inspect 仅一次，不在此重复。逐项审批，每步检查退出值和 ok。示例逐行使用，遇到错误即停。预览应显示 3 次连接和上述快照，另核对实际参数、排除项和有效期，五分钟内交互确认。
 
 ```powershell
-labmoor --home $store runner inspect --snapshot --host p10 --json
 $p = labmoor --home $store plan --snapshot $jobA --json | ConvertFrom-Json
 $p.plan | ConvertTo-Json -Depth 12
 $a = labmoor --home $store apply $p.plan.plan_id --confirm $p.plan_digest --json | ConvertFrom-Json

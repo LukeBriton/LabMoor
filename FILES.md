@@ -109,6 +109,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P03/q3.md`
 - `docs/evidence/P03/q4.md`
 - `docs/evidence/P03/q5.md`
+- `docs/evidence/P03/q6.md`
 - `docs/evidence/P03/qualification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
