@@ -1,0 +1,30 @@
+# Synthetic only. Use env target on the approved local controller.
+version = 1
+host = "local"
+project = "smoke"
+source_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+entry = "main.py"
+test_version = "imports_v1"
+imports = ["moorprobe"]
+accelerator = "cpu"
+
+[target]
+python = "3.13.7"
+abi = "cp313-win_amd64"
+platform = "win-amd64"
+
+[packages]
+moorprobe = "1.0"
+
+[environment]
+id = "demo"
+kind = "managed"
+wheelhouse = "C:/approved/wheelhouse"
+
+[[wheels]]
+name = "moorprobe"
+version = "1.0"
+file = "moorprobe-1.0-py3-none-any.whl"
+origin = "synthetic"
+bytes = 924
+sha256 = "f8755e74a91d65353dc38d161b797800475e76917650597d7ab720d7843a2f5e"

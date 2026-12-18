@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from . import easytier, managed_cache, operation, provider
+from .environments import commands as environments
 from .execution import commands as execution
 from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
@@ -28,6 +29,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    environments.register(commands)
     execution.register(commands)
     network = commands.add_parser("network", help="offline provider checks and planning")
     operations = network.add_subparsers(dest="operation", required=True)
@@ -219,6 +221,8 @@ def inspection(
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action == "env":
+        return environments.execute(a)
     if a.action in execution.ACTIONS:
         return execution.execute(a)
     if a.action == "network":

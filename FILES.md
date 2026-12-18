@@ -30,6 +30,7 @@ Project files, relative to the repository root.
 - `docs/15-managed-connectivity.md`
 - `docs/16-existing-run.md`
 - `docs/17-snapshot-run.md`
+- `docs/18-environments.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -43,6 +44,7 @@ Project files, relative to the repository root.
 - `docs/adr/0011-managed-integration.md`
 - `docs/adr/0012-existing-run.md`
 - `docs/adr/0013-snapshot-workflow.md`
+- `docs/adr/0014-local-environments.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -132,6 +134,7 @@ Project files, relative to the repository root.
 - `docs/handoff/first-codex-prompt.md`
 - `docs/status.md`
 - `examples/easytier.synthetic.toml`
+- `examples/environment.toml`
 - `examples/existing-run.toml`
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
@@ -152,6 +155,15 @@ Project files, relative to the repository root.
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/easytier.py`
+- `src/labmoor/environments/__init__.py`
+- `src/labmoor/environments/builder.py`
+- `src/labmoor/environments/checks.py`
+- `src/labmoor/environments/commands.py`
+- `src/labmoor/environments/observe.py`
+- `src/labmoor/environments/records.py`
+- `src/labmoor/environments/spec.py`
+- `src/labmoor/environments/wheels.py`
+- `src/labmoor/environments/workflow.py`
 - `src/labmoor/execution/__init__.py`
 - `src/labmoor/execution/bundle.py`
 - `src/labmoor/execution/codec.py`
@@ -184,6 +196,7 @@ Project files, relative to the repository root.
 - `src/labmoor/transport.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
+- `tests/test_environments.py`
 - `tests/test_execution.py`
 - `tests/test_gate_b_file.py`
 - `tests/test_gate_c_hello.py`

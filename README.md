@@ -23,6 +23,12 @@ The [snapshot workflow](docs/17-snapshot-run.md) previews selected working-tree 
 
 [单节点操作手册](docs/17-snapshot-run.md)和[合成声明](examples/snapshot.toml)说明如何从已有 Git 项目生成离线计划。用 `plan --snapshot` 预览，`runs list` 找回 Run，`summary` 离线核对结果。p10 两次 CPU 作业已验证独立工作副本、控制端关机后的日志续取和白名单产物回收。[P03 已限定验收并关闭，协议 v2 限定冻结](docs/evidence/P03/acceptance.md)。后续部署及远端操作均须另批。
 
+## P04 · Local environment checks / 本地环境核查
+
+Use `labmoor env target --json` to identify the local Python, ABI and platform. The [environment guide](docs/18-environments.md) covers read-only association, approved offline venv builds from pinned single-module wheels, CPU import checks and dataset or model readiness. These checks do not launch experiments. No remote environment or GPU has been qualified for P04.
+
+用 `labmoor env target --json` 查看本机目标，按[环境与资源手册](docs/18-environments.md)准备私有声明。外部环境只读关联，受管 venv 只接受[限定 wheel](examples/environment.toml)，构建和 CPU 验证分次批准。就绪报告不启动实验。P04 尚未取得远端环境、跨节点或 GPU 资格。
+
 ## Goals / 目标
 
 - Local IDE, Git, Codex and LLM credentials; remote nodes receive only selected code and job instructions.

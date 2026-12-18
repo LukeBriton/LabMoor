@@ -50,35 +50,42 @@
 ```python
 import sys
 from hashlib import sha256
-sys.path.insert(0, 'src')
+
+sys.path.insert(0, "src")
 from labmoor.execution import bundle
 from labmoor.private import encode, Problem
 from labmoor.snapshot import wire, results
+
+
 def show(name, raw):
     print(name, len(raw), sha256(raw).hexdigest())
-key = '00000000-0000-4000-8000-000000000001'
-sub = dict(run_id=key[:-1]+'2', attempt_id=key[:-1]+'3', submission_digest='a'*64)
-request = results.request(sub, 'log', 'stdout', 0)
-block = wire.block(0, b'abc')
-hello = wire.frame(key, 'hello', {})
-pull = wire.frame(key, 'pull', request)
-error = wire.frame(key, 'pull', {}, reply=True, error='GAP')
-assert wire.parse(hello)['operation'] == 'hello'
-assert wire.parse(pull)['payload'] == request
-assert wire.unpack_block(block, 0, 3) == b'abc'
-for raw, match, reason in [(error, (key,'pull'), 'GAP'),
-                           (hello[:-1], None, 'INVALID_MESSAGE'),
-                           (hello.replace(b'version":2', b'version":1'), None, 'INCOMPATIBLE')]:
+
+
+key = "00000000-0000-4000-8000-000000000001"
+sub = dict(run_id=key[:-1] + "2", attempt_id=key[:-1] + "3", submission_digest="a" * 64)
+request = results.request(sub, "log", "stdout", 0)
+block = wire.block(0, b"abc")
+hello = wire.frame(key, "hello", {})
+pull = wire.frame(key, "pull", request)
+error = wire.frame(key, "pull", {}, reply=True, error="GAP")
+assert wire.parse(hello)["operation"] == "hello"
+assert wire.parse(pull)["payload"] == request
+assert wire.unpack_block(block, 0, 3) == b"abc"
+for raw, match, reason in [
+    (error, (key, "pull"), "GAP"),
+    (hello[:-1], None, "INVALID_MESSAGE"),
+    (hello.replace(b'version":2', b'version":1'), None, "INCOMPATIBLE"),
+]:
     try:
         wire.parse(raw, match)
     except Problem as exc:
         assert exc.code == reason
     else:
         raise AssertionError
-for label, raw in [('hello',hello), ('pull',pull), ('error',error), ('block',encode(block))]:
-    show(label,raw)
+for label, raw in [("hello", hello), ("pull", pull), ("error", error), ("block", encode(block))]:
+    show(label, raw)
 v2 = bundle.archive(snapshot=True)
-show('p02.1', bundle.archive())
-show('p03.1', v2)
-show('rpc', bundle.command(sha256(v2).hexdigest()).encode())
+show("p02.1", bundle.archive())
+show("p03.1", v2)
+show("rpc", bundle.command(sha256(v2).hexdigest()).encode())
 ```
