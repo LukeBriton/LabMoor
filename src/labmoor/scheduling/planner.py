@@ -192,6 +192,11 @@ def evaluate(job: Record, nodes: dict[str, Record], now: str, holds: list[Record
         candidate(job, h, nodes.get(h, {}), now, holds, conflict=h in conflicts)
         for h in job["hosts"]
     ]
+    return ranked(job, rows)
+
+
+def ranked(job: Record, rows: list[Record]) -> Record:
+    """One ordering for the queue and for candidates subject to extra pilot limits."""
     priority = {"ELIGIBLE": 0, "WAITING": 1, "BLOCKED": 2}
     rows.sort(key=lambda row: (priority[row["status"]], row["rank"]))
     target = next(

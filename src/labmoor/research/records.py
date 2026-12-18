@@ -145,49 +145,22 @@ def reservations(db: sqlite3.Connection, exclude: str | None = None) -> list[Rec
     return holds
 
 
-def cost(preview: Record) -> int:
-    inputs = preview["contract"]["inputs"]
+SCRATCH_BYTES = 64 * 1024**2
+
+
+def allowance(inputs: Record, scratch: int = SCRATCH_BYTES) -> int:
     # Project caches, workspace output and remote checkpoints remain cooperative.
     return int(
         inputs["manifest"]["bytes"]
         + 2 * inputs["log_bytes"]
         + inputs["artifact_bytes"]
-        + preview["scratch_bytes"]
+        + scratch
         + 1024**2
     )
 
 
-def budgets(db: sqlite3.Connection, preview: Record, exclude: str | None = None) -> None:
-    host = preview["placement"]["host"]
-    device = preview["contract"]["gpu"]
-    used = 0
-    active = long_jobs = 0
-    for run in keys(db):
-        if run == exclude:
-            continue
-        plan, entry = load(db, run)
-        if entry["phase"] == "NOT_SENT":
-            continue
-        same = plan["capacity_group"] == preview["capacity_group"]
-        if same:
-            used += cost(plan)
-        if plan["contract"]["inputs"]["seconds"] > 900:
-            long_jobs += 1
-        if entry["phase"] not in HELD:
-            continue
-        if device and plan["contract"]["gpu"]:
-            require(not same, "HOST_GPU_HELD", 3)
-            active += 1
-        if entry["phase"] in ("PREPARING", "IN_FLIGHT", "AMBIGUOUS") or (
-            entry.get("status") and entry["status"]["execution"] == "UNKNOWN"
-        ):
-            require(plan["input_identity"] != preview["input_identity"], "RECONCILE_FIRST", 3)
-    for row in db.execute("SELECT body FROM research_deployments WHERE host=?", (host,)):
-        used += int(decode(row[0])["bytes"]) + 65536
-    require(used + cost(preview) <= access.MAX_STORAGE, "STORAGE_BUDGET", 3)
-    require(active < 2, "GPU_BUDGET", 3)
-    if preview["contract"]["inputs"]["seconds"] > 900:
-        require(not long_jobs, "LONG_JOB_BUDGET", 3)
+def cost(preview: Record) -> int:
+    return allowance(preview["contract"]["inputs"], preview["scratch_bytes"])
 
 
 def describe(preview: Record, entry: Record) -> Record:

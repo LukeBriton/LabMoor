@@ -11,7 +11,7 @@ from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import planner, spec, store
 from ..snapshot import policy
-from . import access, bindings, deployment, records, workspace
+from . import access, bindings, deployment, limits, records, workspace
 from . import protocol as wire
 
 
@@ -131,8 +131,14 @@ def readiness(
 
 
 def evaluate(
-    home: Path, db: sqlite3.Connection, settings: Record, now: str, exclude: str | None = None
+    home: Path,
+    db: sqlite3.Connection,
+    settings: Record,
+    inputs: Record,
+    now: str,
+    exclude: str | None = None,
 ) -> tuple[Record, dict[str, Record]]:
+    past = limits.allocations(db, inputs, now, exclude)
     nodes = {}
     details = {}
     for name in settings["hosts"]:
@@ -159,8 +165,15 @@ def evaluate(
         resources=[],
     )
     holds = store.reservations(db, "p01-cache", exclude)
-    choice = planner.evaluate(request, nodes, now, holds)
-    return choice, details
+    conflicts = planner.gpu_conflicts(request, nodes)
+    rows = []
+    for name in request["hosts"]:
+        row = planner.candidate(request, name, nodes[name], now, holds, conflict=name in conflicts)
+        install = details.get(name, {}).get("install")
+        if install:
+            limits.apply(row, install, inputs, bool(settings["gpu_count"]), past)
+        rows.append(row)
+    return planner.ranked(request, rows), details
 
 
 def build(
@@ -173,7 +186,7 @@ def build(
     exclude: str | None = None,
 ) -> Record:
     inputs = workspace.job(settings, source["manifest"])
-    choice, details = evaluate(home, db, settings, now, exclude)
+    choice, details = evaluate(home, db, settings, inputs, now, exclude)
     selected = choice["selected"]
     ready = bool(selected and choice["candidates"][0]["status"] == "ELIGIBLE")
     identity = wire.h(
@@ -230,9 +243,8 @@ def build(
         node=install["node"],
         deployment=install["target"]["folder"],
         capacity_group=row["capacity_group"],
-        scratch_bytes=64 * 1024**2,
+        scratch_bytes=records.SCRATCH_BYTES,
     )
-    records.budgets(db, body, exclude)
     return body
 
 

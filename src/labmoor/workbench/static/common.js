@@ -242,6 +242,7 @@ const errors = {
   GPU_BUDGET:"活动 GPU 实验达到上限",
   HOST_GPU_HELD:"该节点已有 GPU 预留",
   STORAGE_BUDGET:"累计存储声明将超过本机策略限额。",
+  LONG_JOB_BUDGET:"当前试点的长任务额度已使用。请勿重复提交。",
   CANCEL_UNVERIFIED:"需要最新的运行身份核验，或已有取消请求。请先核对状态。",
   RECONCILE_FIRST:"原提交尚未核实。先核对原节点上的同一 Attempt。",
   ARTIFACT_UNAVAILABLE:"尚无封存证据，请先核对实验状态。",
