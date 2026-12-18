@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import operation
 from ..execution import codec, ledger
-from ..private import Record, digest, encode, local_file, require
+from ..private import Problem, Record, digest, encode, local_file, require
 from ..snapshot import policy
 from . import planner, spec, store
 
@@ -82,12 +82,45 @@ def evaluate(
     now = codec.now()
     row = planner.candidate(plan["input"]["job"], host, nodes.get(host, {}), now, held, target)
     original = next(r for r in plan["candidates"] if r["host"] == host)
-    floor = previous["latest_observation"] if previous else original["observed_at"]
-    if row["observed_at"] and floor and row["observed_at"] < floor:
-        row["blocked"].append("OBSERVATION_ROLLBACK")
+    floor = original["observed_at"]
+    sample: str | None = digest(original["observed"])
+    if previous is None:
+        # Preserve the order across both sides of confirmation and rejected enqueue calls.
+        prior = db.execute(
+            "SELECT at,sample FROM queue_order WHERE plan=?", (plan["plan_id"],)
+        ).fetchone()
+        if prior:
+            floor, sample = prior
+    else:
+        floor, sample = previous["latest_observation"], previous.get("latest_digest")
+    observed = row["observed"]
+    at = row["observed_at"]
+    if (
+        at
+        and at <= now
+        and observed.get("trusted") is True
+        and observed.get("authorized") is True
+        and observed.get("isolated") is False
+        and not observed.get("issue")
+        and all(observed.get(k) == target[k] for k in ("host", "profile", "mode", "binding"))
+    ):
+        # Devices and capacity are measured facts. A negative sample is evidence too.
+        identity = digest(observed)
+        if not floor or at > floor:
+            floor, sample = at, identity
+        elif at < floor:
+            row["blocked"].append("OBSERVATION_ROLLBACK")
+        elif identity != sample:
+            # No causal order within one clock tick. Require a strictly newer observation.
+            sample = None
+            row["blocked"].append("OBSERVATION_CONFLICT")
+        if previous is None:
+            db.execute(
+                "INSERT OR REPLACE INTO queue_order VALUES(?,?,?)", (plan["plan_id"], floor, sample)
+            )
+    if row["blocked"]:
         row["status"] = "BLOCKED"
-    latest = floor if row["blocked"] else row["observed_at"] or floor
-    return dict(row, checked_at=now, latest_observation=latest)
+    return dict(row, checked_at=now, latest_observation=floor, latest_digest=sample)
 
 
 def unexpired(plan: Record, now: str) -> None:
@@ -172,7 +205,8 @@ def enqueue(home: Path, key: str, expected: str) -> Record:
         if db.execute("SELECT 1 FROM queue_runs WHERE plan=?", (key,)).fetchone():
             return view(*store.load(db, run))
         unexpired(plan, codec.now())
-        require(not evaluate(db, home, plan)["blocked"], "REPLAN_REQUIRED", 3)
+        initial = evaluate(db, home, plan)
+    require(not initial["blocked"], "REPLAN_REQUIRED", 3)
     inspect_source(home, plan)
     confirm(dict(plan=plan, plan_digest=expected), "ENQUEUE " + key)
     with store.transaction(home) as db:
@@ -183,23 +217,31 @@ def enqueue(home: Path, key: str, expected: str) -> Record:
         data = inspect_source(home, plan)
         require(inspect_source(home, plan) == data, "PREVIEW_CHANGED", 3)
         check = evaluate(db, home, plan)
-        require(not check["blocked"], "REPLAN_REQUIRED", 3)
-        snapshot(home, plan, data)
-        at = codec.now()
-        unexpired(plan, at)
-        approval = dict(
-            approval_id=codec.identifier(),
-            plan_digest=expected,
-            operator=ledger.actor(),
-            generation=1,
-            action=plan["action"],
-            consumed_at=at,
-            expires_at=plan["expires_at"],
-            target=plan["selected"],
-        )
-        item: Record = dict(run_id=run, phase="QUEUED", attempts=[], approval=approval, check=check)
-        store.save(db, plan, item, "enqueue")
-        return view(plan, item)
+        if not check["blocked"]:
+            return freeze(db, home, plan, data, check, expected)
+    raise Problem("REPLAN_REQUIRED", 3)
+
+
+def freeze(
+    db: sqlite3.Connection, home: Path, plan: Record, data: bytes, check: Record, expected: str
+) -> Record:
+    run = plan["run_id"]
+    snapshot(home, plan, data)
+    at = codec.now()
+    unexpired(plan, at)
+    approval = dict(
+        approval_id=codec.identifier(),
+        plan_digest=expected,
+        operator=ledger.actor(),
+        generation=1,
+        action=plan["action"],
+        consumed_at=at,
+        expires_at=plan["expires_at"],
+        target=plan["selected"],
+    )
+    item: Record = dict(run_id=run, phase="QUEUED", attempts=[], approval=approval, check=check)
+    store.save(db, plan, item, "enqueue")
+    return view(plan, item)
 
 
 def reconcile(home: Path, key: str) -> Record:

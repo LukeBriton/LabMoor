@@ -331,13 +331,16 @@ max_attempts=2
         body = self.plan()
         item = self.enqueue(body)
         self.assertEqual(item["status"], "WAITING")
-        self.write(node(gpus=[dict(uuid=GPU1, free_mib=1)]), node("beta", GPU2))
+        self.clock.return_value = stamp(1)
+        self.write(
+            node(observed_at=stamp(1), gpus=[dict(uuid=GPU1, free_mib=1)]), node("beta", GPU2)
+        )
         waited = self.reserve(body)
         self.assertEqual(waited["attempts_used"], 0)
         self.assertIn("VRAM_LOW", waited["waiting"])
         self.assertEqual(waited["target"]["host"], "alpha")
-        self.write(node(observed_at=stamp(1)))
-        self.clock.return_value = stamp(1)
+        self.write(node(observed_at=stamp(2)))
+        self.clock.return_value = stamp(2)
         self.assertEqual(self.reserve(body)["phase"], "RESERVED")
 
     def test_stale_and_expired(self):
@@ -518,6 +521,93 @@ max_attempts=2
         self.assertIn("OBSERVATION_ROLLBACK", self.reserve(body)["blocked"])
         self.write(node(observed_at=stamp(30)))
         self.assertEqual(self.reserve(body)["phase"], "RESERVED")
+
+    def test_blocked_samples_advance_order(self):
+        body = self.plan()
+        run = self.enqueue(body)["run_id"]
+        self.clock.return_value = stamp(50)
+        for i, change in enumerate([dict(gpu=GPU3), dict(cpu=1), dict(memory_mib=1)], 1):
+            tick = 10 * i
+            self.write(node(observed_at=stamp(tick), **change))
+            check = queue.reconcile(self.home, run)
+            self.assertEqual(check["status"], "BLOCKED")
+            self.write(node(observed_at=stamp(tick - 1)))
+            refused = self.reserve(body)
+            self.assertEqual(refused["attempts_used"], 0)
+            self.assertIn("OBSERVATION_ROLLBACK", refused["blocked"])
+        self.write(node(observed_at=stamp(31)))
+        self.assertEqual(self.reserve(body)["phase"], "RESERVED")
+
+    def test_conflicting_same_second_needs_new_evidence(self):
+        body = self.plan()
+        run = self.enqueue(body)["run_id"]
+        self.clock.return_value = stamp(12)
+        self.write(node(observed_at=stamp(10), cpu=1))
+        queue.reconcile(self.home, run)
+        self.write(node(observed_at=stamp(10)))
+        self.assertIn("OBSERVATION_CONFLICT", self.reserve(body)["blocked"])
+        self.write(node(observed_at=None))
+        self.assertEqual(queue.reconcile(self.home, run)["status"], "WAITING")
+        self.write(node(observed_at=stamp(10)))
+        self.assertIn("OBSERVATION_CONFLICT", self.reserve(body)["blocked"])
+        self.write(node(observed_at=stamp(11)))
+        self.assertEqual(self.reserve(body)["phase"], "RESERVED")
+
+    def test_untrusted_samples_cannot_advance_order(self):
+        body = self.plan()
+        run = self.enqueue(body)["run_id"]
+        self.clock.return_value = stamp(30)
+        for change in [
+            dict(trusted=False),
+            dict(isolated=True),
+            dict(authorized=False),
+            dict(profile="c" * 64),
+            dict(observed_at=stamp(31)),
+        ]:
+            self.write(node(**dict({"observed_at": stamp(25)}, **change)), node("beta", GPU2))
+            item = queue.reconcile(self.home, run)
+            self.assertEqual(item["status"], "BLOCKED")
+            self.assertEqual(item["target"], body["plan"]["selected"])
+            self.assertEqual(item["last_check"]["latest_observation"], stamp())
+        self.write(node(observed_at=stamp(29), cpu=-1))
+        with self.assertRaises(Problem):
+            queue.reconcile(self.home, run)
+        self.write(node(observed_at=stamp(1)))
+        self.assertEqual(self.reserve(body)["phase"], "RESERVED")
+
+    def test_enqueue_rechecks_order_across_confirmation(self):
+        body = self.plan()
+        self.clock.return_value = stamp(30)
+        self.write(node(observed_at=stamp(21)))
+        self.confirm.side_effect = lambda *_: self.write(node(observed_at=stamp(20)))
+        with self.assertRaisesRegex(Problem, "REPLAN_REQUIRED"):
+            self.enqueue(body)
+        self.confirm.side_effect = None
+        self.write(node(observed_at=stamp(22), gpu=GPU3))
+        with self.assertRaisesRegex(Problem, "REPLAN_REQUIRED"):
+            self.enqueue(body)
+        self.write(node(observed_at=stamp(21)))
+        with self.assertRaisesRegex(Problem, "REPLAN_REQUIRED"):
+            self.enqueue(body)
+        self.assertFalse(queue.listing(self.home)["items"])
+
+    def test_alias_capacity_and_reservation_sources(self):
+        self.assertEqual(spec.capacity_group("NODE.invalid"), spec.capacity_group("node.invalid"))
+        self.assertEqual(spec.capacity_group("::ffff:192.0.2.1"), spec.capacity_group("192.0.2.1"))
+        with self.assertRaises(Problem):
+            request(hosts=["alpha", "ALPHA"])
+        self.write(node(cpu=4), node("beta", GPU2, profile="a" * 64, cpu=4))
+        body = self.plan()
+        self.enqueue(body)
+        self.reserve(body)
+        rows = self.plan()["plan"]["candidates"]
+        self.assertTrue(all("CPU_RESERVED" in r["waiting"] for r in rows))
+        with store.transaction(self.home) as db:
+            self.assertFalse(store.reservations(db, "p01-cache"))
+            held = store.reservations(db, "synthetic")
+        other = node("beta", GPU1.upper())
+        row = planner.candidate(request(), "beta", other, stamp(), held)
+        self.assertIn("GPU_RESERVED", row["waiting"])
 
     def test_host_change_during_confirmation_requires_new_plan(self):
         body = self.plan()

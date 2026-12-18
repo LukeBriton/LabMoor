@@ -84,7 +84,14 @@ def candidate(
             until = (timestamp(at) + timedelta(seconds=job["max_age_seconds"])).isoformat()
             if now >= until:
                 wait.append("STALE")
-    local = [r for r in holds if r["host"] == host]
+    group = obs.get("capacity_group") or obs.get("profile")
+    local = [
+        r
+        for r in holds
+        if r["host"].lower() == host.lower()
+        or (group and r.get("capacity_group") == group)
+        or r.get("legacy_address")
+    ]
     remaining = {}
     for key, label in (("cpu", "CPU"), ("memory_mib", "MEMORY")):
         available = obs.get(key)
@@ -133,9 +140,7 @@ def candidate(
         target=target,
         available=remaining,
         reservations=[
-            r["run_id"]
-            for r in holds
-            if r["host"] == host or set(chosen).intersection(r["devices"])
+            r["run_id"] for r in holds if r in local or set(chosen).intersection(r["devices"])
         ],
         rank=[rank, -margin, -(remaining["cpu"] or 0), -(remaining["memory_mib"] or 0), host],
     )

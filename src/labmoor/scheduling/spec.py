@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import tomllib
@@ -81,6 +82,7 @@ def declaration(job: Record) -> None:
     valid(type(job["tracked"]) is list and type(job["untracked"]) is list)
     policy.names(job["tracked"] + job["untracked"])
     hosts = strings(job["hosts"], ID)
+    valid(len(set(map(str.lower, hosts))) == len(hosts))
     valid(hosts and set(strings(job["preferred_hosts"], ID)) <= set(hosts))
     job["hosts"] = sorted(hosts)
     number(job["cpu"], 1, 2**20)
@@ -160,7 +162,7 @@ def synthetic(path: Path) -> dict[str, Record]:
             )
         )
         match(row.get("host"), ID)
-        valid(row["host"] not in result)
+        valid(row["host"].lower() not in {k.lower() for k in result})
         match(row.get("profile"), SHA)
         for name in ("trusted", "authorized", "isolated", "reachable"):
             valid(row.get(name) is None or type(row[name]) is bool)
@@ -198,9 +200,21 @@ def synthetic(path: Path) -> dict[str, Record]:
     return result
 
 
+def capacity_group(address: str) -> str:
+    try:
+        ip = ipaddress.ip_address(address)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        normalized = str(ip)
+    except ValueError:
+        normalized = address.lower()
+    return digest(["address", normalized])
+
+
 def cached(home: Path, h: Host, runner: str) -> Record:
     row: Record = dict(
         host=h.id,
+        capacity_group=capacity_group(h.address),
         profile=h.profile,
         mode=h.mode,
         isolated=any(

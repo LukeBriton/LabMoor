@@ -47,3 +47,9 @@ labmoor --home $store queue reserve $q.run_id --number 1 --confirm $p.plan_diges
 3. `list` 和 `show RUN` 返回上次检查和当前时间窗口，不主动刷新。`reconcile RUN` 重验本地快照、固定目标和观察源。`reserve RUN --number N --confirm DIGEST` 在事务内重查，不重排、换卡或换机。可用时创建唯一未发送的本地 Attempt 和合作占用。次数从 1 递增，重复号不重占。WAITING、BLOCKED 均不分配。状态为 RESERVED 时仍需看 `resource_state` 和 `approval_in_window`，不得据占位推断资源仍满足。
 4. 交互执行 `release RUN --attempt UUID` 仅释放已知未发送的当前预留，不返还次数，达到上限进入 EXHAUSTED。批准过期禁止新预留，不隐式释放已有占用。`cancel RUN` 仅取消未提交的排队或预留项。`hold RUN --attempt UUID` 用于保守隔离可能已发送的当前 Attempt，进入 AMBIGUOUS。它不能证明曾经提交。该状态保留原主机、设备与占用，禁止取消、释放和重试。校对只提示原尝试，须另行查明回执。没有伪造终态或改派接口。
 5. 预览与队项分别存入原 `execution/ledger.sqlite3` 的 queue_plans、queue_runs，审计沿用 audit。旧 plans、runs 无新增远端提交记录。备份可信私有目录及 snapshots，禁止单独回滚批准。单控制端，SQLite 串行写，无跨控制端排它保证。摘要检测意外损坏，不能防同账户篡改或伪造。
+
+## 观测顺序与别名
+
+同一计划只接受原来源、主机、profile、模式及授权绑定的可信观测。初次确认前后在附表 `queue_order` 记录时间和内容摘要，入队后由队项内的复检记录延续。即使 GPU 更换、容量不足或兼容性失败也更新顺序。更早的样本以 `OBSERVATION_ROLLBACK` 拒绝。同秒内容不一致标记 `OBSERVATION_CONFLICT`，须等严格更新的可信观测。旧队项若只有时间而无摘要，同样要求更新。缺时间、未来、非可信、隔离或绑定不符不得推进，非法记录直接拒绝。只读展示不采样，新计划不继承旧计划的历史。
+
+主机 ID 忽略大小写判重，批准仍按原值匹配。直接库存中相同规范地址保守合计 CPU 和内存，不因端口、账号或别名重复分配。旧预留缺地址时保守计入该来源全部主机。合成来源用相同 profile 归组。两种来源分别核算，同一来源中 GPU UUID 跨主机忽略大小写占用。不会解析 DNS 或推断不同地址是否同机，真实别名关系须由操作者核实。

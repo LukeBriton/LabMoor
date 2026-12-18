@@ -25,6 +25,10 @@ def transaction(home: Path) -> Iterator[sqlite3.Connection]:
             "CREATE TABLE IF NOT EXISTS queue_runs (id TEXT PRIMARY KEY, "
             "plan TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, body BLOB NOT NULL)"
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS queue_order (plan TEXT PRIMARY KEY, "
+            "at TEXT NOT NULL, sample TEXT)"
+        )
         yield db
 
 
@@ -83,10 +87,13 @@ def reservations(db: sqlite3.Connection, source: str, exclude: str | None = None
         if plan["observation_source"] != source or item["phase"] not in ("RESERVED", "AMBIGUOUS"):
             continue
         target = plan["selected"]
+        obs = next(r["observed"] for r in plan["candidates"] if r["host"] == target["host"])
         job = plan["input"]["job"]
         result.append(
             dict(
                 host=target["host"],
+                capacity_group=obs.get("capacity_group") or target["profile"],
+                legacy_address=source == "p01-cache" and "capacity_group" not in obs,
                 devices=target["devices"],
                 run_id=key,
                 cpu=job["cpu"],
