@@ -32,11 +32,13 @@ class Service:
                 codec.fields(args, "run")
                 return views.detail(self.home, args["run"])
             if action == "plan":
-                codec.fields(args, "settings")
+                codec.fields(args, "settings baseline" if "baseline" in args else "settings")
                 cat = Catalog(self.home)
                 with records.transaction(self.home) as db:
                     private = cat.private_settings(args["settings"], db)
-                return views.preview(cat, control.prepare(self.home, private))
+                return views.preview(
+                    cat, control.prepare(self.home, private, baseline=args.get("baseline"))
+                )
             if action == "review":
                 return self.review(args)
             if action == "approve":

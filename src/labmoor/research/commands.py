@@ -20,6 +20,7 @@ from . import (
     actions,
     control,
     deployment,
+    provenance,
     reading,
     records,
     results,
@@ -66,6 +67,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--confirm", required=name == "launch", help="exact preview digest")
         if name == "launch":
             sub.add_argument("--plan", required=True)
+        if name == "plan":
+            sub.add_argument("--source-run", help="use the exact archived files of a terminal Run")
+            sub.add_argument("--baseline-run", help="compare current files against an earlier Run")
         if name == "install":
             sub.add_argument("--cooperative", action="store_true", help="review shared root risk")
         if name in (
@@ -268,7 +272,14 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         require(set(data) <= set(workspace.defaults("", [], "", [])), "INVALID_REQUEST")
         settings = workspace.defaults(data["project"], data["files"], data["entry"], data["hosts"])
         settings.update(data)
-        result = control.prepare(home, settings)
+        baseline = None
+        previous = args.source_run or args.baseline_run
+        require(not (args.source_run and args.baseline_run), "INVALID_SOURCE", 3)
+        if previous is not None:
+            baseline = provenance.reference(
+                control.existing(home, previous)[0], args.source_run is not None
+            )
+        result = control.prepare(home, settings, baseline=baseline)
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run))

@@ -11,7 +11,7 @@ from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import planner, spec, store
 from ..snapshot import policy
-from . import access, bindings, deployment, limits, records, workspace
+from . import access, bindings, deployment, limits, provenance, records, workspace
 from . import protocol as wire
 
 
@@ -211,6 +211,8 @@ def build(
         placement=selected,
         contract=None,
     )
+    if "prior" in source:
+        body["prior"] = source["prior"]
     if not ready:
         return body
     host = selected["host"]
@@ -263,9 +265,8 @@ def identity(plan: Record) -> Record:
     return {k: plan[k] for k in ("id", "run", "attempt", "created", "expires")}
 
 
-def prepare(home: Path, settings: Record) -> Record:
-    project = workspace.stored(home, "projects", settings["project"])
-    source, _ = workspace.select(home, project, settings["files"])
+def prepare(home: Path, settings: Record, baseline: Record | None = None) -> Record:
+    source, _ = provenance.select(home, settings, baseline)
     with records.transaction(home) as db:
         plan = build(home, db, settings, source, identifiers(), codec.now())
         records.save_plan(db, plan)

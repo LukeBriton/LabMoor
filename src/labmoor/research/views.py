@@ -10,7 +10,7 @@ from .. import state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..scheduling import spec
-from . import access, control, deployment, records, results, telemetry, workspace
+from . import access, control, deployment, provenance, records, results, telemetry, workspace
 from . import protocol as wire
 from .exposure import Catalog, code, device, ref
 
@@ -255,12 +255,25 @@ def preview(cat: Catalog, plan: Record) -> Record:
     contract = plan["contract"] or {}
     env = contract.get("env")
     manifest = contract.get("inputs", {}).get("manifest")
+    prior = plan.get("prior")
+    baseline = None
+    if prior:
+        baseline = dict(
+            source=prior["source"],
+            changed=prior["source"]["snapshot"] != plan["snapshot"],
+            different_inputs=prior["inputs"] != plan["input_identity"],
+            different_environment=prior["environment"] != (env["fingerprint"] if env else None)
+            if plan["ready"]
+            else None,
+            placement=cat.placement(prior["placement"]),
+        )
     return dict(
         id=plan["id"],
         confirm=records.plan_digest(plan),
         run=plan["run"],
         attempt=plan["attempt"],
         settings=cat.settings(plan["settings"]),
+        baseline=baseline,
         created=plan["created"],
         expires=plan["expires"],
         ready=plan["ready"],
@@ -439,6 +452,8 @@ def detail(home: Path, run: str) -> Record:
         preview_data = preview(cat, plan)
         return dict(
             **view,
+            source=provenance.reference(plan, provenance.sealed(plan, entry)),
+            baseline=preview_data["baseline"],
             can_follow=results.followable(entry) and view["observation"] == "FRESH",
             files=files,
             logs=logs,

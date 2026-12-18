@@ -9,13 +9,13 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
-from . import access, deployment, evidence, planning, records, results, workspace
+from . import access, deployment, evidence, planning, provenance, records, results, workspace
 from . import protocol as wire
 
 
-def prepare(home: Path, settings: Record) -> Record:
+def prepare(home: Path, settings: Record, *, baseline: Record | None = None) -> Record:
     with access.writer(home):
-        return planning.prepare(home, settings)
+        return planning.prepare(home, settings, baseline)
 
 
 def existing(home: Path, key: str) -> tuple[Record, Record]:
@@ -33,8 +33,7 @@ def reservation(
             return plan, records.load(db, plan["run"])[1], None
     require(plan["ready"], "NO_PLACEMENT", 3)
     settings = plan["settings"]
-    project = workspace.stored(home, "projects", settings["project"])
-    source, raw = workspace.select(home, project, settings["files"])
+    source, raw = provenance.select(home, settings, provenance.choice(plan))
     target = controller.target(home, plan["placement"]["host"])
     with records.transaction(home) as db:
         planning.verify(home, db, plan, confirm, source)
