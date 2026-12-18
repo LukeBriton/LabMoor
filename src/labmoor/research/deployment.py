@@ -1,0 +1,252 @@
+"""Reproducible Runner archive, exclusive install and version-specific SSH gateway."""
+
+from __future__ import annotations
+
+import io
+import sqlite3
+import zipfile
+from pathlib import Path
+from secrets import token_hex
+
+from ..execution import codec, ledger
+from ..inventory import Host
+from ..private import Problem, Record, decode, digest, encode, require
+from ..snapshot import policy
+from . import access, bootstrap, physical, survey, worker
+from . import protocol as wire
+
+MODULES = (
+    "private",
+    "_probe",
+    "execution/codec",
+    "execution/evidence",
+    "execution/runtime",
+    "snapshot/policy",
+    "research/admission",
+    "research/evidence",
+    "research/physical",
+    "research/protocol",
+    "research/receipts",
+    "research/supervision",
+    "research/worker",
+)
+
+
+def archive() -> bytes:
+    root = Path(__file__).parent.parent
+    files = {
+        "__main__.py": "from labmoor.research.supervision import main\nmain()\n",
+        "labmoor/__init__.py": "",
+        "labmoor/execution/__init__.py": "",
+        "labmoor/snapshot/__init__.py": "",
+        "labmoor/research/__init__.py": "",
+        "entry.py": (root / "research" / "entry.py").read_text(encoding="utf-8"),
+    }
+    for module in MODULES:
+        files["labmoor/" + module + ".py"] = (root / (module + ".py")).read_text(encoding="utf-8")
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as bundle:
+        for name, source in files.items():
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o600 << 16
+            bundle.writestr(entry, source.encode())
+    require(data.tell() <= 524288, "BUNDLE_LIMIT", 5)
+    return data.getvalue()
+
+
+def command() -> str:
+    program = Path(physical.__file__).read_text(encoding="utf-8")
+    program += "\n" + Path(bootstrap.__file__).read_text(encoding="utf-8")
+    return survey.fixed(program + "\nboot_main()\n")
+
+
+def header(op: str, target: Record, proof: Record | None) -> bytes:
+    wire.text(target["folder"], wire.TARGET)
+    codec.sha(target["runner"])
+    return wire.frame(dict(op=op, target=target, proof=digest(proof) if proof else None), 4096)
+
+
+def verified(raw: bytes) -> None:
+    if len(raw) <= 512:
+        reply = wire.parse(raw)
+        if "refused" in reply:
+            wire.text(reply["refused"], wire.CODE)
+            raise Problem("BOOT_" + reply["refused"], 5)
+
+
+def rpc(
+    home: Path,
+    host: Host,
+    install: Record,
+    grant: str,
+    scope: str,
+    op: str,
+    body: Record,
+    *,
+    attempt: str | None = None,
+) -> Record:
+    target = install["target"]
+    require(
+        install["host"] == host.id
+        and install["binding"] == access.endpoint(home, host)
+        and install["bootstrap"] == digest(command()),
+        "IDENTITY_INVALIDATED",
+        3,
+    )
+    msg = wire.request(op, body)
+    payload = header("rpc", target, install["proof"]) + wire.frame(
+        msg, wire.REQUEST if op == "submit" else wire.CONTROL
+    )
+    raw = access.exchange(
+        home,
+        host,
+        grant,
+        op,
+        scope,
+        command(),
+        payload,
+        attempt=attempt,
+        timeout=90 if op in ("read", "submit") else 35,
+    )
+    verified(raw)
+    result = wire.response(msg, raw)
+    if op == "hello":
+        expected = worker.hello(target, install["proof"], install["node"])
+        require(encode(result) == encode(expected), "HANDSHAKE_MISMATCH", 5)
+    return result
+
+
+def table(db: sqlite3.Connection) -> None:
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS research_deployments "
+        "(id TEXT PRIMARY KEY, host TEXT, state TEXT, digest TEXT, body BLOB)"
+    )
+
+
+def load(db: sqlite3.Connection, key: str) -> Record:
+    table(db)
+    row = db.execute(
+        "SELECT state,digest,body FROM research_deployments WHERE id=?", (key,)
+    ).fetchone()
+    require(row, "DEPLOYMENT_MISSING", 3)
+    data = decode(row[2])
+    require(row[1] == digest(data) and data["target"]["folder"] == key, "DEPLOYMENT_CHANGED", 3)
+    return dict(data, state=row[0])
+
+
+def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:
+    binding = access.endpoint(home, host)
+    with access.transaction(home) as db:
+        observation = access.latest(db, host.id, "survey")
+    require(
+        observation and not observation["error"] and observation["binding"] == binding,
+        "SURVEY_REQUIRED",
+        3,
+    )
+    assert observation
+    data = observation["body"]["report"]
+    node = data["node"]
+    require(node["system"] >= [3, 11, 0] and data["storage"]["ok"], "DEPLOYMENT_UNSUPPORTED", 3)
+    storage = data["storage"]["result"]
+    root = storage["path"]
+    require(
+        storage["owner"]
+        and storage["writable"]
+        and storage["local"]
+        and storage["free_bytes"] >= 1024**3
+        and not root["aliases"],
+        "UNSAFE_STORAGE",
+        3,
+    )
+    try:
+        physical.assessed(root, cooperative, owner=node["uid"])
+    except physical.Refused as exc:
+        raise Problem(exc.code, 3) from exc
+    package = archive()
+    target = dict(
+        account=host.user,
+        node=digest(node),
+        root=root["physical"],
+        storage=digest(root),
+        folder="lm3-" + token_hex(16),
+        runner=policy.hash_bytes(package),
+        cooperative=cooperative,
+    )
+    return dict(
+        host=host.id,
+        binding=binding,
+        bootstrap=digest(command()),
+        target=target,
+        node=node,
+        bytes=len(package),
+        survey=observation["id"],
+        version=wire.VERSION,
+    )
+
+
+def deploy(home: Path, host: Host, plan: Record, grant: str) -> Record:
+    """One shot only. Missing installation acknowledgements remain recorded, never retried."""
+    package = archive()
+    key = plan["target"]["folder"]
+    scope = wire.h("install", plan)
+    expected = preview(home, host, cooperative=plan["target"]["cooperative"])
+    expected["target"]["folder"] = key
+    require(encode(expected) == encode(plan), "DEPLOYMENT_CHANGED", 3)
+    payload = header("install", plan["target"], None) + package
+    with access.transaction(home) as db:
+        table(db)
+        access.check(db, home, host, grant, "install", scope, seconds=90)
+        require(
+            not db.execute("SELECT id FROM research_deployments WHERE id=?", (key,)).fetchone(),
+            "INSTALL_ALREADY_ATTEMPTED",
+            3,
+        )
+        db.execute(
+            "INSERT INTO research_deployments VALUES(?,?,?,?,?)",
+            (key, host.id, "IN_FLIGHT", digest(plan), encode(plan)),
+        )
+        ledger.audit(db, key, "research-install", "IN_FLIGHT")
+    raw = access.exchange(home, host, grant, "install", scope, command(), payload, timeout=90)
+    verified(raw)
+    reply = wire.parse(raw)
+    codec.fields(reply, "installed")
+    proof = reply["installed"]
+    codec.fields(proof, "binding directory archive bytes")
+    require(
+        proof["binding"] == digest(plan["target"]) and proof["bytes"] == len(package),
+        "INSTALL_MISMATCH",
+        5,
+    )
+    for name in ("directory", "archive"):
+        identity = proof[name]
+        require(
+            type(identity) is list
+            and len(identity) == 5
+            and all(type(v) is int for v in identity)
+            and identity[2] == plan["node"]["uid"]
+            and identity[4] & 0o077 == 0,
+            "INSTALL_MISMATCH",
+            5,
+        )
+    saved = dict(plan, proof=proof, installed_at=codec.now())
+    with access.transaction(home) as db:
+        db.execute(
+            "UPDATE research_deployments SET state=?,digest=?,body=? WHERE id=?",
+            ("INSTALLED", digest(saved), encode(saved), key),
+        )
+        ledger.audit(db, key, "research-install", "INSTALLED")
+    folder = policy.folder(home.absolute(), "research", "archives")
+    policy.publish(folder / (plan["target"]["runner"] + ".pyz"), package)
+    return qualify(home, host, key, grant, scope)
+
+
+def qualify(home: Path, host: Host, key: str, grant: str, scope: str) -> Record:
+    with access.transaction(home) as db:
+        saved = load(db, key)
+    require(saved["state"] in ("INSTALLED", "VERIFIED"), "INSTALL_UNCONFIRMED", 5)
+    rpc(home, host, saved, grant, scope, "hello", {})
+    with access.transaction(home) as db:
+        db.execute("UPDATE research_deployments SET state='VERIFIED' WHERE id=?", (key,))
+        ledger.audit(db, key, "research-handshake", "VERIFIED")
+        return load(db, key)

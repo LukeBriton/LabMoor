@@ -164,14 +164,15 @@ def directory(path: str, aliases: dict[str, str] | None = None) -> Iterator[tupl
         os.close(fd)
 
 
-def assessed(desc: Row, cooperative: bool) -> list[int]:
+def assessed(desc: Row, cooperative: bool, *, owner: int | None = None) -> list[int]:
     """Record every shared ancestor. Approval for one prefix cannot bless another."""
+    account = uid() if owner is None else owner
     shared = []
     for i, item in enumerate(desc["chain"]):
         if "link" in item:
             continue
         owner = item["identity"][2]
-        need(owner in (0, uid()), "UNTRUSTED_OWNER")
+        need(owner in (0, account), "UNTRUSTED_OWNER")
         need(not any(item["acl"].values()), "ACL_REVIEW_REQUIRED")
         if item["writable"]:
             shared.append(i)
