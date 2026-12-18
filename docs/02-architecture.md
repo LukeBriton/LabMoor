@@ -1,6 +1,6 @@
 # Architecture / 架构
 
-维护者接受[路线 D](evidence/P00/strategy.md)。[P02 限定验收](evidence/P02/acceptance.md)覆盖原 Windows 控制端经既有覆盖网连接 p10 的单节点已有 CPU 入口。[P03 本地候选](17-snapshot-run.md)通过固定 SSH 帧完成源码冻结后的传输与取回，调度仍属后续阶段。
+维护者接受[路线 D](evidence/P00/strategy.md)。[P02 限定验收](evidence/P02/acceptance.md)覆盖原 Windows 控制端经既有覆盖网连接 p10 的单节点已有 CPU 入口。[P03 单节点工作流](17-snapshot-run.md)通过固定 SSH 帧完成源码冻结后的传输与取回，调度仍属后续阶段。
 
 P01 分为四条职责边界。inventory 处理不可信清单、手动配置与导入。端点沿用操作系统已有网络，模式只描述路径来源。transport 负责隔离系统 OpenSSH 与固定只读探测，state 记录批准、校验结果和缓存。未来编排不得由探测或网络成功隐式触发。见 [ADR-0007](adr/0007-connectivity.md)。
 
@@ -31,7 +31,7 @@ flowchart TD
 
 ## 执行存储与后续候选
 
-P02 的本地台账保留审批、提交、事件及最后观测。远端节点本地存储按 Attempt 分目录，监督者将回执原子替换，分别保存有界 stdout 和 stderr。独立获批的清理可移除远端对象，历史终态仍可离线读取。以下快照与缓存布局属于后续设计。
+P02 的本地台账保留审批、提交、事件及最后观测。远端节点本地存储按 Attempt 分目录，监督者将回执原子替换，分别保存有界 stdout 和 stderr。独立获批的清理可移除远端对象，历史终态仍可离线读取。快照采用[已验收布局](17-snapshot-run.md)。环境缓存另行设计。
 
 本地将私有主机清单和状态保存在仓库外，项目清单可纳入 Git。远端在用户获准根目录下分开存放执行器、快照、环境、运行记录和缓存。按 Run 与 Attempt 分目录，默认限制访问，校验所有路径分量。数据和模型路径在快照外解析。见[文件规则](10-file-lifecycle.md)。
 

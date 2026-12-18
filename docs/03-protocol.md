@@ -1,8 +1,8 @@
-# Protocol and state contract · P02 v1
+# Protocol and state contract · P02 v1 / P03 v2
 
-P03 的 [p03.1 协议 2 候选](17-snapshot-run.md)独立选择，不修改以下冻结范围。
+**[协议 v2 已限定冻结](evidence/P03/protocol-v2.md)**，仅适用于 [P03 验收范围](evidence/P03/acceptance.md)的 p03.1 和显式快照工作流。受测实现 `851b08eae546a8da73e5df45053b2e14453847f2` 沿用 v1 内层提交与事件，外层 protocol_version=2、schema_version=1。独立选择版本，不自动降级。环境与资源绑定不在冻结范围内。
 
-**已冻结，限 P02 已有入口和 Runner p02.1。** 适用范围见[限定验收](evidence/P02/acceptance.md)。以下 v1 章节描述受测实现。末尾 v0 和 P00 提案仅供追溯，快照、产物、完整日志同步及后续扩展另行设计和授权。
+**已冻结，限 P02 已有入口和 Runner p02.1。** 适用范围见[限定验收](evidence/P02/acceptance.md)。以下 v1 章节描述受测实现。末尾 v0 和 P00 提案仅供追溯，快照、产物与完整日志同步见上方 v2。
 
 ## 已实施的帧与身份
 

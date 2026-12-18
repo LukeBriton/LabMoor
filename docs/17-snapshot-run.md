@@ -1,8 +1,8 @@
 # P03 单节点 Git 项目操作手册
 
-[ADR-0013 资格候选](adr/0013-snapshot-workflow.md) · [本地证据](evidence/P03/q1.md) · [现场候选步骤](evidence/P03/qualification.md)
+[ADR-0013 限定通过](adr/0013-snapshot-workflow.md) · [本地证据](evidence/P03/q1.md) · [现场验收](evidence/P03/acceptance.md) · [协议 v2 限定冻结](evidence/P03/protocol-v2.md)
 
-适用于 Windows 开发机上的小型 Git 项目、普通 Linux 账户和单个标准库 Python 进程。计划和本地结果可以离线读取。本轮未授权任何现场操作。既有入口仍用[原命令和 p02.1](16-existing-run.md)。
+适用于 Windows 开发机上的小型 Git 项目、普通 Linux 账户和单个标准库 Python 进程。计划和本地结果可以离线读取。P03 现场额度已用完。既有入口仍用[原命令和 p02.1](16-existing-run.md)。
 
 ## 从项目到 Run
 

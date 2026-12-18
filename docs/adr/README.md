@@ -16,4 +16,4 @@
 | [0010](0010-route-evidence.md) | accepted in part | 诊断及巡检独立，受信覆盖网一次两跳无地址中继实测 |
 | [0011](0011-managed-integration.md) | accepted in scope | P01-N-I 限实测的 Windows 已提升控制端、固定网络、交互审批与撤销、两次 CLI 巡检及独立缓存 |
 | [0012](0012-existing-run.md) | accepted in scope | 原控制端与 p10，协作共享 UID、节点本地存储、已有 CPU 入口、直接子进程、台账及回执。个人 UID 未实测 |
-| [0013](0013-snapshot-workflow.md) | accepted for qualification | P03 单节点快照、独立协议 2 和按 Attempt 核验输入及回收。仅接受资格候选架构，协议 2 未冻结 |
+| [0013](0013-snapshot-workflow.md) | accepted in scope | P03 单节点快照、独立协议 2 和按 Attempt 核验输入及回收。限 p10 单写者与顺序 CPU 作业，协议 2 限定冻结 |

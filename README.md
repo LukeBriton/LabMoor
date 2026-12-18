@@ -19,9 +19,9 @@ P02 已按 [p10 实测范围](docs/evidence/P02/acceptance.md)验收并关闭。
 
 ## P03 · Small Git projects / 小型 Git 项目
 
-The [snapshot workflow](docs/17-snapshot-run.md) previews selected working-tree bytes, including dirty files. The separate p03.1 Runner runs a private copy with system Python. Two CPU runs on p10 verified separate working copies, log recovery across a Windows controller shutdown and retrieval of approved artifacts. [Field evidence and cleanup](docs/evidence/P03/acceptance.md) are ready for maintainer review. Any new deployment or remote operation needs separate approval.
+The [snapshot workflow](docs/17-snapshot-run.md) previews selected working-tree bytes, including dirty files. The separate p03.1 Runner runs a private copy with system Python. Two CPU runs on p10 verified separate working copies, log recovery across a Windows controller shutdown and retrieval of approved artifacts. The maintainer [accepted and closed P03 in scope](docs/evidence/P03/acceptance.md) and [froze protocol v2 for p03.1](docs/evidence/P03/protocol-v2.md). Any new deployment or remote operation needs separate approval.
 
-[单节点操作手册](docs/17-snapshot-run.md)和[合成声明](examples/snapshot.toml)说明如何从已有 Git 项目生成离线计划。用 `plan --snapshot` 预览，`runs list` 找回 Run，`summary` 离线核对结果。p10 两次 CPU 作业已验证独立工作副本、控制端关机后的日志续取和白名单产物回收。[现场清理已完成，P03 待维护者裁决](docs/evidence/P03/acceptance.md)。后续部署及远端操作均须另批。
+[单节点操作手册](docs/17-snapshot-run.md)和[合成声明](examples/snapshot.toml)说明如何从已有 Git 项目生成离线计划。用 `plan --snapshot` 预览，`runs list` 找回 Run，`summary` 离线核对结果。p10 两次 CPU 作业已验证独立工作副本、控制端关机后的日志续取和白名单产物回收。[P03 已限定验收并关闭，协议 v2 限定冻结](docs/evidence/P03/acceptance.md)。后续部署及远端操作均须另批。
 
 ## Goals / 目标
 

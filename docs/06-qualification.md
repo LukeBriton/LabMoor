@@ -1,6 +1,6 @@
 # Verification and qualification plan
 
-P03 [限定验收矩阵](evidence/P03/acceptance.md)映射 T0–T3。原 Windows 控制端和 p10 完成两次 CPU 作业、实际控制端关机与恢复及[限定清理](evidence/P03/closeout.md)。磁盘满与传输损坏仅有受控测试。维护者尚未作最终裁决。
+P03 [限定验收矩阵](evidence/P03/acceptance.md)映射 T0–T3。原 Windows 控制端和 p10 完成两次 CPU 作业、实际控制端关机与恢复及[限定清理](evidence/P03/closeout.md)。磁盘满与传输损坏仅有受控测试。维护者按上述边界验收并关闭 P03，SSH 32/32。
 
 ## Test tiers
 T0 pure local unit tests: no network or GPU. T1 controlled local Linux runner/process integration (temporary directories; no real research jobs). T2 mock/fault-injected SSH and transfer: simulate network cuts, ambiguous ACK, disk/permissions. T3 real authorized Windows local + Linux SSH CPU jobs. T4 real authorized GPU and environment builds. T5 optional multi-host broker/mobile and reboot, with separate approval. A tier passing never implies later tiers pass.
@@ -10,7 +10,7 @@ T0 pure local unit tests: no network or GPU. T1 controlled local Linux runner/pr
 | Q01 invalid manifest / missing values | init/P01 | nonzero exit, no side effects |
 | Q02 unreachable host / stale probe | P01 | observation unavailable with timestamp; offline local state intact |
 | Q03 host-key mismatch | P01 | failure, no auto-accept or remote mutation |
-| Q04 close IDE/SSH/controller | P02 | harmless job continues, receipt + full output after reconnect |
+| Q04 close IDE/SSH/controller | P02/P03 | harmless job continues, receipt + full output after reconnect |
 | Q05 drop ACK after submit; concurrent duplicate | P02 | one attempt, same receipt or explicit UNKNOWN, no second start |
 | Q06 crash at receipt/spawn/identity boundaries | P02 | reconcile or stop safely, no assumed exactly-once |
 | Q07 PID reuse / wrong owner / cancel race | P02 | no wrong signal; cancellation evidence correct |
