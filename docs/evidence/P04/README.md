@@ -1,6 +1,6 @@
 # P04 环境与逻辑资源 · 资格证据
 
-**当前状态**　维护者接受[Batch I](batch-i.md)为资格证据。[Batch II 现场记录](batch-ii.md)中，唯一首检未能识别目标，未进入[后续指纹程序](batch-ii-review.md)。现场 SSH 1 次，无 E0。P04 待补充现场证据，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
+**当前状态**　维护者认可 [Batch I](batch-i.md) 资格证据和 [Batch II](batch-ii.md) 的失败记录与停止处理。[Batch III 现场诊断](batch-iii.md)确认首个相对分量为链接，按[条件顺序](batch-iii-review.md)停止。无 E0 或现场指纹，P04 开放，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
 
 [后续资格与执行集成提案](next.md)列明 p10 未知结果的诊断边界、p11 的触发条件、E4 的实测要求和协议 v3 的最小改动。均未获执行授权。
 

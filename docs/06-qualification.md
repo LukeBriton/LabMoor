@@ -64,3 +64,5 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 [本地证据](evidence/P04/README.md)映射 Q13–Q15、Q23、Q24。[Batch I](evidence/P04/batch-i.md)新增 8 项回归，Windows 两格各 520 通过、64 跳过，Ubuntu 两格各 545 通过、39 跳过。E3 仅限同机合成独立构建与限定 CPU 检查。Q23 仅覆盖本地环境和资源绑定及旧协议回归，环境感知的远端提交尚未实现。[后续计划](evidence/P04/qualification.md)先核对既有外部 Conda，再考虑离线受管试验。无真实项目兼容、E4 或 GPU 结论。
 
 [Batch II 现场证据](evidence/P04/batch-ii.md)仅确认一次 p10 固定 P01 观测和对未知结果的停止处理。未识别指定前缀，不增加 Q24 的真实环境漂移或可移植性覆盖。
+
+[Batch III](evidence/P04/batch-iii.md)在原路径第一个相对分量确认符号链接。Q26 有按拒绝策略停止的实测证据，未获准读取链接文本或目标，尚无 E0 和静态指纹。
