@@ -170,6 +170,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/site_read.py`
 - `docs/evidence/P04/site_result.py`
 - `docs/evidence/P05/README.md`
+- `docs/evidence/P05/acceptance-c.md`
 - `docs/evidence/P05/batch-ii.md`
 - `docs/evidence/P05/batch-iii.md`
 - `docs/evidence/P05/batch-iv.md`

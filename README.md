@@ -35,9 +35,9 @@ The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). Fi
 
 [多节点规划和队列手册](docs/19-local-queue.md)提供可运行的本地示例。`queue explain` 给出每台主机的等待或拒绝原因。`queue enqueue` 经交互批准后冻结输入。合成判断不代表真实 GPU 可用，任何队列命令均不会提交远端任务。
 
-P05-B Local [passed controlled fixture qualification](docs/evidence/P05/batch-iii.md). Its [fixture interface](docs/20-queue-execution.md) has no SSH transport. The separate [CPU adapter](docs/21-queue-cpu.md) completed [one authorized single-host trial](docs/evidence/P05/closeout.md) and awaits maintainer review.
+P05-B Local [passed controlled fixture qualification](docs/evidence/P05/batch-iii.md). Its [fixture interface](docs/20-queue-execution.md) has no SSH transport. The maintainer [accepted the production CPU adapter for one trusted controller and one host](docs/evidence/P05/acceptance-c.md).
 
-`labmoor cpu` 在独立批准后处理生产队项的准备、执行、核对与取回。一次单节点 CPU 实测已完成并清理，待限定验收。合成队项不能转为生产许可，真实操作须另批。
+[生产 CPU 接口](docs/21-queue-cpu.md)已在协作共享账户、单控制端与单节点范围通过。合成队项不能转为生产许可，真实操作须另批。
 
 ## Goals / 目标
 

@@ -19,7 +19,7 @@ P01 已于 2026-12-16 按当前产品范围关闭。[P01 Core](evidence/P01/acce
 
 P03 的单节点验收不要求自动选择 GPU、自动构建环境、Webhook 或后台控制器。P05 增加多节点选择与环境管理。基础结构化 CLI 从 P01 开始，P02 持久事件，P03 本地摘要，外部推送默认关闭。
 
-[P05-A](evidence/P05/batch-ii.md) 与 [P05-B Local](evidence/P05/batch-iii.md) 已限定验收，后者限原 v2 与受控 CPU 夹具。[P05-C 托管](evidence/P05/batch-iv.md)与[单节点实测](evidence/P05/field-results.md)及清理完成。[限定验收提案](evidence/P05/closeout.md)待裁决。多机竞争与真实 GPU 仍无 P05 现场验证。
+[P05-A](evidence/P05/batch-ii.md)、[P05-B Local](evidence/P05/batch-iii.md) 与 [P05-C](evidence/P05/acceptance-c.md) 已分别限定验收。生产执行限单控制端和单节点 CPU。多机竞争与真实 GPU 仍无 P05 现场验证。P05 未关闭。
 
 ## 交接规则
 

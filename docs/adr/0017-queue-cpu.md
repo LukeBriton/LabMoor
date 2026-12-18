@@ -1,8 +1,8 @@
 # ADR-0017 · 单控制端队列 CPU 执行与重新批准
 
-Status: proposed · P05-C
+Status: accepted in scope · P05-C
 
-[限定验收提案](../evidence/P05/closeout.md)待维护者决定。单节点实测含新控制进程对原 Attempt 的校对，能力续批和预算耗尽仍限受控回归。
+维护者按[限定验收记录](../evidence/P05/acceptance-c.md)接受下列已验证的生产 CPU 子集。单节点实测含新控制进程对原 Attempt 的校对，能力续批和预算耗尽仍限受控回归。
 
 承接 [ADR-0015](0015-local-queue.md)、[ADR-0016](0016-queue-execution.md)、[快照执行](0013-snapshot-workflow.md)。入队的 300 秒限制保留。等待期间只保留不可变输入与原目标。单独增加 `cpu` 操作和 `queue-cpu` 执行记录，限一个私有台账和受信操作者。旧表结构与协议不变，旧控制器不得交替使用。
 
