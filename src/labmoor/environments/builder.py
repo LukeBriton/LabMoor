@@ -9,6 +9,7 @@ from pathlib import Path
 from ..private import Record, digest, require
 from ..snapshot.policy import durable, folder, hash_bytes, plain, stable, tree
 from . import observe, wheels
+from .spec import MAX_WHEEL
 
 RESERVE = 64 * 1024**2
 
@@ -73,6 +74,21 @@ def inventory(prefix: Path) -> str:
                 remaining -= len(raw)
                 hashes[key] = hash_bytes(raw)
     return digest(hashes)
+
+
+def verify_installation(prefix: Path, d: Record) -> None:
+    """Recheck the whole installed payload before taking the initial drift baseline."""
+    files, issues = wheels.resolve(d)
+    require(not issues, "BUILD_INPUT_CHANGED", 3)
+    _, _, site = observe.paths(d["environment"], prefix)
+    layout: dict[Path, set[str]] = {}
+    for name, data in files.items():
+        path = site / name
+        layout.setdefault(site, set()).add(name.split("/")[0])
+        layout.setdefault(path.parent, set()).add(path.name)
+        require(stable(path, MAX_WHEEL) == data, "INSTALL_MISMATCH", 5)
+    for parent, names in layout.items():
+        require(set(observe.entries(parent)) == names, "INSTALL_MISMATCH", 5)
 
 
 def install(prefix: Path, d: Record, source: Record) -> None:

@@ -71,6 +71,12 @@ def relative(value: str) -> str:
     return value
 
 
+def package_key(name: str) -> str:
+    """One comparison key for distribution names, never for import/file paths."""
+    value = match(name, r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
+    return re.sub(r"[-_.]+", "_", value.lower())
+
+
 def module(name: str) -> str:
     match(name, MODULE)
     component(name)
@@ -130,6 +136,7 @@ def declaration(d: Record) -> None:
     for key, value in packages.items():
         match(key, r"[a-z0-9_][a-z0-9_.-]{0,63}")
         match(value, VERSION)
+    require(len({package_key(k) for k in packages}) == len(packages), "PACKAGE_CONFLICT")
     for group in ("wheels", "resources", "mappings"):
         items = d.setdefault(group, [])
         require(isinstance(items, list) and len(items) <= 32, "INVALID_DECLARATION")

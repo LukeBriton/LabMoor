@@ -136,7 +136,7 @@ def previous(store: Path, d: Record, key: str) -> Record:
     return row
 
 
-def comparison(home: Path, d: Record, key: str, ident: str | None) -> None:
+def comparison(home: Path, d: Record, key: str, ident: str | None) -> Record:
     other = previous(private_store(home), d, key)
     require(
         ident is not None
@@ -154,6 +154,15 @@ def comparison(home: Path, d: Record, key: str, ident: str | None) -> None:
         not current["errors"] and not current["issues"] and not changes(other["sample"], current),
         "REFERENCE_DRIFT",
         3,
+    )
+    return other
+
+
+def scope(d: Record) -> Record:
+    return dict(
+        ready_scope="cpu_interpreter_and_imports" if d["imports"] else "cpu_interpreter",
+        project_compatibility="unverified",
+        execution_authorized=False,
     )
 
 
@@ -262,10 +271,13 @@ def perform(home: Path, path: Path, plan: Record, d: Record) -> Record:
     row = sample(home, d, ident)
     require(digest(spec.load(path)) == plan["config"] and not row["errors"], "POSTCHECK_FAILED", 5)
     if action == "build":
+        assert dest is not None
+        builder.verify_installation(dest, d)
         require(
             not [x for x in row["issues"] if "package" in x or "module" in x]
             and row["resolution"] == plan["sample"]["resolution"]
-            and row["evidence"]["packages"] == d["packages"],
+            and row["evidence"]["packages"]
+            == {spec.package_key(k): v for k, v in d["packages"].items()},
             "INSTALL_MISMATCH",
             5,
         )
@@ -274,7 +286,19 @@ def perform(home: Path, path: Path, plan: Record, d: Record) -> Record:
     if validation:
         require(not row["issues"], "POSTCHECK_FAILED", 5)
         if plan["compare"]:
-            comparison(home, d, plan["compare"], ident)
+            other = comparison(home, d, plan["compare"], ident)
+            # The full inventory includes prefix-specific configuration and scripts.
+            old = other["sample"]
+            require(
+                old["resolution"] == row["resolution"]
+                and validation == other["validation"]
+                and all(
+                    old["evidence"][k] == row["evidence"][k]
+                    for k in ("packages", "imports", "executable_sha256")
+                ),
+                "REBUILD_MISMATCH",
+                5,
+            )
     return dict(
         sample=row,
         prefix=ident,
@@ -307,6 +331,7 @@ def apply(home: Path, path: Path, action: str, key: str) -> Record:
     records.consume(store, key)
     result = dict(
         action=action,
+        **scope(d),
         plan_digest=key,
         config=plan["config"],
         compare=plan["compare"],
@@ -346,6 +371,7 @@ def assess(home: Path, path: Path, key: str | None, expected: str | None = None)
     if key is None:
         row = sample(home, d, None)
         return dict(
+            **scope(d),
             ready=False,
             record=None,
             level=None,
@@ -354,7 +380,6 @@ def assess(home: Path, path: Path, key: str | None, expected: str | None = None)
             validated_at=None,
             drift=[],
             reasons=row["errors"] + row["issues"] + [dict(code="VALIDATION_REQUIRED")],
-            execution_authorized=False,
         )
     saved = records.load(store, "results", key)
     require(saved["outcome"] == "success", "FAILED_RECORD", 3)
@@ -369,6 +394,7 @@ def assess(home: Path, path: Path, key: str | None, expected: str | None = None)
     if not saved["ready"]:
         reasons.append(dict(code="VALIDATION_REQUIRED"))
     return dict(
+        **scope(d),
         ready=not reasons,
         record=key,
         level=saved["level"] if not reasons else None,
@@ -378,5 +404,4 @@ def assess(home: Path, path: Path, key: str | None, expected: str | None = None)
         observed=row,
         drift=fields,
         reasons=reasons,
-        execution_authorized=False,
     )

@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import venv
@@ -15,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from labmoor import cli, state
-from labmoor.environments import builder, observe, spec, wheels, workflow
+from labmoor.environments import builder, checks, observe, spec, wheels, workflow
 from labmoor.inventory import Host, save
 from labmoor.private import Problem, write
 
@@ -543,6 +544,127 @@ class External(Local):
             self.run_cli("inspect", "--record", row["record"], code=3)["error"]["code"],
             "INVALID_RECORD",
         )
+
+
+class Review(Local):
+    def test_direct_validation_timeout_is_reaped(self):
+        _, site = self.external("venv")
+        (site / "moorprobe.py").write_bytes(b"import time\ntime.sleep(30)\n")
+        d = spec.load(self.file)
+        children = []
+        popen = subprocess.Popen
+
+        def launch(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            children.append(child)
+            return child
+
+        with (
+            patch.object(checks, "TIMEOUT_SECONDS", 0.5),
+            patch("subprocess.Popen", side_effect=launch),
+            self.assertRaisesRegex(Problem, "VALIDATION_TIMEOUT"),
+        ):
+            checks.validate(d, None)
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
+        self.assertTrue(children[0].stdout.closed and children[0].stderr.closed)
+
+    def test_reconstruction_requires_same_validation(self):
+        first = self.perform("validate", self.perform("build"))
+        second = self.perform("build")
+        self.assertNotEqual(
+            first["sample"]["evidence"]["root_identity"],
+            second["sample"]["evidence"]["root_identity"],
+        )
+        with patch.object(
+            checks, "validate", return_value=dict(first["validation"], smoke="0" * 64)
+        ):
+            result = self.perform("validate", second, first, code=5)
+        self.assertEqual(result["error"]["code"], "REBUILD_MISMATCH")
+        self.assertFalse(result["ready"])
+
+    def test_name_alias_and_conflict(self):
+        root, site = self.external("conda")
+        file = root / "conda-meta" / "one.json"
+        write(file, dict(name="Demo.Library", version="1.0"))
+        other = site / "demo_library-2.dist-info"
+        other.mkdir()
+        meta = other / "METADATA"
+        meta.write_bytes(b"Name: demo--library\nVersion: 2.0\n")
+        self.assertEqual(
+            self.plan("associate", code=3)["error"]["reasons"][0]["code"], "ENV_PACKAGE_CONFLICT"
+        )
+        meta.write_bytes(b"Name: demo--library\nVersion: 1.0\n")
+        content = self.file.read_text(encoding="utf8")
+        self.declare(content.replace("[packages]", '[packages]\n"demo.library"="1.0"'))
+        row = self.perform("associate")["sample"]
+        self.assertEqual(row["issues"], [])
+        self.assertEqual(row["evidence"]["packages"]["demo_library"], "1.0")
+        self.declare(
+            content.replace("[packages]", '[packages]\n"demo.library"="1.0"\ndemo_library="1.0"')
+        )
+        self.plan("associate", code=2)
+
+    def test_duplicate_conda_builds(self):
+        root, _ = self.external("conda")
+        for build in ("a", "b"):
+            write(
+                root / "conda-meta" / (build + ".json"), dict(name="same", version="1", build=build)
+            )
+        self.assertEqual(
+            self.plan("associate", code=3)["error"]["reasons"][0]["code"], "ENV_PACKAGE_CONFLICT"
+        )
+
+    def test_unverified_conda_layout(self):
+        root, site = self.external("conda")
+        d = spec.load(self.file)
+        exe = root / d["environment"]["python"]
+        os.link(exe, root / "hardlink")
+        self.assertEqual(
+            self.plan("associate", code=3)["error"]["reasons"][0]["code"], "ENV_UNSAFE_PATH"
+        )
+        (root / "hardlink").unlink()
+        (site / "moorprobe.py").rename(site / "moorprobe.so")
+        row = self.perform("associate")
+        self.assertIn(dict(code="IMPORT_UNVERIFIED", module="moorprobe"), row["sample"]["issues"])
+        self.plan("validate", row, code=3)
+
+    def test_independent_module_substitution(self):
+        first = self.perform("validate", self.perform("build"))
+        install = builder.install
+
+        def changed(prefix, d, source):
+            install(prefix, d, source)
+            _, _, site = observe.paths({}, prefix)
+            (site / "moorprobe.py").write_bytes(b"VALUE = 43\n")
+
+        with patch.object(builder, "install", side_effect=changed):
+            altered = self.perform("build", code=5)
+        self.assertEqual(altered["error"]["code"], "INSTALL_MISMATCH")
+        self.assertTrue(self.ready(first)["ready"])
+
+    def test_validation_output_limits_and_noisy_imports(self):
+        _, site = self.external("venv")
+        for code, source in [
+            ("VALIDATION_STDERR", b"import sys\nsys.stderr.write('HOST_SECRET')\n"),
+            ("VALIDATION_OUTPUT_LIMIT", b"import sys\nsys.stderr.write('e'*4097)\n"),
+            ("VALIDATION_OUTPUT_LIMIT", b"print('o'*4097)\n"),
+            ("IMPORT_FAILED", b"raise SystemExit(10)\n"),
+        ]:
+            with self.subTest(code=code):
+                (site / "moorprobe.py").write_bytes(source)
+                row = self.perform("validate", self.perform("associate"), code=5)
+                self.assertEqual(row["error"]["code"], code)
+                self.assertFalse(row["ready"])
+
+    def test_smoke_scope(self):
+        self.external("system")
+        self.declare(self.file.read_text(encoding="utf8").replace('["moorprobe"]', "[]"))
+        verified = self.perform("validate", self.perform("associate"))
+        for row in (verified, self.ready(verified)):
+            self.assertEqual(row["ready_scope"], "cpu_interpreter")
+            self.assertEqual(row["project_compatibility"], "unverified")
+            self.assertFalse(row["execution_authorized"])
 
 
 class Resources(Local):

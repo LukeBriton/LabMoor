@@ -5,10 +5,14 @@ import subprocess
 from pathlib import Path
 from secrets import token_hex
 from threading import Thread
+from typing import BinaryIO
 
 from ..private import Problem, Record, decode, encode, require
 from ..snapshot.policy import hash_bytes
 from .observe import paths
+
+TIMEOUT_SECONDS = 10
+OUTPUT_LIMIT = 4096
 
 SCRIPT = r"""
 import hashlib, importlib.util, json, os, platform, sys, sysconfig
@@ -36,7 +40,10 @@ for name in modules:
         expected=Path(site)/name/"__init__.py"
     if not spec or not spec.origin or Path(spec.origin)!=expected:
         raise SystemExit(11)
-    mod=importlib.import_module(name)
+    try:
+        mod=importlib.import_module(name)
+    except SystemExit:
+        raise SystemExit(12) from None
     if Path(mod.__file__)!=expected:
         raise SystemExit(11)
 smoke=hashlib.sha256(b"labmoor-cpu-v1").hexdigest()
@@ -69,36 +76,54 @@ def validate(d: Record, prefix: Path | None) -> Record:
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
     except OSError as exc:
         raise Problem("INTERPRETER_UNAVAILABLE", 5) from exc
-    output = []
+    output: dict[str, bytes] = {}
 
-    def read() -> None:
-        assert proc.stdout
-        with proc.stdout as stream:
-            data = stream.read(4097)
-            if len(data) > 4096:
-                proc.kill()
-            output.append(data)
+    def read(stream: BinaryIO, label: str) -> None:
+        try:
+            with stream:
+                data = stream.read(OUTPUT_LIMIT + 1)
+                output[label] = data
+                if len(data) > OUTPUT_LIMIT:
+                    proc.kill()
+        except OSError:
+            # Missing pipe data must never be interpreted as clean EOF.
+            return
 
-    reader = Thread(target=read, daemon=True)
+    assert proc.stdout and proc.stderr
+    readers = [
+        Thread(target=read, args=(pipe, label), daemon=True)
+        for pipe, label in ((proc.stdout, "out"), (proc.stderr, "err"))
+    ]
     try:
-        reader.start()
-        proc.wait(timeout=10)
+        for reader in readers:
+            reader.start()
+        proc.wait(timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
         raise Problem("VALIDATION_TIMEOUT", 5) from exc
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=2)
-        reader.join(1)
+        try:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise Problem("VALIDATION_CLEANUP_UNCONFIRMED", 5) from exc
+        finally:
+            for reader in readers:
+                if reader.ident is not None:
+                    reader.join(1)
+        require(not any(r.is_alive() for r in readers), "VALIDATION_CLEANUP_UNCONFIRMED", 5)
+    require(len(output) == 2, "VALIDATION_INCOMPLETE", 5)
+    require(
+        all(len(data) <= OUTPUT_LIMIT for data in output.values()), "VALIDATION_OUTPUT_LIMIT", 5
+    )
     require(proc.returncode != 10, "RUNTIME_MISMATCH", 5)
     require(proc.returncode != 11, "IMPORT_ORIGIN", 5)
-    require(
-        proc.returncode == 0 and len(output) == 1 and len(output[0]) <= 4096, "IMPORT_FAILED", 5
-    )
+    require(proc.returncode == 0, "IMPORT_FAILED", 5)
+    require(not output["err"], "VALIDATION_STDERR", 5)
     expected = dict(runtime=d["target"], imports=d["imports"], smoke=hash_bytes(b"labmoor-cpu-v1"))
-    require(output[0] == encode(expected) + b"\n", "INVALID_VALIDATION", 5)
-    return decode(output[0])
+    require(output["out"] == encode(expected) + b"\n", "INVALID_VALIDATION", 5)
+    return decode(output["out"])

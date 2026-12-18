@@ -12,7 +12,7 @@ from .. import state
 from ..inventory import inventory
 from ..private import Problem, Record, decode, digest, require
 from ..snapshot.policy import hash_bytes, plain, stable, tree
-from .spec import CUDA, MAX_RESOURCE, VERSION, match
+from .spec import CUDA, MAX_RESOURCE, VERSION, match, package_key
 
 
 def target() -> Record:
@@ -134,9 +134,13 @@ def metadata(site: Path, root: Path, kind: str) -> tuple[Record, str | None, str
         hashes[str(path.relative_to(root))] = hash_bytes(raw)
         return raw
 
+    seen: set[str] = set()
+
     def add(name: str, version: str) -> None:
-        key = match(name, r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}").lower().replace("-", "_")
+        key = package_key(name)
         value = match(version, VERSION)
+        require(key not in seen, "PACKAGE_CONFLICT")
+        seen.add(key)
         require(key not in packages or packages[key] == value, "PACKAGE_CONFLICT")
         packages[key] = value
 
@@ -156,7 +160,8 @@ def metadata(site: Path, root: Path, kind: str) -> tuple[Record, str | None, str
                 count += 1
         require(count, "MALFORMED_METADATA")
         python = packages.get("python")
-    seen: set[str] = set()
+    # A single Conda record can also have matching Python distribution metadata.
+    seen.clear()
     for folder in entries(site):
         if folder.endswith(".dist-info"):
             data = take(site / folder / "METADATA")
@@ -167,11 +172,7 @@ def metadata(site: Path, root: Path, kind: str) -> tuple[Record, str | None, str
                 and len(header.get_all("Version", [])) == 1,
                 "MALFORMED_METADATA",
             )
-            name = header["Name"]
-            add(name, header["Version"])
-            norm = name.lower().replace("-", "_")
-            require(norm not in seen, "PACKAGE_CONFLICT")
-            seen.add(norm)
+            add(header["Name"], header["Version"])
     return packages, python, digest(hashes)
 
 
@@ -253,7 +254,7 @@ def diagnostics(d: Record, obs: Record) -> list[Record]:
         partial = d["target"]["python"].startswith(obs["python"] + ".")
         issues.append(dict(code="PYTHON_UNVERIFIED" if partial else "PYTHON_MISMATCH"))
     for name, version in d["packages"].items():
-        value = obs["packages"].get(name.replace("-", "_"))
+        value = obs["packages"].get(package_key(name))
         if value != version:
             issues.append(
                 dict(code="PACKAGE_VERSION" if value else "PACKAGE_UNVERIFIED", package=name)
