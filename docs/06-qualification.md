@@ -88,3 +88,7 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 [适配器回归](evidence/P05/cpu.md)及 [Batch IV](evidence/P05/batch-iv.md)覆盖 Q02–Q10、Q12、Q16、Q17、Q21–Q23、Q25 的本地与托管子集。T0/T2 覆盖审批、噪声、丢确认与预算，T1 含受测 wheel、Linux 实进程与 81 B 管道。[现场记录](evidence/P05/field-results.md)限原 p10、单个 CPU 作业、首次回执仅 accepted 后原尝试校对及取回。无现场丢确认或 GPU 验证。
 
 [T3 清理与验收矩阵](evidence/P05/closeout.md)仅覆盖列明的单节点 CPU 子集，合计 SSH 17/19。保留 accepted 回执缺启动证据时的停止、补充批准及首次校对。未进入 T4、T5。 维护者[按实测范围接受 P05-C](evidence/P05/acceptance-c.md)。
+
+## P05-D 多机放置候选
+
+[Batch V](evidence/P05/batch-v.md) 对应 Q02–Q06、Q16、Q17、Q21–Q23、Q25 的本地子集。T0 覆盖三机排名、双卡、显存与占用、冻结后修订、过期与并发批准。T1 用安装包和 Linux 生产路径在改选目标的本地管道实跑。T2 覆盖歧义不转单、旧回执拒绝、缺权限或不支持绑定时零新增连接。未做本批 T3/T4，无多机现场执行、真实显存竞争或环境启动证明。

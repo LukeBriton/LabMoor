@@ -175,6 +175,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/batch-ii.md`
 - `docs/evidence/P05/batch-iii.md`
 - `docs/evidence/P05/batch-iv.md`
+- `docs/evidence/P05/batch-v.md`
 - `docs/evidence/P05/check_cleanup.py`
 - `docs/evidence/P05/check_cpu.py`
 - `docs/evidence/P05/cleanup_cpu.py`

@@ -21,6 +21,8 @@ P03 的单节点验收不要求自动选择 GPU、自动构建环境、Webhook �
 
 [P05-A](evidence/P05/batch-ii.md)、[P05-B Local](evidence/P05/batch-iii.md) 与 [P05-C](evidence/P05/acceptance-c.md) 已分别限定验收。生产执行限单控制端和单节点 CPU。多机竞争与真实 GPU 仍无 P05 现场验证。P05 未关闭。
 
+[P05-D](evidence/P05/batch-v.md) 已验证多库存决策、原输入不变的显式放置修订及冲突设备拒绝，限本机与托管。执行只保留已批准的 CPU 范围。下一道门槛为维护者审查与独立现场方案，不进入 P06。
+
 ## 交接规则
 
 1. 维护者逐阶段授权。在 `docs/evidence/Pxx/` 记录计划、起始 Git 状态和权限。
