@@ -8,6 +8,8 @@ Status: proposed · P04 资格候选
 
 [Batch II](../evidence/P04/batch-ii.md) 后仍建议只按已验证范围裁决。现场仅取得未识别观察，不授予真实 Conda、跨节点或远端执行能力。[只读工具](../evidence/P04/batch-ii-review.md)的硬链接和解释器链接处理只有离线夹具证据，保留在资格工具内。建议将绝对根、实际 CPU 隔离和[环境感知执行](../evidence/P04/next.md)分别列为后续裁决项。P04 阶段验收仍待补证。
 
+[Batch III](../evidence/P04/batch-iii.md) 实测第一分量是符号链接。建议保留默认拒绝，仅将[预先批准物理根的处理](../evidence/P04/physical-prefix.md)列为待审候选。未读取现场链接文字或目标，离线测试不授予物理根访问或执行权。
+
 [需求](../01-requirements.md) R03、R11、R12、R25、R26 和[环境设计](../09-environment-management.md)要求区分只读关联、项目验证和执行审批。沿用 ADR-0001、0002、0006 的本地优先、标准库与先预览原则。维护者授权本地实现及临时夹具，架构和现场能力仍待裁决。
 
 ## 选择与代价

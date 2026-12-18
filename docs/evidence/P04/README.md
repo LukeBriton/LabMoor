@@ -2,7 +2,7 @@
 
 **当前状态**　维护者认可 [Batch I](batch-i.md) 资格证据和 [Batch II](batch-ii.md) 的失败记录与停止处理。[Batch III 现场诊断](batch-iii.md)确认首个相对分量为链接，按[条件顺序](batch-iii-review.md)停止。无 E0 或现场指纹，P04 开放，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
 
-[后续资格与执行集成提案](next.md)列明 p10 未知结果的诊断边界、p11 的触发条件、E4 的实测要求和协议 v3 的最小改动。均未获执行授权。
+[物理根兼容候选](physical-prefix.md)只通过离线夹具，尚无现场执行入口。优先核实同一逻辑前缀的授权物理根。[早期后续提案](next.md)中的首次诊断已由 Batch III 的条件批次取代，p11、E4 和环境感知执行仍未授权。
 
 ## 首版记录 · 以下为 Batch I 之前的本地结果
 
