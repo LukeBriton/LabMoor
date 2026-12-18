@@ -1,6 +1,6 @@
 # ADR-0016 · 队列与本地执行控制器衔接
 
-Status: proposed · P05-B
+Status: accepted in scope · P05-B Local · [713f531](../evidence/P05/batch-iii.md)
 
 承接 [ADR-0006](0006-plan-and-identity.md)、[ADR-0013](0013-snapshot-workflow.md)、[ADR-0015](0015-local-queue.md) 与[集成提案](../evidence/P05/p05-b.md)。仅面向受控临时夹具。沿用原台账、快照、v2 传输帧和回执校验，禁止为队项另造 Run 或发送者。
 

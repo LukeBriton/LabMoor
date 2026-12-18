@@ -1,6 +1,6 @@
 # Evidence
 
-[P05-B 本地集成](P05/local.md) · [独立资格与现场计划](P05/qualification.md)
+[P05-B Local 限定验收](P05/batch-iii.md) · [P05-B 本地集成](P05/local.md) · [独立资格与现场计划](P05/qualification.md)
 
 [P05-A 限定验收](P05/batch-ii.md) · [P05-A 本地队列验证](P05/README.md) · [后续授权草案和 P05-B 集成](P05/p05-b.md)
 
