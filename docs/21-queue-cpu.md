@@ -1,6 +1,6 @@
 # P05-C · 冻结队项的 CPU 执行与恢复
 
-[ADR-0017](adr/0017-queue-cpu.md) 待审。以下描述候选接口。只做过本地替身与临时 Linux 进程验证，尚无现场授权。所有命令使用同一可信 `labmoor --home STORE`。私有目录包含主机、身份、参数与路径，JSON 和终端输出不要公开。
+[ADR-0017](adr/0017-queue-cpu.md) 待审。以下描述候选接口。[托管四格](evidence/P05/batch-iv.md)已通过，[现场申请](evidence/P05/field-iv.md)待批。所有命令使用同一可信 `labmoor --home STORE`。私有目录包含主机、身份、参数与路径，JSON 和终端输出不要公开。
 
 ## 许可与计划
 

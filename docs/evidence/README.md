@@ -1,6 +1,6 @@
 # Evidence
 
-[P05-C 本地验证](P05/cpu.md) · [单节点资格申请](P05/cpu-field.md)
+[P05-C 本地验证](P05/cpu.md) · [初次申请](P05/cpu-field.md) · [Batch IV 托管资格](P05/batch-iv.md) · [现场合并申请](P05/field-iv.md)
 
 [P05-B Local 限定验收](P05/batch-iii.md) · [P05-B 本地集成](P05/local.md) · [独立资格与现场计划](P05/qualification.md)
 
