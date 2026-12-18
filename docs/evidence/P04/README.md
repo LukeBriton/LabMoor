@@ -1,6 +1,10 @@
-# P04 环境与逻辑资源 · 本地资格证据
+# P04 环境与逻辑资源 · 资格证据
 
-**2026-12-18 UTC，review-ready 限本地实现。** [操作手册](../../18-environments.md) · [ADR-0014 提案](../../adr/0014-local-environments.md) · [独立托管与现场计划](qualification.md)。尚无 P04 托管、真实研究节点、跨节点或 GPU 资格。维护者尚未验收 P04，P05 未开始。
+**当前状态**　[Batch I 审查与托管验证](batch-i.md)完成。`be380e7` 四格均通过，P04 待[现场合并授权](qualification.md)。[ADR-0014](../../adr/0014-local-environments.md)仍为提案，尚无真实研究环境、跨节点、GPU 或实验执行结论。
+
+## 首版记录 · 以下为 Batch I 之前的本地结果
+
+**2026-12-18 UTC，review-ready 限本地实现。** [操作手册](../../18-environments.md) · [ADR-0014 提案](../../adr/0014-local-environments.md) · [现场计划（已更新）](qualification.md)。当时尚无 P04 托管、真实研究节点、跨节点或 GPU 资格。维护者尚未验收 P04，P05 未开始。
 
 ## 基线和候选
 
@@ -66,4 +70,4 @@ build 1.6.1 从 sdist 构建 wheel，pip 25.2 安装到新的忽略目录。普�
 
 - P03 独立验收涉及根 README、文档 02/03/05/06/17、ADR-0013 和索引、P03 的 README、acceptance、protocol-v2、qualification 与项目台账。
 - P04 实现涉及 `src/labmoor/commands.py`、`src/labmoor/environments/` 下的 __init__、builder、checks、commands、observe、records、spec、wheels、workflow 九个模块，[测试](../../../tests/test_environments.py)、[示例](../../../examples/environment.toml)、MANIFEST.in、FILES.md、README.md、文档 04/05/09/18、ADR-0014 与索引、P03 向量排版和项目台账。
-- 最终交接更新 FILES.md、docs/status.md、docs/06-qualification.md，新增本页及 qualification.md。运行 [Gate B 文档检查段](../P01/gb-verification.md)核对 218 个文件、31 条需求、32 个资格用例、21 个固定上游版本、相对链接、语法与行尾。另查 `git diff --check`、`git diff --cached --check`、`git show --format= --check HEAD` 和 `git diff --name-status 1e2a548722855adcd63ae87b16ddae91ab29f244 HEAD`。提交身份与最终精确状态见交接消息。未推送，未派发 CI。
+- 最终交接更新 FILES.md、docs/status.md、docs/06-qualification.md，新增本页及 qualification.md。运行 [Gate B 文档检查段](../P01/gb-verification.md)核对 218 个文件、31 条需求、32 个资格用例、21 个固定上游版本、相对链接、语法与行尾。另查 `git diff --check`、`git diff --cached --check`、`git show --format= --check HEAD` 和 `git diff --name-status 1e2a548722855adcd63ae87b16ddae91ab29f244 HEAD`。提交身份与最终精确状态见交接消息。该次本地交接未推送，未派发 CI。
