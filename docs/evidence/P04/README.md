@@ -2,6 +2,8 @@
 
 **当前状态**　[Batch V 现场核查](batch-v.md)在物理基目录检测到其他用户写位，首步拒绝，未到达环境目录。未取得 E0 或静态指纹。[新诊断实现与权限矩阵](batch-v-review.md)仅供资格取证。P04 开放，[ADR-0014](../../adr/0014-local-environments.md)仍为提案。
 
+[Core 限定验收建议](core-proposal.md)将本地生产能力、现场兼容扩展与高级能力分列，等待维护者裁决。阶段依赖不变。
+
 维护者已认可 [Batch I](batch-i.md) 的候选证据、[II](batch-ii.md) 未识别与停止、[III](batch-iii.md) 链接定位，以及 [IV](batch-iv.md) 的链接识别、目标授权和停止处理。保留[离线原型](physical-prefix.md)及 [IV 评审](batch-iv-review.md)。P04 已用 SSH 5 次，无剩余授权。[现场资格边界](qualification.md)与[执行设计](next.md)独立。
 
 ## 首版记录 · 以下为 Batch I 之前的本地结果

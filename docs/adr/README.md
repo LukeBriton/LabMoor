@@ -17,4 +17,4 @@
 | [0011](0011-managed-integration.md) | accepted in scope | P01-N-I 限实测的 Windows 已提升控制端、固定网络、交互审批与撤销、两次 CLI 巡检及独立缓存 |
 | [0012](0012-existing-run.md) | accepted in scope | 原控制端与 p10，协作共享 UID、节点本地存储、已有 CPU 入口、直接子进程、台账及回执。个人 UID 未实测 |
 | [0013](0013-snapshot-workflow.md) | accepted in scope | P03 单节点快照、独立协议 2 和按 Attempt 核验输入及回收。限 p10 单写者与顺序 CPU 作业，协议 2 限定冻结 |
-| [0014](0014-local-environments.md) | proposed | P04 本地环境证据、独立离线 venv 和逻辑资源。环境感知的 Runner 与协议 v3 仅为后续提案 |
+| [0014](0014-local-environments.md) | proposed | [限定 Core 裁决建议](../evidence/P04/core-proposal.md)待审，Field 兼容受阻，环境感知执行与协议 v3 另审 |
