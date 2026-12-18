@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>LabMoor · 实验工作台</title>
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到工作区</a>
+  <div id="shell">
+    <section class="welcome" aria-live="polite">
+      <img src="/mark.svg" width="40" height="40" alt="">
+      <h1>LabMoor</h1>
+      <p>正在连接本机控制端…</p>
+      <noscript>请在启用 JavaScript 的本机浏览器中打开工作台。</noscript>
+    </section>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -294,10 +294,11 @@ def observe(home: Path, host: Host, grant_id: str, scope: str) -> Record:
 
 
 @contextmanager
-def writer(home: Path) -> Iterator[None]:
+def local_lock(home: Path, kind: str) -> Iterator[None]:
     """One holder across CLI, workbench and restart. OS drops this lock on exit."""
+    require(kind in ("writer", "workbench"), "INVALID_SCOPE")
     folder = policy.folder(home.absolute(), "research")
-    path = folder / "writer.lock"
+    path = folder / (kind + ".lock")
     if os.path.lexists(path):
         policy.plain(path)
     with path.open("a+b") as stream:
@@ -313,4 +314,10 @@ def writer(home: Path) -> Iterator[None]:
                 fcntl.flock(stream, fcntl.LOCK_NB | fcntl.LOCK_EX)
         except OSError as exc:
             raise Problem("CONTROLLER_BUSY", 3) from exc
+        yield
+
+
+@contextmanager
+def writer(home: Path) -> Iterator[None]:
+    with local_lock(home, "writer"):
         yield

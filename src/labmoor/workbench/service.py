@@ -1,0 +1,104 @@
+"""Typed local operations. The HTTP layer never receives a private path, grant or command."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+from ..execution import codec
+from ..private import Problem, Record, digest, require
+from ..research import access, actions, control, records, results, views
+from ..research.exposure import Catalog
+
+Authorizer = Callable[[Record], actions.Decision]
+
+
+class Service:
+    def __init__(self, home: Path, authorize: Authorizer | None = None) -> None:
+        self.home = home.absolute()
+        self.authorize = authorize
+        self.reviews: dict[str, tuple[Record, str]] = {}
+        self.lock = threading.Lock()
+
+    def handle(self, action: str, args: Record) -> Record:
+        require(type(action) is str and type(args) is dict, "INVALID_REQUEST")
+        try:
+            if action == "index":
+                codec.fields(args, "")
+                return views.index(self.home)
+            if action == "detail":
+                codec.fields(args, "run")
+                return views.detail(self.home, args["run"])
+            if action == "plan":
+                codec.fields(args, "settings")
+                cat = Catalog(self.home)
+                with records.transaction(self.home) as db:
+                    private = cat.private_settings(args["settings"], db)
+                return views.preview(cat, control.prepare(self.home, private))
+            if action == "review":
+                return self.review(args)
+            if action == "approve":
+                return self.approve(args)
+            if action == "export":
+                codec.fields(args, "run name")
+                codec.uuid(args["run"])
+                require(Catalog(self.home).clean(args["name"]), "PRIVATE_INPUT", 3)
+                with access.writer(self.home):
+                    results.export(self.home, args["run"], args["name"])
+                return dict(exported=True)
+            raise Problem("UNSUPPORTED_OPERATION", 3)
+        except (
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            AttributeError,
+            RecursionError,
+            OverflowError,
+        ) as exc:
+            raise Problem("INVALID_REQUEST") from exc
+
+    def review(self, args: Record) -> Record:
+        codec.fields(args, "operation params")
+        op = args["operation"]
+        params = args["params"]
+        require(type(op) is str and type(params) is dict, "INVALID_REQUEST")
+        cat = Catalog(self.home)
+        if op in ("observe", "refresh"):
+            codec.fields(params, "host")
+            params = dict(host=cat.host(params["host"]))
+        if op == "sync":
+            require(
+                type(params.get("names")) is list and all(cat.clean(x) for x in params["names"]),
+                "INVALID_READ",
+            )
+        item = actions.preview(self.home, op, params)
+        show = views.review(cat, item)
+        if op == "launch":
+            require(show["plan"]["settings"] is not None, "PRIVATE_INPUT", 3)
+        checksum = digest(dict(public=show, id=item["id"]))
+        with self.lock:
+            self.reviews = {k: v for k, v in self.reviews.items() if v[0]["expires"] > codec.now()}
+            if len(self.reviews) >= 16:
+                del self.reviews[next(iter(self.reviews))]
+            self.reviews[item["id"]] = (item, checksum)
+        return dict(**show, id=item["id"], digest=checksum)
+
+    def approve(self, args: Record) -> Record:
+        codec.fields(args, "id digest")
+        codec.uuid(args["id"])
+        codec.sha(args["digest"])
+        with self.lock:
+            saved = self.reviews.pop(args["id"], None)
+        require(saved and args["digest"] == saved[1], "APPROVAL_CLOSED", 3)
+        assert saved
+        item = saved[0]
+        require(codec.now() < item["expires"], "APPROVAL_EXPIRED", 3)
+        if self.authorize is not None:
+            decision = self.authorize(item)
+            require(decision.channel == "private-policy", "OPERATOR_REQUIRED", 3)
+        else:
+            decision = actions.approved(item, "workbench")
+        result = actions.perform(self.home, item, decision)
+        return dict(applied=True, run=result.get("run"), attempt=result.get("attempt"))

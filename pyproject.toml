@@ -19,6 +19,9 @@ labmoor = "labmoor.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"labmoor.workbench" = ["static/*.html", "static/*.svg", "static/*.css", "static/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
