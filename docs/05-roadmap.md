@@ -15,7 +15,7 @@ P00 验收后的路线图。保留原阶段编号，阶段授权和主机操作�
 | P08 · D | 常在线管理 | 选用 Broker 时验证唯一写者、交接、断网缓冲、手机身份、重放防护、飞书或 Discord 的实际可达性。Q19、Q27、Q32 |
 | P09 | 恢复与发行准备 | 获批重启和检查点恢复、血缘、打包和许可证复查、支持矩阵。参数搜索和 Slurm 按条件选做。Q08、Q20、Q29 |
 
-P01 已于 2026-12-16 按当前产品范围关闭。[P01 Core](evidence/P01/acceptance.md) 保留原生和既有网络上的系统 SSH 基线。可选 P01-N 先通过[单次内部 Gate B](evidence/P01/trusted-overlay.md)，后通过[生产 CLI 限定验收](evidence/P01/integration-acceptance.md)，涵盖交互撤销、连续两次独立授权的系统及 GPU 只读巡检、清理和离线缓存。[P02](evidence/P02/acceptance.md) 已于 2026-12-17 UTC 完成 p10 限定验收和清理。P03 限[本地实现与验证](evidence/P03/README.md)，现场测试及 P04–P09 等待另行授权。
+P01 已于 2026-12-16 按当前产品范围关闭。[P01 Core](evidence/P01/acceptance.md) 保留原生和既有网络上的系统 SSH 基线。可选 P01-N 先通过[单次内部 Gate B](evidence/P01/trusted-overlay.md)，后通过[生产 CLI 限定验收](evidence/P01/integration-acceptance.md)，涵盖交互撤销、连续两次独立授权的系统及 GPU 只读巡检、清理和离线缓存。[P02](evidence/P02/acceptance.md) 已于 2026-12-17 UTC 完成 p10 限定验收和清理。[P03 单节点现场验证与清理](evidence/P03/acceptance.md)于 2026-12-18 UTC 完成，等待维护者裁决。P04–P09 等待另行授权。
 
 P03 的单节点验收不要求自动选择 GPU、自动构建环境、Webhook 或后台控制器。P05 增加多节点选择与环境管理。基础结构化 CLI 从 P01 开始，P02 持久事件，P03 本地摘要，外部推送默认关闭。
 

@@ -1,6 +1,8 @@
 # P03 实现与资格证据
 
-[最终只读清点](inspection.md)通过，实测 33 项，四个历史进程身份均缺位。累计 31/32 次 SSH。操作者已批准绑定实测清单的[一次限定清理](cleanup.md)。保留[原始申请](residual.md)与[合成测试](residual_check.py)。
+**[P03 限定验收矩阵与 ADR-0013 处置建议](acceptance.md)待维护者裁决。** [协议 v2 冻结提案](protocol-v2.md)尚未生效。P04 未开始。
+
+[只读清点](inspection.md)实测 33 项，四个历史进程身份均缺位。操作者另批[精确清理方案](cleanup.md)后，[同次移除及缺位核验](closeout.md)通过。累计 **32/32** 次 SSH，无剩余授权。原始[清点申请](residual.md)、[清点测试](residual_check.py)和[清理回归](cleanup_check.py)留存供审查。
 
 **[两批现场验证矩阵](field-matrix.md)** · [Q7 协议 v2 握手](q7.md) · [A 执行与前缀](field-a.md) · [实际关机与恢复](field-recovery.md) · [B 与工作副本隔离](field-b.md)
 

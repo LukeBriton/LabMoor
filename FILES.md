@@ -103,9 +103,11 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/residual.py`
 - `docs/evidence/P02/verification.md`
 - `docs/evidence/P03/README.md`
+- `docs/evidence/P03/acceptance.md`
 - `docs/evidence/P03/cleanup.md`
 - `docs/evidence/P03/cleanup.py`
 - `docs/evidence/P03/cleanup_check.py`
+- `docs/evidence/P03/closeout.md`
 - `docs/evidence/P03/field-a.md`
 - `docs/evidence/P03/field-b.md`
 - `docs/evidence/P03/field-matrix.md`
@@ -113,6 +115,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P03/first_install.py`
 - `docs/evidence/P03/inspection.md`
 - `docs/evidence/P03/preflight.py`
+- `docs/evidence/P03/protocol-v2.md`
 - `docs/evidence/P03/q1.md`
 - `docs/evidence/P03/q3.md`
 - `docs/evidence/P03/q4.md`
