@@ -4,7 +4,8 @@ import {
 } from "./common.js";
 import {compose,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
-import {authorize,copy,failure,help,notice} from "./dialogs.js";
+import {authorize,copy,failure,help,notice,recipeName,variantValues} from "./dialogs.js";
+import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
 import {comparison,experiment,experiments,filtered,filters,logText} from "./experiments.js";
 
@@ -24,6 +25,9 @@ let data;
 let route={page:"home",key:"",pane:"overview"};
 /** @type {Settings|null} */
 let draft=null;
+/** @type {SourceSelection|null} */
+let base=null;
+let revision=0;
 /** @type {Plan|null} */
 let plan=null;
 /** @type {Detail|null} */
@@ -71,7 +75,7 @@ function content() {
     case "home":return dashboard(data);
     case "nodes":return nodes(data,route.key);
     case "projects":return projects(data);
-    case "new":return compose(data,draft ||= initial(data),plan);
+    case "new":return compose(data,draft ||= initial(data),plan,base);
     case "runs":return experiments(data,filter,selected,route.key==="plans");
     case "detail":return detail?experiment(data,detail,route.pane,stream,query):html``;
     case "compare":return comparison(data,comparisons);
@@ -222,6 +226,7 @@ async function remote(operation,params) {
   if (operation==="launch" && response.run) {
     plan=null;
     draft=null;
+    base=null;
     go("detail/"+response.run);
     notice("已保存原始 Run，请核对实际启动状态。");
     return;
@@ -239,10 +244,50 @@ async function remote(operation,params) {
 }
 
 function invalidate() {
+  revision++;
   if (!plan) return;
   plan=null;
   const box=document.getElementById("preview");
   if (box) mount(box,preview(data,null));
+}
+
+/** @param {Settings} settings @param {SourceRef|null} source @param {Plan|null} [previewPlan] */
+function useDraft(settings,source,previewPlan=null) {
+  draft=structuredClone(settings);
+  base=source?selection(source,settings):null;
+  plan=previewPlan;
+  revision++;
+  go("new");
+}
+
+/** @param {string} key */
+async function saveRecipe(key) {
+  const source=detail?.run===key && route.page==="detail" ? detail.source :
+    plan?.id===key ? {plan:plan.id,confirm:plan.confirm,snapshot:plan.snapshot,
+      mode:plan.baseline?.source.mode || "current"} : null;
+  if (!source) throw new LocalError("REVIEW_REQUIRED");
+  const name=await recipeName(source);
+  if (!name) return;
+  await call("save-template",{...name,plan:source.plan,confirm:source.confirm});
+  await load();
+  notice("已保存到本机，可在项目页管理模板");
+}
+
+/** @param {string} key @param {boolean} toggle */
+async function chooseRecipe(key,toggle) {
+  const id=key || /** @type {HTMLSelectElement} */ (byId("recipe")).value;
+  const row=data.templates.find(t=>t.id===id);
+  if (!row) throw new LocalError("UNKNOWN_TEMPLATE");
+  const stamp=row.stamp;
+  if (toggle) {
+    await call("template-state",{id,stamp,archived:!row.archived});
+    await load();
+    notice(row.archived?"已恢复模板":"已归档，仍可恢复");
+  } else {
+    const recipe=await call("template",{id,stamp});
+    useDraft(recipe.settings,recipe.source);
+    notice("模板已载入，核对配置后重新预览");
+  }
 }
 
 /** @param {string} action @param {string} value */
@@ -255,19 +300,22 @@ async function press(action,value) {
   } else if (action==="help") await help(value);
   else if (action==="location") await help("location",detail);
   else if (action==="new-project" || action==="clear-form") {
-    draft=initial(data,value);
-    plan=null;
-    go("new");
+    useDraft(initial(data,value),null);
   } else if (action==="duplicate" && detail?.settings) {
-    draft=structuredClone(detail.settings);
-    plan=null;
-    go("new");
+    useDraft(detail.settings,detail.source);
+  } else if (action==="save-template") await saveRecipe(value);
+  else if (action==="use-template" || action==="template-state") {
+    await chooseRecipe(value,action==="template-state");
+  } else if (action==="variants" && plan?.id===value) {
+    const values=await variantValues(plan);
+    if (!values) return;
+    const group=await call("variants",{plan:value,confirm:plan.confirm,...values});
+    go("runs/plans");
+    notice("已生成 "+group.plans.length+" 份独立预览，尚未提交");
   } else if (action==="load-plan") {
     const candidate=data.plans.find(row=>row.id===value);
     if (!candidate?.settings) throw new LocalError("APPROVAL_EXPIRED");
-    draft=structuredClone(candidate.settings);
-    plan=candidate;
-    go("new");
+    useDraft(candidate.settings,candidate.baseline?.source || null,candidate);
   } else if (action==="launch") {
     const intent=plan?.id===value ? plan : data.plans.find(p=>p.id===value);
     if (!intent) throw new LocalError("APPROVAL_EXPIRED");
@@ -321,9 +369,14 @@ document.addEventListener("submit",event=>{
   const form=event.target;
   if (!(form instanceof HTMLFormElement) || form.id!=="experiment") return;
   void task(async()=>{
-    capture();
-    if (!draft) return;
-    const result=await call("plan",{settings:draft});
+    draft=readForm(form,true);
+    const request=revision;
+    const baseline=base?{...base.source,mode:base.mode}:undefined;
+    const result=await call("plan",{settings:draft,baseline});
+    if (revision!==request || !form.isConnected || currentRoute().page!=="new") {
+      notice("表单已更改，请重新预览");
+      return;
+    }
     plan=result;
     const box=byId("preview");
     mount(box,preview(data,plan));
@@ -366,9 +419,15 @@ document.addEventListener("input",event=>{
 document.addEventListener("change",event=>{
   const target=event.target;
   if (target instanceof HTMLSelectElement && target.name==="project") {
-    draft=initial(data,target.value);
-    plan=null;
+    useDraft(initial(data,target.value),null);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.name==="sourceMode" && base && draft) {
+    const frozen=target.value==="frozen";
+    base.mode=frozen?"frozen":"current";
+    if (frozen) draft.files=[...base.files];
     render();
+    shell.querySelector("select[name=sourceMode]")?.closest("select")?.focus();
     return;
   }
   if (!(target instanceof HTMLInputElement) || target.name!=="compare") return;

@@ -4,6 +4,7 @@ import {
 } from "./common.js";
 import {charts,latest} from "./charts.js";
 import {choices} from "./compose.js";
+import {ancestry,variantTag} from "./templates.js";
 
 /** @param {string} value */
 export function filters(value="") {
@@ -44,7 +45,7 @@ function queueItem(data,p) {
     </div><div class="actions">${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
       ${p.ready && button("launch","核对并提交","run","small primary",p.id,!p.settings)}
     </div></div>
-    <div class="queue-meta"><span>失效于 ${time(p.expires,true)}</span>
+    <div class="queue-meta">${variantTag(p)}<span>失效于 ${time(p.expires,true)}</span>
       ${p.choices.filter(r=>r.status!=="ELIGIBLE").map(row=>html`
         <span>${nodeName(data,row.host)} · ${[...row.blocked,...row.waiting].map(explain).join("，")}</span>`)}
     </div>
@@ -185,6 +186,7 @@ function proof(d) {
       ${pairRow("源码快照",hash(d.snapshot))}${pairRow("本地来源",hash(d.origin))}
       ${d.git && pairRow("Git HEAD",hash(d.git))}
       ${pairRow("输入摘要",hash(d.input))}
+      ${ancestry(d.baseline,d.variant)}
       ${pairRow("环境指纹",hash(d.environment_sha256))}${pairRow("部署摘要",hash(d.runner))}
       ${d.references.map(r=>pairRow(r.name,hash(r.identity)))}
       ${pairRow("已预检",d.preflight?"是":"无记录")}
@@ -255,6 +257,7 @@ export function experiment(data,d,pane,stream,query) {
         <span class="micro">${d.group}</span></div>
       <div class="actions">
         ${button("duplicate","复用配置","copy","small",d.run,!d.settings)}
+        ${button("save-template","保存模板","source","small",d.run,!d.settings)}
         ${button("status","核对状态","refresh","small",d.run,!d.can_recover)}
         ${button("logs","同步日志","down","small primary",d.run,!d.can_recover)}
         ${button("cancel","请求取消","stop","small danger",d.run,!d.can_cancel,

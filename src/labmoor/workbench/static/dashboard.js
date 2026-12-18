@@ -2,6 +2,7 @@ import {
   button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
   note, pairRow, runTable, short, status, time
 } from "./common.js";
+import {recipes} from "./templates.js";
 
 /** @param {NodeRow} node @param {boolean} [detail] */
 function refresh(node,detail=false) {
@@ -220,6 +221,7 @@ export function projects(data) {
       </article>`;
     })}</div>
     ${!data.projects.length && empty("没有已登记的项目","请在本地 CLI 登记明确选择的文件。","source")}
+    ${recipes(data)}
     <section class="section">
       ${note("项目位置仅保存在控制端。预览会重新读取所选文件，提交时核对并冻结快照，运行中的源码不会随本地修改而变化。")}
       <p class="micro">单快照最多 256 个文本文件，每个不超过 ${bytes(2*1024**2)}，合计不超过 ${bytes(8*1024**2)}。数据和模型通过远端输入引用。</p>

@@ -57,11 +57,34 @@ async function approve(page,strong=false) {
 async function width(page) {
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
 }
+async function missingBindings(page) {
+  const refused=await page.evaluate(async()=>{
+    const {compose,readForm,initial}=await import("/compose.js");
+    const {mount}=await import("/common.js");
+    const {call}=await import("/api.js");
+    const data=await call("index",{});
+    const draft=initial(data);
+    const settings=[
+      {environment:"gone"}, {files:["gone.py"]}, {entry:"gone.py"}, {project:"gone"},
+      {gpu_count:1,gpu_uuid:"gone"}, {hosts:["gone"]}, {preferred_host:"gone"},
+      {references:[{kind:"model",name:"gone"}]}
+    ];
+    return settings.map(overrides=>{
+      const wrap=document.createElement("div");
+      mount(wrap,compose(data,{...draft,...overrides},null,null));
+      try { readForm(wrap.querySelector("form"),true); }
+      catch (error) { return error.code; }
+      return "unexpected";
+    });
+  });
+  assert.deepEqual(refused,Array(8).fill("MISSING_BINDING"));
+}
 try {
   browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
   stage("browser open");
   let page=await paired();
   await title(page,"工作台总览");
+  await missingBindings(page);
   await inspect(page,"home");
   await width(page);
   await page.locator('.nav-item[href="#nodes"]').click();
@@ -145,6 +168,50 @@ try {
   await approve(page);
   await page.getByText("完整核验",{exact:true}).nth(1).waitFor();
   await inspect(page,"results");
+  stage("template");
+  await click(page,"save-template");
+  assert.equal(await page.locator("#recipe-mode").inputValue(),"frozen");
+  await page.locator("#recipe-label").fill("试验基线 01");
+  await approve(page);
+  await click(page,"duplicate");
+  await title(page,"新建实验");
+  assert.equal(await page.locator("[name=sourceMode]").inputValue(),"frozen");
+  assert(await page.locator("[name=files]").first().isDisabled());
+  await page.locator("[name=sourceMode]").selectOption("current");
+  assert(await page.locator("[name=files]").first().isEnabled());
+  await page.locator(".nav-item[href='#projects']").click();
+  await page.locator(".recipe-name").filter({hasText:"试验基线 01"}).waitFor();
+  await inspect(page,"templates");
+  await click(page,"template-state");
+  await page.locator(".archive summary").click();
+  await click(page,"template-state");
+  await page.locator(".archive").waitFor({state:"detached"});
+  await click(page,"use-template");
+  await title(page,"新建实验");
+  assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\na b");
+  assert.equal(await page.locator("[name=sourceMode]").inputValue(),"frozen");
+  await page.locator('#preview button[type="submit"]').click();
+  await page.getByText(/源码一致 · 输入一致/).first().waitFor();
+  await inspect(page,"frozen");
+  stage("literal variants");
+  await click(page,"variants");
+  assert.equal(await page.locator("#variation-slot").inputValue(),"2");
+  await page.locator("#variation-values").fill("100\nx y <b>two</b>\n-0.2");
+  await inspect(page,"variants");
+  await approve(page);
+  await title(page,"实验记录");
+  await page.locator(".variant-tag").nth(2).waitFor();
+  assert.equal(await page.locator(".variant-tag").count(),3);
+  assert.equal(await page.locator(".variant-tag b").count(),0);
+  await inspect(page,"queue");
+  const choice=page.locator(".queue-item").filter({hasText:"x y <b>two</b>"});
+  await choice.locator('[data-action="load-plan"]').click();
+  await title(page,"新建实验");
+  assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\nx y <b>two</b>");
+  await click(page,"launch");
+  await page.getByText("参数变体",{exact:true}).last().waitFor();
+  await page.locator("#dialog-close").click();
+  await page.locator("dialog").waitFor({state:"hidden"});
   stage("responsive");
   await page.setViewportSize({width:390,height:844});
   await width(page);
@@ -154,6 +221,11 @@ try {
   await width(page);
   await page.keyboard.press("n");
   await title(page,"新建实验");
+  await width(page);
+  await click(page,"use-template");
+  await page.locator("#shell:not([aria-busy])").waitFor();
+  assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\na b");
+  await inspect(page,"mobile-templates");
   await width(page);
   await page.close();
   controller.stdin.write("continue\n");

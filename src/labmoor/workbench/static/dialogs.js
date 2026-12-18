@@ -1,7 +1,8 @@
 import {
   bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
-  pairRow, placement, short, time
+  option, pairRow, placement, short, time
 } from "./common.js";
+import {ancestry} from "./templates.js";
 
 const dialog=/** @type {HTMLDialogElement} */ (byId("dialog"));
 const verbs={
@@ -26,7 +27,13 @@ function open(title,body,positive="",style="primary",acknowledge="") {
   byId("dialog-close").onclick=()=>dialog.close("close");
   if (positive) {
     const accept=/** @type {HTMLButtonElement} */ (byId("dialog-approve"));
-    accept.onclick=()=>dialog.close("approve");
+    accept.onclick=()=>{
+      for (const field of dialog.querySelectorAll("input,select,textarea")) {
+        if ((field instanceof HTMLInputElement || field instanceof HTMLSelectElement ||
+          field instanceof HTMLTextAreaElement) && !field.reportValidity()) return;
+      }
+      dialog.close("approve");
+    };
     if (acknowledge) {
       const checkbox=/** @type {HTMLInputElement} */ (byId("acknowledge"));
       checkbox.onchange=()=>{ accept.disabled=!checkbox.checked; };
@@ -37,6 +44,42 @@ function open(title,body,positive="",style="primary",acknowledge="") {
   return new Promise(resolve=>{
     dialog.addEventListener("close",()=>resolve(dialog.returnValue==="approve"),{once:true});
   });
+}
+
+/** @param {SourceRef} source
+ * @returns {Promise<{label: string; mode: SourceRef["mode"]}|null>} */
+export async function recipeName(source) {
+  const ok=await open("保存实验模板",html`<div class="dialog-fields">
+    <label>模板名称<input id="recipe-label" required autofocus maxlength="48" autocomplete="off"
+      placeholder="如 单卡验证"></label>
+    <span class="micro">使用汉字、字母、数字、下划线、短横线或内部空格。请勿包含私有标识。</span>
+    <label>下次预览使用<select id="recipe-mode">
+      ${source.mode==="frozen" && option("frozen","冻结快照 · "+short(source.snapshot),"frozen")}
+      ${option("current","当前项目源码",source.mode)}
+    </select></label></div>
+    ${note("仅保存本机计划引用。不会保留 SSH 授权、占用资源或提交实验。")}`,"保存到本机");
+  if (!ok) return null;
+  const label=/** @type {HTMLInputElement} */ (byId("recipe-label")).value;
+  const mode=/** @type {HTMLSelectElement} */ (byId("recipe-mode")).value;
+  return {label,mode:mode==="frozen"?"frozen":"current"};
+}
+
+/** @param {Plan} p */
+export async function variantValues(p) {
+  const argv=p.settings?.argv || [];
+  if (!argv.length) return null;
+  const ok=await open("预览参数变体",html`<div class="dialog-fields">
+    <label>替换启动参数中的一项<select id="variation-slot" required>
+      ${argv.map((v,i)=>option(String(i+1),(i+1)+" · "+JSON.stringify(v),String(argv.length)))}
+    </select></label>
+    <label>候选值 · 每行一项<textarea autofocus required class="mono" id="variation-values"
+      rows="5" placeholder="0.001&#10;0.003&#10;0.005"></textarea></label>
+    <span class="micro">2 至 6 个不同的值。保留行内空格，按字面传递，不拆分或执行。</span></div>
+    ${note("每个变体都会生成独立预览。源码必须与原计划一致，提交时逐项核对和授权。")}`,"生成预览");
+  if (!ok) return null;
+  const position=Number(/** @type {HTMLSelectElement} */ (byId("variation-slot")).value);
+  const lines=/** @type {HTMLTextAreaElement} */ (byId("variation-values")).value;
+  return {position,values:lines.replace(/\n$/,"").split("\n")};
 }
 
 /** @param {Dashboard} data @param {Review} review */
@@ -80,6 +123,7 @@ export function authorize(data,review) {
         pairRow("远端索引",settings.checkpoints.join("、") || "无"),
         pairRow("声明存储",bytes(plan.cost)),
         pairRow("快照",hash(plan.snapshot)), pairRow("计划",hash(plan.confirm)),
+        ancestry(plan.baseline,plan.variant),
         pairRow("Run",hash(plan.run)),pairRow("Attempt",hash(plan.attempt))
       ]}
       ${pairRow("确认范围",hash(review.scope))}

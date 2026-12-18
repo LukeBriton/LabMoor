@@ -40,12 +40,26 @@ type Settings = {
   outputs: string[]; checkpoints: string[];
 };
 type Placement = {host: RefKey; devices: Device[]};
+type SourceRef = {plan: string; confirm: string; snapshot: string; mode: "current" | "frozen"};
+type SourceSelection = {source: SourceRef; files: string[]; mode: SourceRef["mode"]};
+type Baseline = {
+  source: SourceRef; changed: boolean; different_inputs: boolean;
+  different_environment: boolean | null; placement: Placement | null;
+};
+type Variant = {group: string; parent: string; position: number; index: number; count: number};
+type RecipeKey = {id: string; stamp: string};
+type Recipe = RecipeKey & {
+  label: string; created: string; archived: boolean; source: SourceRef;
+  project: string; entry: string; environment: string | null; group: string;
+  seconds: number; gpu_count: number; files: number; available: boolean;
+};
 type Candidate = {
   host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
   held: number; target: Placement; devices: (Device & {free_mib: MaybeNumber;total_mib: MaybeNumber})[];
 };
 type Plan = {
+  baseline: Baseline | null; variant: Variant | null;
   id: string; confirm: string; run: string; attempt: string; settings: Settings | null;
   created: string; expires: string; ready: boolean; snapshot: string; input: string;
   placement: Placement | null; choices: Candidate[]; reason: string; bytes: MaybeNumber;
@@ -70,6 +84,7 @@ type LogView = {
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
 type Detail = RunRow & {
+  source: SourceRef; baseline: Baseline | null; variant: Variant | null;
   can_follow: boolean;
   files: Output[]; logs: {stdout: LogView; stderr: LogView};
   events: {at: string;kind: string;digest: string}[];
@@ -81,6 +96,7 @@ type Detail = RunRow & {
   release_at: TimeValue; origin: string; git: string | null;
 };
 type Dashboard = {
+  templates: Recipe[];
   at: string; nodes: NodeRow[]; projects: ProjectRow[]; runs: RunRow[]; plans: Plan[];
   counts: Record<"running"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
@@ -103,7 +119,11 @@ type Applied = {applied: boolean; run: string | null; attempt: string | null; wi
 type ApiMap = {
   index: [Record<string,never>,Dashboard];
   detail: [{run: string},Detail];
-  plan: [{settings: Settings},Plan];
+  plan: [{settings: Settings; baseline?: SourceRef},Plan];
+  template: [RecipeKey,{settings: Settings; source: SourceRef}];
+  "save-template": [{label: string; plan: string; confirm: string; mode: SourceRef["mode"]},Recipe];
+  "template-state": [RecipeKey & {archived: boolean},Recipe];
+  variants: [{plan: string; confirm: string; position: number; values: string[]},{plans: Plan[]}];
   review: [{operation: RemoteOp;params: RequestArgs},Review];
   approve: [{id: string;digest: string},Applied];
   pull: [{ticket: string},Transfer];

@@ -3,6 +3,7 @@ import {
   option, pairRow, placement, status, time
 } from "./common.js";
 import {LocalError} from "./api.js";
+import {ancestry,shortcuts,sourceChoice} from "./templates.js";
 
 /** @param {Dashboard} data @param {string} [name] @returns {Settings} */
 export function initial(data,name="") {
@@ -27,26 +28,41 @@ function heading(index,name,hint="") {
     ${hint && html`<span class="micro">${hint}</span>`}</div>`;
 }
 
-/** @param {Dashboard} data @param {Settings} s */
-function inputs(data,s) {
+/** @param {string|null} key @param {string[]} keys @param {string} kind */
+function unavailable(key,keys,kind) {
+  return key && !keys.includes(key) &&
+    html`<option value="${key}" data-missing selected>${kind}已失效，请重新选择</option>`;
+}
+
+/** @param {Dashboard} data @param {Settings} s @param {SourceSelection|null} base */
+function inputs(data,s,base) {
   const envs=Array.from(new Set(data.nodes.flatMap(n=>n.environments.map(e=>e.name))));
-  const resources=Array.from(new Set(data.nodes.flatMap(n=>n.resources.map(r=>r.name))));
+  const known=data.nodes.flatMap(n=>n.resources.map(r=>r.name));
+  const resources=Array.from(new Set([...known,...s.references.map(r=>r.name)]));
   const project=data.projects.find(p=>p.name===s.project);
-  const files=project?.files || [];
+  const allowed=project?.files || [];
+  const files=Array.from(new Set([...allowed,...s.files]));
+  const locked=base?.mode==="frozen";
   return html`<section class="form-block">
     ${heading("01","项目与源码","不可变快照")}
     <div class="fields">
-      <label>已登记项目<select name="project" required>${data.projects.map(p=>option(p.name,p.name,s.project))}</select></label>
+      <label>已登记项目<select name="project" required>
+        ${unavailable(s.project,data.projects.map(p=>p.name),"项目")}
+        ${data.projects.map(p=>option(p.name,p.name,s.project))}</select></label>
       <label>实验组<input name="group" required maxlength="48" value="${s.group}"
         pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,47}" title="英文、数字、短横线或下划线"></label>
     </div>
+    ${sourceChoice(base)}
     <details class="snapshot-select" open>
       <summary>快照文件 <span class="micro" id="file-count">已选 ${s.files.length} / ${files.length}</span></summary>
       <div class="file-picks">${files.map(f=>html`<label class="check"><input type="checkbox"
-        name="files" value="${f}" ${s.files.includes(f)?"checked":""}><code>${f}</code></label>`)}</div>
+        name="files" value="${f}" ${s.files.includes(f)?"checked":""} ${locked?"disabled":""}
+        ${!allowed.includes(f)?"data-missing":""}><code>${f}</code>
+        ${!allowed.includes(f) && html`<span class="danger-text">已移出登记</span>`}</label>`)}</div>
     </details>
     <label>Python 入口<select name="entry" required>
       ${option("","选择 .py 文件",s.entry)}
+      ${unavailable(s.entry,files,"入口")}
       ${files.filter(f=>f.endsWith(".py")).map(f=>option(f,f,s.entry))}</select></label>
     <label>启动参数 <span class="hint">每行一个 argv 项，空格按原样保留</span>
       <textarea class="mono" name="argv" rows="4" placeholder="--epochs&#10;20">${s.argv.join("\n")}</textarea>
@@ -58,6 +74,7 @@ function inputs(data,s) {
     <div class="fields">
       <label>既有环境<select name="environment">
         ${option("","系统 Python · 仅 CPU",s.environment || "")}
+        ${unavailable(s.environment,envs,"环境")}
         ${envs.map(name=>option(name,name,s.environment || ""))}
       </select></label>
       <label>启动前导入模块 <span class="hint">逗号分隔</span>
@@ -68,10 +85,12 @@ function inputs(data,s) {
     ${resources.length ? html`<div class="resource-picks">
       ${resources.map(name=>{
         const selected=s.references.find(r=>r.name===name)?.kind || "";
-        return html`<label><span>${icon("source",15)} ${name}</span>
+        return html`<label><span>${icon("source",15)} ${name}
+            ${!known.includes(name) && html`<span class="danger-text">引用已失效</span>`}</span>
           <select name="resource.${name}" aria-label="引用 ${name}">
-            ${option("","不使用",selected)}${option("dataset","数据集",selected)}
-            ${option("model","模型",selected)}
+            ${option("","不使用",selected)}
+            ${known.includes(name)?[option("dataset","数据集",selected),option("model","模型",selected)]:
+              unavailable(selected,[],"引用")}
           </select></label>`;
       })}
     </div>`:note("还没有登记远端资源。可以使用只依赖源码快照的项目。")}
@@ -82,6 +101,8 @@ function inputs(data,s) {
 /** @param {Dashboard} data @param {Settings} s */
 function resources(data,s) {
   const selected=s.gpu_count===1;
+  const hosts=data.nodes.map(n=>n.key);
+  const cards=data.nodes.flatMap(n=>n.cards.map(g=>g.key));
   return html`<section class="form-block">
     ${heading("03","资源与候选节点","单进程 · 最多一张物理卡")}
     <div class="fields">
@@ -90,12 +111,14 @@ function resources(data,s) {
       </select></label>
       <label>优先节点<select name="preferred_host">
         ${option("","按资源排序",s.preferred_host || "")}
+        ${unavailable(s.preferred_host,hosts,"节点")}
         ${data.nodes.map(n=>option(n.key,nodeName(data,n.key),s.preferred_host || ""))}
       </select></label>
     </div>
     <div class="fields" id="gpu-fields" ${!selected?"hidden":""}>
       <label>绑定物理显卡<select name="gpu_uuid">
         ${option("","由控制端选择",s.gpu_uuid || "")}
+        ${unavailable(s.gpu_uuid,cards,"物理显卡")}
         ${data.nodes.flatMap(n=>n.cards.map(g=>option(g.key,nodeName(data,n.key)+" / "+gpuName(g),s.gpu_uuid || "")))}
       </select></label>
       ${amount("最低空闲显存","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
@@ -108,11 +131,15 @@ function resources(data,s) {
     <fieldset><legend>候选节点</legend>
       <div class="host-picks">${data.nodes.map(n=>html`<div>
         <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
-          ${n.configured && s.hosts.includes(n.key)?"checked":""} ${n.configured?"":"disabled"}>
+          ${s.hosts.includes(n.key)?"checked":""} ${n.configured?"":s.hosts.includes(n.key)?"data-missing":"disabled"}>
           ${nodeName(data,n.key)}</label>
         ${status(n.state)}<span class="micro">${n.cards.length} 张卡</span>
         ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}
-      </div>`)}</div>
+      </div>`)}
+      ${s.hosts.filter(key=>!hosts.includes(key)).map(key=>html`<div>
+        <label class="check danger-text"><input type="checkbox" name="hosts" value="${key}"
+          data-missing checked>${nodeName(data,key)} 已移除</label></div>`)}
+      </div>
     </fieldset>
     <p class="micro form-foot">资源为协作式准入声明。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
   </section>
@@ -158,20 +185,27 @@ export function preview(data,plan) {
       ${pairRow("快照",hash(plan.snapshot))}
       ${plan.bytes!=null && pairRow("源码",bytes(plan.bytes))}
       ${plan.environment && pairRow("环境",hash(plan.environment))}
+      ${ancestry(plan.baseline,plan.variant)}
       ${pairRow("计划失效",time(plan.expires,true))}
     </dl>
     ${choices(data,plan.choices)}
     ${!plan.ready && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
     ${button("launch","核对并提交","run","primary wide",plan.id,!plan.ready)}
-    <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>`;
+    <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>
+    <div class="preview-actions">
+      ${button("save-template","保存模板","source","small",plan.id,!plan.settings)}
+      ${button("variants","参数变体","settings","small",plan.id,!plan.settings?.argv.length,
+        plan.settings?.argv.length?"替换单个参数并预览":"先添加一个启动参数")}
+    </div>`;
 }
 
-/** @param {Dashboard} data @param {Settings} settings @param {Plan|null} plan */
-export function compose(data,settings,plan) {
+/** @param {Dashboard} data @param {Settings} settings @param {Plan|null} plan
+ * @param {SourceSelection|null} base */
+export function compose(data,settings,plan,base) {
   if (!data.projects.length) return html`<div class="panel">${empty("先登记本地项目",
     "仅允许选择在控制端明确登记的项目文件。","source")}${button("help","登记步骤","help","center","project")}</div>`;
-  return html`<div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
-      ${inputs(data,settings)}${resources(data,settings)}
+  return html`${shortcuts(data)}<div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
+      ${inputs(data,settings,base)}${resources(data,settings)}
       <footer class="form-actions">${button("clear-form","清空配置","","subtle")}
       <button type="submit" class="btn primary">${icon("search")}生成计划</button></footer>
     </form>
@@ -186,9 +220,12 @@ function lines(value) {
   return rows;
 }
 
-/** @param {HTMLFormElement} form @returns {Settings} */
-export function readForm(form) {
+/** @param {HTMLFormElement} form @param {boolean} [validate] @returns {Settings} */
+export function readForm(form,validate=false) {
   const input=new FormData(form);
+  if (validate && [...form.querySelectorAll("[data-missing]:checked")].some(e=>!e.closest("[hidden]"))) {
+    throw new LocalError("MISSING_BINDING");
+  }
   /** @param {string} k */
   const value=k=>String(input.get(k) || "");
   /** @type {Reference[]} */
@@ -200,7 +237,9 @@ export function readForm(form) {
   }
   const gpu_count=Number(value("gpu_count"));
   return {
-    project:value("project"), group:value("group"), files:input.getAll("files").map(String),
+    project:value("project"), group:value("group"),
+    files:Array.from(form.querySelectorAll("input[name=files]:checked"),
+      e=>/** @type {HTMLInputElement} */ (e).value),
     entry:value("entry"), argv:lines(value("argv")), hosts:input.getAll("hosts").map(String),
     preferred_host:value("preferred_host") || null,
     environment:value("environment") || null,
