@@ -1,0 +1,215 @@
+import {
+  button, bytes, empty, explain, gpuName, hash, html, icon, mib, nodeName, note,
+  option, pairRow, placement, status, time
+} from "./common.js";
+import {LocalError} from "./api.js";
+
+/** @param {Dashboard} data @param {string} [name] @returns {Settings} */
+export function initial(data,name="") {
+  const project=data.projects.find(p=>p.name===name) || data.projects[0];
+  const files=project?.files || [];
+  return {...structuredClone(data.defaults), project:project?.name || "",
+    group:project?.name || "", files:[...files], entry:files.find(f=>f.endsWith(".py")) || "",
+    hosts:data.nodes.filter(n=>n.configured).map(n=>n.key)};
+}
+
+/** @param {string} title @param {string} key @param {number} value @param {number} min
+ * @param {number} max @param {string} unit @param {number} [step] */
+function amount(title,key,value,min,max,unit,step=1) {
+  return html`<label>${title}<span class="field-unit"><input type="number" name="${key}"
+    value="${value}" min="${min}" max="${max}" step="${step}" required>
+    <span>${unit}</span></span></label>`;
+}
+
+/** @param {string} index @param {string} name @param {string} [hint] */
+function heading(index,name,hint="") {
+  return html`<div class="form-heading"><span>${index}</span><h3>${name}</h3>
+    ${hint && html`<span class="micro">${hint}</span>`}</div>`;
+}
+
+/** @param {Dashboard} data @param {Settings} s */
+function inputs(data,s) {
+  const envs=Array.from(new Set(data.nodes.flatMap(n=>n.environments.map(e=>e.name))));
+  const resources=Array.from(new Set(data.nodes.flatMap(n=>n.resources.map(r=>r.name))));
+  const project=data.projects.find(p=>p.name===s.project);
+  const files=project?.files || [];
+  return html`<section class="form-block">
+    ${heading("01","项目与源码","不可变快照")}
+    <div class="fields">
+      <label>已登记项目<select name="project" required>${data.projects.map(p=>option(p.name,p.name,s.project))}</select></label>
+      <label>实验组<input name="group" required maxlength="48" value="${s.group}"
+        pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{0,47}" title="英文、数字、短横线或下划线"></label>
+    </div>
+    <details class="snapshot-select" open>
+      <summary>快照文件 <span class="micro" id="file-count">已选 ${s.files.length} / ${files.length}</span></summary>
+      <div class="file-picks">${files.map(f=>html`<label class="check"><input type="checkbox"
+        name="files" value="${f}" ${s.files.includes(f)?"checked":""}><code>${f}</code></label>`)}</div>
+    </details>
+    <label>Python 入口<select name="entry" required>
+      ${option("","选择 .py 文件",s.entry)}
+      ${files.filter(f=>f.endsWith(".py")).map(f=>option(f,f,s.entry))}</select></label>
+    <label>启动参数 <span class="hint">每行一个 argv 项，空格按原样保留</span>
+      <textarea class="mono" name="argv" rows="4" placeholder="--epochs&#10;20">${s.argv.join("\n")}</textarea>
+    </label>
+    <p class="micro form-foot">不解析 shell 或引号。配置文件随快照选择。请勿填入凭据、地址或私有路径。</p>
+  </section>
+  <section class="form-block">
+    ${heading("02","环境与远端输入")}
+    <div class="fields">
+      <label>既有环境<select name="environment">
+        ${option("","系统 Python · 仅 CPU",s.environment || "")}
+        ${envs.map(name=>option(name,name,s.environment || ""))}
+      </select></label>
+      <label>启动前导入模块 <span class="hint">逗号分隔</span>
+        <input name="imports" value="${s.imports.join(", ")}" placeholder="torch"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="libraries" ${s.libraries?"checked":""}>
+      将该前缀的 lib 加入动态库搜索路径</label>
+    ${resources.length ? html`<div class="resource-picks">
+      ${resources.map(name=>{
+        const selected=s.references.find(r=>r.name===name)?.kind || "";
+        return html`<label><span>${icon("source",15)} ${name}</span>
+          <select name="resource.${name}" aria-label="引用 ${name}">
+            ${option("","不使用",selected)}${option("dataset","数据集",selected)}
+            ${option("model","模型",selected)}
+          </select></label>`;
+      })}
+    </div>`:note("还没有登记远端资源。可以使用只依赖源码快照的项目。")}
+    <p class="micro form-foot">引用既有目录，按 LABMOOR_DATASET_ 或 LABMOOR_MODEL_ 加大写别名注入。训练代码须遵守只读约定。</p>
+  </section>`;
+}
+
+/** @param {Dashboard} data @param {Settings} s */
+function resources(data,s) {
+  const selected=s.gpu_count===1;
+  return html`<section class="form-block">
+    ${heading("03","资源与候选节点","单进程 · 最多一张物理卡")}
+    <div class="fields">
+      <label>计算设备<select name="gpu_count">
+        ${option("0","CPU",String(s.gpu_count))}${option("1","单卡 GPU / CUDA",String(s.gpu_count))}
+      </select></label>
+      <label>优先节点<select name="preferred_host">
+        ${option("","按资源排序",s.preferred_host || "")}
+        ${data.nodes.map(n=>option(n.key,nodeName(data,n.key),s.preferred_host || ""))}
+      </select></label>
+    </div>
+    <div class="fields" id="gpu-fields" ${!selected?"hidden":""}>
+      <label>绑定物理显卡<select name="gpu_uuid">
+        ${option("","由控制端选择",s.gpu_uuid || "")}
+        ${data.nodes.flatMap(n=>n.cards.map(g=>option(g.key,nodeName(data,n.key)+" / "+gpuName(g),s.gpu_uuid || "")))}
+      </select></label>
+      ${amount("最低空闲显存","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
+    </div>
+    <div class="fields triple">
+      ${amount("CPU 核数","cpu",s.cpu,1,2,"核")}
+      ${amount("主机内存","memory_mib",s.memory_mib,64,8192,"MiB")}
+      ${amount("时限","seconds",s.seconds,1,7200,"秒")}
+    </div>
+    <fieldset><legend>候选节点</legend>
+      <div class="host-picks">${data.nodes.map(n=>html`<div>
+        <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
+          ${n.configured && s.hosts.includes(n.key)?"checked":""} ${n.configured?"":"disabled"}>
+          ${nodeName(data,n.key)}</label>
+        ${status(n.state)}<span class="micro">${n.cards.length} 张卡</span>
+        ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}
+      </div>`)}</div>
+    </fieldset>
+    <p class="micro form-foot">资源为协作式准入声明。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
+  </section>
+  <section class="form-block">
+    ${heading("04","输出策略","每行一个文件名")}
+    <div class="fields">
+      <label>允许取回的文本结果<textarea name="outputs" rows="2" class="mono"
+        placeholder="metrics.json">${s.outputs.join("\n")}</textarea></label>
+      <label>仅远端索引的检查点<textarea name="checkpoints" rows="2" class="mono"
+        placeholder="best.pt">${s.checkpoints.join("\n")}</textarea></label>
+    </div>
+    <div class="fields">
+      ${amount("每路日志上限","log_bytes",s.log_bytes/1024,1/1024,65536,"KiB",1/1024)}
+      ${amount("结果合计上限","artifact_bytes",s.artifact_bytes/1024,1/1024,16384,"KiB",1/1024)}
+    </div>
+    <p class="micro form-foot">请写入 LABMOOR_OUTPUT_DIR。文本结果和检查点各最多 8 个，只允许直接文件名。</p>
+  </section>`;
+}
+
+/** @param {Dashboard} data @param {Candidate[]} rows */
+export function choices(data,rows) {
+  return html`<ul class="candidates">${rows.map(c=>html`<li>
+    <div class="spread"><strong>${nodeName(data,c.host)}</strong>${status(c.status)}</div>
+    <div class="micro">剩余 ${c.available.cpu ?? "—"} 核 · ${mib(c.available.memory_mib)}
+      ${c.held ? " · "+c.held+" 项预留":""}</div>
+    ${c.devices.map(g=>html`<div class="spread micro"><code>${gpuName(g)}</code>
+      <span>${mib(g.free_mib)} 空闲</span></div>`)}
+    ${[...c.blocked,...c.waiting].map(v=>html`<span class="reason" title="${v}">${explain(v)}</span>`)}
+    <div class="micro">观测于 ${time(c.observed_at)}</div>
+  </li>`)}</ul>`;
+}
+
+/** @param {Dashboard} data @param {Plan|null} plan */
+export function preview(data,plan) {
+  if (!plan) return html`<div class="spread"><h3>放置预览</h3>${icon("nodes")}</div>
+    <p>从本地读取快照，核对环境、资源与候选节点。生成计划不会发起 SSH 或运行代码。</p>
+    <button type="submit" class="btn primary wide" form="experiment">${icon("search")}生成计划</button>
+    <ol class="review-steps"><li>核对入口、文件与参数</li><li>查看节点排序与阻塞原因</li>
+      <li>确认放置后单次提交</li></ol>`;
+  return html`<div class="spread"><h3>放置预览</h3>${status(plan.ready?"READY":plan.choices[0].status)}</div>
+    <dl class="facts stacked">
+      ${plan.placement && pairRow(plan.ready?"选中放置":"等待目标",placement(data,plan.placement))}
+      ${pairRow("快照",hash(plan.snapshot))}
+      ${plan.bytes!=null && pairRow("源码",bytes(plan.bytes))}
+      ${plan.environment && pairRow("环境",hash(plan.environment))}
+      ${pairRow("计划失效",time(plan.expires,true))}
+    </dl>
+    ${choices(data,plan.choices)}
+    ${!plan.ready && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
+    ${button("launch","核对并提交","run","primary wide",plan.id,!plan.ready)}
+    <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>`;
+}
+
+/** @param {Dashboard} data @param {Settings} settings @param {Plan|null} plan */
+export function compose(data,settings,plan) {
+  if (!data.projects.length) return html`<div class="panel">${empty("先登记本地项目",
+    "仅允许选择在控制端明确登记的项目文件。","source")}${button("help","登记步骤","help","center","project")}</div>`;
+  return html`<div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
+      ${inputs(data,settings)}${resources(data,settings)}
+      <footer class="form-actions">${button("clear-form","清空配置","","subtle")}
+      <button type="submit" class="btn primary">${icon("search")}生成计划</button></footer>
+    </form>
+    <aside id="preview" class="panel pad preview" aria-live="polite">${preview(data,plan)}</aside></div>`;
+}
+
+/** @param {string} value */
+function lines(value) {
+  const rows=value ? value.replaceAll("\r","").split("\n") : [];
+  if (rows.at(-1)==="") rows.pop();
+  if (rows.some(x=>x.trim().length===0)) throw new LocalError("INVALID_ARGUMENTS");
+  return rows;
+}
+
+/** @param {HTMLFormElement} form @returns {Settings} */
+export function readForm(form) {
+  const input=new FormData(form);
+  /** @param {string} k */
+  const value=k=>String(input.get(k) || "");
+  /** @type {Reference[]} */
+  const references=[];
+  for (const [k,v] of input) {
+    if (k.startsWith("resource.") && (v==="dataset" || v==="model")) {
+      references.push({name:k.slice(9),kind:v});
+    }
+  }
+  const gpu_count=Number(value("gpu_count"));
+  return {
+    project:value("project"), group:value("group"), files:input.getAll("files").map(String),
+    entry:value("entry"), argv:lines(value("argv")), hosts:input.getAll("hosts").map(String),
+    preferred_host:value("preferred_host") || null,
+    environment:value("environment") || null,
+    imports:value("imports").split(",").map(v=>v.trim()).filter(Boolean),
+    libraries:input.has("libraries"), references, gpu_count,
+    gpu_uuid:gpu_count ? value("gpu_uuid") || null : null,
+    min_free_mib:gpu_count ? Number(value("min_free_mib")) : 0,
+    cpu:Number(value("cpu")), memory_mib:Number(value("memory_mib")), seconds:Number(value("seconds")),
+    log_bytes:Number(value("log_bytes"))*1024, artifact_bytes:Number(value("artifact_bytes"))*1024,
+    outputs:lines(value("outputs")),checkpoints:lines(value("checkpoints"))
+  };
+}

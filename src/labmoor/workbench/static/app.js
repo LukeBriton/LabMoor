@@ -1,0 +1,378 @@
+import {call,LocalError,pair} from "./api.js";
+import {
+  button, byId, explain, html, icon, link, mount, short, stamp, toggleZone, zone
+} from "./common.js";
+import {compose,initial,preview,readForm} from "./compose.js";
+import {dashboard,nodes,projects} from "./dashboard.js";
+import {authorize,copy,failure,help,notice} from "./dialogs.js";
+import {comparison,experiment,experiments,filtered,filters,logText} from "./experiments.js";
+
+/** @type {Record<Page,string>} */
+const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",
+  nodes:"节点与环境",projects:"项目",compare:"结果对比"};
+/** @type {[Page,string,string][]} */
+const routes=[
+  ["home","home","总览"],["new","plus","新建实验"],["runs","flask","实验记录"],
+  ["compare","compare","结果对比"],["nodes","nodes","节点与环境"],["projects","source","项目"]
+];
+const shell=byId("shell");
+const modal=/** @type {HTMLDialogElement} */ (byId("dialog"));
+/** @type {Dashboard} */
+let data;
+/** @type {NavState} */
+let route={page:"home",key:"",pane:"overview"};
+/** @type {Settings|null} */
+let draft=null;
+/** @type {Plan|null} */
+let plan=null;
+/** @type {Detail|null} */
+let detail=null;
+/** @type {Detail[]} */
+let comparisons=[];
+/** @type {string[]} */
+let selected=[];
+/** @type {"stdout"|"stderr"} */
+let stream="stdout";
+let query="";
+let filter=filters();
+let busy=false;
+let connected=false;
+let deferred=false;
+
+function menu() {
+  const current=route.page==="detail"?"runs":route.page;
+  return html`<aside class="sidebar" id="sidebar">
+    <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
+      <span>LabMoor</span></a>
+    <nav aria-label="主导航">${routes.map(([key,glyph,name],i)=>html`
+      ${(i===0 || i===4) && html`<p>${i===0?"工作区":"资源管理"}</p>`}
+      <a href="#${key}" class="nav-item" aria-current="${key===current?"page":"false"}">
+        ${icon(glyph,19)}${name}
+        ${key==="runs" && data.counts.running>0 && html`<span class="nav-count">${data.counts.running}</span>`}
+      </a>`)}</nav>
+    <div class="nav-foot">
+      <button type="button" class="nav-item" data-action="help">${icon("help",19)}使用指南</button>
+      <div class="local"><span></span><div><b>本机控制端</b><small>私有会话 · Research Pilot</small></div></div>
+    </div></aside>
+    <button class="scrim" data-action="menu" type="button" aria-label="收起导航" tabindex="-1"></button>`;
+}
+
+function content() {
+  switch(route.page) {
+    case "home":return dashboard(data);
+    case "nodes":return nodes(data,route.key);
+    case "projects":return projects(data);
+    case "new":return compose(data,draft ||= initial(data),plan);
+    case "runs":return experiments(data,filter,selected,route.key==="plans");
+    case "detail":return detail?experiment(data,detail,route.pane,stream,query):html``;
+    case "compare":return comparison(data,comparisons);
+  }
+}
+
+function render() {
+  const title=titles[route.page];
+  document.title=title+" · LabMoor";
+  const runs=route.page==="detail";
+  const composing=route.page==="new";
+  const top=html`<div class="toolbar">
+    <div class="inline"><button class="icon-btn mobile-menu" id="menu-open" data-action="menu"
+      aria-controls="sidebar" aria-expanded="false" type="button" aria-label="展开导航">${icon("menu",20)}</button>
+      <span class="crumb">${runs?link("runs","实验记录","back"):"研究工作台"}</span>
+      ${icon("right",14)}<strong>${runs && detail ? short(detail.run):title}</strong></div>
+    <div class="tools">
+      <span class="micro" id="as-of">台账读取于 ${stamp(data.at,true).slice(11)}</span>
+      ${button("zone",zone(),"","subtle small")}
+      ${button("reload","读取台账","refresh","small","",false,"只重新读取本机记录，不连接远端")}
+    </div>
+  </div>`;
+  mount(shell,html`${menu()}<div class="workspace">${top}
+    <main id="main" tabindex="-1">
+      <header class="page-heading"><h1>${title}</h1>
+        ${composing ? button("help","配置说明","help","subtle") :
+          link("new","新建实验","plus","btn primary")}
+      </header>
+      ${content()}
+    </main></div><div class="busy-line" aria-hidden="true"></div>`);
+  if (route.page==="detail" && route.pane==="logs") {
+    const log=byId("log-text");
+    log.scrollTop=log.scrollHeight;
+  }
+}
+
+/** @returns {NavState} */
+function currentRoute() {
+  const [key,id="",panel="overview"]=location.hash.slice(1).split("/");
+  const page=/** @type {Page} */ (Object.hasOwn(titles,key)?key:"home");
+  const pane=/** @type {PaneName} */ (["overview","history","outputs","logs"].includes(panel)?panel:"overview");
+  return {page,key:id,pane};
+}
+
+/** @param {boolean} [navigate] */
+async function load(navigate=false) {
+  const next=currentRoute();
+  const index=await call("index",{});
+  if (next.page==="runs" && navigate && route.key!==next.key && next.key) filter=filters(next.key);
+  if (next.page==="detail") {
+    if (next.key!==detail?.run) { query=""; stream="stdout"; }
+    detail=await call("detail",{run:next.key});
+  }
+  if (next.page==="compare") {
+    comparisons=await Promise.all(selected.map(run=>call("detail",{run})));
+  }
+  data=index;
+  route=next;
+  render();
+  if (navigate) {
+    window.scrollTo(0,0);
+    byId("main").focus({preventScroll:true});
+  }
+}
+
+/** @param {string} fragment */
+function go(fragment) {
+  if (location.hash==="#"+fragment) render();
+  else location.hash=fragment;
+}
+
+/** @param {string} code */
+function locked(code) {
+  connected=false;
+  mount(shell,html`<div class="welcome">
+    <img src="/mark.svg" width="40" height="40" alt="">
+    <h1>LabMoor</h1><p>${explain(code)}</p>
+    <code>labmoor --home PRIVATE_CONTROLLER workbench</code>
+    <p class="micro">控制台已关闭时，远端实验仍按原时限运行。请保留原私有根。</p>
+  </div>`);
+}
+
+/** @param {()=>Promise<void>} fn */
+async function task(fn) {
+  if (busy) return;
+  busy=true;
+  document.body.classList.add("busy");
+  shell.setAttribute("aria-busy","true");
+  try { await fn(); }
+  catch (err) {
+    const code=err instanceof LocalError?err.code:"LOCAL_ERROR";
+    if (["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(code) || !connected) locked(code);
+    else await failure(code);
+  } finally {
+    busy=false;
+    shell.removeAttribute("aria-busy");
+    document.body.classList.remove("busy");
+    if (deferred && connected) {
+      deferred=false;
+      void task(()=>load(true));
+    }
+  }
+}
+
+function capture() {
+  const form=document.getElementById("experiment");
+  if (form instanceof HTMLFormElement) draft=readForm(form);
+}
+
+/** @param {RemoteOp} operation @param {RequestArgs} params */
+async function remote(operation,params) {
+  capture();
+  const decision=await call("review",{operation,params});
+  if (!await authorize(data,decision)) return;
+  let response;
+  try {
+    response=await call("approve",{id:decision.id,digest:decision.digest});
+  } catch (err) {
+    if (operation==="launch") plan=null;
+    try { await load(); } catch { /* preserve the first failure */ }
+    await failure(err instanceof LocalError?err.code:"LOCAL_ERROR",true);
+    return;
+  }
+  if (operation==="launch" && response.run) {
+    plan=null;
+    draft=null;
+    go("detail/"+response.run);
+    notice("已保存原始 Run，请核对实际启动状态。");
+    return;
+  }
+  if (operation==="refresh" || operation==="observe") plan=null;
+  await load();
+  notice(({refresh:"节点与环境观测已更新",observe:"硬件观测已更新",
+    sync:"读取完成，可查看最新校验进度",status:"已核对原 Attempt",cancel:"已提交取消请求，请核对退出证据",
+    launch:"实验记录已更新"})[operation]);
+}
+
+function invalidate() {
+  if (!plan) return;
+  plan=null;
+  const box=document.getElementById("preview");
+  if (box) mount(box,preview(data,null));
+}
+
+/** @param {string} action @param {string} value */
+async function press(action,value) {
+  if (action==="reload" || action==="zone") {
+    capture();
+    if (action==="zone") toggleZone();
+    await load();
+    if (action==="reload") notice("已读取本机台账，未发起 SSH");
+  } else if (action==="help") await help(value);
+  else if (action==="location") await help("location",detail);
+  else if (action==="new-project" || action==="clear-form") {
+    draft=initial(data,value);
+    plan=null;
+    go("new");
+  } else if (action==="duplicate" && detail?.settings) {
+    draft=structuredClone(detail.settings);
+    plan=null;
+    go("new");
+  } else if (action==="load-plan") {
+    const candidate=data.plans.find(row=>row.id===value);
+    if (!candidate?.settings) throw new LocalError("APPROVAL_EXPIRED");
+    draft=structuredClone(candidate.settings);
+    plan=candidate;
+    go("new");
+  } else if (action==="launch") {
+    const intent=plan?.id===value ? plan : data.plans.find(p=>p.id===value);
+    if (!intent) throw new LocalError("APPROVAL_EXPIRED");
+    await remote("launch",{plan:intent.id,confirm:intent.confirm});
+  } else if (action==="refresh" || action==="observe") await remote(action,{host:value});
+  else if (action==="status" || action==="cancel") await remote(action,{run:value});
+  else if (action==="compare") go("compare");
+  else if (action==="clear-filters") { filter=filters(); render(); }
+  else if (action==="stream" && (value==="stdout" || value==="stderr")) {
+    stream=value;
+    query="";
+    render();
+  } else if (action==="export" && detail) {
+    await call("export",{run:detail.run,name:value});
+    await help("export",detail);
+  } else if (detail && ["logs","sync-selected","sync-one"].includes(action)) {
+    const names=action==="logs" ? ["stdout","stderr"] : action==="sync-one" ? [value] :
+      Array.from(document.querySelectorAll('input[name="outputs"]:checked'),
+        e=>/** @type {HTMLInputElement} */ (e).value);
+    if (!names.length || names.length>3) throw new LocalError("INVALID_READ");
+    await remote("sync",{run:detail.run,names});
+  }
+}
+
+function toggleMenu() {
+  const shown=document.body.classList.toggle("menu-open");
+  byId("menu-open").setAttribute("aria-expanded",String(shown));
+}
+
+document.addEventListener("click",event=>{
+  if (!(event.target instanceof Element)) return;
+  if (event.target.closest("a[href]")) {
+    if (document.body.classList.contains("menu-open")) toggleMenu();
+    return;
+  }
+  const target=event.target.closest("[data-action]");
+  if (!(target instanceof HTMLButtonElement)) return;
+  const {action="",value=""}=target.dataset;
+  if (action==="copy") { void copy(value); return; }
+  if (action==="menu") { toggleMenu(); return; }
+  if (!busy && connected) void task(()=>press(action,value));
+});
+
+document.addEventListener("submit",event=>{
+  event.preventDefault();
+  const form=event.target;
+  if (!(form instanceof HTMLFormElement) || form.id!=="experiment") return;
+  void task(async()=>{
+    capture();
+    if (!draft) return;
+    const result=await call("plan",{settings:draft});
+    plan=result;
+    const box=byId("preview");
+    mount(box,preview(data,plan));
+    box.scrollIntoView({block:"nearest"});
+    notice(plan.ready?"计划已生成，等待确认":"请查看放置条件");
+  });
+});
+
+document.addEventListener("input",event=>{
+  const control=event.target;
+  if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement ||
+    control instanceof HTMLTextAreaElement)) return;
+  if (control.form?.id==="experiment") {
+    invalidate();
+    if (control.name==="gpu_count") {
+      const gpu=control.value==="1";
+      byId("gpu-fields").hidden=!gpu;
+      if (gpu) {
+        const imports=/** @type {HTMLInputElement} */ (control.form.elements.namedItem("imports"));
+        if (!imports.value.trim()) imports.value="torch";
+      }
+    }
+    if (control.name==="files") {
+      const total=control.form.querySelectorAll("input[name=files]");
+      const count=control.form.querySelectorAll("input[name=files]:checked").length;
+      byId("file-count").textContent="已选 "+count+" / "+total.length;
+    }
+    try { capture(); } catch { /* Keep incomplete argv in place until form validation. */ }
+  } else if (control.form?.id==="filters") {
+    const values=new FormData(control.form);
+    filter={query:String(values.get("query") || ""),group:String(values.get("group") || ""),
+      host:String(values.get("host") || ""),status:String(values.get("status") || "")};
+    mount(byId("filtered"),filtered(data,filter,selected));
+  } else if (control.id==="log-query" && detail) {
+    query=control.value;
+    byId("log-text").textContent=logText(detail.logs[stream],query);
+  }
+});
+
+document.addEventListener("change",event=>{
+  const target=event.target;
+  if (target instanceof HTMLSelectElement && target.name==="project") {
+    draft=initial(data,target.value);
+    plan=null;
+    render();
+    return;
+  }
+  if (!(target instanceof HTMLInputElement) || target.name!=="compare") return;
+  if (target.checked && selected.length>=4) {
+    target.checked=false;
+    notice("一次最多选择 4 个实验");
+    return;
+  }
+  selected=target.checked?[...selected,target.value]:selected.filter(key=>key!==target.value);
+  const btn=shell.querySelector('button[data-action="compare"]');
+  if (btn instanceof HTMLButtonElement) {
+    btn.disabled=selected.length<2;
+    mount(btn,html`${icon("compare")}对比已选 (${selected.length})`);
+  }
+});
+
+window.addEventListener("hashchange",()=>{
+  if (!connected) return;
+  if (busy) { deferred=true; return; }
+  void task(()=>load(true));
+});
+
+document.addEventListener("keydown",event=>{
+  if (event.key==="Escape" && document.body.classList.contains("menu-open")) toggleMenu();
+  if (busy || !connected || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing ||
+      event.target instanceof HTMLElement && event.target.matches("input,textarea,select,[contenteditable]")) return;
+  if (event.key==="g") go("home");
+  if (event.key==="n") go("new");
+  if (event.key==="/") {
+    event.preventDefault();
+    if (route.page==="runs") shell.querySelector("input[name=query]")?.closest("input")?.focus();
+    else void task(async()=>{
+      history.pushState(null,"","#runs");
+      await load(true);
+      shell.querySelector("input[name=query]")?.closest("input")?.focus();
+    });
+  }
+});
+
+document.addEventListener("visibilitychange",()=>{
+  if (document.visibilityState!=="visible" || busy || !connected || modal.open ||
+    !["home","nodes"].includes(route.page)) return;
+  void task(()=>load());
+});
+
+void task(async()=>{
+  await pair();
+  connected=true;
+  await load(true);
+});

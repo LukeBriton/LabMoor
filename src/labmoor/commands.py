@@ -36,6 +36,10 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
     research.register(commands)
+    workbench = commands.add_parser("workbench", help="open the authenticated loopback workbench")
+    workbench.add_argument("--port", type=int, default=0, help="loopback port, default ephemeral")
+    workbench.add_argument("--no-open", action="store_true", help="open the private page manually")
+    workbench.set_defaults(json=False)
     environments.register(commands)
     scheduling.register(commands)
     execution.register(commands)
@@ -255,6 +259,11 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
 
 
 def _execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action == "workbench":
+        from .workbench import server
+
+        server.run(a.home, a.port, not a.no_open)
+        return dict(closed=True), 0
     if a.action == "research":
         return research.execute(a)
     if a.action in ("queue", "cpu"):

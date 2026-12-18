@@ -1,0 +1,105 @@
+/** Authenticated controller projections. Keys are controller references, never SSH targets. */
+type RefKey = string;
+type TimeValue = string | null;
+type MaybeNumber = number | null;
+type Reference = { kind: "dataset" | "model"; name: string };
+type Device = { key: RefKey; suffix: string };
+type Card = Device & {
+  model: string; driver: string | null; total_mib: MaybeNumber; free_mib: MaybeNumber;
+  utilization: MaybeNumber;
+};
+type Runtime = {
+  python: string; torch: string | null; cuda: string | null; checked: Device | null;
+  result: number[] | null;
+};
+type EnvironmentRow = {
+  name: string; kind: string | null; fingerprint: string | null; cooperative: boolean;
+  shared: MaybeNumber; python: string | null; torch: string | null; packages: MaybeNumber;
+  drift: boolean; error: string | null;
+  runtime: (Runtime & { at: string; fingerprint: string }) | null;
+};
+type NodeRow = {
+  key: RefKey; number: number; configured: boolean; state: string; error: string | null;
+  observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
+  cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
+  runner: { version: string; state: string; verified_at: string; sha256: string;
+    cooperative: boolean } | null;
+  environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
+  survey_fresh: boolean; survey_at: TimeValue; survey_error: string | null;
+};
+type ProjectRow = { key: RefKey; name: string; files: string[] };
+type Settings = {
+  project: string; group: string; files: string[]; entry: string; argv: string[];
+  hosts: RefKey[]; preferred_host: RefKey | null;
+  environment: string | null; imports: string[]; libraries: boolean; references: Reference[];
+  gpu_count: number; gpu_uuid: RefKey | null; min_free_mib: number; cpu: number;
+  memory_mib: number; seconds: number; log_bytes: number; artifact_bytes: number;
+  outputs: string[]; checkpoints: string[];
+};
+type Placement = {host: RefKey; devices: Device[]};
+type Candidate = {
+  host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
+  fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
+  held: number; target: Placement; devices: (Device & {free_mib: MaybeNumber;total_mib: MaybeNumber})[];
+};
+type Plan = {
+  id: string; confirm: string; run: string; attempt: string; settings: Settings | null;
+  created: string; expires: string; ready: boolean; snapshot: string; input: string;
+  placement: Placement | null; choices: Candidate[]; reason: string; bytes: MaybeNumber;
+  environment: string | null; cooperative: boolean; cost: MaybeNumber;
+  references: (Reference & {identity: string})[];
+};
+type RunRow = {
+  run: string; attempt: string; project: string; group: string; phase: string; observation: string;
+  execution: string; placement: Placement; held: boolean; error: string | null;
+  created_at: string; observed_at: TimeValue; started_at: TimeValue; finished_at: TimeValue;
+  cpu: number; memory_mib: number; seconds: number; environment: string | null;
+  control: string; code: MaybeNumber; verified: number; snapshot: string; submission: string;
+  can_cancel: boolean; can_recover: boolean;
+};
+type Output = {
+  name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;
+  bytes: MaybeNumber; sha256: string | null; truncated: boolean | null; verified: boolean;
+  offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; error: string | null;
+};
+type MetricValues = Record<string,number|string>;
+type LogView = {
+  text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
+};
+type Detail = RunRow & {
+  files: Output[]; logs: {stdout: LogView; stderr: LogView};
+  events: {at: string;kind: string;digest: string}[];
+  metrics: {values: MetricValues; history: MetricValues[]; limited: boolean; source: string} | null;
+  settings: Settings | null; references: Plan["references"]; choices: Candidate[];
+  runtime: Runtime | null; environment_sha256: string | null; cooperative: boolean;
+  reason: string | null; signal: string | null; pending: boolean;
+  approval: string; preflight: boolean; source_bytes: number; runner: string; input: string;
+  release_at: TimeValue; origin: string; git: string | null;
+};
+type Dashboard = {
+  at: string; nodes: NodeRow[]; projects: ProjectRow[]; runs: RunRow[]; plans: Plan[];
+  counts: Record<"running"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
+  defaults: Settings;
+};
+type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel";
+type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]};
+type Review = {
+  id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
+  run: string | null; attempt: string | null; names: string[]; scope: string;
+  plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
+};
+type Applied = {applied: boolean; run: string | null; attempt: string | null};
+type ApiMap = {
+  index: [Record<string,never>,Dashboard];
+  detail: [{run: string},Detail];
+  plan: [{settings: Settings},Plan];
+  review: [{operation: RemoteOp;params: RequestArgs},Review];
+  approve: [{id: string;digest: string},Applied];
+  export: [{run: string;name: string},{exported: boolean}];
+};
+type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+type PaneName = "overview" | "logs" | "outputs" | "history";
+type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare";
+type NavState = {page: Page; key: string; pane: PaneName};
+type Filters = {query: string;status: string;group: string;host: string};
+type Series = {name: string; values: MetricValues[]; color: string};

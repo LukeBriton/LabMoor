@@ -221,3 +221,18 @@ def test_failed_policy_cannot_downgrade(peer):
         assert seen == ["refresh"]
     with records.transaction(peer.home) as db:
         assert not records.keys(db)
+
+
+def test_assets_and_cli_have_no_implicit_launch(tmp_path):
+    from labmoor.cli import main
+
+    expected = {v[0] for v in server.FILES.values()}
+    assert expected == {p.name for p in server.STATIC.iterdir() if p.is_file()}
+    with live(tmp_path.resolve()) as app:
+        for url, (filename, _) in server.FILES.items():
+            status, content = call(app, url, method="GET")
+            assert status == 200 and content == (server.STATIC / filename).read_bytes()
+        assert call(app, "/v1/action?path=read", body={}, bearer="invalid")[0] == 403
+    with patch.object(server, "run") as run:
+        assert main(["--home", str(tmp_path), "workbench", "--port", "5555", "--no-open"]) == 0
+        run.assert_called_once_with(tmp_path, 5555, False)

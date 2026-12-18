@@ -1,0 +1,288 @@
+// Markup is constructed from static template parts and escaped substitutions only.
+class Fragment {
+  /** @param {string} text */
+  constructor(text) { this.text = text; }
+}
+/** @param {unknown} value @returns {string} */
+function escape(value) {
+  if (value instanceof Fragment) return value.text;
+  if (Array.isArray(value)) return value.map(escape).join("");
+  if (value === null || value === undefined || value === false) return "";
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+/** @param {TemplateStringsArray} pieces @param {...unknown} items */
+export function html(pieces, ...items) {
+  return new Fragment(pieces.reduce((result, piece, i) => result + piece + escape(items[i]), ""));
+}
+
+/** @param {Element} element @param {Fragment} content */
+export function mount(element, content) {
+  element.innerHTML = content.text;
+}
+
+/** @param {string} id */
+export function byId(id) {
+  const node = document.getElementById(id);
+  if (!node) throw new Error("Missing interface element");
+  return node;
+}
+
+/** @type {Record<string,string>} */
+const paths = {
+  home:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  plus:"M12 5v14M5 12h14",
+  run:"M6 4l13 8-13 8z",
+  flask:"M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M7.6 13h8.8M10 17h.1M14 18h.1",
+  chart:"M4 4v16h16M8 15l4-6 3 3 6-8",
+  compare:"M3 18h18M5 14V8h3v6zM11 14V3h3v11zM17 14v-4h3v4z",
+  nodes:"M3 4h18v6H3zM3 14h18v6H3zM7 7h.1M7 17h.1M16 7h1M16 17h1",
+  source:"M3 6a2 2 0 012-2h5l2 3h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 10h18",
+  help:"M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 5v15",
+  check:"M5 12l4 4L19 6",
+  clock:"M21 12a9 9 0 11-18 0 9 9 0 0118 0M12 7v5l3 2",
+  pulse:"M2 12h5l3-8 4 16 3-8h5",
+  arrow:"M5 12h14m-6-6 6 6-6 6",
+  right:"M9 6l6 6-6 6",
+  back:"M20 12H4m6-6-6 6 6 6",
+  refresh:"M20 10a8.3 8.3 0 00-14-4L3 9M3 4v5h5M4 14a8.3 8.3 0 0014 4l3-3m0 5v-5h-5",
+  search:"M17.5 10.5a7 7 0 11-14 0 7 7 0 0114 0M16 16l5 5",
+  warning:"M12 3 2 20h20L12 3zM12 9v4m0 3v.1",
+  box:"M12 3 3 8v9l9 5 9-5V8zM12 22V12M3 8l9 4 9-4M7.5 5.5l9 4.5",
+  close:"M6 6l12 12M18 6 6 18",
+  copy:"M8 8h12v13H8zM4 16V3h11",
+  down:"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+  menu:"M3 6h18M3 12h18M3 18h18",
+  chip:"M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3",
+  log:"M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
+  shield:"M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 12l3 3 5-6",
+  info:"M21 12a9 9 0 11-18 0 9 9 0 0118 0M12 11v5m0-9v.1",
+  stop:"M6 6h12v12H6z",
+  settings:"M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z",
+  list:"M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"
+};
+
+/** @param {string} name @param {number} [size] */
+export function icon(name, size = 17) {
+  return html`<svg width="${size}" height="${size}" viewBox="0 0 24 24" class="icon"
+    stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+    fill="none" aria-hidden="true"><path d="${paths[name] || paths.info}"></path></svg>`;
+}
+
+/** @param {string} action @param {string} label @param {string} [glyph]
+ * @param {string} [kind] @param {string} [value] @param {boolean} [disabled] @param {string} [hint] */
+export function button(action, label, glyph="", kind="", value="", disabled=false, hint="") {
+  return html`<button type="button" class="btn ${kind}" data-action="${action}" data-value="${value}"
+    title="${hint || label}" ${disabled ? "disabled" : ""}>${glyph && icon(glyph)}${label}</button>`;
+}
+
+/** @param {string} href @param {string} text @param {string} [glyph] @param {string} [kind] */
+export function link(href, text, glyph="", kind="text-link") {
+  return html`<a href="#${href}" class="${kind}">${glyph && icon(glyph)}${text}</a>`;
+}
+
+/** @param {string} message @param {string} [kind] */
+export function note(message, kind="info") {
+  return html`<div class="note ${kind}">${icon(kind==="bad" || kind==="warn" ? "warning":"info")}
+    <span>${message}</span></div>`;
+}
+
+/** @param {string} title @param {string} detail @param {string} [glyph] */
+export function empty(title, detail, glyph="box") {
+  return html`<div class="empty">${icon(glyph,25)}<strong>${title}</strong><span>${detail}</span></div>`;
+}
+
+/** @type {Record<string,[string,string]>} */
+const states = {
+  FRESH:["观测有效","good"], STALE:["观测过期","warn"], UNREACHABLE:["连接失败","bad"],
+  NEVER_OBSERVED:["尚未回读","muted"],UNKNOWN:["状态未知","warn"],
+  SUCCEEDED:["已完成","good"],RUNNING:["运行中","blue"],STARTING:["启动中","blue"],
+  REJECTED:["已拒绝","bad"],NOT_SENT:["未发送","muted"],FAILED:["失败","bad"],
+  CANCELLED:["已取消","muted"],CANCEL_REQUESTED:["已请求取消","warn"],
+  VERIFIED:["已核验","good"],AMBIGUOUS:["提交待核对","warn"],PREPARING:["准备中","blue"],
+  BLOCKED:["不可放置","bad"],ELIGIBLE:["可放置","good"],WAITING:["等待资源","warn"],
+  IN_FLIGHT:["发送待核对","warn"], DRIFT:["身份变化","bad"], UNCERTAIN:["待核对","warn"],
+  READY:["待确认","blue"]
+};
+
+/** @param {string} code @param {string} [label] */
+export function status(code, label="") {
+  const [text, tone] = states[code] || [code,"muted"];
+  return html`<span class="state ${tone}" title="${code}">${label || text}</span>`;
+}
+
+/** @param {RunRow} row */
+export function runState(row) {
+  const key = ["AMBIGUOUS","IN_FLIGHT","PREPARING"].includes(row.phase) ? row.phase :
+    row.held && row.control === "CANCEL_REQUESTED" ? row.control :
+    row.held && row.observation !== "FRESH" ? "UNCERTAIN" : row.execution;
+  return status(key);
+}
+
+/** @param {Dashboard} data @param {string} key */
+export function nodeName(data,key) {
+  const node = data.nodes.find(item => item.key === key);
+  return node ? "节点 " + String(node.number).padStart(2,"0") : "原节点 · " + key.slice(0,6);
+}
+
+/** @param {Device} card */
+export function gpuName(card) { return "GPU · " + card.suffix; }
+
+/** @param {Dashboard} data @param {Placement} item */
+export function placement(data,item) {
+  return nodeName(data,item.host)+" / "+(item.devices.map(gpuName).join(", ") || "CPU");
+}
+
+/** @param {number|null|undefined} n */
+export function bytes(n) {
+  if (n == null) return "—";
+  if (n < 1024) return n+" B";
+  const unit = Math.min(Math.floor(Math.log(n)/Math.log(1024)), 4);
+  return (n/1024**unit).toFixed(1).replace(/\.0$/,"")+" "+["B","KiB","MiB","GiB","TiB"][unit];
+}
+
+/** @param {number|null|undefined} n */
+export function mib(n) { return n==null ? "—" : n.toLocaleString("en-US")+" MiB"; }
+
+/** @param {string|null|undefined} s @param {number} [length] */
+export function short(s, length=10) { return s ? s.slice(0,length) : "—"; }
+
+/** @param {string|null|undefined} value @param {number} [length] */
+export function hash(value,length=12) {
+  return value ? html`<button class="hash" type="button" data-action="copy"
+    data-value="${value}" aria-label="复制 ${short(value,length)}" title="${value}">${short(value,length)}${icon("copy",13)}</button>` :
+    html`<span class="muted">—</span>`;
+}
+
+let offset = 8;
+export function zone() { return offset ? "UTC+8":"UTC"; }
+export function toggleZone() { offset = offset ? 0 : 8; }
+
+/** @param {TimeValue|undefined} value @param {boolean} [long] */
+export function stamp(value,long=false) {
+  if (!value) return "—";
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return "—";
+  const iso = new Date(ms+offset*3600000).toISOString();
+  return iso.slice(long ? 0 : 5,long ? 19 : 16).replace("T"," ");
+}
+
+/** @param {TimeValue} value @param {boolean} [long] */
+export function time(value,long=false) {
+  return html`<time datetime="${value || ""}" title="${value || "无时间记录"}">${stamp(value,long)}</time>`;
+}
+
+/** @param {TimeValue} from @param {TimeValue} to */
+export function elapsed(from,to) {
+  if (!from || !to) return "—";
+  const seconds = Math.max(0,Math.round((Date.parse(to)-Date.parse(from))/1000));
+  const m = Math.floor(seconds / 60);
+  return m ? m + " 分 " + seconds%60 + " 秒" : seconds + " 秒";
+}
+
+/** @param {unknown} value */
+export function metricLabel(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return Math.abs(value) > 0 && Math.abs(value) < 0.0001 ? value.toExponential(3) :
+    Number(value.toFixed(5)).toLocaleString("en-US",{maximumFractionDigits:5});
+}
+
+/** @param {unknown} value */
+export function percent(value) {
+  return typeof value==="number" ? (100*value).toFixed(2)+"%" : "—";
+}
+
+/** @type {Record<string,string>} */
+const errors = {
+  PAIRING_DENIED:"此启动页已使用或配对值无效。请从控制台重新启动工作台。",
+  SESSION_REQUIRED:"当前页签没有有效会话。请从本机控制台启动工作台并打开新窗口。",
+  PAIRING_EXPIRED:"启动页已过期。请重启工作台，并在三分钟内打开新的启动页。",
+  CONNECTION_LOST:"本机控制端连接中断。请先查看实验记录，再核对原 Attempt，避免重复提交。",
+  APPROVAL_CLOSED:"本次确认已失效。请先检查台账里的原实验记录。",
+  APPROVAL_EXPIRED:"确认已过期。重新读取观测并生成计划。",
+  REVIEW_REQUIRED:"来源、观测、占用或游标有变化，请重新预览。",
+  APPROVAL_MISMATCH:"确认摘要不匹配，请重新预览。",
+  CONTROLLER_BUSY:"另一项操作正在写入台账，请等它完成后再检查记录。",
+  SSH_TIMEOUT:"SSH 响应超时。远端状态仍需核对，请勿另行提交。",
+  SSH_TRUST_AUTH_OR_CONNECTION_FAILED:"SSH 的身份、认证或连接检查失败。请在控制端核对原有信任绑定。",
+  NVIDIA_DRIVER_LIBRARY_MISMATCH:"NVIDIA 驱动与用户态库不匹配，当前无法核实显卡。",
+  NOT_FOUND:"节点未返回可用的 NVIDIA 工具。",
+  NOT_AUTHORIZED:"未获准执行该操作。",
+  NO_PLACEMENT:"没有满足当前条件的节点，请检查候选详情。",
+  IDENTITY_INVALIDATED:"原主机身份绑定已变化，需在控制端核对。",
+  IDENTITY_UNVERIFIED:"此节点的信任未核实，已停止连接。",
+  OBSERVATION_MISSING:"尚无系统观测",
+  SURVEY_REQUIRED:"需要核验环境和存储",
+  SURVEY_STALE:"环境观测已过期",
+  ENVIRONMENT_UNAVAILABLE:"没有匹配且核验通过的环境",
+  ENVIRONMENT_REQUIRED:"请先选择有 PyTorch 的既有环境。",
+  RESOURCE_MISSING:"缺少所选资源",
+  TORCH_UNAVAILABLE:"未找到 PyTorch",
+  STALE:"系统观测已过期",
+  ASSOCIATION_MISSING:"请先通过 CLI 关联配置。",
+  RUNNER_MISSING:"尚未部署 Runner",
+  RUNNER_CHANGED:"Runner 或存储绑定已变化",
+  GPU_CONTROL_UNAVAILABLE:"缺少受支持的 GPU 进程控制",
+  GPU_IDENTITY_CONFLICT:"多个节点报告了同一物理设备",
+  GPU_UNAVAILABLE:"显卡不可用",
+  GPU_UNKNOWN:"显卡观测未知",
+  VRAM_LOW:"空闲显存不足",
+  VRAM_UNKNOWN:"显存未知或设备可能已占用",
+  GPU_BUDGET:"活动 GPU 实验达到上限",
+  HOST_GPU_HELD:"该节点已有 GPU 预留",
+  STORAGE_BUDGET:"累计存储声明将超过本机策略限额。",
+  CANCEL_UNVERIFIED:"需要最新的运行身份核验，或已有取消请求。请先核对状态。",
+  RECONCILE_FIRST:"原提交尚未核实。先核对原节点上的同一 Attempt。",
+  ARTIFACT_UNAVAILABLE:"尚无封存证据，请先核对实验状态。",
+  PRIVATE_INPUT:"配置包含受保护的名称或路径。请使用中性别名和已注册的资源。",
+  INVALID_REQUEST:"输入未通过校验。请核对参数、文件选择及资源范围。",
+  INVALID_V3:"项目配置不符合 v3 限制。请检查文件、模块名及资源范围。",
+  INVALID_ARGUMENTS:"每一行只能填一个参数，不能包含空行或不可见字符。",
+  INVALID_READ:"请选择一至三个允许同步的文件。",
+  UNKNOWN_RUN:"没有对应的实验记录。",
+  LOCAL_IO:"本地读取或写入失败。请检查控制端私有目录。",
+  LOCAL_ERROR:"无法完成操作，请重新读取台账，核对已有记录。",
+  UNSAFE_PATH:"名称或路径不符合传输规则。",
+  SENSITIVE_CONTENT:"文件命中敏感信息规则，已阻止传输。",
+  SENSITIVE_ARGUMENT:"参数可能包含凭据，已阻止提交。",
+  ENVIRONMENT_CHANGED:"环境与计划指纹不一致，已拒绝执行。",
+  RESOURCE_CHANGED:"远端输入与已确认的绑定不一致。",
+  SOURCE_LIMIT:"所选源码超过 8 MiB。",
+  FILE_LIMIT:"所选单文件超出传输限制。",
+  NOT_VERIFIED:"仅可导出完整校验通过的内容。"
+};
+/** @param {string|null|undefined} code */
+export function explain(code) { return code ? errors[code] || code : "—"; }
+
+/** @param {string} key @param {string} value @param {string} selected */
+export function option(key,value,selected) {
+  return html`<option value="${key}" ${key===selected?"selected":""}>${value}</option>`;
+}
+
+/** @param {string} label @param {unknown} value */
+export function pairRow(label,value) {
+  return html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+}
+
+/** @param {Dashboard} data @param {RunRow[]} rows @param {boolean} [compare]
+ * @param {string[]} [selected] */
+export function runTable(data,rows,compare=false,selected=[]) {
+  if (!rows.length) return empty("暂无匹配的实验","可以从已注册的项目新建实验，或调整筛选条件。","flask");
+  return html`<div class="table-wrap"><table class="runs-table">
+    <thead><tr>${compare && html`<th>对比</th>`}<th>实验 / Run</th><th>执行状态</th>
+    <th>原始放置</th><th>环境</th><th>已验证文件</th><th>创建时间</th><th>运行时长</th><th></th></tr></thead>
+    <tbody>${rows.map(r => html`<tr>
+      ${compare && html`<td><input type="checkbox" name="compare" value="${r.run}"
+        aria-label="对比 ${short(r.run)}" ${selected.includes(r.run)?"checked":""}></td>`}
+      <td><a class="run-link" href="#detail/${r.run}"><strong>${r.project}</strong>
+        <code>${short(r.run,12)}</code></a></td>
+      <td>${runState(r)}${r.held && r.observation!=="FRESH" ?
+          html`<span class="sub">上次 · ${r.execution}</span>` : ""}</td>
+      <td>${nodeName(data,r.placement.host)}
+        <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>
+      <td>${r.environment || "系统 Python"}</td><td class="num">${r.verified}</td>
+      <td>${time(r.created_at)}</td><td>${elapsed(r.started_at,r.finished_at)}</td>
+      <td><a class="icon-link" href="#detail/${r.run}" aria-label="打开 ${short(r.run)}">${icon("right")}</a></td>
+    </tr>`)}</tbody></table></div>`;
+}

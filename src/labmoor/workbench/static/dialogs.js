@@ -1,0 +1,152 @@
+import {
+  bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
+  pairRow, placement, short, time
+} from "./common.js";
+
+const dialog=/** @type {HTMLDialogElement} */ (byId("dialog"));
+const verbs={
+  launch:"提交实验",observe:"刷新硬件",refresh:"刷新节点与环境",status:"核对原实验状态",
+  sync:"增量同步",cancel:"请求取消"
+};
+
+/** @param {string} title @param {ReturnType<typeof html>} body @param {string} [positive]
+ * @param {string} [style] @param {string} [acknowledge] @returns {Promise<boolean>} */
+function open(title,body,positive="",style="primary",acknowledge="") {
+  if (dialog.open) return Promise.resolve(false);
+  mount(dialog,html`<header class="dialog-title"><h2 id="dialog-title">${title}</h2>
+    <button class="icon-btn" type="button" id="dialog-x" aria-label="关闭">${icon("close",20)}</button></header>
+    <div class="dialog-body">${body}
+    ${acknowledge && html`<label class="check acknowledge">
+      <input type="checkbox" id="acknowledge">${acknowledge}</label>`}</div>
+    <footer class="dialog-actions">
+      <button type="button" class="btn" id="dialog-close">${positive?"返回":"关闭"}</button>
+      ${positive && html`<button class="btn ${style}" type="button" id="dialog-approve"
+        ${acknowledge?"disabled":""}>${positive}</button>`}</footer>`);
+  byId("dialog-x").onclick=()=>dialog.close("close");
+  byId("dialog-close").onclick=()=>dialog.close("close");
+  if (positive) {
+    const accept=/** @type {HTMLButtonElement} */ (byId("dialog-approve"));
+    accept.onclick=()=>dialog.close("approve");
+    if (acknowledge) {
+      const checkbox=/** @type {HTMLInputElement} */ (byId("acknowledge"));
+      checkbox.onchange=()=>{ accept.disabled=!checkbox.checked; };
+    }
+  }
+  dialog.returnValue="";
+  dialog.showModal();
+  return new Promise(resolve=>{
+    dialog.addEventListener("close",()=>resolve(dialog.returnValue==="approve"),{once:true});
+  });
+}
+
+/** @param {Dashboard} data @param {Review} review */
+export function authorize(data,review) {
+  const op=review.operation;
+  const title=verbs[op];
+  const plan=review.plan;
+  const settings=plan?.settings;
+  const body=html`<div class="review-head">${icon("shield",21)}
+    <div><strong>${nodeName(data,review.host)} · 单次授权</strong>
+    <span>有效至 ${time(review.expires,true)}，仅限以下操作</span></div></div>
+    <dl class="facts">
+      ${pairRow("操作",review.actions.join(" · "))}
+      ${review.run && pairRow("原始 Run",hash(review.run,16))}
+      ${review.attempt && pairRow("原始 Attempt",hash(review.attempt,16))}
+      ${op==="sync" && pairRow("选中内容",review.names.join(" · "))}
+      ${op==="refresh" && [
+        pairRow("已有环境",review.environments?.join("、") || "无"),
+        pairRow("远端引用",review.resources?.join("、") || "无"),
+        pairRow("目录元数据",String(review.listings || 0)+" 项")
+      ]}
+      ${settings && plan && [
+        pairRow("项目 / 入口",settings.project+" / "+settings.entry),
+        pairRow("实验组",settings.group),
+        pairRow("放置",plan.placement && placement(data,plan.placement)),
+        pairRow("申请资源",settings.cpu+" 核 · "+mib(settings.memory_mib)+" · "+settings.seconds+" 秒"),
+        settings.gpu_count>0 && pairRow("最低空闲显存",mib(settings.min_free_mib)),
+        pairRow("环境",settings.environment || "系统 Python"),
+        pairRow("启动导入",settings.imports.join("、") || "无"),
+        pairRow("前缀动态库",settings.libraries?"启用":"未启用"),
+        pairRow("环境指纹",hash(plan.environment)),
+        pairRow("远端输入",settings.references.map(r=>(r.kind==="dataset"?"数据 ":"模型 ")+r.name).join("、") || "无"),
+        pairRow("允许取回",["stdout","stderr",...settings.outputs].join("、")),
+        pairRow("远端索引",settings.checkpoints.join("、") || "无"),
+        pairRow("声明存储",bytes(plan.cost)),
+        pairRow("快照",hash(plan.snapshot)), pairRow("计划",hash(plan.confirm)),
+        pairRow("Run",hash(plan.run)),pairRow("Attempt",hash(plan.attempt))
+      ]}
+      ${pairRow("确认范围",hash(review.scope))}
+    </dl>
+    ${settings && html`<h3>启动参数 · argv</h3>
+      <pre class="code-block">${JSON.stringify(settings.argv,null,2)}</pre>
+      <details open><summary>${settings.files.length} 个文件 · ${bytes(plan?.bytes)}</summary>
+       <ul class="files">${settings.files.map(f=>html`<li><code>${f}</code></li>`)}</ul>
+      </details>
+      ${note("仅运行可信的单进程代码。资源和数据只读约定依赖协作，无法隔离同一用户下的其他进程。"+
+        (plan?.cooperative?" 本次环境使用单独批准的协作信任。":""),"warn")}`}
+    ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}
+    ${op==="sync" && note("仅向原 Attempt 请求所选文件的下一个片段。每项最多 512 KiB，终态封存后才能验证完整内容。")}
+    ${op==="status" && note("只核对原节点留存的执行证据，不会重新提交。")}
+    ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
+  `;
+  return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",
+    op==="cancel"?"已核对原始 Attempt 和停止影响":op==="launch"?"已核对来源、参数、输入、放置、资源和输出策略":"");
+}
+
+/** @param {string} topic @param {Detail|null} [d] */
+export function help(topic="",d=null) {
+  if (topic==="location" && d) {
+    return open("定位远端检查点",html`<p>文件保留在原节点的受管目录内。请在原控制端使用以下命令生成私有位置记录。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research locate --run ${d.run}</pre>
+      <p>在私有根下打开 <code>research/locations/${d.run}.json</code>，查看精确目录、来源和已观测的文件身份。</p>
+      ${note("定位只写入本机记录，不会连接节点或复制检查点。") }`);
+  }
+  if (topic==="export" && d) {
+    return open("已导出已核验的文件",html`<p>文件位于控制端私有根下</p>
+      <pre class="code-block">research/results/${d.run}/${d.attempt}/</pre>
+      ${note("原文可能包含私人信息。请在受信环境中查看，不要将输出加入代码仓库。","warn")}`);
+  }
+  return open("工作台使用指南",html`<div class="help">
+    <p>工作台与 CLI 共用同一份私有库存和台账。将示例中的 PRIVATE_CONTROLLER 替换为原控制端根目录。</p>
+    <details ${topic==="environment" || !topic?"open":""}><summary>关联节点与既有环境</summary>
+      <p>按随包示例创建私有 TOML 文件，填写已核准的前缀、资源目录和必要的物理链接绑定。命令先返回本机预览摘要。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research configure --host HOST_ID --file host.local.toml</pre>
+      <p>核对后在同一命令末尾加入 <code>--confirm DIGEST</code> 保存。在节点页刷新元数据。
+        首次安装 Runner 需在本机 CLI 另行批准。</p></details>
+    <details ${topic==="project"?"open":""}><summary>登记项目与文件</summary>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research register --file project.local.toml</pre>
+      <p>核对预览摘要后加入 <code>--confirm DIGEST</code>。使用中性项目名、明确的文件清单和私有根以外的本地项目目录。登记后重新读取台账。</p></details>
+    <details><summary>提交与恢复</summary>
+      <p>先刷新候选节点。在新建实验页选择入口、参数和资源，生成计划。放置没有阻塞时，可核对并提交一次。只有新鲜、已验证且在运行的进程支持取消。</p>
+      <p>关闭窗口不会终止远端实验。用原私有根重开工作台，从实验记录打开相同 Run，核对状态后同步两路日志和所需结果。不要把连接中断当作失败重新提交。</p></details>
+    <details><summary>键盘与隐私</summary>
+      <p>按 <kbd>g</kbd> 返回总览，<kbd>n</kbd> 新建实验，<kbd>/</kbd> 搜索实验，<kbd>Esc</kbd> 关闭对话框。
+      本地读取不会发起 SSH。进度行按白名单展示，身份和路径信息保留在控制端。</p></details>
+  </div>`);
+}
+
+/** @param {string} code @param {boolean} [afterApproval] */
+export function failure(code,afterApproval=false) {
+  return open(afterApproval?"操作结果需要核对":"无法完成操作",html`
+    ${note(explain(code),"bad")}<p><code>${code}</code></p>
+    ${afterApproval && html`<p>如已发送请求，请重新读取本机台账，通过原 Run 查看记录并核对状态。不要重复提交。</p>`}`);
+}
+
+/** @param {string} message */
+export function notice(message) {
+  const spot=byId("notice");
+  spot.textContent=message;
+  spot.classList.add("show");
+  setTimeout(()=>{ if (spot.textContent===message) spot.classList.remove("show"); },3500);
+}
+
+/** @param {string} value */
+export async function copy(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    notice("已复制 "+short(value));
+  } catch {
+    if (dialog.open) return;
+    await open("复制标识",html`<pre class="code-block">${value}</pre>`);
+  }
+}

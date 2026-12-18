@@ -1,0 +1,204 @@
+import {
+  button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
+  note, pairRow, runTable, short, status, time
+} from "./common.js";
+
+/** @param {NodeRow} node @param {boolean} [detail] */
+function refresh(node,detail=false) {
+  return button("refresh", detail ? "刷新节点与环境" : "刷新节点", "refresh", "subtle small",
+    node.key, !node.configured, node.configured ? "连接节点并核验系统、GPU 和关联环境" : "请先通过 CLI 关联节点");
+}
+
+/** @param {Card} card @param {boolean} fresh @param {boolean} [detail] */
+function deviceRow(card,fresh,detail=false) {
+  const free = card.free_mib;
+  const total = card.total_mib;
+  const known = free != null && total != null && total > 0;
+  const fill = known ? free/total : 0;
+  const model = card.model.replace(/^NVIDIA (GeForce )?/i,"");
+  return html`<div class="device ${fresh?"":"past"}">
+    <div class="spread">
+      <strong title="${card.model}">${model}</strong><code title="UUID 指纹 ${card.key}">${gpuName(card)}</code>
+    </div>
+    <progress class="capacity ${fill < 0.2 && fresh ? "low":""}" max="100" value="${100*fill}"
+      aria-label="已观测的空闲显存占比"></progress>
+    <div class="spread micro nums"><span>${known ?
+      html`<b>${(free/1024).toFixed(1)}</b> / ${(total/1024).toFixed(1)} GiB 空闲` : "显存未知"}</span>
+      <span>利用率 ${card.utilization == null ? "—":card.utilization+"%"}</span></div>
+    ${detail && html`<div class="micro device-details">
+      ${mib(free)} 空闲 · 驱动 ${card.driver || "未知"} · 物理 UUID 指纹 ${hash(card.key,12)}
+    </div>`}
+  </div>`;
+}
+
+/** @param {NodeRow} n */
+function noDevices(n) {
+  const why=n.error || n.gpu_error;
+  return html`<div class="no-devices ${why?"attention":""}">${icon(why?"warning":"chip",21)}
+    <div><strong>${n.error?"节点观测不可用":"显卡信息未核实"}</strong>
+      <p>${why?explain(why):"尚未取得可用的设备观测。"}</p>
+    </div></div>`;
+}
+
+/** @param {NodeRow} n */
+function runner(n) {
+  if (!n.runner) return html`<span class="muted">未部署</span>`;
+  return n.runner.state==="VERIFIED" ?
+    html`<span class="verified">${icon("shield",15)} v3 已核验</span>` : status(n.runner.state);
+}
+
+/** @param {Dashboard} data @param {NodeRow} n */
+function summary(data,n) {
+  return html`<article class="panel node-card">
+    <div class="node-heading">
+      <a href="#nodes/${n.key}" class="node-title">${icon("nodes",19)}${nodeName(data,n.key)}</a>
+      ${status(n.state)}
+    </div>
+    <div class="hardware">
+      <span>CPU <b>${n.cpu ?? "—"}</b> 核</span><span>内存 <b>${n.memory_mib==null?
+        "—":(n.memory_mib/1024).toFixed(1)}</b> GiB</span>
+    </div>
+    <div class="device-list">
+      ${n.cards.length ? n.cards.map(c=>deviceRow(c,n.state==="FRESH")):noDevices(n)}
+    </div>
+    <div class="spread node-runtime">${runner(n)}
+      <a href="#nodes/${n.key}" class="text-link small">${n.environments.length} 个环境 ${icon("right",14)}</a>
+    </div>
+    <div class="node-foot"><span>${n.observed_at?html`观测于 ${time(n.observed_at)}`:"尚未观测"}</span>
+      ${refresh(n)}</div>
+  </article>`;
+}
+
+/** @param {Dashboard} data */
+export function dashboard(data) {
+  const c=data.counts;
+  /** @type {[string,number,string,string,string][]} */
+  const stats=[
+    ["运行中",c.running,"pulse","blue","running"],["等待资源",c.waiting,"clock","muted","plans"],
+    ["已完成",c.completed,"check","good","completed"],["失败",c.failed,"close","bad","failed"],
+    ["待核对",c.uncertain,"warning","warn","uncertain"]
+  ];
+  return html`
+    <section aria-label="实验状态" class="stats panel">
+      ${stats.map(([label,count,glyph,tone,key])=>html`<a href="#runs/${key}" class="stat">
+        <span class="stat-label"><span class="stat-icon ${tone}">${icon(glyph,16)}</span>${label}</span>
+        <strong>${count}</strong></a>`)}
+    </section>
+    ${c.uncertain>0 && html`<a class="attention-bar" href="#runs/uncertain">${icon("warning")}
+        ${c.uncertain} 项实验需要在原节点核对状态 <span>查看记录 ${icon("right",15)}</span></a>`}
+    <section class="section">
+      <header class="section-heading"><div><h2>节点资源</h2>
+        <span class="micro">${data.nodes.filter(n=>n.state==="FRESH").length} / ${data.nodes.length} 份观测有效</span>
+      </div>${link("nodes","节点与环境","nodes")}</header>
+      ${data.nodes.length ? html`<div class="node-grid">${data.nodes.map(n=>summary(data,n))}</div>`:
+        html`<div class="panel">${empty("尚未配置研究节点","使用本机 CLI 登记主机与已批准的环境。","nodes")}
+          ${button("help","查看接入步骤","help","center")}</div>`}
+    </section>
+    <section class="section">
+      <header class="section-heading"><div><h2>近期实验</h2>
+        <span class="micro">共 ${data.runs.length} 项</span></div>
+        ${link("runs","全部实验","list")}</header>
+      <div class="panel">${runTable(data,data.runs.slice(0,6))}</div>
+    </section>`;
+}
+
+/** @param {EnvironmentRow} env @param {boolean} current */
+function environment(env,current) {
+  const verified=env.runtime;
+  return html`<tr>
+    <td><strong>${env.name}</strong><span class="sub">${env.kind || "已关联"}</span></td>
+    <td>${env.python || "—"}<span class="sub">Torch ${env.torch || "—"}</span></td>
+    <td>${env.error?html`<span class="danger-text">${explain(env.error)}</span>`:
+      env.drift?status("DRIFT","指纹变化"):
+      env.fingerprint?status(current?"FRESH":"STALE",current?"静态已核验":"静态已过期"):
+      status("NEVER_OBSERVED","待核验")}
+      <span class="sub">${env.packages==null?"":env.packages+" 个包记录"}</span></td>
+    <td>${verified?html`<div>Python ${verified.python}</div>
+      <span class="sub">${verified.cuda?"CUDA "+verified.cuda:"CPU"} · ${time(verified.at)}</span>`:
+      html`<span class="muted">尚无启动证据</span>`}</td>
+    <td>${env.cooperative?"指定前缀协作信任":"严格模式"}
+      ${env.shared!=null && html`<span class="sub">${env.shared} 级共享可写</span>`}</td>
+    <td>${hash(env.fingerprint)}</td>
+  </tr>`;
+}
+
+/** @param {Dashboard} data @param {string} key */
+export function nodes(data,key) {
+  const n=data.nodes.find(h=>h.key===key) || data.nodes[0];
+  if (!n) return html`<section class="panel">${empty("还没有节点","请在本机登记已有主机。","nodes")}
+    ${button("help","查看步骤","help","center")}</section>`;
+  return html`<nav class="switches" aria-label="节点选择">${data.nodes.map(row=>html`
+    <a class="switch ${row.key===n.key?"active":""}" href="#nodes/${row.key}"
+       aria-current="${row.key===n.key?"page":"false"}">${nodeName(data,row.key)}${status(row.state)}</a>`)}
+  </nav>
+  <div class="section-heading node-page"><div><h2>${nodeName(data,n.key)}</h2>${status(n.state)}
+    <span class="micro">系统观测 ${time(n.observed_at,true)}</span></div>
+    <div class="actions">
+      ${button("observe","仅刷新硬件","pulse","",n.key,!n.configured)}
+      ${refresh(n,true)}
+    </div></div>
+  ${n.error && note(explain(n.error),"bad")}
+  ${n.state==="STALE" && note("硬件观测已超过 120 秒，仅供回看。提交前需重新观测。","warn")}
+  <div class="hardware-grid">
+    <section class="panel pad"><h3>硬件与 Runner</h3>
+      <dl class="facts">
+        ${pairRow("逻辑 CPU",n.cpu==null?"—":n.cpu+" 核")}
+        ${pairRow("主机总内存",mib(n.memory_mib))}
+        ${pairRow("驱动 CUDA 能力",n.driver_cuda || "未核实")}
+        ${pairRow("部署记录",runner(n))}
+        ${n.runner && [
+          pairRow("版本",n.runner.version),pairRow("归档 SHA-256",hash(n.runner.sha256)),
+          pairRow("安装时间",time(n.runner.verified_at)),pairRow("存储策略",n.runner.cooperative?"单独批准共享祖先":"严格模式")
+        ]}
+      </dl>
+    </section>
+    <section class="panel pad"><h3>物理显卡 <span class="micro">UUID 尾号与指纹</span></h3>
+      ${n.cards.length?n.cards.map(c=>deviceRow(c,n.state==="FRESH",true)):noDevices(n)}
+      <p class="micro">驱动能力和显存余量为观测值。放行前会再次核对设备占用和真实 CUDA 上下文。</p>
+    </section>
+  </div>
+  <section class="section"><header class="section-heading"><div><h2>既有环境</h2>
+    <span class="micro">元数据 ${time(n.survey_at,true)}</span></div>
+    ${button("help","关联环境","help","subtle","environment")}</header>
+    ${n.survey_error && note(explain(n.survey_error),"warn")}
+    <div class="panel">${n.environments.length ? html`<div class="table-wrap">
+      <table><thead><tr><th>名称</th><th>Python / Torch</th><th>静态检查</th><th>上次启动核验</th>
+      <th>信任范围</th><th>环境指纹</th></tr></thead>
+      <tbody>${n.environments.map(env=>environment(env,n.survey_fresh))}</tbody>
+      </table></div>`:empty("尚未关联可展示的环境","通过私有配置绑定现有 Python 或 Conda 前缀。","box")}
+    </div>
+  </section>
+  <section class="section"><header class="section-heading"><div><h2>远端输入</h2>
+    <span class="micro">使用已核验路径的本机别名</span></div></header>
+    <div class="panel">${n.resources.length ? html`<ul class="resource-list">
+      ${n.resources.map(r=>html`<li>${icon("source")}<strong>${r.name}</strong>
+      ${r.error?explain(r.error):r.observed?status(n.survey_fresh?"FRESH":"STALE",n.survey_fresh?"路径已核验":"观测过期"):status("NEVER_OBSERVED")}
+      </li>`)}</ul>`:empty("尚无远端输入","在节点配置中关联数据或模型所在的核准目录。","source")}
+    </div>
+  </section>`;
+}
+
+/** @param {Dashboard} data */
+export function projects(data) {
+  return html`<header class="section-heading"><div><h2>本地项目</h2>
+    <span class="micro">${data.projects.length} 个已登记的来源</span></div>
+    ${button("help","登记项目","plus","","project")}</header>
+    <div class="project-grid">${data.projects.map(p=>{
+      const runs=data.runs.filter(r=>r.project===p.name);
+      const last=runs[0];
+      return html`<article class="panel pad">
+        <div class="spread"><h3>${icon("source",20)}${p.name}</h3>
+          ${button("new-project","新建实验","plus","small",p.name)}</div>
+        <p>${p.files.length} 个文件 · ${runs.length} 次实验</p>
+        <dl class="facts">${pairRow("本地关联指纹",hash(p.key))}
+        ${pairRow("最近实验",last?link("detail/"+last.run,short(last.run)):"—")}
+        ${pairRow("上次快照",hash(last?.snapshot))}</dl>
+        <details><summary>已登记文件</summary><ul class="files">${p.files.map(f=>html`<li><code>${f}</code></li>`)}</ul></details>
+      </article>`;
+    })}</div>
+    ${!data.projects.length && empty("没有已登记的项目","请在本地 CLI 登记明确选择的文件。","source")}
+    <section class="section">
+      ${note("项目位置仅保存在控制端。预览会重新读取所选文件，提交时核对并冻结快照，运行中的源码不会随本地修改而变化。")}
+      <p class="micro">单快照最多 256 个文本文件，每个不超过 ${bytes(2*1024**2)}，合计不超过 ${bytes(8*1024**2)}。数据和模型通过远端输入引用。</p>
+    </section>`;
+}

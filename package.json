@@ -1,0 +1,14 @@
+{
+  "name": "labmoor-workbench-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --project tsconfig.json --noEmit",
+    "build": "npm run check && node tools/check-ui.mjs",
+    "test": "node tools/workbench-browser.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1",
+    "typescript": "5.9.3"
+  }
+}
