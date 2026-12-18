@@ -1,0 +1,96 @@
+"""Additive local tables in the existing ledger. No remote submission rows."""
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from ..execution import ledger
+from ..private import Record, decode, digest, encode, local_file, require
+from ..snapshot import policy
+
+
+@contextmanager
+def transaction(home: Path) -> Iterator[sqlite3.Connection]:
+    home = local_file(home).absolute()
+    require(".." not in home.parts, "INVALID_ROOT")
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    policy.tree(home)
+    with ledger.transaction(home) as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS queue_plans (id TEXT PRIMARY KEY, "
+            "digest TEXT NOT NULL UNIQUE, body BLOB NOT NULL)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS queue_runs (id TEXT PRIMARY KEY, "
+            "plan TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, body BLOB NOT NULL)"
+        )
+        yield db
+
+
+def plan_hash(body: Record) -> str:
+    return digest(["queue-plan-v1", body])
+
+
+def load_plan(db: sqlite3.Connection, key: str) -> Record:
+    row = db.execute("SELECT digest,body FROM queue_plans WHERE id=?", (key,)).fetchone()
+    require(row, "UNKNOWN_PLAN")
+    plan = decode(row[1])
+    require(row[0] == plan_hash(plan) and key == plan["plan_id"], "PLAN_CORRUPT", 5)
+    require(plan["operator"] == ledger.actor(), "OPERATOR_MISMATCH", 3)
+    return plan
+
+
+def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
+    row = db.execute("SELECT plan,digest,body FROM queue_runs WHERE id=?", (key,)).fetchone()
+    require(row, "UNKNOWN_QUEUE_RUN")
+    plan = load_plan(db, row[0])
+    item = decode(row[2])
+    require(
+        row[1] == digest(item)
+        and item["run_id"] == plan["run_id"] == key
+        and item["approval"]["plan_digest"] == plan_hash(plan),
+        "QUEUE_CORRUPT",
+        5,
+    )
+    return plan, item
+
+
+def save(db: sqlite3.Connection, plan: Record, item: Record, action: str) -> None:
+    key = plan["run_id"]
+    if action == "enqueue":
+        db.execute(
+            "INSERT INTO queue_runs VALUES (?,?,?,?)",
+            (key, plan["plan_id"], digest(item), encode(item)),
+        )
+    else:
+        db.execute(
+            "UPDATE queue_runs SET digest=?,body=? WHERE id=?", (digest(item), encode(item), key)
+        )
+    ledger.audit(db, key, "queue/" + action, item["phase"] + "/" + item["check"]["status"])
+
+
+def keys(db: sqlite3.Connection) -> list[str]:
+    return [row[0] for row in db.execute("SELECT id FROM queue_runs ORDER BY rowid DESC")]
+
+
+def reservations(db: sqlite3.Connection, source: str, exclude: str | None = None) -> list[Record]:
+    result = []
+    for key in keys(db):
+        if key == exclude:
+            continue
+        plan, item = load(db, key)
+        if plan["observation_source"] != source or item["phase"] not in ("RESERVED", "AMBIGUOUS"):
+            continue
+        target = plan["selected"]
+        job = plan["input"]["job"]
+        result.append(
+            dict(
+                host=target["host"],
+                devices=target["devices"],
+                run_id=key,
+                cpu=job["cpu"],
+                memory_mib=job["memory_mib"],
+            )
+        )
+    return result

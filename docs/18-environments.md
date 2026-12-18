@@ -1,6 +1,6 @@
 # P04 · 在本机核对环境和逻辑资源
 
-[架构提案](adr/0014-local-environments.md) · [环境设计](09-environment-management.md) · [合成声明](../examples/environment.toml)
+[ADR-0014 限定验收](adr/0014-local-environments.md) · [环境设计](09-environment-management.md) · [合成声明](../examples/environment.toml) · [本地队列的能力限制](19-local-queue.md)
 
 **先查证据，再决定是否允许执行导入。** 本阶段没有研究主机连接、环境感知的实验启动、GPU 检测或自动下载。以下命令使用已安装的 labmoor 和本人控制的本地盘。`$store` 是预先创建的独立私有目录，`$file` 是仓库外的 UTF-8 TOML。Windows 请先核对 ACL，Linux 使用本人独占目录。不要与同步盘、项目、环境、制品缓存或数据根混放。仅支持可信解释器、可信本地制品和单一写者。
 

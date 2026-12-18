@@ -2,6 +2,8 @@ include examples/experiment.toml
 include examples/environment.toml
 include examples/existing-run.toml
 include examples/snapshot.toml
+include examples/queue.toml
+include examples/queue.synthetic.json
 include examples/snapshot-project/*.py
 include examples/snapshot-project/message.txt
 include examples/experiment.target.toml.example

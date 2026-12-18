@@ -84,6 +84,8 @@ def host_command(args: argparse.Namespace) -> int:
         }
     if args.json:
         print(json.dumps({"schema_version": 1, "ok": status == 0, **body}))
+    elif args.action == "queue" and not status:
+        commands.display_queue(body)
     elif "hosts" in body:
         if not body["hosts"]:
             print("No hosts registered.")

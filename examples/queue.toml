@@ -1,0 +1,16 @@
+# Copy beside main.py at the root of a disposable Git project.
+project = "."
+tracked = ["main.py"]
+untracked = []
+entry = "main.py"
+argv = ["--epochs", "2"]
+hosts = ["alpha", "beta"]
+preferred_hosts = ["alpha"]
+cpu = 4
+memory_mib = 8192
+gpu_count = 1
+min_free_mib = 8192
+gpu_uuids = []
+max_age_seconds = 60
+max_attempts = 2
+resources = []

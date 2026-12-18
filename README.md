@@ -29,6 +29,12 @@ Use `labmoor env target --json` to identify the local Python, ABI and platform. 
 
 用 `labmoor env target --json` 查看本机目标，按[环境与资源手册](docs/18-environments.md)准备私有声明。外部环境只读关联，受管 venv 只接受[限定 wheel](examples/environment.toml)，构建和 CPU 验证分次批准。就绪报告不启动实验。P04 尚未取得远端环境、跨节点或 GPU 资格。
 
+## P05-A · Offline queue / 本地队列
+
+The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). Field association remains blocked. Use `labmoor queue plan` with existing private inspection caches or explicit synthetic observations. Review ranked hosts, freeze a local Run, recheck capacity and track cooperative reservations. Remote dispatch is unavailable.
+
+[多节点规划和队列手册](docs/19-local-queue.md)提供可运行的本地示例。`queue explain` 给出每台主机的等待或拒绝原因。`queue enqueue` 经交互批准后冻结输入。合成判断不代表真实 GPU 可用，任何队列命令均不会提交远端任务。
+
 ## Goals / 目标
 
 - Local IDE, Git, Codex and LLM credentials; remote nodes receive only selected code and job instructions.

@@ -1,0 +1,166 @@
+"""Pure capacity and identity decisions. No authority to start a process."""
+
+from datetime import timedelta
+
+from ..private import Record
+from .spec import timestamp
+
+
+def capabilities(job: Record, synthetic: bool) -> list[str]:
+    limits = [
+        "LOCAL_ONLY",
+        "REMOTE_APPROVAL_REQUIRED",
+        "SYNTHETIC_ONLY" if synthetic else "CACHE_ONLY",
+    ]
+    if job["environment"]:
+        limits.append("ENVIRONMENT_BINDING_UNSUPPORTED")
+    if job["resources"]:
+        limits.append("RESOURCE_BINDING_UNSUPPORTED")
+    if job["gpu_count"]:
+        limits.append("GPU_BINDING_UNSUPPORTED")
+    return limits
+
+
+def devices(
+    job: Record,
+    obs: Record,
+    held: set[str],
+    pinned: Record | None,
+    blocked: list[str],
+    wait: list[str],
+) -> tuple[list[str], int]:
+    count = job["gpu_count"]
+    if not count:
+        return [], 0
+    fixed = pinned["devices"] if pinned else job["gpu_uuids"]
+    if obs.get("gpus") is None:
+        wait.append("GPU_UNKNOWN")
+        return list(fixed), 0
+    free = {card["uuid"].lower(): card["free_mib"] for card in obs["gpus"]}
+    if len(free) < count:
+        blocked.append("GPU_COUNT")
+    if fixed and not set(fixed) <= free.keys():
+        blocked.append("GPU_IDENTITY_CHANGED" if pinned else "GPU_NOT_FOUND")
+
+    def order(key: str) -> tuple[bool, bool, int, str]:
+        return key in held, free[key] is None, -(free[key] or 0), key
+
+    chosen = list(fixed) or sorted(sorted(free, key=order)[:count])
+    if held.intersection(chosen):
+        wait.append("GPU_RESERVED")
+    values = [free.get(k) for k in chosen]
+    if None in values:
+        wait.append("VRAM_UNKNOWN")
+    if any(v is not None and v < job["min_free_mib"] for v in values):
+        wait.append("VRAM_LOW")
+    return chosen, min((v or 0 for v in values), default=0)
+
+
+def candidate(
+    job: Record, host: str, obs: Record, now: str, holds: list[Record], pinned: Record | None = None
+) -> Record:
+    blocked: list[str] = []
+    wait: list[str] = []
+    if not obs:
+        blocked.append("HOST_UNKNOWN")
+    if obs.get("issue"):
+        blocked.append(obs["issue"])
+    if obs.get("trusted") is not True:
+        blocked.append("TRUST_UNVERIFIED")
+    if obs.get("authorized") is not True:
+        blocked.append("NOT_AUTHORIZED")
+    if obs.get("isolated") is not False:
+        blocked.append("ISOLATED" if obs.get("isolated") else "ISOLATION_UNKNOWN")
+    if obs.get("reachable") is not True:
+        wait.append("UNREACHABLE" if obs.get("reachable") is False else "NETWORK_UNKNOWN")
+    at = obs.get("observed_at")
+    until = None
+    if at is None:
+        wait.append("OBSERVATION_MISSING")
+    else:
+        if at > now:
+            blocked.append("OBSERVATION_FUTURE")
+        else:
+            until = (timestamp(at) + timedelta(seconds=job["max_age_seconds"])).isoformat()
+            if now >= until:
+                wait.append("STALE")
+    local = [r for r in holds if r["host"] == host]
+    remaining = {}
+    for key, label in (("cpu", "CPU"), ("memory_mib", "MEMORY")):
+        available = obs.get(key)
+        used = sum(r[key] for r in local)
+        remaining[key] = None if available is None else max(0, available - used)
+        if available is None:
+            wait.append(label + "_UNKNOWN")
+        elif available < job[key]:
+            blocked.append(label + "_CAPACITY")
+        elif available - used < job[key]:
+            wait.append(label + "_RESERVED")
+    held = {uuid for r in holds for uuid in r["devices"]}
+    chosen, margin = devices(job, obs, held, pinned, blocked, wait)
+    if job["environment"]:
+        evidence = obs.get("environment")
+        if not evidence or not evidence["verified"]:
+            blocked.append("ENV_UNVERIFIED")
+        elif evidence["fingerprint"] != job["environment"]:
+            blocked.append("ENV_MISMATCH")
+    actual = {(r["kind"], r["id"]): r for r in obs.get("resources") or []}
+    for dep in job["resources"]:
+        ref = dep["kind"], dep["id"]
+        if actual.get(ref) != dep:
+            code = "RESOURCE_MISMATCH" if ref in actual else "RESOURCE_MISSING"
+            blocked.append("/".join((code, *ref)))
+    target = dict(
+        host=host,
+        profile=obs.get("profile"),
+        mode=obs.get("mode"),
+        binding=obs.get("binding"),
+        devices=chosen,
+    )
+    if pinned and target != pinned:
+        blocked.append("TARGET_CHANGED")
+    preferred = job["preferred_hosts"]
+    rank = preferred.index(host) if host in preferred else len(preferred)
+    status = "BLOCKED" if blocked else "WAITING" if wait else "ELIGIBLE"
+    return dict(
+        host=host,
+        status=status,
+        blocked=blocked,
+        waiting=wait,
+        observed_at=at,
+        fresh_until=until,
+        observed=obs,
+        target=target,
+        available=remaining,
+        reservations=[
+            r["run_id"]
+            for r in holds
+            if r["host"] == host or set(chosen).intersection(r["devices"])
+        ],
+        rank=[rank, -margin, -(remaining["cpu"] or 0), -(remaining["memory_mib"] or 0), host],
+    )
+
+
+def evaluate(job: Record, nodes: dict[str, Record], now: str, holds: list[Record]) -> Record:
+    rows = [candidate(job, h, nodes.get(h, {}), now, holds) for h in job["hosts"]]
+    priority = {"ELIGIBLE": 0, "WAITING": 1, "BLOCKED": 2}
+    rows.sort(key=lambda row: (priority[row["status"]], row["rank"]))
+    target = next(
+        (
+            row["target"]
+            for row in rows
+            if row["status"] != "BLOCKED" and len(row["target"]["devices"]) == job["gpu_count"]
+        ),
+        None,
+    )
+    return dict(
+        candidates=rows,
+        selected=target,
+        selection_reason=(
+            "NO_BOUND_CANDIDATE"
+            if target is None
+            else "HIGHEST_RANKED_ELIGIBLE"
+            if rows[0]["status"] == "ELIGIBLE"
+            else "WAIT_ON_BOUND_TARGET"
+        ),
+    )

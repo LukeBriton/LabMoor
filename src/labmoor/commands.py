@@ -12,8 +12,13 @@ from .execution import commands as execution
 from .inventory import Host, import_ssh, inventory, local_path, save
 from .overlay_preview import preview
 from .private import Problem, Record, local_file, require
+from .scheduling import commands as scheduling
 from .state import authorize, observe, record_path, transfer
 from .transport import KEEPALIVE_POLICY
+
+
+def display_queue(body: Record) -> None:
+    scheduling.display(body)
 
 
 def configure(parser: argparse.ArgumentParser) -> None:
@@ -30,6 +35,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
     environments.register(commands)
+    scheduling.register(commands)
     execution.register(commands)
     network = commands.add_parser("network", help="offline provider checks and planning")
     operations = network.add_subparsers(dest="operation", required=True)
@@ -221,6 +227,8 @@ def inspection(
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action == "queue":
+        return scheduling.execute(a)
     if a.action == "env":
         return environments.execute(a)
     if a.action in execution.ACTIONS:

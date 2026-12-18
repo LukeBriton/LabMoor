@@ -31,6 +31,7 @@ Project files, relative to the repository root.
 - `docs/16-existing-run.md`
 - `docs/17-snapshot-run.md`
 - `docs/18-environments.md`
+- `docs/19-local-queue.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -45,6 +46,7 @@ Project files, relative to the repository root.
 - `docs/adr/0012-existing-run.md`
 - `docs/adr/0013-snapshot-workflow.md`
 - `docs/adr/0014-local-environments.md`
+- `docs/adr/0015-local-queue.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -174,6 +176,8 @@ Project files, relative to the repository root.
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
+- `examples/queue.synthetic.json`
+- `examples/queue.toml`
 - `examples/smoke.py`
 - `examples/snapshot-project/helper.py`
 - `examples/snapshot-project/main.py`
@@ -220,6 +224,12 @@ Project files, relative to the repository root.
 - `src/labmoor/provider.py`
 - `src/labmoor/route_audit.py`
 - `src/labmoor/routes.py`
+- `src/labmoor/scheduling/__init__.py`
+- `src/labmoor/scheduling/commands.py`
+- `src/labmoor/scheduling/planner.py`
+- `src/labmoor/scheduling/queue.py`
+- `src/labmoor/scheduling/spec.py`
+- `src/labmoor/scheduling/store.py`
 - `src/labmoor/snapshot/__init__.py`
 - `src/labmoor/snapshot/planning.py`
 - `src/labmoor/snapshot/policy.py`

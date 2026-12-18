@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "source": "synthetic",
+  "nodes": [
+    {
+      "host": "alpha",
+      "profile": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "trusted": true,
+      "authorized": true,
+      "isolated": false,
+      "reachable": true,
+      "observed_at": "2026-01-01T00:00:00+00:00",
+      "cpu": 8,
+      "memory_mib": 16384,
+      "gpus": [{"uuid": "GPU-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "free_mib": 4096}]
+    },
+    {
+      "host": "beta",
+      "profile": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "trusted": true,
+      "authorized": true,
+      "isolated": false,
+      "reachable": true,
+      "observed_at": "2026-01-01T00:00:00+00:00",
+      "cpu": 8,
+      "memory_mib": 16384,
+      "gpus": [{"uuid": "GPU-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "free_mib": 12288}]
+    }
+  ]
+}
