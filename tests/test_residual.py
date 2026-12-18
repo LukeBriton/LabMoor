@@ -33,6 +33,74 @@ def command():
     )
 
 
+def snapshot(root):
+    """Compare fixture contents and metadata, excluding only read-induced access times."""
+    result = {}
+    for path in [root, *sorted(root.rglob("*"))]:
+        info = path.lstat()
+        content = None
+        if stat.S_ISREG(info.st_mode):
+            content = hashlib.sha256(path.read_bytes()).digest()
+        elif stat.S_ISLNK(info.st_mode):
+            content = os.readlink(path)
+        result[path.relative_to(root)] = (
+            info.st_dev,
+            info.st_ino,
+            info.st_mode,
+            info.st_nlink,
+            info.st_uid,
+            info.st_gid,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+            content,
+        )
+    return result
+
+
+class SnapshotGuard(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.file = self.root / "file"
+        self.file.write_bytes(b"original")
+
+    def test_read_and_same_size_rewrite(self):
+        before = snapshot(self.root)
+        self.file.read_bytes()
+        self.assertEqual(snapshot(self.root), before)
+        saved = self.file.stat()
+        self.file.write_bytes(b"modified")
+        os.utime(self.file, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        after = snapshot(self.root)
+        self.assertNotEqual(before, after)
+        self.assertNotEqual(before[Path("file")][-1], after[Path("file")][-1])
+
+    def test_rename_and_replacement(self):
+        before = snapshot(self.root)
+        other = self.root / "other"
+        self.file.rename(other)
+        self.assertNotEqual(before, snapshot(self.root))
+        self.file.write_bytes(b"original")
+        self.assertNotEqual(before[Path("file")], snapshot(self.root)[Path("file")])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX links and permissions")
+    def test_mode_and_links(self):
+        before = snapshot(self.root)
+        self.file.chmod(self.file.stat().st_mode ^ stat.S_IXUSR)
+        self.assertNotEqual(before, snapshot(self.root))
+        before = snapshot(self.root)
+        os.link(self.file, self.root / "hard")
+        self.assertNotEqual(before[Path("file")][3], snapshot(self.root)[Path("file")][3])
+        link = self.root / "link"
+        link.symlink_to("file")
+        before = snapshot(self.root)
+        link.unlink()
+        link.symlink_to("hard")
+        self.assertNotEqual(before[Path("link")][-1], snapshot(self.root)[Path("link")][-1])
+
+
 @unittest.skipIf(SKIP, "No records in sdist")
 class Request(unittest.TestCase):
     def test_scope(self):
@@ -129,10 +197,7 @@ class Inventory(unittest.TestCase):
         path.chmod(0o600)
 
     def probe(self):
-        def snapshot():
-            return [(str(p), p.lstat()) for p in sorted(self.home.rglob("*"))]
-
-        before = snapshot()
+        before = snapshot(self.home)
         run = subprocess.run(
             ["/bin/sh", "-c", command()],
             env=dict(HOME=str(self.home), LC_ALL="C.UTF-8"),
@@ -141,7 +206,7 @@ class Inventory(unittest.TestCase):
             timeout=5,
             check=True,
         )
-        self.assertEqual(snapshot(), before)
+        self.assertEqual(snapshot(self.home), before)
         self.assertEqual(run.stderr, b"")
         self.assertLessEqual(len(run.stdout), 8192)
         result = json.loads(run.stdout)
