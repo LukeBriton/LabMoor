@@ -1,0 +1,441 @@
+"""Read-only projections for offline inspection, the CLI and authenticated workbench."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+
+from .. import state
+from ..execution import codec
+from ..private import Problem, Record, digest, require
+from ..scheduling import spec
+from . import access, control, deployment, records, results, telemetry, workspace
+from . import protocol as wire
+from .exposure import Catalog, code, device, ref
+
+
+def fresh(at: str | None, limit: int) -> bool:
+    return bool(at and 0 <= (state.now() - spec.timestamp(at)).total_seconds() < limit)
+
+
+def version(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,4}(?:\+cu\d+|\+cpu)?", value):
+        return value
+    return None
+
+
+def environment(
+    cat: Catalog, key: str, spec: Record, found: Record | None, runtime: Record | None
+) -> Record:
+    row = dict(
+        name=cat.title(key),
+        cooperative=spec["cooperative"],
+        kind=None,
+        error=code(found["error"]) if found and not found["ok"] else None,
+        fingerprint=None,
+        python=None,
+        torch=None,
+        packages=None,
+        shared=None,
+        runtime=None,
+        drift=False,
+    )
+    if found and found["ok"]:
+        result = found["result"]
+        item = result["evidence"]
+        conda = item["conda"]
+        fingerprint = result["fingerprint"]
+        codec.sha(fingerprint)
+        torch = next(
+            (
+                v.split("-")[1]
+                for v in item["core"]
+                if re.fullmatch(r"torch-[0-9][0-9.+a-z]*\.dist-info", v)
+            ),
+            None,
+        )
+        row.update(
+            kind="Conda" if conda else "Python",
+            packages=conda["count"] if conda and type(conda["count"]) is int else None,
+            shared=len(item["shared"]),
+            python=version(item["version"].removeprefix("python")),
+            torch=version(torch.removesuffix(".dist") if torch else None),
+            fingerprint=fingerprint,
+        )
+        if runtime:
+            row["drift"] = runtime["fingerprint"] != fingerprint
+            if not row["drift"]:
+                row["runtime"] = runtime
+    return row
+
+
+def node(
+    db: sqlite3.Connection,
+    cat: Catalog,
+    idx: int,
+    name: str,
+    previous: dict[tuple[str, str], Record],
+) -> Record:
+    row: Record = dict(
+        key=ref("node", name),
+        number=idx,
+        configured=False,
+        state="UNKNOWN",
+        error=None,
+        observed_at=None,
+        gpu_error=None,
+        cpu=None,
+        memory_mib=None,
+        cards=[],
+        driver_cuda=None,
+        runner=None,
+        environments=[],
+        resources=[],
+        survey_at=None,
+        survey_fresh=False,
+        survey_error=None,
+    )
+    try:
+        profile = workspace.host_profile(cat.home, name)
+        target = profile["target"]
+        row["configured"] = True
+        if profile["install"]:
+            install = deployment.load(db, profile["install"])
+            require(install["binding"] == profile["binding"], "DEPLOYMENT_CHANGED", 3)
+            row["runner"] = dict(
+                version=install["version"],
+                state=install["state"],
+                verified_at=install["installed_at"],
+                sha256=install["target"]["runner"],
+                cooperative=install["target"]["cooperative"],
+            )
+        system = access.latest(db, name, "system")
+        if system and system["binding"] == profile["binding"]:
+            info = system["body"]
+            tools = info.get("tools") or []
+            category = code(tools[0]["category"]) if tools else None
+            row.update(
+                state="UNREACHABLE"
+                if system["error"]
+                else "FRESH"
+                if fresh(system["at"], 120)
+                else "STALE",
+                error=code(system["error"]),
+                observed_at=system["at"],
+                cpu=info.get("cpu"),
+                memory_mib=info.get("memory_mib"),
+                driver_cuda=version(info.get("driver_cuda")),
+                gpu_error=category if category != "OK" else None,
+                cards=[
+                    dict(
+                        **device(g["uuid"]),
+                        model=cat.title(g["model"]),
+                        free_mib=g["free_mib"],
+                        total_mib=g["total_mib"],
+                        utilization=g["utilization"],
+                        driver=version(g["driver"]),
+                    )
+                    for g in info.get("gpus") or []
+                ],
+            )
+        survey = access.latest(db, name, "survey")
+        report: Record = {}
+        if survey and survey["binding"] == profile["binding"]:
+            row.update(survey_at=survey["at"], survey_error=code(survey["error"]))
+            if not survey["error"] and survey["body"]["scope"] == digest(target):
+                report = survey["body"]["report"]
+                row["survey_fresh"] = fresh(survey["at"], 3600)
+                if row["runner"]:
+                    storage = report["storage"]
+                    if (
+                        install["node"] != report["node"]
+                        or not storage["ok"]
+                        or install["target"]["storage"] != digest(storage["result"]["path"])
+                    ):
+                        row["runner"]["state"] = "DRIFT"
+        for k, env in target["environments"].items():
+            if cat.clean(k):
+                row["environments"].append(
+                    environment(
+                        cat, k, env, report.get("environments", {}).get(k), previous.get((name, k))
+                    )
+                )
+        for k in target["resources"]:
+            if cat.clean(k):
+                item = report.get("resources", {}).get(k)
+                row["resources"].append(
+                    dict(
+                        name=k,
+                        observed=bool(item and item["ok"]),
+                        error=code(item["error"]) if item and not item["ok"] else None,
+                    )
+                )
+    except (Problem, OSError, KeyError, ValueError, TypeError, AttributeError) as exc:
+        row.update(
+            state="UNKNOWN", error=code(exc.code) if isinstance(exc, Problem) else "UNAVAILABLE"
+        )
+    return row
+
+
+def runtime(ready: Record) -> Record:
+    gpu = ready["gpu"]
+    return dict(
+        python=".".join(str(v) for v in ready["python"]),
+        torch=next(
+            (version(p["version"]) for p in ready["packages"] if p["name"] == "torch"), None
+        ),
+        cuda=version(gpu["cuda"]) if gpu else None,
+        checked=device(gpu["uuid"]) if gpu else None,
+        result=gpu["integer_result"] if gpu else None,
+    )
+
+
+def summary(cat: Catalog, plan: Record, entry: Record) -> Record:
+    row = records.describe(plan, entry)
+    row["error"] = code(row["error"])
+    row["placement"] = cat.placement(row["placement"])
+    row["group"] = cat.title(row["group"])
+    row["project"] = cat.title(row["project"])
+    settings = plan["settings"]
+    status = entry["status"] or {}
+    events = status.get("events", [])
+    row.update(
+        cpu=settings["cpu"],
+        memory_mib=settings["memory_mib"],
+        seconds=settings["seconds"],
+        environment=cat.title(settings["environment"]) if settings["environment"] else None,
+        started_at=next((e["at"] for e in events if e["kind"] == "started"), None),
+        finished_at=events[-1]["at"] if events and row["phase"] in records.DONE else None,
+        can_recover=entry["phase"] not in ("PREPARING", "NOT_SENT"),
+        can_cancel=False,
+        verified=sum(int(v["verified"]) for v in entry["copies"].values()),
+    )
+    try:
+        control.cancellable(plan, entry)
+        row["can_cancel"] = True
+    except Problem:
+        pass
+    return row
+
+
+def preview(cat: Catalog, plan: Record) -> Record:
+    choices = []
+    for row in plan["choice"]["candidates"]:
+        obs = row["observed"]
+        choices.append(
+            dict(
+                host=ref("node", row["host"]),
+                status=row["status"],
+                blocked=[code(k) for k in row["blocked"]],
+                waiting=[code(k) for k in row["waiting"]],
+                available=row["available"],
+                observed_at=row["observed_at"],
+                fresh_until=row["fresh_until"],
+                held=len(row["reservations"]),
+                target=cat.placement(row["target"]),
+                devices=[
+                    dict(**device(g["uuid"]), free_mib=g["free_mib"], total_mib=g["total_mib"])
+                    for g in obs.get("gpus") or []
+                ],
+            )
+        )
+    contract = plan["contract"] or {}
+    env = contract.get("env")
+    manifest = contract.get("inputs", {}).get("manifest")
+    return dict(
+        id=plan["id"],
+        confirm=records.plan_digest(plan),
+        run=plan["run"],
+        attempt=plan["attempt"],
+        settings=cat.settings(plan["settings"]),
+        created=plan["created"],
+        expires=plan["expires"],
+        ready=plan["ready"],
+        snapshot=plan["snapshot"],
+        input=plan["input_identity"],
+        placement=cat.placement(plan["placement"]),
+        choices=choices,
+        reason=plan["choice"]["selection_reason"],
+        bytes=manifest["bytes"] if manifest else None,
+        environment=env["fingerprint"] if env else None,
+        cooperative=bool(env and env["cooperative"]),
+        cost=records.cost(plan) if plan["ready"] else None,
+        references=[
+            dict(name=cat.title(r["name"]), kind=r["kind"], identity=r["identity"])
+            for r in contract.get("references", [])
+        ],
+    )
+
+
+def index(home: Path) -> Record:
+    cat = Catalog(home)
+    rows = []
+    previous: dict[tuple[str, str], Record] = {}
+    plans = []
+    at = codec.now()
+    with records.transaction(home) as db:
+        for run in records.keys(db):
+            plan, entry = records.load(db, run)
+            rows.append(summary(cat, plan, entry))
+            env = plan["contract"]["env"]
+            ready = (entry["status"] or {}).get("ready")
+            if env and ready:
+                key = plan["placement"]["host"], plan["settings"]["environment"]
+                previous.setdefault(
+                    key,
+                    dict(
+                        **runtime(ready), fingerprint=env["fingerprint"], at=rows[-1]["created_at"]
+                    ),
+                )
+        nodes = [node(db, cat, i, h.id, previous) for i, h in enumerate(cat.nodes, 1)]
+        for (key,) in db.execute(
+            "SELECT id FROM research_plans WHERE run NOT IN "
+            "(SELECT id FROM research_runs) ORDER BY rowid DESC LIMIT 25"
+        ):
+            pending = records.plan(db, key)
+            if pending["expires"] > at:
+                plans.append(preview(cat, pending))
+    counts = dict(
+        running=0, waiting=0, completed=0, failed=0, uncertain=0, cancelled=0, blocked=0, ready=0
+    )
+    for item in plans:
+        counts[
+            {"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[
+                item["choices"][0]["status"]
+            ]
+        ] += 1
+    for item in rows:
+        status = item["execution"]
+        if item["held"] and item["observation"] != "FRESH":
+            counts["uncertain"] += 1
+        else:
+            counts[
+                {
+                    "RUNNING": "running",
+                    "STARTING": "running",
+                    "SUCCEEDED": "completed",
+                    "FAILED": "failed",
+                    "CANCELLED": "cancelled",
+                    "REJECTED": "failed",
+                    "NOT_SENT": "blocked",
+                }.get(status, "uncertain")
+            ] += 1
+    return dict(
+        at=at,
+        nodes=nodes,
+        runs=rows,
+        projects=cat.projects(),
+        counts=counts,
+        plans=plans,
+        defaults=workspace.defaults("", [], "", []),
+    )
+
+
+def review(cat: Catalog, decision: Record) -> Record:
+    req = decision["request"]
+    detail = req["details"]
+    shown = dict(
+        operation=req["operation"],
+        host=ref("node", req["host"]),
+        expires=decision["expires"],
+        actions=req["actions"],
+        attempt=req["recovery"],
+        run=detail.get("run"),
+        names=[cat.title(r["name"]) for r in detail.get("reads", [])],
+        scope=req["scope"],
+        plan=preview(cat, detail["plan"]) if "plan" in detail else None,
+    )
+    if "target" in detail:
+        target = detail["target"]
+        shown.update(
+            resources=[cat.title(k) for k in target["resources"]],
+            environments=[cat.title(k) for k in target["environments"]],
+            listings=len(target["catalog"]),
+        )
+    return shown
+
+
+def outputs(cat: Catalog, entry: Record) -> list[Record]:
+    status = entry["status"] or {}
+    remote = {r["name"]: r for r in status.get("files", [])}
+    items = []
+    spec = entry["submission"]["contract"]["inputs"]
+    for kind, names in (
+        ("log", wire.LOGS),
+        ("artifact", spec["outputs"]),
+        ("checkpoint", spec["checkpoints"]),
+    ):
+        for name in names:
+            item = remote.get(name, {})
+            copy = entry["copies"].get(name, {})
+            items.append(
+                dict(
+                    name=cat.title(name),
+                    kind=kind,
+                    bytes=item.get("bytes"),
+                    identity=item.get("identity"),
+                    sha256=item.get("sha256"),
+                    truncated=item.get("truncated"),
+                    error=code(item.get("error")),
+                    offset=copy.get("offset", 0),
+                    available=copy.get("available"),
+                    synced_at=copy.get("synced_at"),
+                    verified=bool(copy.get("verified")),
+                    can_read=kind == "log"
+                    or (kind == "artifact" and bool(item) and not item["error"]),
+                )
+            )
+    return items
+
+
+def detail(home: Path, run: str) -> Record:
+    codec.uuid(run)
+    cat = Catalog(home)
+    with records.transaction(home) as db:
+        plan, entry = records.load(db, run)
+        status = entry["status"] or {}
+        ready = status.get("ready")
+        view = summary(cat, plan, entry)
+        files = outputs(cat, entry)
+        logs = {}
+        metrics = None
+        for name in wire.LOGS:
+            copy = entry["copies"].get(name, {})
+            raw = results.content(db, entry, name)
+            logs[name] = telemetry.tail(raw, bool(copy.get("verified")), cat.blocked)
+        for name in plan["settings"]["outputs"]:
+            if name.endswith(".json") and entry["copies"].get(name, {}).get("verified"):
+                metric = telemetry.metric(results.content(db, entry, name))
+                if metric and cat.clean(name):
+                    metrics = dict(**metric, source=name)
+                    break
+        events = [
+            dict(at=e["at"], kind=e["kind"], digest=e["digest"]) for e in status.get("events", [])
+        ]
+        env = plan["contract"]["env"]
+        preview_data = preview(cat, plan)
+        return dict(
+            **view,
+            files=files,
+            logs=logs,
+            events=events,
+            metrics=metrics,
+            settings=preview_data["settings"],
+            references=preview_data["references"],
+            choices=preview_data["choices"],
+            runtime=runtime(ready) if ready else None,
+            environment_sha256=env["fingerprint"] if env else None,
+            cooperative=bool(env and env["cooperative"]),
+            reason=status.get("reason"),
+            signal=status.get("signal"),
+            pending=status.get("pending", False),
+            approval=entry["submission"]["approval"],
+            preflight=bool(entry["preflight"]),
+            source_bytes=preview_data["bytes"],
+            runner=plan["contract"]["deployment"],
+            input=plan["input_identity"],
+            release_at=entry.get("release_at"),
+            origin=plan["origin"],
+            git=plan["git"],
+        )
