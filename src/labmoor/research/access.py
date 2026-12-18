@@ -1,0 +1,310 @@
+"""Local, expiring authority and per-connection intent in the controller ledger."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
+from secrets import token_hex
+
+from .. import observations, state, transport
+from ..execution import codec, controller, ledger
+from ..inventory import Host
+from ..private import Problem, Record, decode, digest, encode, require, write
+from ..scheduling import spec, store
+from ..snapshot import policy
+
+INSPECT = frozenset({"observe", "survey"})
+RECOVER = frozenset({"hello", "status", "read", "cancel"})
+OPERATIONS = INSPECT | RECOVER | {"install", "submit", "preflight", "validate"}
+MAX_STORAGE = 5 * 1024**3
+
+
+@contextmanager
+def transaction(home: Path) -> Iterator[sqlite3.Connection]:
+    with store.transaction(home) as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS research_grants "
+            "(id TEXT PRIMARY KEY, digest TEXT UNIQUE, body BLOB, revoked TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS research_calls "
+            "(id TEXT PRIMARY KEY, host TEXT, grant_id TEXT, intent BLOB, outcome TEXT, "
+            "received INTEGER, finished TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS research_observations "
+            "(host TEXT, kind TEXT, id TEXT PRIMARY KEY, at TEXT, binding TEXT, "
+            "digest TEXT, body BLOB, error TEXT)"
+        )
+        yield db
+
+
+def endpoint(home: Path, host: Host) -> str:
+    """Reuse credential *metadata*, strict argv and isolation checks. Never open a key."""
+    require(host == controller.target(home, host.id), "IDENTITY_INVALIDATED", 3)
+    return controller.binding(home, host, "0" * 64)
+
+
+def declaration(
+    home: Path,
+    host: Host,
+    actions: list[str],
+    issued: str,
+    expires: str,
+    source: str,
+    scope: str,
+    *,
+    recovery: str | None = None,
+) -> Record:
+    """Build the exact grant that a trusted local operator or private mandate covers."""
+    codec.sha(scope)
+    codec.sha(source)
+    start, end = spec.timestamp(issued), spec.timestamp(expires)
+    require(start < end <= start + timedelta(hours=8), "INVALID_WINDOW", 3)
+    if recovery is not None:
+        codec.uuid(recovery)
+        require(set(actions) <= RECOVER and "hello" in actions, "RECOVERY_ONLY", 3)
+    require(actions and set(actions) <= OPERATIONS, "INVALID_SCOPE", 3)
+    return dict(
+        policy="research-v1",
+        operator=ledger.actor(),
+        home=str(home.absolute()),
+        host=host.id,
+        binding=endpoint(home, host),
+        actions=sorted(set(actions)),
+        issued=issued,
+        expires=expires,
+        authority=source,
+        scope=scope,
+        recovery=recovery,
+        max_storage=MAX_STORAGE,
+    )
+
+
+def record(home: Path, grant: Record) -> str:
+    """Persist an already approved declaration. This function never prompts or connects."""
+    expected = declaration(
+        home,
+        controller.target(home, grant["host"]),
+        grant["actions"],
+        grant["issued"],
+        grant["expires"],
+        grant["authority"],
+        grant["scope"],
+        recovery=grant["recovery"],
+    )
+    require(digest(expected) == digest(grant), "APPROVAL_MISMATCH", 3)
+    require(grant["issued"] <= codec.now() < grant["expires"], "APPROVAL_EXPIRED", 3)
+    key = token_hex(16)
+    with transaction(home) as db:
+        require(
+            not db.execute(
+                "SELECT id FROM research_grants WHERE digest=?", (digest(grant),)
+            ).fetchone(),
+            "APPROVAL_RECORDED",
+            3,
+        )
+        db.execute(
+            "INSERT INTO research_grants VALUES(?,?,?,NULL)", (key, digest(grant), encode(grant))
+        )
+        ledger.audit(db, key, "research-authority", digest(grant))
+    return key
+
+
+def revoke(home: Path, key: str) -> None:
+    with transaction(home) as db:
+        row = db.execute("SELECT body FROM research_grants WHERE id=?", (key,)).fetchone()
+        require(row and decode(row[0])["operator"] == ledger.actor(), "NOT_AUTHORIZED", 3)
+        db.execute("UPDATE research_grants SET revoked=? WHERE id=?", (codec.now(), key))
+        ledger.audit(db, key, "research-revoke", "REVOKED")
+
+
+def check(
+    db: sqlite3.Connection,
+    home: Path,
+    host: Host,
+    key: str,
+    action: str,
+    scope: str,
+    attempt: str | None = None,
+    seconds: int = 0,
+) -> Record:
+    row = db.execute(
+        "SELECT digest,body,revoked FROM research_grants WHERE id=?", (key,)
+    ).fetchone()
+    require(row and row[2] is None, "NOT_AUTHORIZED", 3)
+    grant = decode(row[1])
+    require(
+        row[0] == digest(grant)
+        and grant["policy"] == "research-v1"
+        and grant["operator"] == ledger.actor()
+        and grant["home"] == str(home.absolute())
+        and grant["host"] == host.id
+        and grant["scope"] == scope
+        and action in OPERATIONS
+        and action in grant["actions"],
+        "APPROVAL_MISMATCH",
+        3,
+    )
+    if grant["recovery"] is not None:
+        require(action in RECOVER and attempt == grant["recovery"], "RECOVERY_ONLY", 3)
+    now = state.now()
+    require(
+        spec.timestamp(grant["issued"]) <= now
+        and now + timedelta(seconds=seconds) < spec.timestamp(grant["expires"]),
+        "APPROVAL_EXPIRED",
+        3,
+    )
+    require(grant["binding"] == endpoint(home, host), "IDENTITY_INVALIDATED", 3)
+    return grant
+
+
+def exchange(
+    home: Path,
+    host: Host,
+    grant_id: str,
+    action: str,
+    scope: str,
+    command: str,
+    payload: bytes,
+    *,
+    attempt: str | None = None,
+    timeout: int = 20,
+) -> bytes:
+    """Transport primitive for fixed internal adapters. Never expose command to a client."""
+    require(type(timeout) is int and 1 <= timeout <= 120, "INVALID_WINDOW", 3)
+    argv = [*transport.client_args(host), command]
+    key = token_hex(16)
+    with transaction(home) as db:
+        grant = check(db, home, host, grant_id, action, scope, attempt, timeout)
+        intent = dict(
+            id=key,
+            host=host.id,
+            operation=action,
+            grant=grant_id,
+            at=codec.now(),
+            binding=grant["binding"],
+            scope=scope,
+            attempt=attempt,
+            timeout=timeout,
+            argv=digest(argv),
+            stdin=policy.hash_bytes(payload),
+            sent_bytes=len(payload),
+            response_limit=65536,
+            stderr_limit=8192,
+        )
+        db.execute(
+            "INSERT INTO research_calls VALUES(?,?,?,?,NULL,NULL,NULL)",
+            (key, host.id, grant_id, encode(intent)),
+        )
+        ledger.audit(db, key, "research-" + action, digest(intent))
+    result = "UNKNOWN"
+    size: int | None = None
+    try:
+        with transport.recording(home, intent):
+            with transaction(home) as db:
+                check(db, home, host, grant_id, action, scope, attempt, timeout)
+            raw = transport.bounded(argv, payload, timeout, request_limit=65536)
+        size = len(raw)
+        result = "TRANSPORT_OK"
+        return raw
+    except Problem as exc:
+        result = exc.code
+        if result == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED":
+            write(state.record_path(home, host, "unverified"), {"version": 1})
+        raise
+    finally:
+        with transaction(home) as db:
+            db.execute(
+                "UPDATE research_calls SET outcome=?,received=?,finished=? WHERE id=?",
+                (result, size, codec.now(), key),
+            )
+            ledger.audit(db, key, "research-transport", result)
+
+
+def keep(
+    home: Path,
+    host: Host,
+    kind: str,
+    binding: str,
+    body: Record,
+    error: str | None = None,
+    *,
+    at: str | None = None,
+) -> str:
+    key = token_hex(16)
+    with transaction(home) as db:
+        db.execute(
+            "INSERT INTO research_observations VALUES(?,?,?,?,?,?,?,?)",
+            (host.id, kind, key, at or codec.now(), binding, digest(body), encode(body), error),
+        )
+        ledger.audit(db, key, "research-" + kind, error or "VERIFIED")
+    return key
+
+
+def latest(db: sqlite3.Connection, host: str, kind: str) -> Record | None:
+    row = db.execute(
+        "SELECT id,at,binding,digest,body,error FROM research_observations "
+        "WHERE host=? AND kind=? ORDER BY rowid DESC LIMIT 1",
+        (host, kind),
+    ).fetchone()
+    if row is None:
+        return None
+    body = decode(row[4])
+    require(digest(body) == row[3], "CORRUPT_OBSERVATION", 5)
+    return dict(id=row[0], at=row[1], binding=row[2], body=body, error=row[5])
+
+
+def observe(home: Path, host: Host, grant_id: str, scope: str) -> Record:
+    """Fixed system + GPU observation, without granting permanent P01 permissions."""
+    request = dict(system=True, gpu=True, envs=[])
+    binding = endpoint(home, host)
+    at = codec.now()
+    try:
+        raw = exchange(
+            home, host, grant_id, "observe", scope, transport.invocation(host)[-1], encode(request)
+        )
+        data = decode(raw, "INVALID_OBSERVATION")
+        observations.validate(data, state.scope_info(request))
+        require(binding == endpoint(home, host), "IDENTITY_INVALIDATED", 3)
+    except Problem as exc:
+        if exc.code.startswith("SSH_") or exc.code in {
+            "INVALID_OBSERVATION",
+            "OUTPUT_LIMIT",
+            "PROBE_UNAVAILABLE",
+            "UNEXPECTED_STDERR",
+            "INCOMPLETE_RESPONSE",
+            "TRANSPORT_EVIDENCE",
+        }:
+            keep(home, host, "system", binding, {}, exc.code, at=at)
+        raise
+    keep(home, host, "system", binding, data, at=at)
+    return data
+
+
+@contextmanager
+def writer(home: Path) -> Iterator[None]:
+    """One holder across CLI, workbench and restart. OS drops this lock on exit."""
+    folder = policy.folder(home.absolute(), "research")
+    path = folder / "writer.lock"
+    if os.path.lexists(path):
+        policy.plain(path)
+    with path.open("a+b") as stream:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(stream, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        except OSError as exc:
+            raise Problem("CONTROLLER_BUSY", 3) from exc
+        yield
