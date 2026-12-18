@@ -10,7 +10,17 @@ from .. import state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..scheduling import spec
-from . import access, control, deployment, provenance, records, results, telemetry, workspace
+from . import (
+    access,
+    control,
+    deployment,
+    provenance,
+    records,
+    results,
+    telemetry,
+    templates,
+    workspace,
+)
 from . import protocol as wire
 from .exposure import Catalog, code, device, ref
 
@@ -274,6 +284,7 @@ def preview(cat: Catalog, plan: Record) -> Record:
         attempt=plan["attempt"],
         settings=cat.settings(plan["settings"]),
         baseline=baseline,
+        variant=plan.get("variant"),
         created=plan["created"],
         expires=plan["expires"],
         ready=plan["ready"],
@@ -314,6 +325,7 @@ def index(home: Path) -> Record:
                     ),
                 )
         nodes = [node(db, cat, i, h.id, previous) for i, h in enumerate(cat.nodes, 1)]
+        saved_templates = templates.listing(db, cat)
         for (key,) in db.execute(
             "SELECT id FROM research_plans WHERE run NOT IN "
             "(SELECT id FROM research_runs) ORDER BY rowid DESC LIMIT 25"
@@ -351,6 +363,7 @@ def index(home: Path) -> Record:
         nodes=nodes,
         runs=rows,
         projects=cat.projects(),
+        templates=saved_templates,
         counts=counts,
         plans=plans,
         defaults=workspace.defaults("", [], "", []),
@@ -454,6 +467,7 @@ def detail(home: Path, run: str) -> Record:
             **view,
             source=provenance.reference(plan, provenance.sealed(plan, entry)),
             baseline=preview_data["baseline"],
+            variant=preview_data["variant"],
             can_follow=results.followable(entry) and view["observation"] == "FRESH",
             files=files,
             logs=logs,

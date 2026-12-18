@@ -25,6 +25,8 @@ from . import (
     records,
     results,
     survey,
+    templates,
+    variants,
     views,
     workspace,
 )
@@ -46,6 +48,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "measure",
         "install",
         "plan",
+        "save-template",
+        "variants",
+        "archive-template",
+        "restore-template",
         "launch",
         "status",
         "sync",
@@ -62,14 +68,37 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("observe", "refresh", "measure", "configure", "install"):
             sub.add_argument("--host", required=True)
         if name in ("configure", "register", "plan"):
-            sub.add_argument("--file", type=Path, required=True, help="private local TOML")
+            sub.add_argument(
+                "--file", type=Path, required=name != "plan", help="private local TOML"
+            )
         if name in ("configure", "register", "launch"):
             sub.add_argument("--confirm", required=name == "launch", help="exact preview digest")
         if name == "launch":
             sub.add_argument("--plan", required=True)
+        if name == "variants":
+            sub.add_argument("--plan", required=True)
+            sub.add_argument("--confirm", required=True)
+            sub.add_argument("--position", required=True, type=int, help="one-based argv position")
+            sub.add_argument(
+                "--value", required=True, action="append", help="2 to 6 distinct literal values"
+            )
         if name == "plan":
+            sub.add_argument(
+                "--template", help="local template id, further overrides can use --file"
+            )
             sub.add_argument("--source-run", help="use the exact archived files of a terminal Run")
             sub.add_argument("--baseline-run", help="compare current files against an earlier Run")
+        if name in ("archive-template", "restore-template"):
+            sub.add_argument("--template", required=True)
+            sub.add_argument("--confirm", required=True, help="current template stamp")
+        if name == "save-template":
+            sub.add_argument("--label", required=True, help="a non-sensitive local name")
+            sub.add_argument("--run", required=True)
+            sub.add_argument(
+                "--current",
+                action="store_true",
+                help="select current registered files instead of frozen source",
+            )
         if name == "install":
             sub.add_argument("--cooperative", action="store_true", help="review shared root risk")
         if name in (
@@ -267,12 +296,37 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(registration=setup(home, args))
     if op == "install":
         return dict(deployment=install(home, args.host, args.cooperative))
+    if op == "save-template":
+        old, entry = control.existing(home, args.run)
+        mode = "current" if args.current or not provenance.sealed(old, entry) else "frozen"
+        return dict(
+            template=templates.save(home, args.label, old["id"], records.plan_digest(old), mode)
+        )
+    if op == "variants":
+        batch = variants.prepare(home, args.plan, args.confirm, args.position, args.value)
+        catalog = Catalog(home)
+        return dict(plans=[views.preview(catalog, p) for p in batch])
+    if op in ("archive-template", "restore-template"):
+        return dict(
+            template=templates.change(home, args.template, args.confirm, op == "archive-template")
+        )
     if op == "plan":
-        data = workspace.from_toml(home, args.file)
+        require(args.file or args.template, "PROJECT_REQUIRED", 3)
+        data = workspace.from_toml(home, args.file) if args.file else {}
         require(set(data) <= set(workspace.defaults("", [], "", [])), "INVALID_REQUEST")
-        settings = workspace.defaults(data["project"], data["files"], data["entry"], data["hosts"])
-        settings.update(data)
         baseline = None
+        if args.template:
+            settings, baseline = templates.settings(home, args.template)
+            require(
+                "project" not in data or data["project"] == settings["project"],
+                "PROJECT_CHANGED",
+                3,
+            )
+        else:
+            settings = workspace.defaults(
+                data["project"], data["files"], data["entry"], data["hosts"]
+            )
+        settings.update(data)
         previous = args.source_run or args.baseline_run
         require(not (args.source_run and args.baseline_run), "INVALID_SOURCE", 3)
         if previous is not None:

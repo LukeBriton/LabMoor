@@ -8,7 +8,17 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Problem, Record, digest, require
-from ..research import access, actions, control, reading, records, results, views
+from ..research import (
+    access,
+    actions,
+    control,
+    reading,
+    records,
+    results,
+    templates,
+    variants,
+    views,
+)
 from ..research.exposure import Catalog
 
 Authorizer = Callable[[Record], actions.Decision]
@@ -31,6 +41,24 @@ class Service:
             if action == "detail":
                 codec.fields(args, "run")
                 return views.detail(self.home, args["run"])
+            if action == "save-template":
+                codec.fields(args, "label plan confirm mode")
+                return templates.save(
+                    self.home, args["label"], args["plan"], args["confirm"], args["mode"]
+                )
+            if action == "variants":
+                codec.fields(args, "plan confirm position values")
+                batch = variants.prepare(
+                    self.home, args["plan"], args["confirm"], args["position"], args["values"]
+                )
+                catalog = Catalog(self.home)
+                return dict(plans=[views.preview(catalog, p) for p in batch])
+            if action == "template":
+                codec.fields(args, "id stamp")
+                return templates.draft(self.home, args["id"], args["stamp"])
+            if action == "template-state":
+                codec.fields(args, "id stamp archived")
+                return templates.change(self.home, args["id"], args["stamp"], args["archived"])
             if action == "plan":
                 codec.fields(args, "settings baseline" if "baseline" in args else "settings")
                 cat = Catalog(self.home)

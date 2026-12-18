@@ -262,7 +262,10 @@ def identifiers() -> Record:
 
 
 def identity(plan: Record) -> Record:
-    return {k: plan[k] for k in ("id", "run", "attempt", "created", "expires")}
+    result = {k: plan[k] for k in ("id", "run", "attempt", "created", "expires")}
+    if "variant" in plan:
+        result["variant"] = plan["variant"]
+    return result
 
 
 def prepare(home: Path, settings: Record, baseline: Record | None = None) -> Record:
