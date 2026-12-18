@@ -196,6 +196,10 @@ def keys(db: sqlite3.Connection) -> list[str]:
 
 def reservations(db: sqlite3.Connection, source: str, exclude: str | None = None) -> list[Record]:
     result = []
+    if source == "p01-cache":
+        from ..research import records
+
+        result.extend(records.reservations(db, exclude))
     for key in keys(db):
         if key == exclude:
             continue

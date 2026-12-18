@@ -1,0 +1,262 @@
+"""Re-use the queue planner, binding actual v3 evidence to a single selected placement."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import timedelta
+from pathlib import Path
+
+from .. import state
+from ..execution import codec, controller, ledger
+from ..private import Problem, Record, digest, encode, require
+from ..scheduling import planner, spec, store
+from ..snapshot import policy
+from . import access, deployment, records, workspace
+from . import protocol as wire
+
+
+def readiness(
+    home: Path, db: sqlite3.Connection, name: str, settings: Record, now: str
+) -> tuple[Record, Record]:
+    host = controller.target(home, name)
+    profile = workspace.host_profile(home, name)
+    bound = profile["binding"]
+    system = access.latest(db, name, "system")
+    survey = access.latest(db, name, "survey")
+    row: Record = dict(
+        host=name,
+        profile=host.profile,
+        mode=host.mode,
+        capacity_group=spec.capacity_group(host.address),
+        trusted=True,
+        authorized=True,
+        isolated=False,
+        reachable=None,
+        gpu_authorized=True,
+    )
+    detail: Record = dict(env=None, refs=[], install=None)
+    if not system or system["binding"] != bound:
+        return dict(row, issue="OBSERVATION_MISSING"), detail
+    data = system["body"]
+    cards = data.get("gpus")
+    if cards and settings["gpu_count"]:
+        cards = [dict(card) for card in cards]
+        for card in cards:
+            if (
+                card.get("driver") is None
+                or card.get("free_mib") is None
+                or card.get("total_mib") is None
+                or card["total_mib"] - card["free_mib"] > 1024
+                or card.get("utilization") is None
+                or card["utilization"] > 5
+            ):
+                card["free_mib"] = None
+    row.update(
+        reachable=not system["error"],
+        observed_at=system["at"],
+        cpu=data.get("cpu"),
+        memory_mib=data.get("memory_mib"),
+        gpus=cards,
+        observation_id=system["id"],
+    )
+    if system["error"]:
+        return dict(row, issue=system["error"]), detail
+    if (
+        not survey
+        or survey["error"]
+        or survey["binding"] != bound
+        or survey["body"]["scope"] != digest(profile["target"])
+    ):
+        return dict(row, issue="SURVEY_REQUIRED"), detail
+    age = (spec.timestamp(now) - spec.timestamp(survey["at"])).total_seconds()
+    if age < 0 or age >= 3600:
+        return dict(row, issue="SURVEY_STALE"), detail
+    report = survey["body"]["report"]
+    row["survey_id"] = survey["id"]
+    env_key = settings["environment"]
+    if env_key:
+        found = report["environments"].get(env_key)
+        if not found or not found["ok"]:
+            return dict(row, issue="ENVIRONMENT_UNAVAILABLE"), detail
+        observed = found["result"]
+        prefix = observed["evidence"]
+        if settings["gpu_count"] and not prefix["torch"]:
+            return dict(row, issue="TORCH_UNAVAILABLE"), detail
+        pinned = profile["target"]["environments"][env_key]
+        aliases = [
+            dict(source=key, target=value) for key, value in prefix["prefix"]["aliases"].items()
+        ]
+        detail["env"] = dict(
+            pinned,
+            aliases=aliases,
+            fingerprint=observed["fingerprint"],
+            libraries=settings["libraries"],
+        )
+    for ref in settings["references"]:
+        resource = report["resources"].get(ref["name"])
+        if not resource or not resource["ok"]:
+            return dict(row, issue="RESOURCE_MISSING"), detail
+        desc = resource["result"]["path"]
+        if not desc["physical"].startswith(profile["target"]["root"] + "/") or desc["aliases"]:
+            return dict(row, issue="RESOURCE_OUTSIDE_ROOT"), detail
+        detail["refs"].append(dict(ref, path=desc["physical"], identity=digest(desc)))
+    if not profile["install"]:
+        return dict(row, issue="RUNNER_MISSING"), detail
+    install = deployment.load(db, profile["install"])
+    if (
+        install["state"] != "VERIFIED"
+        or install["binding"] != bound
+        or install["node"] != report["node"]
+        or install["target"]["storage"] != digest(report["storage"]["result"]["path"])
+        or install["bootstrap"] != digest(deployment.command())
+        or install["target"]["runner"] != policy.hash_bytes(deployment.archive())
+    ):
+        return dict(row, issue="RUNNER_CHANGED"), detail
+    if settings["gpu_count"] and not report["node"]["pidfd"]:
+        return dict(row, issue="GPU_CONTROL_UNAVAILABLE"), detail
+    detail["install"] = install
+    row["binding"] = digest([bound, profile, detail, system["id"], survey["id"]])
+    return row, detail
+
+
+def evaluate(
+    home: Path, db: sqlite3.Connection, settings: Record, now: str, exclude: str | None = None
+) -> tuple[Record, dict[str, Record]]:
+    nodes = {}
+    details = {}
+    for name in settings["hosts"]:
+        try:
+            nodes[name], details[name] = readiness(home, db, name, settings, now)
+        except (Problem, OSError) as exc:
+            nodes[name] = dict(
+                host=name, issue=exc.code if isinstance(exc, Problem) else "UNAVAILABLE"
+            )
+    preferred = settings["preferred_host"]
+    key = settings["gpu_uuid"]
+    request = dict(
+        hosts=settings["hosts"],
+        preferred_hosts=[preferred] if preferred else [],
+        gpu_count=settings["gpu_count"],
+        gpu_uuids=[key] if key else [],
+        cpu=settings["cpu"],
+        memory_mib=settings["memory_mib"],
+        min_free_mib=settings["min_free_mib"],
+        max_age_seconds=120,
+        environment=None,
+        resources=[],
+    )
+    holds = store.reservations(db, "p01-cache", exclude)
+    choice = planner.evaluate(request, nodes, now, holds)
+    return choice, details
+
+
+def build(
+    home: Path,
+    db: sqlite3.Connection,
+    settings: Record,
+    source: Record,
+    ids: Record,
+    now: str,
+    exclude: str | None = None,
+) -> Record:
+    inputs = workspace.job(settings, source["manifest"])
+    choice, details = evaluate(home, db, settings, now, exclude)
+    selected = choice["selected"]
+    ready = bool(selected and choice["candidates"][0]["status"] == "ELIGIBLE")
+    identity = wire.h(
+        "input",
+        dict(
+            inputs=inputs,
+            environment=settings["environment"],
+            references=settings["references"],
+            gpu_count=settings["gpu_count"],
+        ),
+    )
+    body = dict(
+        **ids,
+        settings=settings,
+        origin=source["origin"],
+        git=source["head"],
+        operator=ledger.actor(),
+        input_identity=identity,
+        choice=choice,
+        snapshot=source["snapshot"],
+        ready=ready,
+        placement=selected,
+        contract=None,
+    )
+    if not ready:
+        return body
+    host = selected["host"]
+    detail = details[host]
+    install = detail["install"]
+    row = choice["candidates"][0]["observed"]
+    gpu = None
+    if settings["gpu_count"]:
+        key = selected["devices"][0]
+        card = next(x for x in row["gpus"] if x["uuid"].lower() == key)
+        gpu = dict(
+            uuid=key,
+            driver=card["driver"],
+            total_mib=card["total_mib"],
+            min_free_mib=settings["min_free_mib"],
+        )
+    contract = dict(
+        deployment=digest(install["target"]),
+        node=digest(install["node"]),
+        snapshot=source["snapshot"],
+        inputs=inputs,
+        env=detail["env"],
+        references=detail["refs"],
+        gpu=gpu,
+        placement=wire.h("placement", selected),
+    )
+    wire.contract(contract)
+    body.update(
+        contract=contract,
+        node=install["node"],
+        deployment=install["target"]["folder"],
+        capacity_group=row["capacity_group"],
+        scratch_bytes=64 * 1024**2,
+    )
+    records.budgets(db, body, exclude)
+    return body
+
+
+def identifiers() -> Record:
+    start = state.now()
+    return dict(
+        id=codec.identifier(),
+        run=codec.identifier(),
+        attempt=codec.identifier(),
+        created=start.isoformat(),
+        expires=(start + timedelta(seconds=300)).isoformat(),
+    )
+
+
+def identity(plan: Record) -> Record:
+    return {k: plan[k] for k in ("id", "run", "attempt", "created", "expires")}
+
+
+def prepare(home: Path, settings: Record) -> Record:
+    project = workspace.stored(home, "projects", settings["project"])
+    source, _ = workspace.select(home, project, settings["files"])
+    with records.transaction(home) as db:
+        plan = build(home, db, settings, source, identifiers(), codec.now())
+        records.save_plan(db, plan)
+    return plan
+
+
+def verify(
+    home: Path,
+    db: sqlite3.Connection,
+    plan: Record,
+    confirm: str,
+    source: Record,
+    *,
+    exclude: str | None = None,
+) -> None:
+    require(plan["ready"] and records.plan_digest(plan) == confirm, "APPROVAL_MISMATCH", 3)
+    require(plan["created"] <= codec.now() < plan["expires"], "APPROVAL_EXPIRED", 3)
+    fresh = build(home, db, plan["settings"], source, identity(plan), codec.now(), exclude)
+    require(encode(plan) == encode(fresh), "REVIEW_REQUIRED", 3)

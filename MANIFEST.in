@@ -6,6 +6,7 @@ include examples/queue.toml
 include examples/queue.synthetic.json
 include examples/snapshot-project/*.py
 include examples/snapshot-project/message.txt
+include examples/research/*.py
 include examples/experiment.target.toml.example
 include examples/easytier.synthetic.toml
 include examples/ssh.synthetic.conf
