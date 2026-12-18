@@ -201,6 +201,7 @@ const errors = {
   CONNECTION_LOST:"本机控制端连接中断。请先查看实验记录，再核对原 Attempt，避免重复提交。",
   APPROVAL_CLOSED:"本次确认已失效。请先检查台账里的原实验记录。",
   APPROVAL_EXPIRED:"确认已过期。重新读取观测并生成计划。",
+  OBSERVATION_EXPIRED:"放置依据已过期。请刷新相关节点，重新预览并核对变更。",
   REVIEW_REQUIRED:"来源、观测、占用或游标有变化，请重新预览。",
   APPROVAL_MISMATCH:"确认摘要不匹配，请重新预览。",
   CONTROLLER_BUSY:"另一项操作正在写入台账，请等它完成后再检查记录。",

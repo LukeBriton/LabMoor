@@ -1,6 +1,6 @@
 import {call,LocalError,pair} from "./api.js";
 import {
-  button, byId, explain, html, icon, link, mount, short, stamp, toggleZone, zone
+  button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
 import {compose,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
@@ -43,6 +43,8 @@ let filter=filters();
 let busy=false;
 let connected=false;
 let deferred=false;
+let due=false;
+let clock=0;
 const transfers=new Transfers({
   task,occupied:()=>busy || modal.open,
   viewing:run=>{
@@ -134,6 +136,67 @@ async function refreshTransfer() {
   }
 }
 
+// Only the local controller sets deadlines. No SSH, review or implicit retry on expiry.
+/** @param {Dashboard} index */
+function applyIndex(index) {
+  data=index;
+  clearTimeout(clock);
+  due=false;
+  if (plan) {
+    const current=plan.id;
+    plan=index.plans.find(p=>p.id===current) || null;
+  }
+  if (index.next_change) {
+    clock=window.setTimeout(()=>{
+      due=true;
+      if (connected && !busy && document.visibilityState==="visible") void task(age);
+    },Math.max(100,Date.parse(index.next_change)-Date.now()+50));
+  }
+}
+
+function updatePreview() {
+  byId("as-of").textContent="台账读取于 "+stamp(data.at,true).slice(11);
+  for (const badge of shell.querySelectorAll("[data-state]")) {
+    const row=data.nodes.find(n=>n.key===badge.getAttribute("data-state"));
+    mount(badge,status(row?.state || "UNKNOWN"));
+  }
+  const box=document.getElementById("preview");
+  if (box) mount(box,preview(data,plan));
+}
+
+async function age() {
+  due=false;
+  if (route.page==="new") {
+    // Preserve incomplete arguments, checkbox selections, focus and in-progress edits.
+    const previous=plan;
+    applyIndex(await call("index",{}));
+    updatePreview();
+    if (previous && !plan) notice("计划有效期已结束，请重新预览");
+    return;
+  }
+  if (route.page==="detail" && route.pane==="logs") {
+    await refreshTransfer();
+    return;
+  }
+  const outputs=[...shell.querySelectorAll('input[name="outputs"]:checked')].map(e=>e.getAttribute("value"));
+  const opened=[...shell.querySelectorAll("details")].map(d=>d.open);
+  const input=document.activeElement;
+  const filterEdit=input instanceof HTMLInputElement && input.name==="query"?
+    [input.selectionStart,input.selectionEnd]:null;
+  const scrollY=window.scrollY;
+  await load();
+  [...shell.querySelectorAll("details")].forEach((d,i)=>{ d.open=opened[i] ?? d.open; });
+  for (const field of shell.querySelectorAll('input[name="outputs"]:enabled')) {
+    if (field instanceof HTMLInputElement && outputs.includes(field.value)) field.checked=true;
+  }
+  const query=shell.querySelector("input[name=query]");
+  if (filterEdit && query instanceof HTMLInputElement) {
+    query.focus({preventScroll:true});
+    query.setSelectionRange(filterEdit[0],filterEdit[1]);
+  }
+  window.scrollTo(0,scrollY);
+}
+
 /** @returns {NavState} */
 function currentRoute() {
   const [key,id="",panel="overview"]=location.hash.slice(1).split("/");
@@ -154,7 +217,7 @@ async function load(navigate=false) {
   if (next.page==="compare") {
     comparisons=await Promise.all(selected.map(run=>call("detail",{run})));
   }
-  data=index;
+  applyIndex(index);
   route=next;
   render();
   if (navigate) {
@@ -172,6 +235,7 @@ function go(fragment) {
 /** @param {string} code */
 function locked(code) {
   connected=false;
+  clearTimeout(clock);
   transfers.stop();
   mount(shell,html`<div class="welcome">
     <img src="/mark.svg" width="40" height="40" alt="">
@@ -199,6 +263,8 @@ async function task(fn) {
     if (deferred && connected) {
       deferred=false;
       void task(()=>load(true));
+    } else if (due && connected && document.visibilityState==="visible") {
+      void task(age);
     }
   }
 }
@@ -373,15 +439,17 @@ document.addEventListener("submit",event=>{
     const request=revision;
     const baseline=base?{...base.source,mode:base.mode}:undefined;
     const result=await call("plan",{settings:draft,baseline});
+    const index=await call("index",{});
     if (revision!==request || !form.isConnected || currentRoute().page!=="new") {
       notice("表单已更改，请重新预览");
       return;
     }
     plan=result;
+    applyIndex(index);
     const box=byId("preview");
-    mount(box,preview(data,plan));
+    updatePreview();
     box.scrollIntoView({block:"nearest"});
-    notice(plan.ready?"计划已生成，等待确认":"请查看放置条件");
+    notice(plan?.can_launch?"计划已生成，等待确认":"请查看放置条件");
   });
 });
 
@@ -471,9 +539,9 @@ document.addEventListener("keydown",event=>{
 
 document.addEventListener("visibilitychange",()=>{
   if (document.visibilityState!=="visible") transfers.stop();
-  if (document.visibilityState!=="visible" || busy || !connected || modal.open ||
-    !["home","nodes"].includes(route.page)) return;
-  void task(()=>load());
+  if (document.visibilityState!=="visible" || busy || !connected || modal.open) return;
+  if (due || (data?.next_change && Date.now()>=Date.parse(data.next_change))) void task(age);
+  else if (["home","nodes"].includes(route.page)) void task(()=>load());
 });
 window.addEventListener("pagehide",()=>transfers.stop());
 

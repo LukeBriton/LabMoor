@@ -60,6 +60,7 @@ type Candidate = {
 };
 type Plan = {
   baseline: Baseline | null; variant: Variant | null;
+  can_launch: boolean; review_until: string;
   id: string; confirm: string; run: string; attempt: string; settings: Settings | null;
   created: string; expires: string; ready: boolean; snapshot: string; input: string;
   placement: Placement | null; choices: Candidate[]; reason: string; bytes: MaybeNumber;
@@ -96,6 +97,7 @@ type Detail = RunRow & {
   release_at: TimeValue; origin: string; git: string | null;
 };
 type Dashboard = {
+  next_change: TimeValue;
   templates: Recipe[];
   at: string; nodes: NodeRow[]; projects: ProjectRow[]; runs: RunRow[]; plans: Plan[];
   counts: Record<"running"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;

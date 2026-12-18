@@ -11,8 +11,9 @@ const verbs={
 };
 
 /** @param {string} title @param {ReturnType<typeof html>} body @param {string} [positive]
- * @param {string} [style] @param {string} [acknowledge] @returns {Promise<boolean>} */
-function open(title,body,positive="",style="primary",acknowledge="") {
+ * @param {string} [style] @param {string} [acknowledge] @param {string} [expires]
+ * @returns {Promise<boolean>} */
+function open(title,body,positive="",style="primary",acknowledge="",expires="") {
   if (dialog.open) return Promise.resolve(false);
   mount(dialog,html`<header class="dialog-title"><h2 id="dialog-title">${title}</h2>
     <button class="icon-btn" type="button" id="dialog-x" aria-label="关闭">${icon("close",20)}</button></header>
@@ -25,9 +26,17 @@ function open(title,body,positive="",style="primary",acknowledge="") {
         ${acknowledge?"disabled":""}>${positive}</button>`}</footer>`);
   byId("dialog-x").onclick=()=>dialog.close("close");
   byId("dialog-close").onclick=()=>dialog.close("close");
+  let timer=0;
   if (positive) {
     const accept=/** @type {HTMLButtonElement} */ (byId("dialog-approve"));
+    const expired=()=>expires!=="" && Date.now()>=Date.parse(expires);
+    const lock=()=>{
+      accept.textContent="已过期，请返回核对";
+      accept.disabled=true;
+    };
+    if (expires) timer=window.setTimeout(lock,Math.max(0,Date.parse(expires)-Date.now()));
     accept.onclick=()=>{
+      if (expired()) { lock(); return; }
       for (const field of dialog.querySelectorAll("input,select,textarea")) {
         if ((field instanceof HTMLInputElement || field instanceof HTMLSelectElement ||
           field instanceof HTMLTextAreaElement) && !field.reportValidity()) return;
@@ -36,13 +45,16 @@ function open(title,body,positive="",style="primary",acknowledge="") {
     };
     if (acknowledge) {
       const checkbox=/** @type {HTMLInputElement} */ (byId("acknowledge"));
-      checkbox.onchange=()=>{ accept.disabled=!checkbox.checked; };
+      checkbox.onchange=()=>{ accept.disabled=!checkbox.checked || expired(); };
     }
   }
   dialog.returnValue="";
   dialog.showModal();
   return new Promise(resolve=>{
-    dialog.addEventListener("close",()=>resolve(dialog.returnValue==="approve"),{once:true});
+    dialog.addEventListener("close",()=>{
+      clearTimeout(timer);
+      resolve(dialog.returnValue==="approve");
+    },{once:true});
   });
 }
 
@@ -143,7 +155,8 @@ export function authorize(data,review) {
     ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
   `;
   return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",
-    op==="cancel"?"已核对原始 Attempt 和停止影响":op==="launch"?"已核对来源、参数、输入、放置、资源和输出策略":"");
+    op==="cancel"?"已核对原始 Attempt 和停止影响":op==="launch"?"已核对来源、参数、输入、放置、资源和输出策略":"",
+    review.expires);
 }
 
 /** @param {string} topic @param {Detail|null} [d] */

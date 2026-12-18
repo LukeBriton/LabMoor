@@ -309,7 +309,7 @@ input:disabled { cursor: not-allowed; }
 .resource-picks label + label, .host-picks > div + div { border-top: 1px solid var(--line); }
 .host-picks { margin-top: 7px; }
 .host-picks label { min-width: 88px; }
-.host-picks .state { margin-right: auto; }
+.host-picks [data-state] { margin-right: auto; }
 .form-actions { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 16px 24px; }
 .preview { position: sticky; top: 18px; max-height: calc(100vh - 36px); overflow: auto; }
 .preview > p { margin: 13px 0 4px; font-size: 13px; }

@@ -37,15 +37,18 @@ export function filtered(data,filter,selected) {
 
 /** @param {Dashboard} data @param {Plan} p */
 function queueItem(data,p) {
+  const aged=p.ready && !p.can_launch;
   return html`<li class="queue-item">
     <div class="spread"><div class="inline">
-      ${status(p.ready?"READY":p.choices[0].status)}
+      ${status(aged?"STALE":p.ready?"READY":p.choices[0].status)}
       <strong>${p.settings?.project || "受保护项目"}</strong><code>${short(p.id)}</code>
       <span>${p.placement?placement(data,p.placement):"暂无可用放置"}</span>
     </div><div class="actions">${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
-      ${p.ready && button("launch","核对并提交","run","small primary",p.id,!p.settings)}
+      ${p.can_launch && button("launch","核对并提交","run","small primary",p.id,!p.settings)}
     </div></div>
-    <div class="queue-meta">${variantTag(p)}<span>失效于 ${time(p.expires,true)}</span>
+    <div class="queue-meta">${variantTag(p)}
+      ${aged?html`<span>请刷新候选节点并重新预览</span>`:
+        html`<span>${p.ready?"核对截止":"计划失效"} ${time(p.ready?p.review_until:p.expires,true)}</span>`}
       ${p.choices.filter(r=>r.status!=="ELIGIBLE").map(row=>html`
         <span>${nodeName(data,row.host)} · ${[...row.blocked,...row.waiting].map(explain).join("，")}</span>`)}
     </div>

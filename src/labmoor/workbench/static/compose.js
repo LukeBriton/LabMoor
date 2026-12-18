@@ -133,7 +133,7 @@ function resources(data,s) {
         <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
           ${s.hosts.includes(n.key)?"checked":""} ${n.configured?"":s.hosts.includes(n.key)?"data-missing":"disabled"}>
           ${nodeName(data,n.key)}</label>
-        ${status(n.state)}<span class="micro">${n.cards.length} 张卡</span>
+        <span data-state="${n.key}">${status(n.state)}</span><span class="micro">${n.cards.length} 张卡</span>
         ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}
       </div>`)}
       ${s.hosts.filter(key=>!hosts.includes(key)).map(key=>html`<div>
@@ -179,18 +179,19 @@ export function preview(data,plan) {
     <button type="submit" class="btn primary wide" form="experiment">${icon("search")}生成计划</button>
     <ol class="review-steps"><li>核对入口、文件与参数</li><li>查看节点排序与阻塞原因</li>
       <li>确认放置后单次提交</li></ol>`;
-  return html`<div class="spread"><h3>放置预览</h3>${status(plan.ready?"READY":plan.choices[0].status)}</div>
+  const aged=plan.ready && !plan.can_launch;
+  return html`<div class="spread"><h3>放置预览</h3>${status(aged?"STALE":plan.ready?"READY":plan.choices[0].status)}</div>
     <dl class="facts stacked">
       ${plan.placement && pairRow(plan.ready?"选中放置":"等待目标",placement(data,plan.placement))}
       ${pairRow("快照",hash(plan.snapshot))}
       ${plan.bytes!=null && pairRow("源码",bytes(plan.bytes))}
       ${plan.environment && pairRow("环境",hash(plan.environment))}
       ${ancestry(plan.baseline,plan.variant)}
-      ${pairRow("计划失效",time(plan.expires,true))}
+      ${pairRow(plan.ready?"核对截止":"计划失效",time(plan.ready?plan.review_until:plan.expires,true))}
     </dl>
-    ${choices(data,plan.choices)}
+    ${aged?note("放置依据已过期。请刷新候选节点，再重新预览。","warn"):choices(data,plan.choices)}
     ${!plan.ready && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
-    ${button("launch","核对并提交","run","primary wide",plan.id,!plan.ready)}
+    ${button("launch","核对并提交","run","primary wide",plan.id,!plan.can_launch)}
     <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>
     <div class="preview-actions">
       ${button("save-template","保存模板","source","small",plan.id,!plan.settings)}
