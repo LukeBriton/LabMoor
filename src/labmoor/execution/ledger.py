@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..private import Problem, Record, decode, encode, local_file, require
 from ..snapshot import wire
+from ..snapshot.policy import BLOCK
 from .codec import fingerprint, identifier, now, reference, validate_submission
 from .evidence import TERMINAL, observation
 
@@ -95,6 +96,20 @@ def preview(home: Path, key: str, confirm: str) -> tuple[Record, Path, str | Non
     return plan, Path(row[1]), prior[0] if prior else None
 
 
+def check_frames(sub: Record, descriptor: Record) -> None:
+    """Exercise the production encoder before spending approval or creating a Run."""
+    key = sub["attempt_id"]  # Same encoded width as every fresh request UUID.
+    wire.frame(key, "hello", {})
+    wire.frame(key, "submit", sub)
+    full, tail = divmod(descriptor["manifest"]["bytes"], BLOCK)
+    # Base64 and hex never need JSON escaping. The last full block has the
+    # widest full-block offset. The final partial block can have one more digit.
+    for offset, length in (((full - 1) * BLOCK, BLOCK if full else 0), (full * BLOCK, tail)):
+        if length:
+            block = wire.block(offset, bytes(length))
+            wire.frame(key, "put", dict(submission=sub, descriptor=descriptor, block=block))
+
+
 def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
     key = plan["plan_id"]
     with transaction(home) as db:
@@ -149,6 +164,7 @@ def consume(home: Path, plan: Record, confirm: str) -> tuple[str, bool]:
         )
         if snapshot:
             wire.verify_launch(sub, plan["descriptor"])
+            check_frames(sub, plan["descriptor"])
             state.update(workflow=plan["descriptor"], verified=None, streams={}, artifacts={})
         db.execute(
             "INSERT INTO runs VALUES(?,?,?,?,?,?)",

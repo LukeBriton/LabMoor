@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from test_snapshot import Fixture
+from test_snapshot import EXAMPLES, Fixture
 
 from labmoor.execution import bundle, controller, ledger
 from labmoor.private import Problem
@@ -94,6 +94,125 @@ class Workflow(Fixture):
                         path.read_bytes()[:500] if path.is_file() else "missing",
                     )
                 )
+
+    def test_qualification_pair(self):
+        self.rehearse(5, 1)
+
+    def test_long_unicode_proof_survives_reconciliation(self):
+        self.remote = self.remote.joinpath(*["\U0001f680" * 60] * 6)
+        self.remote.mkdir(parents=True, mode=0o700)
+        self.env["HOME"] = str(self.remote)
+        self.root = self.remote / self.root.name
+        self.shell(*bundle.installation(snapshot=True))
+        self.declaration()
+        self.preview()
+        self.assertEqual(self.apply()[1], 0)
+        row = self.wait()
+        proof = self.root / self.attempt / "verified.json"
+        self.assertGreater(proof.stat().st_size, 4096)
+        self.assertEqual(json.loads(proof.read_bytes()), row["verified"])
+        self.assertTrue(self.fresh("sync", self.run, "--blocks", "1")["run"]["logs_synced"])
+
+    def rehearse(self, a, b):
+        """Use 420,10 for the full local rehearsal, shorter waits in routine CI."""
+        original = controller.plan(self.home, EXAMPLES / "existing-run.toml")
+        old, _ = ledger.consume(self.home, original["plan"], original["plan_digest"])
+        history = ledger.read_run(self.home, old)
+        sample = EXAMPLES / "snapshot-project"
+        source = b"".join(
+            (sample / k).read_bytes() for k in ("helper.py", "main.py", "message.txt")
+        )
+        snapshot = "e51e41326cfa9c0500aba9f4979f6a12a0558ca7196dde63a448b81ca1bab4be"
+        self.assertEqual(len(source), 532)
+        message = (sample / "message.txt").read_bytes()
+        (self.repo / "message.txt").write_bytes(message)
+        helper = self.repo / "helper.py"
+        helper.write_bytes(b"# index version\n")
+        self.git("add", "helper.py", "main.py")
+        template = self.job.read_text("utf8").replace(
+            "output_bytes = 65536", "output_bytes = 16384"
+        )
+        runs = []
+        for first, steps, deadline in ((True, a, 540), (False, b, 30)):
+            helper.write_bytes((sample / "helper.py").read_bytes())
+            self.job.write_text(
+                template.replace('argv = ["1"]', f'argv = ["{steps}"]').replace(
+                    "seconds = 30", f"seconds = {deadline}"
+                ),
+                encoding="utf8",
+            )
+            preview = self.fresh("plan", "--snapshot", str(self.job))
+            p = preview["plan"]
+            self.assertEqual(p["descriptor"]["snapshot"], snapshot)
+            self.assertEqual(p["connections"], 3)
+            self.assertEqual(p["provenance"]["untracked"], ["message.txt"])
+            self.assertEqual(p["spec"]["argv"], [str(steps)])
+            args = ("apply", p["plan_id"], "--confirm", preview["plan_digest"])
+            run = self.fresh(*args)["run"]["run_id"]
+            self.assertEqual((self.home / "snapshots" / snapshot).read_bytes(), source)
+            self.assertEqual((self.root / ("source-" + snapshot)).read_bytes(), source)
+            self.assertTrue(self.fresh(*args)["repeated"])
+            if first:
+                time.sleep(0.4)
+                live = self.fresh("reconcile", run)["run"]
+                self.assertEqual(live["execution"], "RUNNING")
+                self.assertEqual(live["verified"]["snapshot"], snapshot)
+                partial = self.fresh("sync", run, "--blocks", "1")["run"]
+                self.assertFalse(partial["logs_synced"])
+                cursor = partial["streams"]["stdout"]["offset"]
+                self.assertGreater(cursor, 0)
+                helper.write_bytes(b"raise SystemExit(77)\n")
+                (self.repo / "message.txt").write_bytes(b"later edit")
+            time.sleep(steps + 0.7)
+            recovered = self.fresh("runs", "list")["runs"][0]
+            self.assertEqual(recovered["run_id"], run)
+            row = self.fresh("reconcile", run)["run"]
+            self.assertEqual(row["execution"], "SUCCEEDED")
+            self.assertEqual(
+                [e["kind"] for e in row["events"]], ["accepted", "supervisor", "started", "exited"]
+            )
+            proof = row["verified"]
+            self.assertEqual(proof["snapshot"], snapshot)
+            self.assertEqual(proof["executable_sha256"], p["spec"]["executable_sha256"])
+            self.assertEqual(proof["entry"], "main.py")
+            self.assertEqual(proof["cwd"], p["spec"]["cwd"])
+            logs = self.fresh("sync", run, "--blocks", "1")["run"]
+            self.assertTrue(logs["logs_synced"])
+            stdout = b"".join(str(i).encode() + b" " + message for i in range(steps))
+            if first:
+                self.assertLess(cursor, len(stdout))
+                (self.repo / "message.txt").write_bytes(message)
+            for k, raw in (("stdout", stdout), ("stderr", b"finished\n")):
+                stream = logs["streams"][k]
+                self.assertEqual(stream["end"], len(raw))
+                self.assertEqual(stream["sha256"], policy.hash_bytes(raw))
+                self.assertEqual(Path(stream["path"]).read_bytes(), raw)
+                self.assertLessEqual(len(raw), 16384)
+            item = self.fresh("artifacts", run)["run"]["artifacts"]["report.txt"]
+            self.assertEqual(Path(item["path"]).read_bytes(), message)
+            self.assertEqual(item["sha256"], policy.hash_bytes(message))
+            self.assertEqual(self.fresh("summary", run)["run"]["artifacts"]["report.txt"], item)
+            runs.append((run, proof, item))
+            if a == 420:
+                print(
+                    "steps",
+                    steps,
+                    "partial",
+                    cursor if first else None,
+                    "stdout",
+                    len(stdout),
+                    policy.hash_bytes(stdout),
+                    "artifact",
+                    item["sha256"],
+                    flush=True,
+                )
+        for key in ("attempt_id", "work", "out", "cwd"):
+            self.assertNotEqual(runs[0][1][key], runs[1][1][key])
+        self.assertNotEqual(runs[0][2]["path"], runs[1][2]["path"])
+        for run, proof, item in runs:
+            self.assertEqual((Path(proof["cwd"]) / "out/report.txt").read_bytes(), message)
+            self.assertEqual(self.fresh("summary", run)["run"]["artifacts"]["report.txt"], item)
+        self.assertEqual(ledger.read_run(self.home, old), history)
 
     def test_cli_restart_and_two_private_work_copies(self):
         initial = self.entry.read_bytes()

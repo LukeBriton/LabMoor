@@ -1,10 +1,10 @@
 # P03 本地实现交接
 
-状态为 **local implementation review-ready**，限本地实现。P03 仍待维护者评审及独立资格验证。
+以下为初版 `961685681fff09a5e4ea1140069b72e43656f22a` 的本地交接存档。当前候选、归档替换、维护者架构裁决与新增验证见 [P03-Q1](q1.md)，现场只按[更新后的计划](qualification.md)申请许可。
 
 起点为 `04322372df25c9150219accb57979dd8dec1f6a9`，本地 HEAD 和 origin/main 相同。开始时 `git status --short --branch --untracked-files=all` 仅有 `## main...origin/main`。本次仅提交本地 P03。精确提交与父项由 `git log -1 --format='%H %P %s%n%(trailers:key=Assisted-by)'` 给出。未推送、派发 hosted CI、访问研究服务器或原 P02 私有台账，未实机关机。
 
-[ADR-0013](../../adr/0013-snapshot-workflow.md) 为 proposed。选择独立 p03.1 和协议 2，使用原表及 v1 内层入口契约。无新依赖、表迁移或冻结向量改动。保留 [P02 限定验收](../P02/acceptance.md)及其源版本 `839083e18a087c396b56af5a3b63dc907f1ebf45` 的原 Runner 字节。P03 只到本地实现评审，尚未验收。
+[ADR-0013](../../adr/0013-snapshot-workflow.md) 当时为 proposed。选择独立 p03.1 和协议 2，使用原表及 v1 内层入口契约。无新依赖、表迁移或冻结向量改动。保留 [P02 限定验收](../P02/acceptance.md)及其源版本 `839083e18a087c396b56af5a3b63dc907f1ebf45` 的原 Runner 字节。P03 只到本地实现评审，尚未验收。
 
 ## 工作流与可复核证据
 

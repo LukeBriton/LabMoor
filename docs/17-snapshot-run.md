@@ -1,6 +1,6 @@
 # P03 单节点 Git 项目操作手册
 
-[ADR-0013 提案](adr/0013-snapshot-workflow.md) · [本地证据](evidence/P03/README.md) · [现场候选步骤](evidence/P03/qualification.md)
+[ADR-0013 资格候选](adr/0013-snapshot-workflow.md) · [本地证据](evidence/P03/q1.md) · [现场候选步骤](evidence/P03/qualification.md)
 
 适用于 Windows 开发机上的小型 Git 项目、普通 Linux 账户和单个标准库 Python 进程。计划和本地结果可以离线读取。本轮未授权任何现场操作。既有入口仍用[原命令和 p02.1](16-existing-run.md)。
 
@@ -46,12 +46,12 @@ labmoor --home $store summary $run --json
 
 ## 传输与执行身份
 
-- `runner bundle --snapshot --directory $out --json` 仅向已有目录独占写入本地包。现场部署另批。[构包器](../src/labmoor/execution/bundle.py)的 `installation(snapshot=True)` 仅返回固定安装命令及字节。远端根为 `$HOME/.labmoor-runner-v1`，包按摘要并存。沿用[系统 SSH](../src/labmoor/transport.py)固定命令、严格验钥、无转发、无自动换路。每次连接重查库存、凭据文件标识、信任摘要、客户端、入口和隔离状态。不启动网络或服务。SSH 退出 255 按原规则隔离。
-- [协议 2](../src/labmoor/snapshot/wire.py)沿用规范 JSON + LF、65536 B 双向上限、8192 B stderr、5 秒连接和单进程 20 秒限制。请求字段恰为 protocol_version=2、schema_version=1、request_id、operation、payload，响应另含 error。拒绝不同版本、请求或操作。hello 只认 p03.1、指定包摘要和 UID，后续每次检查同一 boot。每次 apply 至多 `2 + ceil(bytes/16384)` 次连接。逐操作预算不跨确认续用。
+- `runner bundle --snapshot --directory $out --json` 仅向已有目录独占写入本地包。现场部署另批。[构包器](../src/labmoor/execution/bundle.py)的 `installation(snapshot=True)` 仅返回固定安装命令及字节。P03 首次现场资格验证只允许另批的[排他安装方案](evidence/P03/qualification.md)，通用安装器允许已有根。远端根为 `$HOME/.labmoor-runner-v1`，包按摘要并存。沿用[系统 SSH](../src/labmoor/transport.py)固定命令、严格验钥、无转发、无自动换路。每次连接重查库存、凭据文件标识、信任摘要、客户端、入口和隔离状态。不启动网络或服务。SSH 退出 255 按原规则隔离。
+- [协议 2](../src/labmoor/snapshot/wire.py)沿用规范 JSON + LF、65536 B 双向上限、8192 B stderr、5 秒连接和单进程 20 秒限制。请求字段恰为 protocol_version=2、schema_version=1、request_id、operation、payload，响应另含 error。拒绝不同版本、请求或操作。hello 只认 p03.1、指定包摘要和 UID，后续每次检查同一 boot。每次 apply 至多 `2 + ceil(bytes/16384)` 次连接。逐操作预算不跨确认续用。 在消费批准前，控制端使用实际提交、描述符及等长块检查完整帧。当前规范下 put 保守上界为 56528 B。
 - 使用 [schema 1 台账](../src/labmoor/execution/ledger.py)，不迁移旧行。计划预分配 Run、Attempt，plan_digest 包含来源、descriptor、部署、信任、预算和操作人。descriptor 包含 manifest、snapshot、entry 和 artifacts。启动文件嵌入 run_id、attempt_id、runner、descriptor 的 launch-v2 摘要，通过文件 SHA-256 绑定到原有既有入口 spec、input_digest 和 submission_digest。原有 input_digest 只描述内层启动文件，完整输入须结合计划、verified 和事件判断。提交完整对象及事件保持 [v1 内层契约](03-protocol.md)。批准、意图及唯一 Run 同事务。每块传前及提交前写审计，联网期间不持写锁。
 - put 携带 submission、descriptor 和 block。块含 offset、length、sha256 和规范 base64，原始块最多 16384 B。私有 `job-<attempt_id>/context.json` 绑定原提交，`incoming` 按偏移追加。整体验证后同盘发布 `source-<snapshot>`，复用前重验。`work/` 为逐文件独立写入的可写副本。临时数据没有启动入口。中断保留残件，禁止自动续投。提交前检查完整文件集合，单独 submit 只允许已就绪、匹配的工作目录。若无法确定最后一步，先校对同一 Attempt，缺回执时暂停并单独审查审计和残件。
 - [Runner](../src/labmoor/snapshot/worker.py)复用 P02 的接受回执、脱离会话监督、身份校验和直接子进程取消。固定 `系统 Python -I -S -B -u launch.py` 加独立 argv。cwd 为 work，entry 为相对 .py 文件。启动文件校验归档、上下文、快照和完整副本，核对实际解释器，写入 `<attempt_id>/verified.json` 后以 runpy 执行项目。在标准库路径之后加入入口目录和项目根。禁止依赖 site、第三方包和同名标准库遮蔽。环境仅有固定 PATH、LC_ALL、空 CUDA_VISIBLE_DEVICES 及获准的 OMP_NUM_THREADS 和 PYTHONUNBUFFERED。无 SDK、环境构建、GPU 资源保证或进程树控制。
-- 本机批准、启动与终态证据分开。accepted 只证明接受，started 对应实际子进程。verified 包含三项提交引用、snapshot、entry、input_digest、cwd、executable_sha256、at、work、out、stdout、stderr 身份。回执和证明均保存于原 Attempt，重连核对后记入台账。证明表示开始运行项目之前的输入，不证明脚本成功或之后未自行修改文件。
+- 本机批准、启动与终态证据分开。accepted 只证明接受，started 对应实际子进程。verified 包含三项提交引用、snapshot、entry、input_digest、cwd、executable_sha256、at、work、out、stdout、stderr 身份。回执和证明均保存于原 Attempt，重连核对后记入台账。证明表示开始运行项目之前的输入，不证明脚本成功或之后未自行修改文件。 子进程还核对 /proc/self/exe 与批准的系统解释器是否指向同一文件。规范证明的读写上限为 8192 B。
 
 ## 取回与离线 JSON
 
@@ -70,3 +70,7 @@ CLI JSON 外层沿用 schema_version=1 和 ok。错误提供 error.code，失败
 - [同步器](../src/labmoor/snapshot/results.py)核对旧前缀和本块，匹配的未提交尾巴只补缺失部分。fsync、反读后才提交 SQLite 游标。磁盘满先恢复可用容量，再主动同步。每流记录 offset、size、sha256、generation、synced_at、end 和 saved_complete。终态保存长度来自 exited。仅双流已达已知末尾且无截断及写入错误时 logs_synced 为 true。PARTIAL 需继续，GAP、CONFLICT、TRUNCATED、UNAVAILABLE 要核对来源和本地状态。输出上限导致的截断可以同时有 saved_complete=true。summary 复查失败显示 LOCAL_UNVERIFIED。禁止手调游标或拼接不同世代。
 - 每次 artifacts 确认整个精确名单，最多 8 个 `work/out/` 下的 txt、json、csv 或 md 文件。空名单默认拒绝。全部须存在且为私有普通文件。逐个核对身份、单文件和总量，上限分别为 262144 B 和 1048576 B。最多 `1 + 路径数 × (ceil(file_bytes/16384) + 1)` 个连接。每块重查文件属性与完整摘要，末尾再独立复查一次。逐文件原子发布至 `results/<run>/<attempt>/artifacts/`，同名冲突拒绝。先前已验证文件可保留，整批没有跨文件原子性。故障不改写执行状态。
 - 只支持合作方遵守约定的单控制端。沿用[私有台账备份规则](16-existing-run.md)，保留旧安装和整套私有记录，不交替使用旧控制器写入。留足日志、工作副本、暂存、SQLite 日志和程序输出空间。没有自动清理、总配额和无条件掉电耐久保证。协作 UID、管理员、受损主机、名称复用和校验后的竞态均限制可证明范围。
+
+## 当前适用范围
+
+这套流程面向可逐项审查的小型文本项目。外部 Conda 环境不会自动激活，GPU 未验证。只支持单控制端和一个直接子进程，共享 UID 要求各方合作。中断的上传不会自动恢复，也不会自动重投。每个块都需要独立 SSH，远端每次拉取都重新读取并散列保存的日志。只能取回监督者在每流限额内实际保存的字节。没有后台同步服务。后续可评估改进排除原因提示、聚合小块和大日志校验成本，仍需保留逐项审查及中断一致性。

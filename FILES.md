@@ -103,6 +103,9 @@ Project files, relative to the repository root.
 - `docs/evidence/P02/residual.py`
 - `docs/evidence/P02/verification.md`
 - `docs/evidence/P03/README.md`
+- `docs/evidence/P03/first_install.py`
+- `docs/evidence/P03/preflight.py`
+- `docs/evidence/P03/q1.md`
 - `docs/evidence/P03/qualification.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
@@ -179,5 +182,7 @@ Project files, relative to the repository root.
 - `tests/test_residual.py`
 - `tests/test_runner_linux.py`
 - `tests/test_snapshot.py`
+- `tests/test_snapshot_budget.py`
+- `tests/test_snapshot_install.py`
 - `tests/test_snapshot_linux.py`
 - `tests/test_winroutes.py`

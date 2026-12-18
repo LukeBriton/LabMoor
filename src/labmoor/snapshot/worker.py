@@ -26,6 +26,9 @@ from .policy import (
     unpack,
 )
 
+# Escaped cwd and relative entry can exceed 4 KiB even for valid Linux paths.
+PROOF_LIMIT = 8192
+
 
 def context(job: Path) -> tuple[Record, Record]:
     tree(job)
@@ -128,6 +131,12 @@ def start(job: Path, token: str) -> None:
     receipt = job.parent / sub["attempt_id"]
     require(r.Receipt.load(receipt).sub == sub, "CONFLICT", 5)
     verify_work(job, d)
+    executable = Path(sub["spec"]["executable"])
+    require(
+        Path(sys.executable) == executable and executable.samefile("/proc/self/exe"),
+        "INPUT_CHANGED",
+        5,
+    )
     proof = dict(
         **c.reference(sub),
         snapshot=d["snapshot"],
@@ -135,14 +144,16 @@ def start(job: Path, token: str) -> None:
         input_digest=sub["input_digest"],
         cwd=str(Path.cwd()),
         at=c.now(),
-        executable_sha256=r.checked_file(Path(sys.executable), binary=True),
+        executable_sha256=r.checked_file(executable, binary=True),
         work=inode(Path.cwd(), True),
         out=inode(Path.cwd() / "out", True),
         stdout=inode(receipt / "stdout"),
         stderr=inode(receipt / "stderr"),
     )
     require(proof["executable_sha256"] == sub["spec"]["executable_sha256"], "INPUT_CHANGED", 5)
-    publish(receipt / "verified.json", encode(proof))
+    raw = encode(proof)
+    require(len(raw) <= PROOF_LIMIT, "FILE_LIMIT", 5)
+    publish(receipt / "verified.json", raw)
     entry = Path.cwd() / d["entry"]
     sys.path.extend(dict.fromkeys([str(entry.parent), str(Path.cwd())]))
     sys.argv[0] = str(entry)
@@ -151,7 +162,7 @@ def start(job: Path, token: str) -> None:
 
 def proof_for(folder: Path) -> Record | None:
     path = folder / "verified.json"
-    return decode(stable(path, 4096)) if os.path.lexists(path) else None
+    return decode(stable(path, PROOF_LIMIT)) if os.path.lexists(path) else None
 
 
 def artifact(job: Path, proof: Record, policy: Record, name: str) -> tuple[bytes, str]:

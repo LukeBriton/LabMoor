@@ -1,32 +1,90 @@
-# P03 独立资格计划
+# P03-Q1 独立资格计划
 
-仅供评审。当前 SSH 许可为零，P02 的 38 次已耗尽，部署和试验文件均已移除。以下每一步均未在研究主机执行，计划不授予操作权限。
+[候选与本地结果](q1.md) · [生产命令契约](../../17-snapshot-run.md) · [P02 已关闭](../P02/acceptance.md)
 
-## 先验证候选提交
+本轮止于本地提交。以下均为后续提案。现场 SSH 获准次数为零，P02 的 38 次已耗尽，原试验对象已清理。不得沿用旧许可、旧主机事实或初版归档。既有多版本安装命令不用于首次资格部署。
 
-另批后，由维护者选择要推送的精确提交和受控分支。只对该 SHA 手动派发[现有 CI](../../../.github/workflows/ci.yml)，一次四格矩阵，Windows 与 Ubuntu 各 Python 3.11、3.13。先复核工作流、只读权限及安装开发依赖的准入。保存 run ID、head SHA、各格 Python 与工具版本、测试数、跳过原因、Ruff、严格 mypy 和 validate 结果。Linux 须有普通用户、Git 和真实系统 Python，检查 T1 实际执行。跳过项单列。若需改工作流或下载额外依赖，另案评审。不得上传私有项目或库存。CI 只提供跨平台证据。
+## 托管 CI
 
-## p10 候选与准入
+仅最终已推送候选获准一次现有[手动四格矩阵](../../../.github/workflows/ci.yml)。先另获推送许可，再核对目标分支实际指向评审提交，查该 SHA 是否已有相符成功记录，有则复用。禁止对初版派发，禁止改触发器、权限或依赖策略。每格核对 checkout 日志中的实际 SHA 与 run 的 head SHA，记录 run/job ID、镜像、系统、setup-python 解释器、安装日志中的工具版本、收集数、结果和跳过原因。确认 Windows 和 Ubuntu 各 3.11、3.13，检查 Linux 快照、安装和真实进程用例确实执行，逐格核对 Ruff 两项、mypy 及示例 validate。归档启动使用 /usr/bin/python3，子进程使用该系统解释器的真实路径，与 setup-python 分列。日志未提供的精确版本标为未知。失败、证据不足或异常跳过均保留现场，停止自动重跑。
 
-仅考虑原 Windows 控制机、独立试验库存及本机台账、p10 一个已核实端点、普通账户、已有网络和节点本地存储。先离线记录原 P02 私有台账的一致备份和终态对照，由原操作者核对，禁止拿历史库作新试验。保留每个现场许可、UTC、操作者、原主机绑定、计划与提交摘要、用量和结果在私有目录，公开报告只留脱敏证据。每一步都先取得对应的现场许可。
+## 下一项现场请求 · 只读预检一次
 
-- 重新核实账户、协作窗口、同 UID 不干预、唯一写者、非交互登录初始化、登录后进程存活政策、节点本地 HOME、路径归属和可用容量。只用既有可信系统客户端、身份文件、已固定主机密钥及无转发的直连参数。不得启用服务、改网或切换主机。预检须先另审固定只读命令与结果约束，核对系统 Python ≥3.11 真实路径、摘要、UID、boot、时钟、procfs、fsync 与同盘发布条件。查明拟用根及对象不存在，冲突即停。
-- 重新审核[安装器](../../../src/labmoor/execution/bundle.py)和[候选包](README.md)，获取单次部署许可。仅用 installation(snapshot=True) 的固定命令与同一包字节，独占创建 0700 根和 0600 文件，失败保留残件。候选安装命令 968 B，SHA-256 为 `382d72383e75d6f712f7fdabe0173f389e30974bf0ce32941549c00998e3589f`。RPC 入口 781 B，SHA-256 为 `53924644ed5cfad3866f463d1bd6e20007bec1465d9bfa92907f9dc880d11cd1`。部署后独立授权 `runner inspect --snapshot` 验证版本、UID、摘要及 boot。构建变化则重算并重审。
-- 使用[三文件样例](../../../examples/snapshot-project/main.py)。拟取一个已有受控 Git 项目，把已跟踪 helper.py 的未提交修改和未跟踪 message.txt 选择为样例字节。三文件合计 532 B，原始 LF 版本的 snapshot 为 `e51e41326cfa9c0500aba9f4979f6a12a0558ca7196dde63a448b81ca1bab4be`。核对工作树及每份计划，禁止捎带其它文件。两个 Attempt 分别审批，均为单个 CPU 子进程，OMP_NUM_THREADS=1，escalate=false，宽限 2 秒。只允许 `out/report.txt`，count=1，单项和总量各 4096 B。每流上限 16384 B。
-- A 使用 argv=["420"]、seconds=540。批准后的 apply 冻结并上传，记录 verified、运行中身份和一次双流首批。修改本地 helper.py，确认远端输出仍为原始内容。退出 IDE 与控制器。实际关闭或重启本地电脑前需独立授权、保存工作并确认不会中断他人任务。记录关机前运行证据、系统关机和启动证据、重新登录后原库存和新控制器进程。计划关机离线约八分钟，允许作业在离线期间自然结束。缺少真实关机证据时 Q04 现场项保持开放。
-- 用 runs list 找回 A，在原端点校对连续历史，核对仅一次 accepted、started、exited 及终态，验证关机前后内容未变。按字节续读至两流已完整，无 output_error 或截断。预期 stdout 为从 0 到 419 的序号、空格和原消息，stderr 为 finished 行，产物为原消息加 LF。用独立预期的字节数与 SHA-256 核对。断开连接后用 summary 复验。
-- 在试验项目中由操作者恢复已批准的样例内容，不改维护者工作树。B 使用相同 snapshot、不同 Run/Attempt，argv=["10"]、seconds=30。待自然结束后复核同样的退出、双流和产物，比较两份 work、out、输入证明及本地结果路径。查验 A 的源码旁写入和 B 的结果互不覆盖。对照原 P02 记录。无需现场注入磁盘满、丢包、伪造文件或重测原取消链。
-- 最后独立批准只读残留核查。逐一列出根、安装包、共享的 source 对象、每个 job 的 context、incoming、launch、work 树、out、每个 Attempt 的回执、证明、双流和所有实际残件。核对类型、所有权、硬链接数、设备、inode、尺寸、摘要、引用和无活跃任务，清单与现场不符就停止。另行提交绑定清单摘要的精确清理命令与协作确认，逐项复验、删除后同次复核，目录只允许空目录删除。不自动清理，不删除原私有台账。
+待独立批准的范围为原 Windows 控制端、原 p10 协作共享普通账户和已建立的 external-overlay。只允许以下一次固定只读 SSH。没有部署、执行、上传、取消、清理或关机权限。
 
-## 建议硬预算
+1. 原操作者私下确认站点许可、协作时段、单一控制端和非交互 shell 初始化行为。重新比对原登记的唯一 p10 主机、地址、端口、账户、原 profile、系统客户端、凭据引用及文件标识、完整信任文件摘要和原端点主机密钥。不得读取私钥内容。复核原库存和隔离的 P03 库存中的两类身份隔离。当前状态未知、信任变化、路径需启动或账户未协调均停止。原 P02 台账不用于试验或迁移。
+2. 只使用 [transport.client_args(host)](../../../src/labmoor/transport.py) 的直接端点形式，系统 OpenSSH `-F none -T`、StrictHostKeyChecking=yes、UpdateHostKeys=no、BatchMode、IdentitiesOnly=yes，禁止转发、复用、代理、自动换路和交互认证。argv 末尾单独追加下面唯一命令，shell=False，stdin **0 B** 后关闭。ConnectionAttempts=1，连接 5 秒、单次进程 20 秒，无重试。255 按原规则隔离。
+3. [preflight.py](preflight.py) 固定 ASCII 含末尾 LF，5570 B，SHA-256 `6f3543ac486ecf87567b298c3bb7abb62e3043a5feda534a0035a1527af88dcf`。命令取固定前缀 `exec /usr/bin/python3 -I -S -B -c ` 加完整原文的 shlex.quote，不代入现场变量。命令 5606 B，SHA-256 `1d412e5d2abec82e9bd63036c3921923be446cf1a821ae8fd16b5f3288ccaa2f`。执行前用[命令向量](../../../tests/test_snapshot_install.py)逐字节验证。唯一结果为退出 0、单行规范 ASCII JSON 含 LF 不超过 8192 B。传输层 stdout/stderr 硬上限为 65536/8192 B。错误、噪声、解析失败或任何歧义即停。输出仅存私有盘，不回显主机身份。
+4. 核对同一非 root UID、规范 HOME 及属主权限、空间和读写标志、架构、UTC 与控制端时间偏差、boot、探针自身 procfs 启动计数及父进程、选择器、setsid、pipe、waitpid、fsync、replace、link、O_NOFOLLOW。只核对系统 Python ≥3.11 的规范路径、版本、/proc/self/exe 一致性及系统 ELF 的摘要、权限和大小，限 128 MiB。只 lstat 固定 `$HOME/.labmoor-runner-v1` 判断缺位，存在即停，不枚举目录或检查旧试验文件。禁止查 GPU、其他进程或凭据。无文件创建、锁、Runner 或项目执行。
+5. 只取本进程 fdinfo 前 4096 B 的 mnt_id，按设备号及 ID 在自身 mountinfo 中查 HOME 文件系统类型，限 1 MiB 加越界检测。ext4、xfs、btrfs 仅为候选。网络盘、overlay、FUSE、未知或共享情况不明均暂停。须由操作者独立确认节点本地盘、其他节点不可写、配额、排他 mkdir、同盘硬链接及替换、文件和目录 fsync、可信父目录和脱离会话的站点政策。只读 API 检查不能证明持久性。预检后停止，提交脱敏结果供单独部署决策。
 
-| 单独审查的操作 | SSH 次数上限 |
+## 另批的首次部署
+
+[首次安装工具](first_install.py)从 [P02 排他安装](../P02/first_install.py)收窄而来。只创建 0700 的缺位根和该根下按摘要命名的 0600 单链接归档。禁止复用已有根、覆盖、自动删除、启动归档或追加部署。操作者需另批命令、输入、协作窗口和存储预算。核对新的预检绑定，任一变化即停。
+
+| 材料 | 字节 | SHA-256 |
+|---|---:|---|
+| first_install.py 原始 ASCII 含末行 LF | 6408 | `f0f6133667ddb7c692f17d8d857d0d848238b06ce22f0c38b531008b29fc3ace` |
+| 按预检相同前缀与 shlex.quote 组成的安装命令 | 6444 | `e21e901b1bc6970f8b25a82c35be1d8577b9c55617d551456fccab218a22354e` |
+| 新 p03.1 归档 | 57461 | `aa97ea674d6d898e044fb789c057af5ea2e72a1e680a3b431fdf416abfc82604` |
+| 后续独立 RPC 固定命令 | 781 | `d8ab0502b87a916ac9ee572223529a7a6de035b3cd995e63e05c2e6314a12538` |
+
+stdin 恰为 57525 B。先按[绑定函数](../../../tests/test_snapshot_install.py)对预检的 uid、boot、home、HOME 设备号、inode、权限、系统 Python 版本和路径、解释器摘要、设备号、inode、大小、权限组成的有序数组做规范 JSON 编码，取 SHA-256 的 64 个小写 ASCII 十六进制字符。之后直接接归档原始字节，不加 LF。独立核对本次输入摘要后再申请。先验全长、包摘要及现场身份，再通过目录描述符、O_NOFOLLOW 和排他创建写入。文件、根和 HOME 均同步，独立重开读回，复核设备、inode、权限、链接数、内容与解释器。只接受退出 0 且一行至多 8192 B 的规范成功报告，ok=true、stage=complete、创建两项、同步三项、written=read_bytes=57461、links=1，逐项匹配身份及摘要。部分写入或确认丢失均留痕，禁止盲重试。握手、试验 A 和 B 均另批。
+
+## 项目、命令与关机交接
+
+另获批准后创建独立私有库存和空试验台账，保持原 P02 记录和备份不变。准备独立普通 Git 项目，main.py 和 helper.py 已在索引，令 helper.py 有实际未提交编辑，message.txt 显式未跟踪。磁盘内容逐字节匹配[三文件样例](../../../examples/snapshot-project/main.py)。合计 532 B，LF 版本 snapshot 为 `e51e41326cfa9c0500aba9f4979f6a12a0558ca7196dde63a448b81ca1bab4be`。按[样例声明](../../../examples/snapshot.toml)把项目绝对路径、实际 p10、UID、HOME 和系统 Python 真实路径与摘要填入仓库外两份 TOML。A 为 argv=["420"]、seconds=540，B 为 argv=["10"]、seconds=30。两者均为单个 CPU 直接子进程，OMP_NUM_THREADS=1，output_bytes=16384 每流，grace_seconds=2，escalate=false。只允许 `out/report.txt`，count=1，单项与总量各 4096 B。无 GPU 和环境构建。
+
+下面使用私有路径变量 `$store`、`$jobA` 和 `$jobB`。先独立批准 inspect，再审批每个动作，每步检查退出值和 ok。示例逐行使用，遇到错误即停。先核对握手的版本、归档、boot 和 UID。预览应显示 3 次连接和上述快照，另核对实际参数、排除项和有效期，五分钟内交互确认。
+
+```powershell
+labmoor --home $store runner inspect --snapshot --host p10 --json
+$p = labmoor --home $store plan --snapshot $jobA --json | ConvertFrom-Json
+$p.plan | ConvertTo-Json -Depth 12
+$a = labmoor --home $store apply $p.plan.plan_id --confirm $p.plan_digest --json | ConvertFrom-Json
+$run = $a.run.run_id
+labmoor --home $store reconcile $run --json
+labmoor --home $store sync $run --blocks 1 --json
+```
+
+- A 启动后留足初始化时间，再做一次运行中校对。必须确认 RUNNING、verified 的快照及解释器身份和非空 stdout 前缀，预期 logs_synced=false。首批长度取决于时机。然后只改试验项目的 helper.py 与 message.txt，保留原字节供 B 恢复。
+- 在仓库外的私有交接记录中保留控制器安装位置、原操作者、库存绝对路径、Run、Attempt、计划及提交摘要、boot、UTC、已消费许可和首批游标。不要存钥匙、令牌或可执行恢复脚本。关闭 IDE 和 CLI 的结果单独记录。
+- **本轮不关机**。未来须另获实际电脑关机或重启许可，先保存所有无关工作、检查其他会话和长任务，用户确认可以中断后通过正常系统界面操作，禁用强制关闭。记录关机前状态和操作系统关机、启动时间或启动标识。建议离线约八分钟。若仅结束控制器进程，真实关机项保持开放。
+- 重新登录同一机器、同一操作者，恢复原安装和 `$store`，先离线列出 Run，根据交接记录核对唯一 A。下例第一次重连时该独立库存只有 A，若不唯一则暂停按记录核验。确认原有网络路径由操作者准备好。不得重做 apply。
+
+```powershell
+$list = labmoor --home $store runs list --json | ConvertFrom-Json
+$list.runs | ConvertTo-Json -Depth 8
+$run = $list.runs[0].run_id
+labmoor --home $store status $run --json
+labmoor --home $store reconcile $run --json
+labmoor --home $store sync $run --blocks 1 --json
+labmoor --home $store artifacts $run --json
+labmoor --home $store summary $run --json
+```
+
+B 开始前由操作者在独立试验项目恢复 A 预览时的文件，改用 `$jobB` 重新 plan，确认同一 snapshot、不同 Run 和 Attempt 后单独审批 apply。等自然退出后，对 B 的 run_id 各做一次 reconcile、sync --blocks 1、artifacts 和离线 summary。核对两份 work、out、源码和结果路径独立，A 仍完好。对照 P02 历史记录。两次均须正好各一次 accepted、supervisor、started、exited，SUCCEEDED、退出 0、无输出错误或截断、logs_synced=true 和产物 VERIFIED。预期输出由原始 message.txt 的“实验一”及 LF 计算，stdout 每行以前导十进制序号和单个空格开始。
+
+| 原始字节 | 长度 | SHA-256 |
+|---|---:|---|
+| A stdout，序号 0–419 | 5770 | `458b11289b174240f3900e7eb62993b563fbbd77d477b54bf74e141476948bac` |
+| B stdout，序号 0–9 | 120 | `f74d789af728f4dfa314ce5b24590dba53ac218a6f2dc60227fe5acb8e4ed68a` |
+| 各自 stderr，finished 加 LF | 9 | `161069badc0cc23058b13d7c068e45205f4333aa15fd78db9d68f5c9f1ae8983` |
+| 各自 report.txt | 10 | `9939bd0daf58fb08f1b34196aaa3e6d1a35f24d6264756276c1e48189d4563a6` |
+
+## 重新计算的拟议上限
+
+| 每步独立复核 | SSH 次数上限 |
 |---|---:|
-| 固定只读预检、独立安装、inspect 各一次 | 3 |
-| A 一次 apply，运行中 reconcile 及 sync --blocks 1 | 3 + 2 + 3 |
-| 重启后 A 一次 reconcile、sync --blocks 1、artifacts | 2 + 3 + 3 |
-| B 一次 apply、reconcile、sync --blocks 1、artifacts | 3 + 2 + 3 + 3 |
-| 残留核查、独立批准的精确清理与同次复核 | 1 + 1 |
-| 合计 | 32 |
+| 只读预检、首次部署、inspect | 1 + 1 + 1 |
+| A apply、运行中 reconcile、首次 sync | 3 + 2 + 3 |
+| A 重启后 reconcile、sync、artifacts | 2 + 3 + 3 |
+| B apply、终态 reconcile、sync、artifacts | 3 + 2 + 3 + 3 |
+| 最终只读清点、另批精确清理及同次复核 | 1 + 1 |
+| 总计 | 32 |
 
-这是新提案，按实际尝试计数，不循环、不结转。单次连接超时 5 秒，调用至多 20 秒。每方向 stdin 或 stdout 每次最多 65536 B，32 次各方向合计上限 2097152 B，stderr 合计上限 262144 B，不含 SSH 开销与命令行。安装包只传一次，源码合计至多 8192 B，取回日志三个批次合计至多 98304 B，产物合计至多 8192 B。远端试验对象建议预算 4 MiB，另核实至少 16 MiB 可用空间和站点配额。本地另留至少 32 MiB。两次程序期限合计 570 秒，整个窗口建议 45 分钟。期限触发 TERM 不能保证终止。异常、许可过期、需要追加查询或取消时停下，先审查原尝试和剩余额度，另行取得明确授权。
+共 28 次协议 2 调用和 4 次独立操作。每次 apply 为握手、一个 put 和 submit。每次 sync 为握手和两流各一块，连 A 全长也小于 16384 B。每次 artifacts 为握手、内容和末尾独立复核。两次源码原始字节共 1064 B，双流正常合计 5908 B，三次拉取上限 98304 B。产物共 20 B，双份限额合计 8192 B。归档仅一次。32 次各方向传输层上限分别为 2097152 B，stderr 合计 262144 B，不含 SSH 协议和命令行。预检空输入、安装 57525 B、其余按帧保守计算，stdin 至多 2023605 B。后两步具体请求仍须另审，不得超出单次 65536 B。
+
+两次程序期限合计 570 秒，TERM 不保证终止。预留 45 分钟窗口、远端对象 4 MiB、另核实至少 16 MiB 可用容量与站点配额，本地至少 32 MiB。按尝试记账，无备用重试。需要追加查询、取消、超出窗口或遇到歧义时暂停，核查原 Attempt 并另批。
+
+最后单独申请只读清点。预计根、归档和共享 source 共 3 项，每次独立 job 树 10 项（含 context、incoming、launch、work、三份源码、out、report）和 Attempt 回执树 5 项（含回执、证明和双流），合计 33 项。此数仅用于预期比对。核对实际类型、归属、设备、inode、链接数、尺寸、摘要、引用和无活跃执行，额外残件或差异必须停下。按实际清单另批精确删除，绑定清单摘要、命令和不干预窗口，逐项复验、目录仅删空目录并同次核对缺位。不得自动删除或清理历史台账。
