@@ -14,7 +14,7 @@
 | P04 Advanced | deferred | 项目兼容、通用 Conda、GPU、E4 与环境感知执行另行实施和验证 |
 | P05-A | accepted in scope | [Batch II](evidence/P05/batch-ii.md)，`d7bccac` 四格通过，[ADR-0015](adr/0015-local-queue.md) 限本地规划、不可变队列和协作预留 |
 | P05-B Local | accepted in scope | [Batch III](evidence/P05/batch-iii.md)，`713f531` 四格通过。[ADR-0016](adr/0016-queue-execution.md) 限受控 CPU 夹具、台账衔接、独立批准与恢复 |
-| P05-C | field · cleanup pending | [Batch IV](evidence/P05/batch-iv.md) `b35d804` 四格通过。[原 Attempt 校对、取回与清点](evidence/P05/field-results.md)完成，SSH 16/19，删除另批。[ADR-0017](adr/0017-queue-cpu.md) 待审 |
+| P05-C | review-ready · scoped | [Batch IV](evidence/P05/batch-iv.md) `b35d804` 四格通过。[首次停止与原 Attempt 校对](evidence/P05/field-results.md)、[清理与限定验收提案](evidence/P05/closeout.md)，SSH 17/19，16 项均缺位，无后续许可。[ADR-0017](adr/0017-queue-cpu.md) 待审 |
 | P06–P09 | pending | 尚未启动 |
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。

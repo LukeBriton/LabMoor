@@ -176,6 +176,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/check_cleanup.py`
 - `docs/evidence/P05/check_cpu.py`
 - `docs/evidence/P05/cleanup_cpu.py`
+- `docs/evidence/P05/closeout.md`
 - `docs/evidence/P05/cpu-field.md`
 - `docs/evidence/P05/cpu.md`
 - `docs/evidence/P05/field-iv.md`

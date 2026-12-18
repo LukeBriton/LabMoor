@@ -53,4 +53,4 @@ R01–R31 已经维护者接受。M 为对应阶段必需，S 为建议，L 为�
 
 ### P05-C 生产 CPU 候选
 
-[Batch IV](evidence/P05/batch-iv.md) 对应 R02、R04–R10、R13–R14、R19–R21、R23–R24、R28、R31 的单机 CPU 子集，覆盖本地协作预留、原目标提交、逐次传输和证据恢复。[单节点实测](evidence/P05/field-results.md)限 81 B 夹具与原尝试校对。GPU、多机竞争和现场丢确认仍未验证。
+[Batch IV](evidence/P05/batch-iv.md) 对应 R02、R04–R10、R13–R14、R19–R21、R23–R24、R28、R31 的单机 CPU 子集，覆盖本地协作预留、原目标提交、逐次传输和证据恢复。[单节点实测](evidence/P05/field-results.md)限 81 B 夹具与原尝试校对。GPU、多机竞争和现场丢确认仍未验证。 R21 的现场清点、16 项精确删除与缺位核验证据见[限定提案](evidence/P05/closeout.md)。

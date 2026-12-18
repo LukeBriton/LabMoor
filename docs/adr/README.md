@@ -20,4 +20,4 @@
 | [0014](0014-local-environments.md) | accepted in scope | [P04 Core](../evidence/P04/acceptance.md) 本地已验证能力。Field 受阻，Advanced 另审 |
 | [0015](0015-local-queue.md) | accepted in scope | [P05-A 限定验收](../evidence/P05/batch-ii.md)，仅离线选择、不可变队列与本机协作预留 |
 | [0016](0016-queue-execution.md) | accepted in scope | [受控 CPU 夹具](../evidence/P05/batch-iii.md)、台账衔接、意图和恢复 |
-| [0017](0017-queue-cpu.md) | proposed | 单控制端冻结队项、生产 CPU 执行与逐次重新批准 |
+| [0017](0017-queue-cpu.md) | proposed | 单控制端冻结队项、生产 CPU 执行与逐次重新批准。[限定裁决待审](../evidence/P05/closeout.md) |
