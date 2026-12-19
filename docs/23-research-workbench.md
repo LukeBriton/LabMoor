@@ -161,6 +161,7 @@ model = Path(os.environ["LABMOOR_MODEL_WEIGHTS"])
 output = Path(os.environ["LABMOOR_OUTPUT_DIR"])
 assert dataset.is_dir() and model.is_dir()
 
+
 # Supply a real result from the reviewed, single-process training code.
 def report(record: dict) -> None:
     print(json.dumps(record, allow_nan=False), flush=True)
