@@ -62,6 +62,7 @@ Project files, relative to the repository root.
 - `docs/adr/0023-research-connectivity.md`
 - `docs/adr/0024-offline-input-review.md`
 - `docs/adr/0025-local-research-management.md`
+- `docs/adr/0026-selected-object-transfer.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -302,6 +303,8 @@ Project files, relative to the repository root.
 - `src/labmoor/research/logbook.py`
 - `src/labmoor/research/measurement.py`
 - `src/labmoor/research/monitor.py`
+- `src/labmoor/research/object_reader.py`
+- `src/labmoor/research/object_wire.py`
 - `src/labmoor/research/offline.py`
 - `src/labmoor/research/onboarding.py`
 - `src/labmoor/research/organization.py`
@@ -429,6 +432,7 @@ Project files, relative to the repository root.
 - `tests/test_research_logbook.py`
 - `tests/test_research_measurements.py`
 - `tests/test_research_monitor.py`
+- `tests/test_research_object_wire.py`
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
 - `tests/test_research_organization.py`
