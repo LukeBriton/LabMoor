@@ -18,6 +18,7 @@ from . import (
     access,
     actions,
     comparison,
+    configuration,
     control,
     deployment,
     drafts,
@@ -49,6 +50,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     for name in (
         "init",
         "examples",
+        "config-copy",
         "select",
         "verify",
         "brief",
@@ -87,6 +89,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         sub.add_argument("--json", action="store_true")
         if name == "examples":
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
+        if name == "config-copy":
+            source = sub.add_mutually_exclusive_group(required=True)
+            source.add_argument("--host", help="registered host, excludes SSH settings")
+            source.add_argument("--project", help="registered project, file list only")
+            source.add_argument("--run", help="original Run, settings only")
         if name == "select":
             sub.add_argument("--project", required=True, help="non-sensitive project alias")
             sub.add_argument("--directory", required=True, type=Path, help="trusted local project")
@@ -317,6 +324,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(controller=onboarding.create(home))
     if op == "examples":
         return dict(examples=onboarding.examples(home, args.directory))
+    if op == "config-copy":
+        return dict(
+            configuration=configuration.copy(
+                home, host=args.host, project=args.project, run=args.run
+            )
+        )
     if op == "select":
         return dict(
             selection=selection.prepare(

@@ -74,6 +74,24 @@ export function editDraft(data,plan,withdraw) {
     withdraw?"确认移出":"重新评估",withdraw?"danger-solid":"primary");
 }
 
+/** @param {ImportReview} row */
+function configChanges(row) {
+  if (!row.changes) return "";
+  /** @param {string} label @param {ConfigDelta} c */
+  const counts=(label,c)=> c.added || c.removed || c.changed?
+    pairRow(label,`新增 ${c.added} · 移除 ${c.removed} · 修改 ${c.changed}`):"";
+  const rows=row.host===null?[
+    row.changes.root?pairRow("项目根目录","已改变，请核对新目录"):"",
+    counts("文件列表",row.changes.files)
+  ]:[
+    counts("环境配置",row.changes.environments),counts("资源引用",row.changes.resources),
+    counts("目录清单",row.changes.catalog),counts("链接绑定",row.changes.aliases)
+  ];
+  return html`<h3>与当前关联的差异</h3>
+    ${rows.some(Boolean)?html`<dl class="facts">${rows}</dl>`:
+      html`<p>关联配置相同。文件内容与远端状态请另行核对。</p>`}`;
+}
+
 /** @param {Dashboard} data @param {ImportReview} row @param {boolean} save */
 export function reviewRegistration(data,row,save) {
   const name=row.host===null?"项目 "+row.project:nodeName(data,row.host)+" 配置";
@@ -89,6 +107,7 @@ export function reviewRegistration(data,row,save) {
         pairRow("资源 / 目录清单 / 链接",row.resources+" / "+row.listings+" / "+row.aliases)
       ]}
     </dl>
+    ${configChanges(row)}
     <p>CLI 审核指纹 · confirm</p><pre class="code-block confirm-digest">${row.confirm}</pre>
     ${note(save?"仅在核对私有 TOML 和完整指纹后保存。保存不会连接节点、修改环境或启动实验。":
         "撤回后原关联保持不变，私有配置文件仍然保留。",row.replaces && save?"warn":"")}
@@ -211,6 +230,11 @@ export function help(topic="",d=null) {
   }
   return open("工作台使用指南",html`<div class="help">
     <p>工作台与 CLI 共用同一份私有库存和台账。将示例中的 PRIVATE_CONTROLLER 替换为原控制端根目录。</p>
+    <details><summary>修改已有配置</summary>
+      <p>从原控制端生成新的私有 TOML，逐项核对后再登记。保留 labmoor_base，避免覆盖其他修改。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research config-copy --host HOST_ID --json</pre>
+      <p>也可将 --host HOST_ID 换成 --project PROJECT_ID 复制项目清单，或用 --run RUN_ID 复制实验设置。
+      实验设置只供新计划使用。需要恢复时请打开原实验。</p></details>
     <details ${topic==="environment" || !topic?"open":""}><summary>关联节点与既有环境</summary>
       <p>按随包示例创建私有 TOML 文件，填写已核准的前缀、资源目录和必要的物理链接绑定。命令先返回本机预览摘要。</p>
       <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research configure --host HOST_ID --file host.local.toml --stage</pre>

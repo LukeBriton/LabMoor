@@ -132,11 +132,14 @@ type Detail = RunRow & {
   approval: string; preflight: boolean; source_bytes: number; runner: string; input: string;
   release_at: TimeValue; origin: string; git: string | null;
 };
+type ConfigDelta = {added:number;removed:number;changed:number};
 type ImportReview = {
   id: string; stamp: string; confirm: string; created: string; expires: string; replaces: boolean;
 } & (
-  {host: null; project: string; snapshot: string; files: number; bytes: number} |
+  {host: null; project: string; snapshot: string; files: number; bytes: number;
+    changes:{root:boolean;files:ConfigDelta}|null} |
   {host: RefKey; project: null; environments: number; aliases: number;
+    changes:Record<"resources"|"environments"|"aliases"|"catalog",ConfigDelta>|null;
     resources: number; cooperative: number; listings: number}
 );
 type Dashboard = {

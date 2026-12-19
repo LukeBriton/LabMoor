@@ -151,6 +151,28 @@ Invoke-LabMoor research install --host worker
 不确定所有权、权限、链接目标、挂载或使用授权时停止。不得为通过检查更改共享目录
 权限、驱动或现有环境。
 
+### 修改已有配置
+
+已有节点可从私有控制端生成可编辑的 TOML。先把 `worker` 换成现有节点代号，
+在本机编辑器中打开 `$NodeFile`。保留需要的环境、数据目录、链接和 `labmoor_base`。
+不要把该文件发到聊天、仓库或媒体附件中。每次命令都会给出一份新副本。
+
+```powershell
+$Copy = Invoke-LabMoor research config-copy --host worker --json | ConvertFrom-Json
+if (-not $Copy.ok) { throw 'Check the original host association' }
+$NodeFile = Join-Path $Store $Copy.configuration.file
+```
+
+编辑后按上面的 `configure --stage` 操作。工作台会显示各类关联增、删、改的数量。
+文件路径和具体值须在私有 TOML 中核对。如果原关联已被更新，`CONFIG_STALE` 表示
+当前副本已过时，请从最新版本重新生成并合并需要的修改。更新不能更改原部署根。
+
+`Invoke-LabMoor research config-copy --project audio --json` 生成项目登记清单，
+不读取源码内容。编辑后用 `register --stage` 核准。已有实验可使用
+`Invoke-LabMoor research config-copy --run RUN_ID --json` 复制原参数，供
+`plan --file` 生成**新实验的预览**。默认使用当前的工作文件。如需原有冻结文件，
+同时加 `--source-run RUN_ID`。副本不含执行批准。恢复旧实验请直接核对原 Run。
+
 ## 项目和输入
 
 ### 从已有项目生成待审核清单

@@ -11,7 +11,7 @@ from ..execution import codec, controller, ledger
 from ..inventory import token
 from ..private import Record, decode, encode, local_file, require
 from ..scheduling import spec
-from . import access, records, survey, workspace
+from . import access, configuration, records, survey, workspace
 from . import protocol as wire
 from .exposure import Catalog, ref
 
@@ -19,14 +19,22 @@ from .exposure import Catalog, ref
 def prepare(
     home: Path, path: Path, host: str | None, *, staged: bool, expected: str | None = None
 ) -> Record:
-    config = workspace.from_toml(home, path)
+    source = workspace.from_toml(home, path)
     if expected is not None:
         # A changed TOML must not redirect even the local review to new files.
-        require(wire.h("registration-config", config) == expected, "REGISTRATION_CHANGED", 3)
+        require(wire.h("registration-config", source) == expected, "REGISTRATION_CHANGED", 3)
+    config = dict(source)
     kind = "projects" if host is None else "hosts"
     key = token(config.get("project", "") if host is None else host)
     dest = workspace.directory(home, kind) / (key + ".json")
     existing = workspace.stored(home, kind, key) if os.path.lexists(dest) else {}
+    if "labmoor_base" in config:
+        require(
+            existing
+            and config.pop("labmoor_base") == configuration.revision(home, kind, key, existing),
+            "CONFIG_STALE",
+            3,
+        )
     if host is not None:
         target = controller.target(home, key)
         survey.validate(config)
@@ -48,24 +56,27 @@ def prepare(
         root = local_file(Path(config["root"]))
         require(not staged or root.is_absolute(), "INVALID_ROOT", 3)
         project = dict(root=str(root.absolute()), files=config["files"])
-        source, _ = workspace.select(home, project, config["files"])
+        selected, _ = workspace.select(home, project, config["files"])
         summary = dict(
-            snapshot=source["snapshot"],
+            snapshot=selected["snapshot"],
             files=len(config["files"]),
-            bytes=source["manifest"]["bytes"],
+            bytes=selected["manifest"]["bytes"],
         )
+    if existing:
+        summary["changes"] = configuration.changes(existing, config, host is not None)
     return dict(
         kind=kind,
         name=key,
         home=str(home.absolute()),
-        config=config,
+        config=source,
         current=existing,
         summary=summary,
     )
 
 
 def save(home: Path, review: Record) -> None:
-    config = review["config"]
+    config = dict(review["config"])
+    config.pop("labmoor_base", None)
     if review["kind"] == "hosts":
         workspace.associate(home, review["name"], config, install=review["current"].get("install"))
     else:
@@ -167,6 +178,7 @@ def listing(db: sqlite3.Connection, cat: Catalog, at: str) -> list[Record]:
                 project=cat.title(name) if not is_host else None,
                 created=data["created"],
                 expires=data["expires"],
+                changes=configuration.checked_counts(data["preview"].get("changes"), is_host),
                 **{k: data["preview"][k] for k in ("confirm", "replaces", *keys)},
             )
         )

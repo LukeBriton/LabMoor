@@ -432,6 +432,7 @@ try {
   await click(page,"decline-registration");
   await page.locator("dialog[open]").waitFor();
   assert(!(await page.locator("dialog").innerText()).includes("private-input"));
+  await page.locator("dialog").getByText("新增 1 · 移除 0 · 修改 0",{exact:true}).waitFor();
   await width(page);
   await approve(page);
   await page.locator(".registration").waitFor({state:"hidden"});
