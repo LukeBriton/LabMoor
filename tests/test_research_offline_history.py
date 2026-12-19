@@ -13,7 +13,7 @@ from test_research_verification import offline_state
 from labmoor import state, transport
 from labmoor.execution import codec
 from labmoor.private import Problem, digest, write
-from labmoor.research import access, control, launch_view, records, views
+from labmoor.research import access, connections, control, launch_view, records, views
 
 
 def test_archived_runtime_survives_quarantine_but_no_cache_or_route_is_exposed(peer):
@@ -86,7 +86,7 @@ def test_prior_failure_time_only_from_matching_audit(peer):
         ).fetchone()
         assert node["failed_at"] == stamp
         db.execute("UPDATE research_calls SET finished='private' WHERE id=?", (ident,))
-        assert launch_view.last_failure(db, peer.host.id) is None
+        assert connections.history(db, peer.host.id)["last_failed"] is None
         db.execute("UPDATE research_calls SET finished=? WHERE id=?", (stamp, ident))
         db.execute("DELETE FROM audit WHERE subject=? AND operation='research-transport'", (ident,))
     assert views.index(peer.home)["nodes"][0]["failed_at"] is None

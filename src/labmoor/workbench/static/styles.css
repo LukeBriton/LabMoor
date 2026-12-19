@@ -710,3 +710,27 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .source-review summary { margin-top: 10px; font-weight: 550; }
 .launch-check { display: grid; gap: 4px; margin: 12px 0; font-size: 13px; }
 .launch-check + .launch-check { border-top: 1px solid var(--fine); padding-top: 12px; }
+
+/* Connection history stays distinct from a live hardware observation. */
+.ssh-paths { margin-block: 14px; }
+.ssh-paths summary { padding: 12px 18px; }
+.ssh-paths summary span { color: var(--muted); font-weight: 450; margin-left: 10px; }
+.ssh-paths p { padding: 12px 18px; border-top: 1px solid var(--fine); }
+.connection-evidence {
+  display: grid; align-items: center; gap: 10px; padding: 12px 18px;
+  grid-template-columns: .8fr 1fr repeat(3,minmax(144px,1.3fr)); border-top: 1px solid var(--fine);
+}
+.connection-evidence dl { margin: 0; }
+.connection-evidence dt { color: var(--muted); font-size: 12px; }
+.connection-evidence dd { margin: 2px 0 0; font-size: 13px; }
+.connection-evidence .last-failure { grid-column: -2; }
+@media (max-width: 1040px) {
+  .connection-evidence { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .connection-state { text-align: right; }
+  .connection-evidence dl { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 3px; }
+  .connection-evidence .last-failure { grid-column: 1 / -1; }
+}
+@media (max-width: 570px) {
+  .ssh-paths summary span { display: block; margin: 4px 0 0 13px; }
+  .connection-evidence { padding-inline: 14px; gap: 6px; }
+}

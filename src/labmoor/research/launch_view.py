@@ -2,37 +2,12 @@
 
 from __future__ import annotations
 
-import sqlite3
-
 from ..execution import codec
-from ..private import Problem, Record, require
+from ..private import Record, require
 from ..scheduling import spec
 from . import evidence
 from . import protocol as wire
 from .exposure import device
-
-
-def last_failure(db: sqlite3.Connection, name: str) -> str | None:
-    """Only timestamp an audited, finished research call. No transport contents or cache."""
-    row = db.execute(
-        "SELECT id,finished,outcome FROM research_calls WHERE host=? ORDER BY rowid DESC LIMIT 1",
-        (name,),
-    ).fetchone()
-    if (
-        not row
-        or not row[1]
-        or row[2] not in {"SSH_TIMEOUT", "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"}
-    ):
-        return None
-    observed = db.execute(
-        "SELECT outcome FROM audit WHERE subject=? AND operation='research-transport'", (row[0],)
-    ).fetchall()
-    if observed != [(row[2],)]:
-        return None
-    try:
-        return spec.timestamp(row[1]).isoformat()
-    except (TypeError, ValueError, Problem):
-        return None
 
 
 def remember(

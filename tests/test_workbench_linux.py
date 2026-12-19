@@ -3,6 +3,7 @@
 import time
 from unittest.mock import patch
 
+import pytest
 from test_research_capacity import isolated
 from test_research_worker import linux
 from test_workbench_http import action, auth, call, live
@@ -37,14 +38,15 @@ def recover(app, bearer, plan, operation="status"):
 
 
 @linux
-def test_reopen_after_missing_submit_and_cancel_ack(tmp_path):
+@pytest.mark.parametrize("mode", ["native", "external-overlay"])
+def test_reopen_after_missing_submit_and_cancel_ack(tmp_path, mode):
     root = tmp_path.resolve()
     home = root / "controller"
     project = root / "source"
     project.mkdir()
     (project / "train.py").write_bytes(SLEEPER)
     sent = []
-    with isolated(home, root / "scratch"):
+    with isolated(home, root / "scratch", mode=mode):
         workspace.register(home, "training", project, ["train.py"])
         local_run = transport._run
 
@@ -75,6 +77,9 @@ def test_reopen_after_missing_submit_and_cancel_ack(tmp_path):
             with live(home) as app:
                 token = auth(app)
                 index = action(app, token, "index")
+                (path,) = index["connections"]["nodes"]
+                assert path["mode"] == mode and path["state"] == "FAILED" and path["last_ok"]
+                assert index["connections"]["external_only"] == (mode == "external-overlay")
                 (row,) = index["runs"]
                 assert index["counts"]["uncertain"] == 1 and index["plans"] == []
                 assert row["held"] and row["phase"] == "AMBIGUOUS" and row["execution"] == "UNKNOWN"
@@ -117,6 +122,8 @@ def test_reopen_after_missing_submit_and_cancel_ack(tmp_path):
                 assert kinds.count("spawn") == kinds.count("started") == kinds.count("exited") == 1
                 final = recover(app, token, plan, "sync")
                 assert final["verified"] == 2 and final["finished_at"]
-                assert action(app, token, "index")["counts"]["cancelled"] == 1
+                index = action(app, token, "index")
+                assert index["counts"]["cancelled"] == 1
+                assert index["connections"]["nodes"][0]["state"] == "OK"
             assert sent.count("submit") == sent.count("cancel") == 1
             assert verification.verify(home)["ok"]

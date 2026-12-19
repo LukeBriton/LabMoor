@@ -100,11 +100,11 @@ def test_boundary_errors_are_distinct_and_local(tmp_path):
 
 
 @contextmanager
-def isolated(home, root):
+def isolated(home, root, *, mode="external-overlay"):
     import pwd
 
     root.mkdir(mode=0o700)
-    host = replace(target(home), user=pwd.getpwuid(os.getuid()).pw_name)
+    host = replace(target(home), user=pwd.getpwuid(os.getuid()).pw_name, mode=mode)
     write(home / "inventory.json", dict(version=1, hosts=[asdict(host)]))
     config = dict(root=str(root), resources={}, aliases={}, catalog={}, environments={})
     scope = survey.validate(config)

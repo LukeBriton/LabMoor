@@ -161,7 +161,14 @@ type ImportReview = {
     changes:Record<"resources"|"environments"|"aliases"|"catalog",ConfigDelta>|null;
     resources: number; cooperative: number; listings: number}
 );
+type ConnectionRow = {
+  number: number; mode:"native"|"external-overlay";
+  state:"OK"|"NO_HISTORY"|"FAILED"|"OTHER"|"UNVERIFIABLE"|"INCOMPLETE";
+  last_ok:TimeValue; first_requested:TimeValue; first_failed:TimeValue;
+  last_failed:TimeValue; failures:number; limited:boolean;
+};
 type Dashboard = {
+  connections:{external:number; native:number; external_only:boolean; window:number; nodes:ConnectionRow[]};
   queue:Record<"active"|"ready"|"waiting"|"blocked"|"expired"|"recheck",number>;
   imports: ImportReview[];
   next_change: TimeValue;

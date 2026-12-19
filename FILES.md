@@ -59,6 +59,7 @@ Project files, relative to the repository root.
 - `docs/adr/0020-research-pilot.md`
 - `docs/adr/0021-local-agent-briefs.md`
 - `docs/adr/0022-local-tensorboard.md`
+- `docs/adr/0023-research-connectivity.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -279,6 +280,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/commands.py`
 - `src/labmoor/research/comparison.py`
 - `src/labmoor/research/configuration.py`
+- `src/labmoor/research/connections.py`
 - `src/labmoor/research/control.py`
 - `src/labmoor/research/deployment.py`
 - `src/labmoor/research/diagnosis.py`
@@ -400,6 +402,7 @@ Project files, relative to the repository root.
 - `tests/test_research_comparison.py`
 - `tests/test_research_concurrent_views.py`
 - `tests/test_research_configuration.py`
+- `tests/test_research_connections.py`
 - `tests/test_research_control.py`
 - `tests/test_research_diagnosis.py`
 - `tests/test_research_drafts.py`

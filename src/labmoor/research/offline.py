@@ -26,7 +26,7 @@ def optional(db: sqlite3.Connection, table: str, operation: str) -> bool:
 
 
 @contextmanager
-def view(home: Path) -> Iterator[sqlite3.Connection]:
+def _reader(home: Path) -> Iterator[sqlite3.Connection]:
     path = local_file(home).absolute() / "execution" / "ledger.sqlite3"
     require(".." not in path.parts, "INVALID_ROOT", 3)
     try:
@@ -50,18 +50,40 @@ def view(home: Path) -> Iterator[sqlite3.Connection]:
                 "LEDGER_VERSION",
                 5,
             )
-            require(
-                db.execute(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
-                    "AND name IN ('research_plans','research_runs','research_segments',"
-                    "'research_grants','research_deployments')"
-                ).fetchone()
-                == (5,),
-                "RESEARCH_LEDGER_MISSING",
-                3,
-            )
             yield db
         finally:
             db.close()
     except sqlite3.Error as exc:
         raise Problem("LEDGER_UNAVAILABLE", 5) from exc
+
+
+@contextmanager
+def calls(home: Path) -> Iterator[sqlite3.Connection]:
+    """Approved probes and installations can predate the first experiment or dashboard."""
+    with _reader(home) as db:
+        require(
+            db.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+                "AND name IN ('research_calls','audit')"
+            ).fetchone()
+            == (2,),
+            "RESEARCH_LEDGER_MISSING",
+            3,
+        )
+        yield db
+
+
+@contextmanager
+def view(home: Path) -> Iterator[sqlite3.Connection]:
+    with _reader(home) as db:
+        require(
+            db.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+                "AND name IN ('research_plans','research_runs','research_segments',"
+                "'research_grants','research_deployments')"
+            ).fetchone()
+            == (5,),
+            "RESEARCH_LEDGER_MISSING",
+            3,
+        )
+        yield db

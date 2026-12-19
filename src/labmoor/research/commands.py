@@ -18,6 +18,7 @@ from . import (
     actions,
     comparison,
     configuration,
+    connections,
     control,
     deployment,
     drafts,
@@ -57,6 +58,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "brief",
         "revoke-brief",
         "dashboard",
+        "connections",
         "configure",
         "register",
         "observe",
@@ -321,6 +323,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         )
     if op == "verify":
         return dict(verification=verification.verify(home, args.run))
+    if op == "connections":
+        return dict(connections=connections.inspect(home))
     if op == "report":
         items = [dict(run=key, metric=args.metric) for key in args.run]
         return dict(report=reporting.prepare(home, items, args.confirm))

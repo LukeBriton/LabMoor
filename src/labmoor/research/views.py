@@ -13,6 +13,7 @@ from ..private import Problem, Record, digest, require
 from ..scheduling import spec, store
 from . import (
     access,
+    connections,
     control,
     deployment,
     launch_view,
@@ -478,10 +479,11 @@ def index(home: Path) -> Record:
                     ),
                 )
         nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
-        for host, item in zip(cat.nodes, nodes, strict=True):
+        paths = connections.summary(db, cat.nodes)
+        for path, item in zip(paths["nodes"], nodes, strict=True):
             if item["error"] == "IDENTITY_UNVERIFIED":
                 item["history"] = list(history.get(item["key"], {}).values())
-                item["failed_at"] = launch_view.last_failure(db, host.id)
+                item["failed_at"] = path["last_failed"]
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
         plans, queue, next_draft = plan_counts(db, cat, at)
@@ -513,6 +515,7 @@ def index(home: Path) -> Record:
         at=at,
         next_change=change,
         queue=queue,
+        connections=paths,
         imports=imports,
         nodes=nodes,
         runs=rows,

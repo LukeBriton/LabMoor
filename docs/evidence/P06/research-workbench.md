@@ -64,10 +64,20 @@ SSH 调用。没有声称后续每个界面版本都重新提交过实机任务�
 | R16 / Q19 | `test_agent_briefs.py`、`test_agent_stdio.py`、[本地 Codex 检查](../../../tools/check-codex.py) | 仅单份限时摘要和两个只读工具。互通用合成摘要，没有把现场记录交给模型或配置常驻服务 |
 | R20、R21 / Q30 | `research_cli`、`research_verification`、`research_usage`、`research_onboarding`、`test_local_installer.py` | 离线自检、审计对应、可归档报告、留存清点和原根重开。未验证整个控制根跨机恢复，不提供无人值守清理 |
 
+### 离线连接诊断
+
+[连接测试](../../../tests/test_research_connections.py)覆盖使用已有 SSH 记录且未建
+实验表的控制根、未知错误、重复项、错序、意图变化、缺失回执、窗口截断、
+恢复后清零及混合登记方式。离线 CLI 不调用 SSH、不打开信任材料、不写台账。
+三台实机的研究连接时间与独立核算相符，详见[现场记录](../P05/research-pilot.md)。
+独立巡检另计，未取得第二条可用的实机路由。参见
+[ADR-0023](../../adr/0023-research-connectivity.md)。
+
 ### 同一 Linux 进程的两次丢回执
 
 [工作台与本机 Linux 联合测试](../../../tests/test_workbench_linux.py)在临时目录内启动
 实际 v3 监督者及单个 CPU 进程。只用本地管道替代 SSH，并对测试文件系统单独适配。
+分别使用 `native` 与 `external-overlay` 登记方式，独立验证下述流程。
 这是回环 HTTP 客户端的受控故障测试，未使用研究端点或真实 GPU。
 
 1. 控制端批准提交。适配器从 Runner 收到并校验接受回执，再向控制端报告传输超时。

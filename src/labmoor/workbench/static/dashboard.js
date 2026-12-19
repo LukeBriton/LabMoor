@@ -1,6 +1,6 @@
 import {
   button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
-  note, observationError, pairRow, runTable, short, status, time
+  note, observationError, pairRow, runTable, short, status, time, zone
 } from "./common.js";
 import {recipes} from "./templates.js";
 
@@ -91,6 +91,42 @@ function summary(data,n) {
   </article>`;
 }
 
+/** @param {ConnectionRow} row */
+function connectionRow(row) {
+  const labels={OK:"上次传输成功",FAILED:"连续失败 "+row.failures+" 次",OTHER:"其他错误",
+    NO_HISTORY:"暂无记录",UNVERIFIABLE:"记录待核对",INCOMPLETE:"缺少完成记录"};
+  return html`<div class="connection-evidence">
+    <div><b>节点 ${String(row.number).padStart(2,"0")}</b>
+      <span class="sub">${row.mode==="native"?"原生 SSH":"外部覆盖网"}</span></div>
+    <div class="connection-state">
+      ${row.state==="FAILED"?status("UNCERTAIN",labels[row.state]):labels[row.state]}
+      ${row.limited && html`<span class="sub">仅计窗口内</span>`}</div>
+    <dl><dt>上次成功</dt><dd>${time(row.last_ok,true)}</dd></dl>
+    <dl><dt>${row.limited?"窗口内首条失败请求":"首次失败请求"}</dt>
+      <dd>${time(row.first_requested,true)}</dd></dl>
+    <dl><dt>记录失败</dt><dd>${time(row.first_failed,true)}</dd></dl>
+    ${row.failures>1 && html`<dl class="last-failure"><dt>最近失败</dt>
+      <dd>${time(row.last_failed,true)}</dd></dl>`}
+  </div>`;
+}
+
+/** @param {Dashboard} data @param {NodeRow} [node] */
+function connections(data,node) {
+  const c=data.connections;
+  const rows=node?c.nodes.filter(r=>r.number===node.number):c.nodes;
+  if(!rows.length) return html``;
+  const paused=(node?[node]:data.nodes).every(n=>n.error==="IDENTITY_UNVERIFIED");
+  return html`<details class="panel ssh-paths" ${paused?"open":""}>
+    <summary>研究 SSH 记录 · ${zone()}
+      <span>${c.external_only?"全部节点登记为外部覆盖网":
+        `原生 SSH ${c.native} 台 · 外部覆盖网 ${c.external} 台`}</span>
+    </summary>
+    ${rows.map(connectionRow)}
+    <p class="micro">按节点统计最近 ${c.window} 次研究连接，仅显示当前连续失败和此前一次成功。
+      独立巡检另计。没有采样的时段无法确定断线时刻。登记方式不能证明当前可达或路径独立。</p>
+  </details>`;
+}
+
 /** @param {Dashboard} data */
 export function dashboard(data) {
   const c=data.counts;
@@ -123,6 +159,7 @@ export function dashboard(data) {
       ${data.nodes.length ? html`<div class="node-grid">${data.nodes.map(n=>summary(data,n))}</div>`:
         html`<div class="panel">${empty("尚未配置研究节点","使用本机 CLI 登记主机与已批准的环境。","nodes")}
           ${button("help","查看接入步骤","help","center")}</div>`}
+      ${connections(data)}
     </section>
     <section class="section">
       <header class="section-heading"><div><h2>近期实验</h2>
@@ -275,6 +312,7 @@ export function nodes(data,key) {
       ${refresh(n,true)}
     </div></div>
   ${n.error && note(observationError(n.error),"bad")}
+  ${connections(data,n)}
   ${n.error==="IDENTITY_UNVERIFIED" && html`<section class="panel pad trust-guide">
     <h3>恢复原节点的连接</h3>
     <ol>
