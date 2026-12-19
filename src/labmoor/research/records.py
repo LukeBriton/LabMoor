@@ -10,7 +10,7 @@ from pathlib import Path
 from ..execution import ledger
 from ..private import Record, decode, digest, encode, require
 from ..scheduling import spec
-from . import access, deployment, evidence
+from . import access, deployment, evidence, fences
 from . import protocol as wire
 
 DONE = evidence.TERMINAL | {"NOT_SENT"}
@@ -46,11 +46,7 @@ def plan_digest(plan: Record) -> str:
 
 
 def open_plan(db: sqlite3.Connection, key: str) -> None:
-    require(
-        not db.execute("SELECT 1 FROM research_plan_closures WHERE plan=?", (key,)).fetchone(),
-        "PLAN_CLOSED",
-        3,
-    )
+    fences.open_plan(db, key)
 
 
 _OPEN = (
@@ -61,6 +57,8 @@ _OPEN = (
 
 
 def pending(db: sqlite3.Connection, count: int, before: str | None = None) -> list[str]:
+    fences.reservations(db)
+    fences.closures(db)
     where = _OPEN
     params: list[int] = []
     if before is not None:
@@ -77,6 +75,7 @@ def pending(db: sqlite3.Connection, count: int, before: str | None = None) -> li
 
 
 def save_plan(db: sqlite3.Connection, plan: Record) -> str:
+    fences.index(db)
     fingerprint = plan_digest(plan)
     db.execute(
         "INSERT INTO research_plans VALUES(?,?,?,?)",
@@ -89,7 +88,10 @@ def save_plan(db: sqlite3.Connection, plan: Record) -> str:
 def plan(db: sqlite3.Connection, key: str) -> Record:
     row = db.execute("SELECT run,digest,body FROM research_plans WHERE id=?", (key,)).fetchone()
     require(row, "UNKNOWN_PLAN")
-    return checked_plan(key, row[0], row[1], row[2], ledger.actor())
+    actor = ledger.actor()
+    item = checked_plan(key, row[0], row[1], row[2], actor)
+    fences.planned(db, key, row[1], actor)
+    return item
 
 
 def checked_plan(key: str, run: str, checksum: str, body: bytes, actor: str) -> Record:
@@ -106,15 +108,22 @@ def checked_plan(key: str, run: str, checksum: str, body: bytes, actor: str) -> 
 def open_plans(db: sqlite3.Connection) -> Iterator[Record]:
     """Stream checked open plans without retaining their full manifests in the dashboard."""
     operator = ledger.actor()
+    fences.reservations(db)
+    fences.closures(db)
     query = "SELECT p.id,p.run,p.digest,p.body " + _OPEN + "ORDER BY p.rowid DESC"
     for key, run, checksum, body in db.execute(query):
-        yield checked_plan(key, run, checksum, body, operator)
+        item = checked_plan(key, run, checksum, body, operator)
+        fences.planned(db, key, checksum, operator)
+        yield item
 
 
-def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
+def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
+    """Validate the row alone for diagnostics. Operational readers must also check history."""
     row = db.execute(
         "SELECT plan,attempt,digest,body FROM research_runs WHERE id=?", (key,)
     ).fetchone()
+    if row is None:
+        fences.missing(db, key)
     require(row, "UNKNOWN_RESEARCH_RUN")
     entry = decode(row[3])
     preview = plan(db, row[0])
@@ -152,17 +161,29 @@ def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
     return preview, entry
 
 
+def history(db: sqlite3.Connection, preview: Record, entry: Record) -> None:
+    fences.state(db, preview["run"], entry)
+
+
+def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
+    preview, entry = replay(db, key)
+    history(db, preview, entry)
+    return preview, entry
+
+
 def keys(db: sqlite3.Connection) -> list[str]:
-    return [r[0] for r in db.execute("SELECT id FROM research_runs ORDER BY rowid DESC")]
+    return fences.reservations(db)
 
 
 def save(db: sqlite3.Connection, entry: Record, action: str) -> None:
+    fences.index(db)
     run = entry["submission"]["run"]
     db.execute(
         "UPDATE research_runs SET digest=?,body=? WHERE id=?", (digest(entry), encode(entry), run)
     )
-    load(db, run)
     ledger.audit(db, run, "research-" + action, entry["phase"])
+    ledger.audit(db, run, "research-state", digest(entry))
+    load(db, run)
 
 
 def reservation(preview: Record) -> Record:

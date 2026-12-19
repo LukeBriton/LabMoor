@@ -9,7 +9,7 @@ from pathlib import Path
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, digest, require
 from ..snapshot import policy
-from . import deployment, evidence, limits, offline, physical, records, segments
+from . import deployment, evidence, fences, limits, offline, physical, records, segments
 from . import protocol as wire
 from .exposure import ref
 
@@ -189,7 +189,8 @@ def attempt(
     try:
         codec.uuid(key)
         row["run"] = key
-        plan, entry = records.load(db, key)
+        plan, entry = records.replay(db, key)
+        check(issues, "STATE_HISTORY", lambda: records.history(db, plan, entry))
         row.update(
             phase=entry["phase"],
             host=ref("node", plan["placement"]["host"]),
@@ -211,19 +212,51 @@ def attempt(
     return row
 
 
+def plan_inventory(db: sqlite3.Connection) -> Record:
+    used = set(fences.reservations(db))
+    closed = fences.closures(db)
+    previous = {nxt: key for key, nxt in closed.items() if nxt is not None}
+    actor = ledger.actor()
+    total = 0
+    for key, run, sha, raw in db.execute("SELECT id,run,digest,body FROM research_plans"):
+        codec.uuid(key)
+        codec.uuid(run)
+        plan = records.checked_plan(key, run, sha, raw, actor)
+        fences.planned(db, key, sha, actor)
+        require(plan.get("previous_plan") == previous.get(key), "CLOSURE_HISTORY", 5)
+        if run in used:
+            require(key not in closed, "CLOSURE_HISTORY", 5)
+            used.remove(run)
+        total += 1
+    count = db.execute("SELECT count(*) FROM audit WHERE operation='research-plan'").fetchone()[0]
+    require(not used and count == total, "PLAN_HISTORY", 5)
+    linked = db.execute("SELECT count(*) FROM research_runs").fetchone()[0]
+    return dict(total=total, linked=linked, closed=len(closed), open=total - linked - len(closed))
+
+
 def verify(home: Path, run: str | None = None) -> Record:
     home = home.absolute()
     if run is not None:
         codec.uuid(run)
     at = codec.now()
     issues: list[str] = []
+    plans = None
     with offline.view(home) as db:
         if db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
             raise Problem("LEDGER_CONFLICT", 5)
         current = policy.hash_bytes(deployment.archive())
         bootstrap = digest(deployment.command())
         if run is None:
-            keys = records.keys(db)
+            keys = [r[0] for r in db.execute("SELECT id FROM research_runs ORDER BY rowid DESC")]
+            try:
+                plans = plan_inventory(db)
+            except DAMAGED as exc:
+                reason = exc.code if isinstance(exc, Problem) else ""
+                issues.append(
+                    reason
+                    if reason in ("CLOSURE_HISTORY", "RESERVATION_HISTORY")
+                    else "PLAN_HISTORY"
+                )
             installations = [r[0] for r in db.execute("SELECT id FROM research_deployments")]
             if db.execute(
                 "SELECT 1 FROM research_segments s LEFT JOIN research_runs r ON s.run=r.id "
@@ -232,12 +265,11 @@ def verify(home: Path, run: str | None = None) -> Record:
                 issues.append("ORPHAN_SEGMENTS")
         else:
             keys = [run]
-            require(
-                db.execute("SELECT 1 FROM research_runs WHERE id=?", (run,)).fetchone(),
-                "UNKNOWN_RESEARCH_RUN",
-            )
+            if not db.execute("SELECT 1 FROM research_runs WHERE id=?", (run,)).fetchone():
+                fences.missing(db, run)
+                raise Problem("UNKNOWN_RESEARCH_RUN", 3)
             try:
-                plan, _ = records.load(db, run)
+                plan, _ = records.replay(db, run)
                 installations = [plan["deployment"]]
             except DAMAGED:
                 installations = []
@@ -257,6 +289,7 @@ def verify(home: Path, run: str | None = None) -> Record:
         ok=not issues and not any(r["issues"] for r in runners + items),
         at=at,
         issues=issues,
+        plans=plans,
         runner_sha256=current,
         runners=runners,
         runs=items,
