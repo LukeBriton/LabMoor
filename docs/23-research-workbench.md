@@ -280,4 +280,35 @@ Invoke-LabMoor research locate --run RUN_ID
 | 本机身份、Runner、快照或结果校验冲突 | 停止相应操作，保全控制端和远端原件。核对安装版本、原账号、信任与指纹，不能直接覆盖或重建 |
 | 过期审批、观测漂移 | 重新检查具体输入和权限，按需更新观测。还未提交的预览可以重新生成 |
 
+### SSH 身份待核实
+
+SSH 退出 255 可能来自网络、认证或主机身份检查。`IDENTITY_UNVERIFIED` 会暂停该节点的
+远端操作。`recovery_error` 表示此刻能否针对原部署进入核对流程。即使上次运行状态
+仍显示 `RUNNING`，也不能据此假定进程还在。工作台保留本地日志和已核验文件。
+
+1. 停止发起连接。保留原私有根，执行 `research verify --run RUN_ID`。必要时在本机用
+   `research locate --run RUN_ID` 找回原库存编号。独立核实原账号、主机公钥、身份
+   引用和网络路径。发现变化时先查明原因，不能删除隔离文件、重写旧部署或关闭严格
+   SSH 校验。受管通道有自己的隔离和恢复程序，不能靠直接巡检解除。
+2. 直接通道先离线检查 `doctor --host worker --cached --json` 和原许可范围。
+   已有许可时，只有在获准刷新该许可所含的全部范围后才可使用它。不要覆盖原许可。
+   **仅在没有旧许可、确认原绑定且另获一次直接系统巡检批准后**，才按以下步骤
+   为原节点建立最小许可。替换 `worker` 与 `PRIVATE_TRUST_FILE`，保留参数顺序。
+
+   ```powershell
+   Invoke-LabMoor hosts authorize --host worker --known-hosts PRIVATE_TRUST_FILE --system --json
+   # 私下核对预览，用返回的 binding 替换 BINDING
+   Invoke-LabMoor hosts authorize --host worker --known-hosts PRIVATE_TRUST_FILE --system --confirm BINDING --json
+   Invoke-LabMoor doctor --host worker --refresh --record-transport --json
+   # 无论本次巡检是否成功，仅撤销专为此次检查新建的许可
+   Invoke-LabMoor hosts revoke --host worker
+   ```
+
+   `--record-transport` 只支持直接通道、单节点、仅系统范围。该许可写入后持续有效，
+   须主动撤销。任何一步失败都需检查实际状态，不可盲目粘贴执行全部命令。
+3. 只有原节点的有效巡检才能清除对应隔离。预览、授权、恢复缓存或再次超时都不行。
+   工作台重读本机记录。若 `recovery_error` 仍存在，保留原件继续排查。若已解除，
+   应先核对原 Run 状态，再按需要同步。旧的传输错误会保留到新的有效回执到达。
+   新的操作仍需单独授权，巡检许可不能恢复、提交或取消实验。
+
 完整协议和限定范围见 [ADR-0020](adr/0020-research-pilot.md) 与[项目台账](status.md)。

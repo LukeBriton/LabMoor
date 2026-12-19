@@ -15,6 +15,7 @@ from . import (
     access,
     control,
     deployment,
+    limits,
     logbook,
     measurement,
     planning,
@@ -218,7 +219,34 @@ def runtime(ready: Record) -> Record:
     )
 
 
-def summary(cat: Catalog, plan: Record, entry: Record) -> Record:
+def recovery_error(
+    db: sqlite3.Connection, home: Path, plan: Record, checked: dict[str, str | None]
+) -> str | None:
+    """A hint scoped to one dashboard read. Operations always check again."""
+    try:
+        item = deployment.load(db, plan["deployment"])
+        deployment.association(plan, item)
+        key = digest(item)
+        if key not in checked:
+            try:
+                deployment.original(home, item)
+                checked[key] = None
+            except Problem as exc:
+                checked[key] = code(exc.code)
+        return checked[key]
+    except Problem as exc:
+        return code(exc.code)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        return "UNAVAILABLE"
+
+
+def summary(
+    db: sqlite3.Connection,
+    cat: Catalog,
+    plan: Record,
+    entry: Record,
+    checked: dict[str, str | None],
+) -> Record:
     row = records.describe(plan, entry)
     row["error"] = code(row["error"])
     row["placement"] = cat.placement(row["placement"])
@@ -227,6 +255,8 @@ def summary(cat: Catalog, plan: Record, entry: Record) -> Record:
     settings = plan["settings"]
     status = entry["status"] or {}
     events = status.get("events", [])
+    submitted = entry["phase"] not in ("PREPARING", "NOT_SENT")
+    problem = recovery_error(db, cat.home, plan, checked) if submitted else None
     row.update(
         cpu=settings["cpu"],
         memory_mib=settings["memory_mib"],
@@ -234,13 +264,15 @@ def summary(cat: Catalog, plan: Record, entry: Record) -> Record:
         environment=cat.title(settings["environment"]) if settings["environment"] else None,
         started_at=next((e["at"] for e in events if e["kind"] == "started"), None),
         finished_at=events[-1]["at"] if events and row["phase"] in records.DONE else None,
-        can_recover=entry["phase"] not in ("PREPARING", "NOT_SENT"),
+        recovery_error=problem,
+        needs_check=row["held"] and (problem is not None or limits.uncertain(entry, codec.now())),
+        can_recover=submitted and not problem,
         can_cancel=False,
         verified=sum(int(v["verified"]) for v in entry["copies"].values()),
     )
     try:
         control.cancellable(plan, entry)
-        row["can_cancel"] = True
+        row["can_cancel"] = row["can_recover"]
     except Problem:
         pass
     return row
@@ -335,6 +367,7 @@ def next_change(
 
 def index(home: Path) -> Record:
     cat = Catalog(home)
+    checked: dict[str, str | None] = {}
     rows = []
     previous: dict[tuple[str, str], Record] = {}
     plans = []
@@ -342,7 +375,7 @@ def index(home: Path) -> Record:
     with records.transaction(home) as db:
         for run in records.keys(db):
             plan, entry = records.load(db, run)
-            rows.append(summary(cat, plan, entry))
+            rows.append(summary(db, cat, plan, entry, checked))
             env = plan["contract"]["env"]
             ready = (entry["status"] or {}).get("ready")
             if env and ready:
@@ -377,7 +410,7 @@ def index(home: Path) -> Record:
         ] += 1
     for item in rows:
         status = item["execution"]
-        if item["held"] and item["observation"] != "FRESH":
+        if item["needs_check"]:
             counts["uncertain"] += 1
         else:
             counts[
@@ -513,8 +546,11 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         plan, entry = records.load(db, run)
         status = entry["status"] or {}
         ready = status.get("ready")
-        view = summary(cat, plan, entry)
+        view = summary(db, cat, plan, entry, {})
         files = outputs(cat, entry)
+        if not view["can_recover"]:
+            for item in files:
+                item.update(can_read=False, can_collect=False)
         logs = {}
         sources, metrics = reports(db, cat, entry, metric)
         for name in wire.LOGS:
@@ -534,7 +570,9 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             source=provenance.reference(plan, provenance.sealed(plan, entry)),
             baseline=preview_data["baseline"],
             variant=preview_data["variant"],
-            can_follow=results.followable(entry) and view["observation"] == "FRESH",
+            can_follow=view["can_recover"]
+            and results.followable(entry)
+            and view["observation"] == "FRESH",
             files=files,
             logs=logs,
             events=events,

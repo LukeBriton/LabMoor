@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from secrets import token_hex
 
-from ..execution import codec, ledger
+from ..execution import codec, controller, ledger
 from ..inventory import Host
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
@@ -133,6 +133,33 @@ def load(db: sqlite3.Connection, key: str) -> Record:
     data = decode(row[2])
     require(row[1] == digest(data) and data["target"]["folder"] == key, "DEPLOYMENT_CHANGED", 3)
     return dict(data, state=row[0])
+
+
+def association(plan: Record, item: Record) -> None:
+    contract = plan["contract"]
+    require(
+        plan["node"] == item["node"]
+        and plan["placement"]["host"] == item["host"]
+        and plan["deployment"] == item["target"]["folder"]
+        and contract["placement"] == wire.h("placement", plan["placement"])
+        and contract["deployment"] == digest(item["target"])
+        and contract["node"] == digest(item["node"]),
+        "DEPLOYMENT_CHANGED",
+        3,
+    )
+
+
+def original(home: Path, item: Record) -> Host:
+    """Check the original deployment independently of any later project association."""
+    host = controller.target(home, item["host"])
+    require(item["state"] == "VERIFIED", "DEPLOYMENT_CHANGED", 3)
+    require(item["binding"] == access.endpoint(home, host), "IDENTITY_INVALIDATED", 3)
+    require(
+        item["version"] == wire.VERSION and item["bootstrap"] == digest(command()),
+        "RUNNER_CHANGED",
+        3,
+    )
+    return host
 
 
 def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:

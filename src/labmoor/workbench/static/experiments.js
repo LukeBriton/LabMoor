@@ -15,7 +15,7 @@ export function filters(value="") {
 
 /** @param {RunRow} r @param {string} key */
 function matches(r,key) {
-  const uncertain=r.held && (r.observation!=="FRESH" || r.execution==="UNKNOWN");
+  const uncertain=r.needs_check;
   switch(key) {
     case "running":return r.held && !uncertain;
     case "uncertain":return uncertain;
@@ -267,7 +267,12 @@ export function experiment(data,d,pane,stream,query,log) {
   </section>
   <div id="transfer" hidden></div>
   ${d.error && note(explain(d.error)+" · "+d.error,"bad")}
-  ${d.held && (d.observation!=="FRESH" || d.execution==="UNKNOWN") &&
+  ${d.recovery_error && html`<div class="attention-bar">${icon("shield")}
+    <div><strong>远端操作暂停</strong><br>${explain(d.recovery_error)}
+      仍可查看本机记录和导出已核验文件。</div>
+    <a class="text-link" href="#nodes/${d.placement.host}">核对原节点 ${icon("right",15)}</a></div>`}
+  ${d.phase==="PREPARING" && note("尚未越过发送步骤。请先等待原控制端完成。若已确认其退出，可在终端核对后使用 research release-unsent 释放本地预留。","warn")}
+  ${d.needs_check && d.phase!=="PREPARING" && d.control!=="CANCEL_REQUESTED" && !d.recovery_error &&
     note("当前执行情况尚未核实。保留原节点与资源预留，请先核对状态，不要另行提交。","warn")}
   ${d.held && d.control==="CANCEL_REQUESTED" && note("已记录取消请求，仍需核对进程退出证据。","warn")}
   <nav class="tabs" aria-label="实验内容">

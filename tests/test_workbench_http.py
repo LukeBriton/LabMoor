@@ -194,6 +194,7 @@ def test_http_plan_launch_restart_read_cancel(peer):
         view = action(app, bearer, "detail", run=row["run"])
         assert view["logs"]["stdout"]["text"] == "hello"
         assert not view["can_cancel"] and view["control"] == "CANCEL_REQUESTED"
+        assert view["needs_check"] and action(app, bearer, "index")["counts"]["uncertain"] == 1
         assert view["held"] and view["execution"] == "RUNNING"
         assert peer.commands.count("submit") == 1 and peer.commands.count("cancel") == 1
 

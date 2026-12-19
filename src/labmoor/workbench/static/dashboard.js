@@ -7,7 +7,8 @@ import {recipes} from "./templates.js";
 /** @param {NodeRow} node @param {boolean} [detail] */
 function refresh(node,detail=false) {
   return button("refresh", detail ? "刷新节点与环境" : "刷新节点", "refresh", "subtle small",
-    node.key, !node.configured, node.configured ? "连接节点并核验系统、GPU 和关联环境" : "请先通过 CLI 关联节点");
+    node.key, !node.configured, node.configured ? "连接节点并核验系统、GPU 和关联环境" :
+    node.error?explain(node.error):"请先通过 CLI 关联节点");
 }
 
 /** @param {Card} card @param {boolean} fresh @param {boolean} [detail] */
@@ -43,6 +44,7 @@ function noDevices(n) {
 
 /** @param {NodeRow} n */
 function runner(n) {
+  if (!n.runner && n.error) return html`<span class="muted">部署未核实</span>`;
   if (!n.runner) return html`<span class="muted">未部署</span>`;
   return n.runner.state==="VERIFIED" ?
     html`<span class="verified">${icon("shield",15)} v3 已核验</span>` : status(n.runner.state);
@@ -150,7 +152,10 @@ function retention(n) {
 
 /** @param {Dashboard} data @param {string} key */
 export function nodes(data,key) {
-  const n=data.nodes.find(h=>h.key===key) || data.nodes[0];
+  const n=key?data.nodes.find(h=>h.key===key):data.nodes[0];
+  if (!n && key) return html`<section class="panel">${empty("找不到原节点",
+    "请核对控制端和原库存。无法使用其他节点恢复这次实验。","warning")}
+    ${link("nodes","查看节点列表","nodes")}</section>`;
   if (!n) return html`<section class="panel">${empty("还没有节点","请在本机登记已有主机。","nodes")}
     ${button("help","查看步骤","help","center")}</section>`;
   return html`<nav class="switches" aria-label="节点选择">${data.nodes.map(row=>html`
@@ -165,8 +170,27 @@ export function nodes(data,key) {
       ${refresh(n,true)}
     </div></div>
   ${n.error && note(explain(n.error),"bad")}
+  ${n.error==="IDENTITY_UNVERIFIED" && html`<section class="panel pad trust-guide">
+    <h3>恢复原节点的连接</h3>
+    <ol>
+      <li>保留原 Run、Attempt 和预留。私下核对网络、主机公钥与原账号，不能删除隔离记录或替换绑定。</li>
+      <li>在本机终端检查对应的巡检许可。直接连接只有在另获批准、原节点 <code>doctor --host HOST_ID --refresh</code> 成功后才能解除隔离。受管通道须走原通道复核。</li>
+      <li>重读本机记录，然后在原实验详情核对状态。恢复后仍要单独确认取回文件。</li>
+    </ol>
+    <p class="micro">具体命令见工作台指南「SSH 身份待核实」。请勿使用新实验测试恢复。</p>
+  </section>`}
   ${n.state==="STALE" && note("硬件观测已超过 120 秒，仅供回看。提交前需重新观测。","warn")}
-  <div class="hardware-grid">
+  ${!n.configured && n.error && n.error!=="ASSOCIATION_MISSING"?
+  html`<section class="section">
+    <header class="section-heading"><div><h2>原节点的实验</h2>
+      <span class="micro">仅显示本机留存记录</span></div>${link("runs","全部实验","list")}</header>
+    <div class="panel">${runTable(data,data.runs.filter(row=>row.placement.host===n.key).slice(0,6))}</div>
+  </section>`:hardware(n)}`;
+}
+
+/** @param {NodeRow} n */
+function hardware(n) {
+  return html`<div class="hardware-grid">
     <section class="panel pad"><h3>硬件与 Runner</h3>
       <dl class="facts">
         ${pairRow("逻辑 CPU",n.cpu==null?"—":n.cpu+" 核")}

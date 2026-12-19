@@ -73,7 +73,7 @@ type RunRow = {
   created_at: string; observed_at: TimeValue; started_at: TimeValue; finished_at: TimeValue;
   cpu: number; memory_mib: number; seconds: number; environment: string | null;
   control: string; code: MaybeNumber; verified: number; snapshot: string; submission: string;
-  can_cancel: boolean; can_recover: boolean;
+  can_cancel: boolean; can_recover: boolean; recovery_error: string|null; needs_check: boolean;
 };
 type Output = {
   name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;

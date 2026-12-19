@@ -116,7 +116,7 @@ export function status(code, label="") {
 export function runState(row) {
   const key = ["AMBIGUOUS","IN_FLIGHT","PREPARING"].includes(row.phase) ? row.phase :
     row.held && row.control === "CANCEL_REQUESTED" ? row.control :
-    row.held && row.observation !== "FRESH" ? "UNCERTAIN" : row.execution;
+    row.needs_check ? "UNCERTAIN" : row.execution;
   return status(key);
 }
 
@@ -214,6 +214,10 @@ const errors = {
   NO_PLACEMENT:"没有满足当前条件的节点，请检查候选详情。",
   IDENTITY_INVALIDATED:"原主机身份绑定已变化，需在控制端核对。",
   IDENTITY_UNVERIFIED:"此节点的信任未核实，已停止连接。",
+  UNKNOWN_HOST:"未找到原节点。请核对当前控制端和私有库存。",
+  TRUST_UNAVAILABLE:"信任文件不可用。请核对文件独立性、可读性和原有绑定。",
+  CREDENTIAL_UNAVAILABLE:"原 SSH 身份引用不可用。请在控制端核对。",
+  PREPARATION_ABORTED:"本机已明确释放未发送的预留。",
   OBSERVATION_MISSING:"尚无系统观测",
   DEPLOYMENT_BUSY:"该部署仍有实验占用。请先核对原实验，全部结束后再核算。",
   MEASURE_LIMIT:"本次核算将超过目录深度或对象数量上限。",
@@ -344,7 +348,7 @@ export function runTable(data,rows,compare=false,selected=[]) {
         aria-label="对比 ${short(r.run)}" ${selected.includes(r.run)?"checked":""}></td>`}
       <td><a class="run-link" href="#detail/${r.run}"><strong>${r.project}</strong>
         <code>${short(r.run,12)}</code></a></td>
-      <td>${runState(r)}${r.held && r.observation!=="FRESH" ?
+      <td>${runState(r)}${r.needs_check ?
           html`<span class="sub">上次 · ${r.execution}</span>` : ""}</td>
       <td>${nodeName(data,r.placement.host)}
         <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>

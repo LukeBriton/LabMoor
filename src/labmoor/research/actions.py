@@ -14,7 +14,7 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import spec
-from . import access, control, planning, records, results, survey, usage, workspace
+from . import access, control, deployment, planning, records, results, survey, usage, workspace
 from . import protocol as wire
 
 RECOVERY = {
@@ -42,6 +42,7 @@ def request(home: Path, op: str, args: Record) -> Record:
     details: Record = {}
     seconds = 0
     recovery = None
+    original_binding = None
     if op in ("observe", "refresh"):
         codec.fields(args, "host")
         name = args["host"]
@@ -75,6 +76,10 @@ def request(home: Path, op: str, args: Record) -> Record:
         with records.transaction(home) as db:
             plan, entry = records.load(db, args["run"])
             require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
+            install = deployment.load(db, plan["deployment"])
+            deployment.association(plan, install)
+            deployment.original(home, install)
+            original_binding = install["binding"]
             if reading:
                 names = args["names"]
                 require(
@@ -112,11 +117,14 @@ def request(home: Path, op: str, args: Record) -> Record:
     else:
         raise Problem("UNSUPPORTED_OPERATION", 3)
     host = controller.target(home, name)
+    bound = access.endpoint(home, host)
+    if recovery is not None:
+        require(bound == original_binding, "IDENTITY_INVALIDATED", 3)
     return dict(
         operation=op,
         args=args,
         details=details,
-        binding=access.endpoint(home, host),
+        binding=bound,
         host=name,
         actions=actions,
         seconds=seconds,

@@ -103,19 +103,6 @@ def runner(
         return None, row
 
 
-def association(plan: Record, item: Record) -> None:
-    contract = plan["contract"]
-    require(
-        plan["node"] == item["node"]
-        and plan["placement"]["host"] == item["host"]
-        and plan["deployment"] == item["target"]["folder"]
-        and contract["placement"] == wire.h("placement", plan["placement"])
-        and contract["deployment"] == digest(item["target"])
-        and contract["node"] == digest(item["node"]),
-        "DEPLOYMENT_CHANGED",
-    )
-
-
 def preflight(entry: Record, contract: Record) -> None:
     if entry["phase"] in ("PREPARING", "NOT_SENT"):
         require(entry["preflight"] is None and "release_at" not in entry, "SEND_FENCE")
@@ -214,7 +201,7 @@ def attempt(
         else:
             if storage["issues"]:
                 issues.append("RUNNER_REVIEW")
-            check(issues, "PLACEMENT_MISMATCH", lambda: association(plan, item))
+            check(issues, "PLACEMENT_MISMATCH", lambda: deployment.association(plan, item))
             check(issues, "APPROVAL_RECORD", lambda: approval(db, home, entry, item))
         check(issues, "SEND_FENCE", lambda: preflight(entry, plan["contract"]))
         check(issues, "SNAPSHOT_UNAVAILABLE", lambda: source(home, plan))

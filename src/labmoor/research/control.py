@@ -267,8 +267,9 @@ def _recover(
         require(expected is None or expected == digest(entry), "REVIEW_REQUIRED", 3)
         sub = entry["submission"]
         attempt = sub["attempt"]
-        host = controller.target(home, plan["placement"]["host"])
         install = deployment.load(db, plan["deployment"])
+        deployment.association(plan, install)
+        host = deployment.original(home, install)
         scope = series_scope or recovery_scope(entry)
         auth = access.check(db, home, host, grant, op, scope, attempt, 95)
         require(auth["recovery"] == attempt, "RECOVERY_ONLY", 3)

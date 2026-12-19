@@ -121,6 +121,14 @@ def main() -> None:
                 if sys.stdin.readline().strip() != "continue":
                     return
             assert len(fixture.commands) == count
+            mark = state.record_path(fixture.home, fixture.host, "unverified")
+            mark.parent.mkdir(exist_ok=True)
+            mark.write_text('{"version":1}')
+            with live(fixture.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+            assert mark.exists() and len(fixture.commands) == count
             print("isolated-browser-ok", flush=True)
 
 

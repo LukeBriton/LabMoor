@@ -215,6 +215,10 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .hardware-grid, .project-grid, .detail-grid, .chart-grid { display: grid; gap: 17px; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .hardware-grid h3, .project-grid h3 { display: flex; align-items: center; gap: 10px; }
 .hardware-grid .device, .hardware-grid .no-devices { margin: 17px 0; }
+.trust-guide { margin-bottom: 18px; }
+.trust-guide ol { list-style: decimal; padding-left: 22px; margin: 12px 0; }
+.trust-guide li { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.attention-bar a { flex: none; margin-left: auto; }
 .device-details { margin-top: 4px; }
 .resource-list { display: flex; flex-wrap: wrap; gap: 16px 40px; padding: 18px 21px; }
 .resource-list li, .resource-picks label > span { display: flex; align-items: center; gap: 10px; }
@@ -468,7 +472,7 @@ dialog::backdrop { background: #10253673; }
   .console pre { padding-inline: 12px; }
   .chart { padding: 16px 12px 13px; }
   .curve text { font-size: 13px; }
-  .facts > div { grid-template-columns: 88px minmax(0,1fr); }
+  .facts > div { grid-template-columns: 100px minmax(0,1fr); }
   .facts time { white-space: normal; }
   .dialog-body .facts dt { font-size: 12px; }
   .switch { flex-wrap: wrap; min-width: 112px; gap: 5px; }
