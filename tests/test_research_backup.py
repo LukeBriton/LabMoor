@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 from test_research_cli import call
 from test_research_control import peer as peer
+from test_research_local_drafts import freeze
 from test_research_routes import register
 from test_research_verification import collected, ledger, offline_state
 
@@ -92,6 +93,24 @@ def test_only_verified_experiment_records_and_original_frozen_inputs(peer, capsy
         assert archive_file.testzip() is None
     if os.name != "nt":
         assert path.stat().st_mode & 0o077 == 0
+
+
+def test_plan_without_execution_keeps_manifest_and_does_not_require_source_bytes(peer):
+    plan, _, _ = peer.prepare()
+    revoke(peer.home)
+    with patch("labmoor.research.workspace.select", side_effect=AssertionError):
+        preview = backup.prepare(peer.home, None)
+        assert preview["sources"] == 0 and not preview["runs"]
+        path = location(peer.home, saved(peer.home))
+        with zipfile.ZipFile(path) as contents:
+            assert plan["snapshot"].encode() in contents.read("ledger.sqlite3")
+            assert not any(k.startswith("sources/") for k in contents.namelist())
+    draft = freeze(peer)
+    assert draft["snapshot"] == plan["snapshot"]
+    assert backup.prepare(peer.home, None)["sources"] == 1
+    (peer.home / "research" / "snapshots" / draft["snapshot"]).unlink()
+    with pytest.raises(Problem, match="SOURCE_MISMATCH"):
+        backup.prepare(peer.home, None)
 
 
 def test_closed_controller_and_grant_requirement(peer):

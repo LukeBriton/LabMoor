@@ -60,10 +60,15 @@ def registered(home: Path, db: sqlite3.Connection, protected: list[Path]) -> arc
 def sources(home: Path, db: sqlite3.Connection, protected: list[Path]) -> archive.Members:
     actor = ledger.actor()
     seen: set[str] = set()
-    for key, run, seal, body in db.execute(
-        "SELECT id,run,digest,body FROM research_plans ORDER BY rowid"
+    for key, run, seal, body, linked in db.execute(
+        "SELECT p.id,p.run,p.digest,p.body,r.id FROM research_plans p "
+        "LEFT JOIN research_runs r ON p.run=r.id ORDER BY p.rowid"
     ):
         plan = records.checked_plan(key, run, seal, body, actor)
+        # A placement preview only records the manifest. Never reread a changed
+        # working tree to invent the bytes of an unsubmitted historical plan.
+        if linked is None and plan.get("draft_version") != 1:
+            continue
         contract = plan["contract"]
         manifest = contract["inputs"]["manifest"] if contract else plan["waiting_manifest"]
         snapshot = wire.manifest(manifest)
@@ -71,8 +76,11 @@ def sources(home: Path, db: sqlite3.Connection, protected: list[Path]) -> archiv
         if snapshot in seen:
             continue
         path = home / "research" / "snapshots" / snapshot
-        workspace.source_stat(path, protected)
-        raw = policy.stable(path, wire.SOURCE)
+        try:
+            workspace.source_stat(path, protected)
+            raw = policy.stable(path, wire.SOURCE)
+        except FileNotFoundError as exc:
+            raise Problem("SOURCE_MISMATCH", 5) from exc
         wire.unpack(manifest, raw)
         seen.add(snapshot)
         yield f"sources/{snapshot}.bin", (raw,)
