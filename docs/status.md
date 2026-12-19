@@ -21,7 +21,7 @@
 | P05 / P06 · 日常管理增量 | candidate | [范围与复核](evidence/P06/sprint-20261219.md)。本地冻结草稿、队列、同步、配置、版本管理、实际分类头 CPU 验证与分段检查点 |
 | P07 · 本机接口 | candidate | [静态摘要和限时共享](24-local-agent.md)与[受托试验](25-reviewed-studies.md)独立授权。本机 Codex 客户端经 MCP 操作四项真实合成 CPU 任务，未调用外部模型 |
 | P08–P09 | pending | 未开放常在线服务、重启恢复、公开发布或许可变更 |
-| 本机版本共存与研究工作流 | in progress | [并列开发记录](evidence/P06/coexistence.md)。原运行版保留，新候选只在独立应用和合成控制根验证 |
+| 本机版本共存与研究工作流 | in progress | 原运行版 dev1 保留。[dev2 · 17d3e66](evidence/P06/coexistence.md) 已双向验证并独立试装。[共存说明](26-version-coexistence.md)列明边界。下一步处理跨项目视图与历史报告 |
 
 **现场最后状态**　2026-12-19 UTC [原通道复核](evidence/P05/connection-recheck.md)、
 [分类头验证](evidence/P05/classifier-head-field.md)、[受托实验和目录核验](evidence/P05/study-field.md)。

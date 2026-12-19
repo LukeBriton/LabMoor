@@ -87,6 +87,7 @@ python -I -B -m pytest -q tests/test_controller_compatibility.py tests/test_capa
 Windows 109 通过、3 项 POSIX 条件跳过。另在三个临时根各用六个独立进程首写，
 保留 18 条不同审计，三库 quick_check 均为 ok。WSL 于 Linux 文件系统用
 `/usr/bin/python3.12 -B -m pytest -q` 跑上述前五个文件，87 通过。未模拟硬件断电。
+
 ## Windows 事件导出 · d612cec
 
 R15、R19、R20。`research/eventfiles.py`、`tests/test_research_tensorboard.py`、
@@ -129,3 +130,28 @@ Windows 用 `python -I -B -m pytest -q` 跑 `test_research_` 下列八组
 
 未作现场、分布式或实机长时训练鉴定。
 用户操作、限制与回退见[兼容矩阵](../../26-version-coexistence.md)。
+
+## 隔离候选 · 17d3e66
+
+2026-12-19 UTC。最终代码为 `17d3e668a71a0878daaaf38d910db790915d79bc`。
+`git diff --name-only f7cab0d 17d3e66` 列出 57 个文件，含上面的修复与测试。
+提交后 `git status --porcelain=v1 --branch` 只有 `## main...origin/main [ahead 6]`。
+从此提交的独立归档重新构建，dev2 wheel 的 SHA-256 为
+`5db6ed09f4f4144390fd39b554a9cf8e9203759f761fe2a09d0138633d7ec40a`。
+同一版本号的早期构建未包含全部修复，不能只比版本号。
+
+| 复核 | 实际结果 |
+|---|---|
+| Windows 3.13.7 · `python -I -B -m pytest -q --tb=short --maxfail=8` | 1486 通过，100 跳过，118 子测试通过 |
+| WSL Ubuntu 24.04 · 3.12.3 · 按首轮命令在 Linux 文件系统运行 | 1575 通过，3 项 Windows 条件跳过，129 子测试通过。另用隔离环境执行 Gate E/F，8 通过 |
+| 两系统按上文执行 `tools/check-coexistence.py`，以新摘要替换候选输入 | dev1 到 dev2 和 dev2 到 dev1 均通过。原 Attempt、续传、MCP 消费与撤销和拒绝未来版本同前 |
+| Windows 独立安装 · 新建空控制器 | 启动器 `--check`、`research capabilities --controller --json` 与 `research verify --json` 通过，Run、部署和预留均为 0 |
+| Chromium 141 操作安装版 | 实际配对、8 个离线页面和窄屏诊断通过，正常退出 |
+
+以上对应 R01、R04、R07、R09、R10、R13、R15、R16、R19–R21、R23 的本机范围。
+未接触原控制器、共享机器或托管 CI。没有切换实际运行版。原 Runner 和引导摘要不变。
+
+在 dev1 和本候选的独立源码归档上还复现了两项既有报告限制。合成实验补读 stdout
+或补齐第二个 Run 的指标后，原 JSON 和 CSV 未改，旧报告派生事件却被
+`REPORT_CHANGED` 拒绝。另一个 8192 字节检查点分段取回并完整核验后，旧版报告
+文件行仍显示零字节。后续需在保留原报告核验的前提下支持历史状态并区分对象来源。
