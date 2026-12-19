@@ -5,6 +5,30 @@
 Local-first, SSH-native experiment orchestration for researchers using shared GPU servers.
 面向共享 GPU 服务器的本地优先、低权限、断线容错科研实验编排工具。
 
+## Research Pilot · 本机研究工作台
+
+Use the [workbench guide](docs/23-research-workbench.md) to install an offline wheel,
+register selected project files, bind an existing Python or Conda environment and compare
+candidate hosts. The pilot runs one reviewed Python process on CPU or one physical GPU.
+The local CLI and browser share a ledger. Reopen the **same controller** to recover the
+original Attempt, retrieve verified results and inspect remote checkpoint metadata.
+
+按[操作手册](docs/23-research-workbench.md)安装后，在 PowerShell 指向**原控制端**
+启动工作台。只有全新用户才执行 `research init`。示例命令假定已经激活安装环境。
+
+```powershell
+$Store = Join-Path $HOME '.labmoor-research'
+python -I -B -m labmoor --home $Store workbench
+```
+
+工作台在本机浏览器打开。选择「节点与环境」查看最近 GPU 和环境观测，在「项目」
+确认配置或选择模板。在「实验记录」核对原 Run、启动证据、日志、曲线和结果。
+工作台启动和读取台账不会发起 SSH。真实刷新、部署、启动、同步与取消各自需要批准。
+单独的 v3 候选保留既有 v1/v2 的入口与身份。当前范围和未验证项见
+[项目台账](docs/status.md)及 [ADR-0020](docs/adr/0020-research-pilot.md)。
+
+### Earlier workflows / 历史工作流
+
 > **P01 · Host onboarding and inspection / 主机接入与巡检**
 >
 > P01 is closed for the qualified scope. P00 and P01 Core remain accepted. The maintainer [qualified the managed CLI](docs/evidence/P01/integration-acceptance.md) on an already elevated Windows 10 x64 controller with EasyTier 2.6.4 and one approved No-TUN profile. Two independently approved inspections verified system data, two GPUs, cleanup and offline retrieval.
@@ -25,13 +49,13 @@ The [snapshot workflow](docs/17-snapshot-run.md) previews selected working-tree 
 
 ## P04 · Local environment checks / 本地环境核查
 
-Use `labmoor env target --json` to identify the local Python, ABI and platform. The [environment guide](docs/18-environments.md) covers read-only association, approved offline venv builds from pinned single-module wheels, CPU import checks and dataset or model readiness. These checks do not launch experiments. No remote environment or GPU has been qualified for P04.
+Use `labmoor env target --json` to identify the local Python, ABI and platform. The [environment guide](docs/18-environments.md) covers read-only association, approved offline venv builds from pinned single-module wheels, CPU import checks and dataset or model readiness. These P04 Core checks do not launch experiments. Remote existing-prefix evidence belongs to the separate Research Pilot.
 
-用 `labmoor env target --json` 查看本机目标，按[环境与资源手册](docs/18-environments.md)准备私有声明。外部环境只读关联，受管 venv 只接受[限定 wheel](examples/environment.toml)，构建和 CPU 验证分次批准。就绪报告不启动实验。P04 尚未取得远端环境、跨节点或 GPU 资格。
+用 `labmoor env target --json` 查看本机目标，按[环境与资源手册](docs/18-environments.md)准备私有声明。外部环境只读关联，受管 venv 只接受[限定 wheel](examples/environment.toml)，构建和 CPU 验证分次批准。就绪报告不启动实验。既有前缀和 CUDA 现场证据单列于 Research Pilot，不能推断环境跨节点复建资格。
 
 ## P05-A · Offline queue / 本地队列
 
-The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). Field association remains blocked. Use `labmoor queue plan` with existing private inspection caches or explicit synthetic observations. Review ranked hosts, freeze a local Run, recheck capacity and track cooperative reservations. Queue commands stay offline.
+The maintainer [accepted P04 Core in scope](docs/evidence/P04/acceptance.md). The strict [P04 Field trial](docs/evidence/P04/batch-v.md) stopped at a writable ancestor. Use `labmoor queue plan` with existing private inspection caches or explicit synthetic observations. Review ranked hosts, freeze a local Run, recheck capacity and track cooperative reservations. Queue commands stay offline.
 
 [多节点规划和队列手册](docs/19-local-queue.md)提供可运行的本地示例。`queue explain` 给出每台主机的等待或拒绝原因。`queue enqueue` 经交互批准后冻结输入。合成判断不代表真实 GPU 可用，任何队列命令均不会提交远端任务。
 

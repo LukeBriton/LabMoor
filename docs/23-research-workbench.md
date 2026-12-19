@@ -1,0 +1,272 @@
+# 研究工作台 · 从本地项目到单卡实验
+
+LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite 台账和审批逻辑。
+运行面向受信任的单进程 Python 程序。先在本机准备，明确选择项目文件和已有环境，
+查看放置依据，再逐次核准远端操作。关闭终端不会取消已在远端启动的作业。
+
+**已经有实验记录时，始终指定原来的 `--home`。** 不要执行 `init`、新建库存、
+重装 Runner 或通过重新提交来找回旧结果。直接看[重新连接](#重新连接)。
+
+## 安装和启动
+
+本机需要 Python 3.11 或更高版本。先取得经核对的本地 wheel。开发者在可信、已有
+`build`、`setuptools>=68` 和 wheel 构建支持的环境中，从仓库根运行
+`python -I -B -m build --no-isolation --outdir dist`，由 sdist 构建 wheel。
+无运行时第三方依赖，界面随包提供。无需 Node、浏览器扩展或远端 Web 服务。
+
+PowerShell 示例中更换版本后要使用新的安装目录。保留正在使用的版本和私有根。
+
+```powershell
+$App = Join-Path $HOME 'LabMoor-app-v1'
+$Store = Join-Path $HOME '.labmoor-research'
+$Kit = Join-Path $HOME 'LabMoor-examples'
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev0-py3-none-any.whl').Path
+Get-FileHash -Algorithm SHA256 -LiteralPath $Wheel
+if (Test-Path -LiteralPath $App) { throw 'Choose a new install directory' }
+python -I -B -m venv --without-pip $App
+$Py = Join-Path $App 'Scripts/python.exe'
+python -I -B -m pip --isolated --disable-pip-version-check --python $Py install --no-index --no-deps $Wheel
+& $Py -I -B -m labmoor --version
+```
+
+该安装方式使用已有且支持 `pip --python` 的本机开发解释器。以下示例用一个仅在当前
+PowerShell 窗口生效的函数缩短命令。重开窗口时重新设置 `$Store`、`$Kit`、`$Py`
+并定义这个函数即可。`--home` 在子命令之前。
+
+```powershell
+function Invoke-LabMoor { & $Py -I -B -m labmoor --home $Store @args }
+# 仅首次使用且控制端目录不存在时执行
+Invoke-LabMoor research init
+Invoke-LabMoor research examples --directory $Kit
+# 每次使用
+Invoke-LabMoor workbench
+```
+
+Linux 上可用以下等价命令。控制器目录应由本机操作人独占，避免同步盘、共享目录和
+路径链接。Windows 也应使用访问受限的用户目录。
+
+```sh
+app="$HOME/LabMoor-app-v1"
+store="$HOME/.labmoor-research"
+kit="$HOME/LabMoor-examples"
+test ! -e "$app" && python3 -I -B -m venv --without-pip "$app" && \
+python3 -I -B -m pip --isolated --disable-pip-version-check --python "$app/bin/python" install --no-index --no-deps dist/labmoor-0.1.0.dev0-py3-none-any.whl
+labmoor_local() { "$app/bin/python" -I -B -m labmoor --home "$store" "$@"; }
+# 仅首次使用
+labmoor_local research init
+labmoor_local research examples --directory "$kit"
+labmoor_local workbench
+```
+
+服务只绑定 `127.0.0.1`，默认随机端口。浏览器从控制端私有目录中的一次性 HTML
+配对，配对窗口 3 分钟，会话最长 8 小时。禁止转发端口、分享配对文件或复制浏览器
+存储。自动打开失败或使用 `workbench --no-open` 时，在**原控制端根**下打开终端
+提示的相对 HTML 文件。超时或关闭唯一标签后，在原终端按 Ctrl+C 停止本机服务，
+用原根重新打开。不要并行启动两个工作台。
+
+空库存页面不会显示虚拟硬件。已有库存的系统观测超过 120 秒、环境观测超过 1 小时、
+活动实验状态超过 60 秒会变旧。「读取台账」只更新本机视图。核准「仅刷新硬件」
+或「刷新节点与环境」才会连接主机。硬件没有有效观测时，空白项不能解释为零占用。
+
+## 登记一个已有端点
+
+下文用 `worker` 指代私有库存里的逻辑 ID。不要将实际账号、主机、密钥路径或
+配置写入项目和命令示例。若已有相应库存可跳过本节。
+
+1. 按[主机接入说明](14-host-inspection.md)在私有位置准备受支持的 OpenSSH
+   片段、已独立核验的 `known_hosts` 和独立身份引用。不得把身份文件当成信任文件。
+2. 操作人先确认自己有该端点的访问权、研究目录的所有权和相应资源的使用许可。
+   直接连接用 `native`。已有且独立维护的覆盖网可使用 `external-overlay`。
+3. 在本机预览，独立核对身份及配置摘要后，使用返回的 `profile` 保存。这一步没有
+   SSH，也不授予运行权限。历史巡检许可不能代替研究工作台的具体操作批准。
+
+```powershell
+$InputFile = Join-Path $Store 'ssh.private.conf'
+Invoke-LabMoor hosts import-ssh --file $InputFile --alias worker --id worker --mode native --json
+Invoke-LabMoor hosts import-ssh --file $InputFile --alias worker --id worker --mode native --confirm PROFILE_DIGEST
+```
+
+## 关联已有 Python 或 Conda 环境
+
+编辑 `$Kit/host.local.toml`，对应[节点示例](../examples/research/host.toml.example)。
+替换 `root`、`training.prefix` 和解释器。只跑系统 Python 的 CPU 任务可将
+`[environments.training]` 及其字段整体换成空 `[environments]` 表。保留
+`[resources]`、`[aliases]`、`[catalog]` 三张表。配置保存在源码目录外。
+
+| 字段 | 操作 |
+|---|---|
+| `root` | 已批准、可写、已存在的 Linux 节点本地物理根，不能用符号链接根 |
+| `environments.training` | `training` 是可换的中性别名。`prefix` 指已有前缀，`python` 如 `python3.11`，默认 `cooperative=false` |
+| `resources` | 数据或模型目录必须在核准根内。每个别名绑定一个既有目录，不递归下载 |
+| `aliases` | 仅在核实后，逐项填写实际需要的绝对符号链接与物理目标。路径不得逃出既定范围 |
+| `catalog` | 可选的有限元数据检查。没有明确需要则留空 |
+
+```powershell
+$NodeFile = Join-Path $Kit 'host.local.toml'
+Invoke-LabMoor research configure --host worker --file $NodeFile --stage --json
+```
+
+在工作台「读取台账」后，进入「节点与环境」或「项目」，核对申请的**完整 confirm
+指纹**与 CLI 输出。确认后保存关联。申请一小时有效，新申请覆盖同一目标的旧申请。
+也可以省去 `--stage` 仅预览，再加 `--confirm CONFIRM_DIGEST` 直接保存。更换
+已绑定的部署根会被拒绝。
+
+「刷新节点与环境」需要单独授权，检查解释器、路径身份和 Conda 元数据。
+静态版本信息不能证明 CUDA 可以启动。首次使用尚未部署的节点，审核目录权限、
+共享祖先、存储和远端系统 Python 后，再在本机交互终端安装一次。
+
+```powershell
+Invoke-LabMoor research refresh --host worker
+Invoke-LabMoor research install --host worker
+```
+
+若已经在界面完成刷新且仍在有效期内，可跳过第一条。安装在核准根下分配独有的
+目录，记录 Runner 身份、归档和握手证明。安装确认不明时保留原记录，勿重新部署。
+已部署且关联正常的节点只需刷新观测。
+
+严格检查默认开启。环境 `cooperative=true` 和安装 `--cooperative` 分别适用于经
+逐项审核并获准的特定前缀、特定存储祖先。共享可写目录存在替换风险，同 UID 能够
+改动文件。实际启动会复核身份和环境指纹。这些复核无法防止恶意同账户进程。
+不确定所有权、权限、链接目标、挂载或使用授权时停止。不得为通过检查更改共享目录
+权限、驱动或现有环境。
+
+## 项目和输入
+
+示例目录中的 `project.local.toml` 已指向独立的 `project` 子目录。也可以将它改成
+自己的本地项目根、非敏感代号和显式文件列表。下面两步不会连接服务器。
+
+```powershell
+$ProjectFile = Join-Path $Kit 'project.local.toml'
+Invoke-LabMoor research register --file $ProjectFile --stage --json
+```
+
+进入「项目」，点击「读取台账」，核对完整指纹并保存。项目名使用字母、数字、短横线
+或下划线，首字符为字母或数字，最多 48 个字符。使用不含私有身份、凭据和绝对路径
+的文件名、组名及参数。区分大小写，项目文件使用正斜线相对路径。单个快照最多
+256 个明确选中的文本文件，单文件最多 2 MiB，总计最多 8 MiB。不要选择私有配置、
+数据集或权重。含 Git 元数据时记录 HEAD 与工作文件来源，实际发送以核验过的
+文件字节为准。工作中的修改不会同步到正在运行的实验。
+
+自有训练脚本应将数据与模型视为只读。可在私有节点配置的 `[resources]` 定义
+`corpus`、`weights`，在实验声明或工作台里分别选为数据集、模型。对应变量名依
+类别和大写别名构成。下面的程序只说明访问接口。
+
+```python
+import json
+import os
+from pathlib import Path
+
+dataset = Path(os.environ["LABMOOR_DATASET_CORPUS"])
+model = Path(os.environ["LABMOOR_MODEL_WEIGHTS"])
+output = Path(os.environ["LABMOOR_OUTPUT_DIR"])
+assert dataset.is_dir() and model.is_dir()
+
+# Supply a real result from the reviewed, single-process training code.
+def report(record: dict) -> None:
+    print(json.dumps(record, allow_nan=False), flush=True)
+    with (output / "metrics.json").open("x", encoding="utf-8") as stream:
+        json.dump(record, stream, allow_nan=False)
+```
+
+相应的 TOML 字段为 `references = [{kind="dataset", name="corpus"}, {kind="model", name="weights"}]`。
+解析后传入的是已核准的目录，目录身份一致不能证明每个文件的内容或标签语义一致。
+使用之前要独立核对样本、划分、权重和入口行为。不要在进程里启动下载、子进程或
+后台服务。PyTorch DataLoader 必须使用 `num_workers=0`。训练脚本自行保证不写共享
+数据和已有模型。显存、CPU、内存和磁盘预算按协作模型执行。
+
+## 预览并提交一次
+
+「项目 → 新建实验」选择入口、实际需要的文件、环境和候选节点。参数区**每行一个
+argv 元素**，参数和值各占一行。无需添加 shell 引号。物理显卡可在界面选择，
+实际以完整 UUID 绑定。GPU 方式需要可信既有环境、至少 1 MiB 的最低空闲显存声明
+以及能在该环境运行的程序。只用单个 Python 进程和一块物理卡。既有前缀按明确的
+解释器和包目录启动，默认不执行激活脚本。仅在确有需要且已核准时勾选前缀的 `lib`。
+
+| 选项 | [CPU 示例](../examples/research/cpu.toml.example) | [单卡示例](../examples/research/gpu.toml.example) |
+|---|---|---|
+| 文件及入口 | `linear_fit.py` | `spirals.py` |
+| 运行时 | 系统 Python，1 核，512 MiB，60 秒 | `training`，导入 `torch`，1 核，4096 MiB，180 秒 |
+| 计算 | 合成回归，30 步 | 合成螺旋分类，500 步，空闲显存至少 2048 MiB |
+| 结果 | `metrics.json` | `metrics.json`，远端 `epoch.pt` |
+
+命令行与图形界面共用预览记录。将配置里的 `worker` 和 `training` 替换为本机已登记
+的标识。对于多个候选节点，`hosts` 填多个不同 ID。各候选必须具有符合要求的环境
+和资源别名。预先审核项目与预算后，只选择其中一个示例生成计划。
+
+```powershell
+$Spec = Join-Path $Kit 'gpu.local.toml'
+Invoke-LabMoor research plan --file $Spec --json
+```
+
+在「实验记录」的计划区检查源码快照、环境指纹、候选资源与等待或拒绝原因。确认
+所选主机、设备、时限和产物。预览最多 5 分钟，观测或预留更早失效时需要重新预览。
+等待的计划不会自行提交。选择界面的提交确认，或在交互终端使用**同一份计划**返回的
+`id` 和 `confirm` 执行一次。按终端提示核对内容和输入确认词。不得同时走两条路径。
+
+```powershell
+Invoke-LabMoor research launch --plan PLAN_ID --confirm PLAN_DIGEST
+```
+
+提交前复核硬件、节点、部署、源文件和批准。启动后核对解释器、包版本、GPU 的
+CUDA 上下文和实际设备。提交回执只是接受证据。查看「实验详情」的事件与退出状态来
+确认是否成功。不要把一次 GPU 预览或静态检查当作实际运行。
+
+### 模板、变体和比较
+
+从详情保存本机模板。已封存实验可固定原快照或改用当前文件。修改预览时可以只替换
+某一个参数元素的 2 至 6 个字面值。每份新计划独立审批。模板不保存执行许可。
+CLI 也可使用 `plan --template TEMPLATE_ID`，添加 `--file` 指定覆盖项。
+`--source-run RUN_ID` 使用原封存文件，`--baseline-run RUN_ID` 以旧实验为基线读取
+当前文件，两项互斥。
+
+实验记录勾选 2 至 4 项，在「结果对比」核对组、参数、源和数据差异。曲线只来自
+已取回的数值记录。选择 JSON 或 CSV 的来源可独立切换。汇总满足相同任务、划分、
+样本数、数据引用和单位等条件才提供分数算术差，首项为对照。仍需独立确认真实数据
+和评估协议是否可比。同一项目的结果不一定可直接相减。
+
+## 重新连接
+
+1. 在原本机账号下用原来的 `$Store` 打开工作台，或离线执行以下命令。找到原 Run、
+   Attempt、快照指纹、放置和最后观测时间。不要从旧计划另发一次。
+
+   ```powershell
+   Invoke-LabMoor research dashboard --json
+   Invoke-LabMoor research detail --run RUN_ID --json
+   ```
+
+2. 如需实际更新，核对网络与信任，再在原 Run 详情中选择状态核对，或使用
+   `Invoke-LabMoor research status --run RUN_ID`。每次恢复重新批准，只能访问原
+   Attempt。网络不可达或回执缺失时保留记录和预留。不得因此断言失败或换机重投。
+3. 选「日志」增量取回 stdout 和 stderr。运行中可批准限时跟踪，最多 12 轮、
+   每轮间隔至少 10 秒。切换到后台或离开该实验会停止后续读取。搜索仅针对已在本机
+   的脱敏内容。CLI 的 `follow` 在终端持续读取至条件结束，退出后不会形成后台任务。
+4. 「结果文件」中选择 1 至 3 项，每轮每项最多 512 KiB。已封存结果可选「补齐」，
+   一次批准最多 16 轮、180 秒。用尽后从原游标继续。只有完整核验通过的日志或白名单
+   产物可以导出。原始文件留在私有控制端，打开时仍按不可信输入处理。
+
+```powershell
+Invoke-LabMoor research sync --run RUN_ID
+Invoke-LabMoor research collect --run RUN_ID --name metrics.json
+Invoke-LabMoor research export --run RUN_ID --name metrics.json
+Invoke-LabMoor research locate --run RUN_ID
+```
+
+只对尚未完整核验的封存项使用 `collect`，多个文件分别提供 `--name`。导出写入
+`research/results/RUN_ID/ATTEMPT_ID/`。`locate` 在控制端生成
+`research/locations/RUN_ID.json`，保存原节点、部署、输出位置和远端文件记录。
+该记录不要公开。远端检查点只记录身份及观测大小，不自动下载、不声称已做内容校验。
+单路日志上限 64 MiB，文本产物预算上限 16 MiB。指标解析限定于完整核验且不超过
+2 MiB 的已声明 JSON 或 CSV。查看文件的截断与错误标志。
+
+### 不确定状态与取消
+
+| 状态或现象 | 安全操作 |
+|---|---|
+| `PREPARING` 且原本机进程已退出 | 先独立核对。`research release-unsent --run RUN_ID` 需要额外终端确认，仅在台账能证明尚未进入发送步骤时可释放 |
+| `IN_FLIGHT`、`AMBIGUOUS`、观测过期或连接中断 | 保留原记录，恢复网络后核对原 Attempt。无法验证时继续保留，切勿重新提交 |
+| `RUNNING`，确认需要取消 | 核对原状态与设备后，在详情单独批准取消，或交互执行 `research cancel --run RUN_ID`。仅支持身份可验证的直属进程 |
+| 已请求取消 | 再次查看原状态，等待终态证据。程序也可能先正常结束。不得使用 PID 强杀 |
+| 本机身份、Runner、快照或结果校验冲突 | 停止相应操作，保全控制端和远端原件。核对安装版本、原账号、信任与指纹，不能直接覆盖或重建 |
+| 过期审批、观测漂移 | 重新检查具体输入和权限，按需更新观测。还未提交的预览可以重新生成 |
+
+完整协议和限定范围见 [ADR-0020](adr/0020-research-pilot.md) 与[项目台账](status.md)。
