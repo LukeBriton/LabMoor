@@ -14,49 +14,61 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 `python -I -B -m build --no-isolation --outdir dist`，由 sdist 构建 wheel。
 无运行时第三方依赖，界面随包提供。无需 Node、浏览器扩展或远端 Web 服务。
 
-PowerShell 示例中更换版本后要使用新的安装目录。保留正在使用的版本和私有根。
+从可信源码或 sdist 根目录运行[离线安装器](../tools/install-local.py)。使用已有且支持
+`pip --python` 的本机解释器。将 `REVIEWED_SHA256` 替换为独立核定的完整小写摘要。
+先核对来源和构建记录，仅从同一个未知下载计算摘要无法建立信任。使用独占的本机目录，
+避免同步盘、共享目录和路径链接。更换版本后务必使用新目录，保留旧版和原台账。
+
+**以下默认连接已存在的原控制端**，要求其下有 `execution/ledger.sqlite3`。
+只有全新用户才在安装命令末尾增加 `--initialize`，控制器目录必须尚不存在。
+安装和初始化均无需 SSH，不下载依赖。若安装中断，保留现场，排查后另选空缺目录。
+
+### Windows
 
 ```powershell
 $App = Join-Path $HOME 'LabMoor-app-v1'
 $Store = Join-Path $HOME '.labmoor-research'
 $Kit = Join-Path $HOME 'LabMoor-examples'
 $Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev0-py3-none-any.whl').Path
-Get-FileHash -Algorithm SHA256 -LiteralPath $Wheel
-if (Test-Path -LiteralPath $App) { throw 'Choose a new install directory' }
-python -I -B -m venv --without-pip $App
+$Digest = 'REVIEWED_SHA256'
+python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store
+if ($LASTEXITCODE) { throw 'Installation stopped' }
 $Py = Join-Path $App 'Scripts/python.exe'
-python -I -B -m pip --isolated --disable-pip-version-check --python $Py install --no-index --no-deps $Wheel
 & $Py -I -B -m labmoor --version
 ```
 
-该安装方式使用已有且支持 `pip --python` 的本机开发解释器。以下示例用一个仅在当前
+双击 `$App` 中的 `Open-LabMoor.cmd` 即可打开。以下示例用一个仅在当前
 PowerShell 窗口生效的函数缩短命令。重开窗口时重新设置 `$Store`、`$Kit`、`$Py`
 并定义这个函数即可。`--home` 在子命令之前。
 
 ```powershell
 function Invoke-LabMoor { & $Py -I -B -m labmoor --home $Store @args }
-# 仅首次使用且控制端目录不存在时执行
-Invoke-LabMoor research init
+# 可选，在不存在的新目录中导出示例
 Invoke-LabMoor research examples --directory $Kit
-# 每次使用
+# 或通过命令启动，不要与双击方式并用
 Invoke-LabMoor workbench
 ```
 
-Linux 上可用以下等价命令。控制器目录应由本机操作人独占，避免同步盘、共享目录和
-路径链接。Windows 也应使用访问受限的用户目录。
+### Linux
 
 ```sh
 app="$HOME/LabMoor-app-v1"
 store="$HOME/.labmoor-research"
 kit="$HOME/LabMoor-examples"
-test ! -e "$app" && python3 -I -B -m venv --without-pip "$app" && \
-python3 -I -B -m pip --isolated --disable-pip-version-check --python "$app/bin/python" install --no-index --no-deps dist/labmoor-0.1.0.dev0-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev0-py3-none-any.whl
+digest=REVIEWED_SHA256
+python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store"
+# 确认安装成功后再继续
 labmoor_local() { "$app/bin/python" -I -B -m labmoor --home "$store" "$@"; }
-# 仅首次使用
-labmoor_local research init
+# 可选，导出示例
 labmoor_local research examples --directory "$kit"
-labmoor_local workbench
+"$app/Open-LabMoor"
 ```
+
+安装目录保存 venv、核对过的 wheel 和私有 `controller.local.json`。不要分享该目录。
+启动器只使用绑定的原台账，不能传入其他操作。可用上面的命令行函数显式传参。
+
+### 打开工作台
 
 服务只绑定 `127.0.0.1`，默认随机端口。浏览器从控制端私有目录中的一次性 HTML
 配对，配对窗口 3 分钟，会话最长 8 小时。禁止转发端口、分享配对文件或复制浏览器

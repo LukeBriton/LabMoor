@@ -12,9 +12,12 @@ register selected project files, bind an existing Python or Conda environment an
 candidate hosts. The pilot runs one reviewed Python process on CPU or one physical GPU.
 The local CLI and browser share a ledger. Reopen the **same controller** to recover the
 original Attempt, retrieve verified results and inspect remote checkpoint metadata.
+The [offline installer](tools/install-local.py) creates an isolated app directory. Start
+`Open-LabMoor.cmd` on Windows or `Open-LabMoor` on Linux from that directory.
 
-按[操作手册](docs/23-research-workbench.md)安装后，在 PowerShell 指向**原控制端**
-启动工作台。只有全新用户才执行 `research init`。示例命令假定已经激活安装环境。
+按[操作手册](docs/23-research-workbench.md)安装后，在 Windows 双击安装目录下的
+`Open-LabMoor.cmd`。已激活安装环境时也可在 PowerShell 指向**原控制端**启动工作台。
+只有创建空白控制器才使用安装器的 `--initialize` 或单独执行一次 `research init`。
 
 ```powershell
 $Store = Join-Path $HOME '.labmoor-research'
