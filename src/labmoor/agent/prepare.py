@@ -7,7 +7,16 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, digest, require
-from ..research import access, fences, offline, planning, provenance, records, workspace
+from ..research import (
+    access,
+    fences,
+    offline,
+    planning,
+    project_scope,
+    provenance,
+    records,
+    workspace,
+)
 from ..research.exposure import Catalog
 from . import grants, queries, receipts
 from .contracts import slice_page
@@ -49,9 +58,12 @@ def source(home: Path, scope: Record, run: int) -> tuple[Record, Record]:
     with offline.view(home) as db:
         plan, entry = queries.experiment(db, scope, run)
         require(provenance.sealed(plan, entry), "SNAPSHOT_UNAVAILABLE", 3)
+        binding = project_scope.associated(db, home, plan)
+        require(binding is not None, "SHARE_CHANGED", 3)
     settings = plan["settings"]
     require(Catalog(home).settings(settings) is not None, "PREPARATION_UNAVAILABLE", 3)
     frozen, _ = provenance.select(home, settings, provenance.reference(plan, True))
+    require(frozen["prior"]["project"] == binding, "SHARE_CHANGED", 3)
     return settings, frozen
 
 

@@ -80,6 +80,7 @@ Project files, relative to the repository root.
 - `docs/adr/0038-process-context.md`
 - `docs/adr/0039-resource-book.md`
 - `docs/adr/0040-controller-coexistence.md`
+- `docs/adr/0041-project-registration.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -366,6 +367,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/physical.py`
 - `src/labmoor/research/planning.py`
 - `src/labmoor/research/process_context.py`
+- `src/labmoor/research/project_scope.py`
 - `src/labmoor/research/protocol.py`
 - `src/labmoor/research/provenance.py`
 - `src/labmoor/research/reading.py`
@@ -448,6 +450,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
 - `tests/test_agent_processes.py`
+- `tests/test_agent_project_scope.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_agent_study.py`
 - `tests/test_capabilities.py`

@@ -44,3 +44,4 @@
 | [0038](0038-process-context.md) | proposed | 单个获准进程的即时目录关系 |
 | [0039](0039-resource-book.md) | proposed | 本机资源用途、版本、身份基线及真实使用关联 |
 | [0040](0040-controller-coexistence.md) | proposed | 并列版本、控制器写入前检查和兼容性发现 |
+| [0041](0041-project-registration.md) | proposed | 项目登记历史、跨项目查看与共享准备边界 |

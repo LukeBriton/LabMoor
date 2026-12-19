@@ -87,7 +87,7 @@ python -I -B -m pytest -q tests/test_controller_compatibility.py tests/test_capa
 Windows 109 通过、3 项 POSIX 条件跳过。另在三个临时根各用六个独立进程首写，
 保留 18 条不同审计，三库 quick_check 均为 ok。WSL 于 Linux 文件系统用
 `/usr/bin/python3.12 -B -m pytest -q` 跑上述前五个文件，87 通过。未模拟硬件断电。
-## Windows 事件导出
+## Windows 事件导出 · d612cec
 
 R15、R19、R20。`research/eventfiles.py`、`tests/test_research_tensorboard.py`、
 工作台手册和本记录。复现目录创建 WinError 206 和长事件文件原子改名失败。
@@ -97,6 +97,20 @@ R15、R19、R20。`research/eventfiles.py`、`tests/test_research_tensorboard.py
 tests/test_research_tensorboard.py` 25 通过、1 项 POSIX 条件跳过。覆盖 Unicode、
 非 BMP 字符、二次发布、冲突、UNC 与设备路径拒绝。映射盘和身份异常为注入。
 不证明第三方查看器或上游报告支持任意深度。没有修改系统策略。
+
+## 共享项目归属
+
+R02、R16、R19、R21。复现同名、同文件允许清单、同快照改绑到另一根后，旧共享
+仍能生成对应新登记的草稿并消耗额度。没有复现读取未授权实验或原始日志。
+改动为 [ADR-0041](../../adr/0041-project-registration.md) 和索引、`research/project_scope.py`、
+`agent/{grants,prepare,queries}.py`、`tests/test_agent_project_scope.py`、本机 Agent 手册、
+`FILES.md` 和本记录。在查询、准备时复核原登记、最新审计和本地登记文件。
+保留原共享 v1/v2 形状、工具和按实验授权的历史读取。
+
+Windows 新增测试 7 通过。另用 `python -I -B -m pytest -q` 验证七个 `test_agent_*.py`
+及 `test_research_{tensorboard,reporting}.py`，111 通过、1 项 POSIX 条件跳过。
+覆盖双项目同快照、顺序、分页、独立日志和请求、预算、改绑恢复、登记审计丢失、操作者
+不符和登记文件更新未提交。实际使用前仍要检查旧共享进程，不能由新安装替它收紧权限。
 
 未作现场、分布式或实机长时训练鉴定。
 用户操作、限制与回退见[兼容矩阵](../../26-version-coexistence.md)。

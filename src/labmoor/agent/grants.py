@@ -12,10 +12,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .. import state
-from ..execution import codec
+from ..execution import codec, ledger
 from ..inventory import token
 from ..private import Record, decode, digest, encode, require
-from ..research import access, input_review, offline, records, workspace
+from ..research import access, input_review, offline, project_scope, records, workspace
 from ..research.exposure import Catalog
 from ..snapshot import policy
 from . import briefs
@@ -44,7 +44,9 @@ def binding(db: sqlite3.Connection, cat: Catalog, kind: str, value: str) -> str:
     require(kind == "projects" and cat.clean(value), "INVALID_SHARE", 3)
     project = workspace.stored(cat.home, "projects", value)
     require(all(cat.clean(f) for f in project["files"]), "PRIVATE_INPUT", 3)
-    return digest(project)
+    seal = digest(project)
+    require(project_scope.current(db, value, ledger.actor(), seal), "SHARE_CHANGED", 3)
+    return seal
 
 
 def limits(data: Record) -> None:

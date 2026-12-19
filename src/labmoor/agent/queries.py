@@ -16,6 +16,7 @@ from ..research import (
     limits,
     logbook,
     offline,
+    project_scope,
     records,
     requalification,
     sync_tasks,
@@ -147,12 +148,19 @@ def nodes(db: sqlite3.Connection, cat: Catalog, scope: Record, name: str, args: 
     return slice_page(rows, args)
 
 
-def status(scope: Record, index: int, plan: Record, entry: Record) -> Record:
+def status(
+    db: sqlite3.Connection, home: Path, scope: Record, index: int, plan: Record, entry: Record
+) -> Record:
     row = records.describe(plan, entry)
+    project = ordinal(scope, "projects", row["project"])
+    if project is not None and (
+        item(scope, "projects", project)["binding"] != project_scope.associated(db, home, plan)
+    ):
+        project = None
     return dict(
         run=index,
         host=ordinal(scope, "hosts", row["placement"]["host"]),
-        project=ordinal(scope, "projects", row["project"]),
+        project=project,
         **pick(row, "phase", "execution", "created_at", "observed_at", "observation", "held"),
         reconcile=limits.uncertain(entry, state.now().isoformat()),
     )
@@ -278,7 +286,7 @@ def query(home: Path, scope: Record, name: str, args: Record) -> Record:
                     progress = sync_tasks.progress(sync_tasks.objects(cat, entry, tasks))
                     rows.append(dict(run=index, progress=progress))
                 else:
-                    rows.append(status(scope, index, plan, entry))
+                    rows.append(status(db, home, scope, index, plan, entry))
             return dict(items=rows, next_offset=end if end < len(scope["runs"]) else None)
         index = args["run"]
         plan, entry = experiment(db, scope, index)
@@ -328,7 +336,7 @@ def query(home: Path, scope: Record, name: str, args: Record) -> Record:
         require(name == "get_experiment", "UNKNOWN_TOOL", 3)
         manifest = plan["contract"]["inputs"]["manifest"]
         return dict(
-            item=status(scope, index, plan, entry),
+            item=status(db, home, scope, index, plan, entry),
             **pick(plan["settings"], "cpu", "memory_mib", "seconds"),
             gpu_count=len(plan["placement"]["devices"]),
             files=len(manifest["files"]),
