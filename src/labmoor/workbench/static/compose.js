@@ -9,8 +9,9 @@ import {ancestry,shortcuts,sourceChoice} from "./templates.js";
 export function initial(data,name="") {
   const project=data.projects.find(p=>p.name===name) || data.projects[0];
   const files=project?.files || [];
+  const entries=files.filter(f=>f.endsWith(".py"));
   return {...structuredClone(data.defaults), project:project?.name || "",
-    group:project?.name || "", files:[...files], entry:files.find(f=>f.endsWith(".py")) || "",
+    group:project?.name || "", files:[...files], entry:entries.length===1?entries[0]:"",
     hosts:data.nodes.filter(n=>n.configured).map(n=>n.key)};
 }
 
@@ -41,8 +42,8 @@ function inputs(data,s,base) {
   const resources=Array.from(new Set([...known,...s.references.map(r=>r.name)]));
   const project=data.projects.find(p=>p.name===s.project);
   const allowed=project?.files || [];
-  const files=Array.from(new Set([...allowed,...s.files]));
   const locked=base?.mode==="frozen";
+  const files=locked?s.files:Array.from(new Set([...allowed,...s.files]));
   return html`<section class="form-block">
     ${heading("01","项目与源码","不可变快照")}
     <div class="fields">
@@ -54,16 +55,25 @@ function inputs(data,s,base) {
     </div>
     ${sourceChoice(base)}
     <details class="snapshot-select" open>
-      <summary>快照文件 <span class="micro" id="file-count">已选 ${s.files.length} / ${files.length}</span></summary>
+      <summary>快照文件 <span class="micro" id="file-count" aria-live="polite">已选 ${s.files.length} / ${files.length}</span></summary>
+      ${files.length>4 && html`<div class="file-tools">
+        <label class="search">${icon("search",16)}
+          <input id="file-filter" type="search" aria-label="筛选快照文件" maxlength="180" placeholder="按目录或文件名筛选"></label>
+        ${!locked && html`<div class="inline">
+          ${button("pick-files","选中匹配项","","small")}
+          ${button("unpick-files","取消匹配项","","small subtle")}</div>`}
+      </div>`}
       <div class="file-picks">${files.map(f=>html`<label class="check"><input type="checkbox"
         name="files" value="${f}" ${s.files.includes(f)?"checked":""} ${locked?"disabled":""}
-        ${!allowed.includes(f)?"data-missing":""}><code>${f}</code>
-        ${!allowed.includes(f) && html`<span class="danger-text">已移出登记</span>`}</label>`)}</div>
+        ${!locked && !allowed.includes(f)?"data-missing":""}><code>${f}</code>
+        ${!locked && !allowed.includes(f) && html`<span class="danger-text">已移出登记</span>`}</label>`)}</div>
+      <p class="micro" id="no-file-match" hidden>没有匹配项。更改筛选词不会改变选择。</p>
     </details>
-    <label>Python 入口<select name="entry" required>
+    <label>Python 入口<select name="entry" required aria-describedby="entry-hint">
       ${option("","选择 .py 文件",s.entry)}
       ${unavailable(s.entry,files,"入口")}
       ${files.filter(f=>f.endsWith(".py")).map(f=>option(f,f,s.entry))}</select></label>
+    <p id="entry-hint" class="form-foot danger-text" role="status" hidden></p>
     <label>启动参数 <span class="hint">每行一个 argv 项，空格按原样保留</span>
       <textarea class="mono" name="argv" rows="4" placeholder="--epochs&#10;20">${s.argv.join("\n")}</textarea>
     </label>
@@ -220,6 +230,48 @@ export function compose(data,settings,plan,base) {
     <aside id="preview" class="panel pad preview" aria-live="polite">${preview(data,plan)}</aside></div>`;
 }
 
+/** Only the checked files belong to the draft. Filtering is a view change.
+ * @param {HTMLFormElement} form @param {boolean} [choose] */
+export function fileSelection(form,choose) {
+  const entries=[...form.querySelectorAll('input[name="files"]')].filter(e=>e instanceof HTMLInputElement);
+  const field=form.querySelector("#file-filter");
+  const text=field instanceof HTMLInputElement?field.value.trim().toLowerCase():"";
+  let match=0, changed=false,add=0,remove=0;
+  for (const entry of entries) {
+    const visible=entry.value.toLowerCase().includes(text);
+    const label=entry.closest("label");
+    if (label) label.hidden=!visible;
+    if (!visible) continue;
+    match++;
+    if (entry.disabled) continue;
+    if (choose!==undefined && entry.checked!==choose && (!choose || !entry.hasAttribute("data-missing"))) {
+      entry.checked=choose;
+      changed=true;
+    }
+    if (entry.checked) remove++;
+    else if (!entry.hasAttribute("data-missing")) add++;
+  }
+  const chosen=entries.filter(e=>e.checked);
+  const count=form.querySelector("#file-count");
+  if (count) count.textContent=`已选 ${chosen.length} / ${entries.length}`+(text?` · 匹配 ${match}`:"");
+  const empty=form.querySelector("#no-file-match");
+  if (empty instanceof HTMLElement) empty.hidden=match>0;
+  const pick=form.querySelector('[data-action="pick-files"]');
+  const clear=form.querySelector('[data-action="unpick-files"]');
+  if (pick instanceof HTMLButtonElement) pick.disabled=!add;
+  if (clear instanceof HTMLButtonElement) clear.disabled=!remove;
+  const entry=form.elements.namedItem("entry");
+  const hint=form.querySelector("#entry-hint");
+  if (entry instanceof HTMLSelectElement && hint instanceof HTMLElement) {
+    const error=!entries.some(e=>e.value.endsWith(".py"))?"项目中没有已登记的 Python 入口。" :
+      entry.value && !chosen.some(e=>e.value===entry.value)?"入口文件未选中。请将它加入快照或更换入口。":"";
+    entry.setCustomValidity(error);
+    hint.hidden=!error;
+    hint.textContent=error;
+  }
+  return changed;
+}
+
 /** @param {string} value */
 function lines(value) {
   const rows=value ? value.replaceAll("\r","").split("\n") : [];
@@ -231,7 +283,8 @@ function lines(value) {
 /** @param {HTMLFormElement} form @param {boolean} [validate] @returns {Settings} */
 export function readForm(form,validate=false) {
   const input=new FormData(form);
-  if (validate && [...form.querySelectorAll("[data-missing]:checked")].some(e=>!e.closest("[hidden]"))) {
+  if (validate && [...form.querySelectorAll("[data-missing]:checked")].some(
+    e=>e.matches("[name=files]") || !e.closest("[hidden]"))) {
     throw new LocalError("MISSING_BINDING");
   }
   /** @param {string} k */

@@ -217,8 +217,11 @@ export function help(topic="",d=null) {
       <p>重新读取台账，在节点页核对 CLI 指纹并保存，然后按需刷新元数据。
         首次安装 Runner 需在本机 CLI 另行批准。</p></details>
     <details ${topic==="project"?"open":""}><summary>登记项目与文件</summary>
-      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research register --file project.local.toml --stage</pre>
-      <p>使用中性项目名、明确的文件清单和私有根以外的本机绝对目录。重新读取台账，在项目页核对 CLI 指纹并保存。</p></details>
+      <p>在原控制端选择受信任的本机项目。逐个指定文件，可增加 --tracked-python src 列出 Git 已跟踪的 Python 源码。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research select --project trial --directory PRIVATE_LOCAL_PROJECT --file train.py --file config.yaml</pre>
+      <p>按返回的相对位置，在控制端根下找到清单，先逐项核对。将 PRIVATE_LIST 换成该清单的完整路径。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research register --file PRIVATE_LIST --stage</pre>
+      <p>重新读取台账，在项目页核对 CLI 指纹并保存。新建实验时只能选择已登记的项目文件。</p></details>
     <details><summary>提交与恢复</summary>
       <p>先刷新候选节点。在新建实验页选择入口、参数和资源，生成计划。放置没有阻塞时，可核对并提交一次。只有新鲜、已验证且在运行的进程支持取消。</p>
       <p>使用总览的「本机自检」或详情的「配置与证据」核验已保存的快照、Runner 归档和结果片段。核验不会连接主机。</p>

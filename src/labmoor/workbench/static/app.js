@@ -2,7 +2,7 @@ import {call,LocalError,pair} from "./api.js";
 import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
-import {compose,initial,preview,readForm} from "./compose.js";
+import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
   authorize,copy,editDraft,failure,help,notice,recipeName,reviewRegistration,variantValues,verification
@@ -125,6 +125,8 @@ function render() {
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   transfers.draw();
+  const form=document.getElementById("experiment");
+  if (form instanceof HTMLFormElement) fileSelection(form);
   if (route.page==="detail" && route.pane==="logs") {
     const log=byId("log-text");
     log.scrollTop=log.scrollHeight;
@@ -553,6 +555,13 @@ document.addEventListener("click",event=>{
   }
   if (action==="copy") { void copy(value); return; }
   if (action==="menu") { toggleMenu(); return; }
+  if ((action==="pick-files" || action==="unpick-files") && target.form) {
+    if (fileSelection(target.form,action==="pick-files")) {
+      invalidate();
+      try { capture(); } catch { /* Preserve incomplete fields while editing. */ }
+    }
+    return;
+  }
   if (!busy && connected) void task(()=>press(action,value));
 });
 
@@ -584,6 +593,7 @@ document.addEventListener("input",event=>{
   if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement ||
     control instanceof HTMLTextAreaElement)) return;
   if (control.form?.id==="experiment") {
+    if (control.id==="file-filter") { fileSelection(control.form); return; }
     invalidate();
     if (control.name==="gpu_count") {
       const gpu=control.value==="1";
@@ -593,11 +603,7 @@ document.addEventListener("input",event=>{
         if (!imports.value.trim()) imports.value="torch";
       }
     }
-    if (control.name==="files") {
-      const total=control.form.querySelectorAll("input[name=files]");
-      const count=control.form.querySelectorAll("input[name=files]:checked").length;
-      byId("file-count").textContent="已选 "+count+" / "+total.length;
-    }
+    if (control.name==="files" || control.name==="entry") fileSelection(control.form);
     try { capture(); } catch { /* Keep incomplete argv in place until form validation. */ }
   } else if (control.form?.id==="filters") {
     const values=new FormData(control.form);
@@ -654,6 +660,11 @@ window.addEventListener("hashchange",()=>{
 });
 
 document.addEventListener("keydown",event=>{
+  if (event.target instanceof HTMLInputElement && event.target.id==="file-filter" &&
+      event.key==="Enter" && !event.isComposing) {
+    event.preventDefault();
+    return;
+  }
   if (event.target instanceof SVGElement && event.target.hasAttribute("data-sample") && detail &&
       !busy && route.page==="detail" && (event.key==="Enter" || event.key===" ")) {
     event.preventDefault();

@@ -18,7 +18,7 @@ def main() -> None:
 
     from labmoor import state, transport
     from labmoor.execution import codec
-    from labmoor.research import access, control, registration, workspace
+    from labmoor.research import access, control, registration, selection, workspace
 
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder))
@@ -101,12 +101,15 @@ def main() -> None:
                 "cooperative=true\npython='python3.11'\n[resources]\n[aliases]\n[catalog]\n"
             )
             registration.register(fixture.home, host_path, fixture.host.id, stage=True)
-            spec = Path(folder) / "config.toml"
-            root = (Path(folder).resolve() / "项目").as_posix()
-            spec.write_text(
-                f"project='visual'\nroot='{root}'\nfiles=['run.py']\n", encoding="utf-8"
-            )
-            registration.register(fixture.home, spec, None, stage=True)
+            root = Path(folder).resolve() / "项目"
+            (root / "分析 层").mkdir()
+            selected = ["run.py"]
+            for idx in range(12):
+                name = f"分析 层/Filter-{idx:02}.py"
+                (root / name).write_bytes(b"weight=0.1\n")
+                selected.append(name)
+            draft = selection.prepare(fixture.home, "visual", root, selected, [])
+            registration.register(fixture.home, fixture.home / draft["file"], None, stage=True)
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)
                 if sys.stdin.readline().strip() != "continue":
