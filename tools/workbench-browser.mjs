@@ -71,6 +71,16 @@ async function checkReport(page,rows,save=true) {
     await page.getByText("实验报告已保存",{exact:true}).waitFor();
     assert.equal(await dialog.locator(".report-path").innerText(),"research/reports/"+sha);
     await width(page);
+    await page.locator("#dialog-approve").click();
+    await page.getByText("TensorBoard 曲线预览",{exact:true}).waitFor();
+    assert.match(await dialog.innerText(),/2 步 · 2 个标量 · 横轴 epoch/);
+    if (rows===3) assert.match(await dialog.innerText(),/没有已核验的历史样本/);
+    await inspect(page,"events-"+rows);
+    await width(page);
+    await page.locator("#dialog-approve").click();
+    await page.getByText("本机事件文件已保存",{exact:true}).waitFor();
+    assert.equal(await dialog.locator(".event-path").innerText(),"research/reports/"+sha+"/tensorboard");
+    await width(page);
     await page.locator("#dialog-close").click();
   } else await page.keyboard.press("Escape");
   await page.locator("#shell:not([aria-busy])").waitFor();

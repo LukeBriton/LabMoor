@@ -14,6 +14,8 @@ The local CLI and browser share a ledger. Reopen the **same controller** to reco
 original Attempt, retrieve verified results and inspect remote checkpoint metadata.
 The [offline installer](tools/install-local.py) creates an isolated app directory. Start
 `Open-LabMoor.cmd` on Windows or `Open-LabMoor` on Linux from that directory.
+Export a [private report](docs/23-research-workbench.md#保存本机实验报告) with JSON
+provenance, CSV measurements and optional local TensorBoard scalars from verified results.
 
 按[操作手册](docs/23-research-workbench.md)安装后，在 Windows 双击安装目录下的
 `Open-LabMoor.cmd`。已激活安装环境时也可在 PowerShell 指向**原控制端**启动工作台。
@@ -27,6 +29,7 @@ python -I -B -m labmoor --home $Store workbench
 工作台在本机浏览器打开。选择「节点与环境」查看最近 GPU 和环境观测，在「项目」
 确认配置或选择模板。在「实验记录」核对原 Run、启动证据、日志、曲线和结果。
 工作台启动和读取台账不会发起 SSH。真实刷新、部署、启动、同步与取消各自需要批准。
+已结束的实验可生成本机报告，使用原始步数导出 [TensorBoard 曲线](docs/23-research-workbench.md#在本机查看-tensorboard-曲线)。
 单独的 v3 候选保留既有 v1/v2 的入口与身份。当前范围和未验证项见
 [项目台账](docs/status.md)及 [ADR-0020](docs/adr/0020-research-pilot.md)。
 

@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from ..execution import codec, ledger
-from ..private import Record, digest, encode, require
+from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
 from . import (
     access,
@@ -182,6 +182,47 @@ def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
     document = encode(report) + b"\n"
     require(len(document) + len(table) <= MAX_REPORT, "REPORT_LIMIT", 3)
     return report, document, table
+
+
+def restore(home: Path, key: str) -> tuple[Record, bytes]:
+    """Resolve only the saved run IDs and file ordinals. Regenerate both files from evidence."""
+    codec.sha(key)
+    root = home / "research" / "reports" / key
+    failure = "REPORT_FILE_CHANGED"
+    try:
+        document = policy.stable(root / JSON_NAME, MAX_REPORT)
+        require(policy.hash_bytes(document) == key, failure, 3)
+        saved = decode(document, failure)
+        require(saved["schema"] == SCHEMA, failure, 3)
+        values = saved["experiments"]
+        require(type(values) is list and 1 <= len(values) <= 4, failure, 3)
+        selected = []
+        with offline.view(home) as db:
+            for row in values:
+                run = row["run"]
+                codec.uuid(run)
+                _, entry = records.load(db, run)
+                name = None
+                if row["metrics"] is not None:
+                    files = entry["status"]["files"]
+                    index = row["metrics"]["file_index"]
+                    codec.integer(index, 1, len(files))
+                    name = files[index - 1]["name"]
+                selected.append(dict(run=run, metric=name))
+        report, expected, table = capture(home, selected)
+        require(document == expected, "REPORT_CHANGED", 3)
+        require(policy.stable(root / CSV_NAME, MAX_REPORT) == table, failure, 3)
+        return report, table
+    except (
+        OSError,
+        AttributeError,
+        IndexError,
+        KeyError,
+        TypeError,
+        ValueError,
+        RecursionError,
+    ) as exc:
+        raise Problem(failure, 3) from exc
 
 
 def publish(home: Path, key: str, document: bytes, table: bytes) -> None:

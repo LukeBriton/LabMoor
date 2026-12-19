@@ -14,6 +14,7 @@ from ..research import (
     comparison,
     control,
     drafts,
+    eventfiles,
     logbook,
     reading,
     records,
@@ -67,6 +68,9 @@ class Service:
             if action == "report":
                 codec.fields(args, "items confirm")
                 return reporting.prepare(self.home, args["items"], args["confirm"])
+            if action == "tensorboard":
+                codec.fields(args, "report confirm")
+                return eventfiles.prepare(self.home, args["report"], args["confirm"])
             if action == "log-page":
                 codec.fields(args, "run stream before anchor")
                 return logbook.browse(

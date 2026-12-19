@@ -21,6 +21,7 @@ from . import (
     control,
     deployment,
     drafts,
+    eventfiles,
     logbook,
     onboarding,
     provenance,
@@ -75,6 +76,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "detail",
         "compare",
         "report",
+        "tensorboard",
         "log-page",
         "cancel",
         "export",
@@ -179,6 +181,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name == "report":
             sub.add_argument("--run", action="append", required=True, help="1 to 4 terminal Runs")
             sub.add_argument("--confirm", help="save the exact reviewed private report")
+        if name == "tensorboard":
+            sub.add_argument("--report", required=True, help="SHA-256 of a verified local report")
+            sub.add_argument("--confirm", help="save the exact reviewed scalar export")
         if name in ("detail", "compare", "report"):
             sub.add_argument("--metric", help="a verified, declared JSON or CSV artifact")
         if name == "log-page":
@@ -323,6 +328,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op == "report":
         items = [dict(run=key, metric=args.metric) for key in args.run]
         return dict(report=reporting.prepare(home, items, args.confirm))
+    if op == "tensorboard":
+        return dict(tensorboard=eventfiles.prepare(home, args.report, args.confirm))
     if op in ("brief", "revoke-brief"):
         from ..agent import sharing
 

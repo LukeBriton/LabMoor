@@ -5,7 +5,7 @@ import {
 import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
-  authorize,copy,editDraft,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification
+  authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -527,7 +527,12 @@ async function press(action,value) {
       throw new LocalError("REPORT_CHANGED");
     }
     if (!await reportDialog(review)) return;
-    await reportDialog(await call("report",{items,confirm:review.confirm}));
+    const saved=await call("report",{items,confirm:review.confirm});
+    if (!await reportDialog(saved)) return;
+    const event=await call("tensorboard",{report:saved.sha256,confirm:null});
+    if (!event.files) { await eventDialog(event); return; }
+    if (!await eventDialog(event)) return;
+    await eventDialog(await call("tensorboard",{report:saved.sha256,confirm:event.confirm}));
   } else if (action==="export" && detail) {
     await call("export",{run:detail.run,name:value});
     await help("export",detail);

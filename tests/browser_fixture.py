@@ -127,6 +127,14 @@ def main() -> None:
                 assert hashlib.sha256(table).hexdigest() == saved["csv"]["sha256"]
                 assert b"private" not in table and b"hidden" not in table
                 assert saved["csv"]["rows"] == len(saved["experiments"]) + 1
+                events = report.parent / "tensorboard"
+                manifest = json.loads((events / "index.json").read_bytes())
+                assert manifest["report_sha256"] == report.parent.name
+                assert manifest["files"] == 1
+                series = next(row for row in manifest["experiments"] if row["file"])
+                assert series["axis"] == "epoch" and series["tags"] == ["epoch/accuracy"]
+                data = (events / series["file"]).read_bytes()
+                assert hashlib.sha256(data).hexdigest() == series["sha256"]
             profile = workspace.host_profile(fixture.home, fixture.host.id)
             assert not profile["target"]["environments"] and profile["install"]
             # Independent local placement preview. The larger synthetic device is busy.

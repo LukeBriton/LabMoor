@@ -308,6 +308,37 @@ Invoke-LabMoor research report --run RUN_ID --metric metrics.json --confirm REVI
 - 核对 JSON 中的 CSV 摘要与行数。保留冲突提示。完整传输无法保证研究结论正确。
   报告不含原始日志、参数、真实节点和私有路径，仍须按私有研究结果保管。
 
+### 在本机查看 TensorBoard 曲线
+
+保存报告后，在对话框中点「预览 TensorBoard 曲线」，核对每个实验的横轴、步数、
+标量数量与跳过原因，再点「保存事件文件」。已有报告可用相同的原控制器执行
+
+```powershell
+Invoke-LabMoor research tensorboard --report REPORT_SHA256 --json
+Invoke-LabMoor research tensorboard --report REPORT_SHA256 --confirm REVIEW_DIGEST --json
+```
+
+`REPORT_SHA256` 是 `report.json` 的完整摘要。文件生成在该报告的 `tensorboard`
+子目录。`index.json` 记录每个实验的文件路径、字节数、标签、步数和 SHA-256。
+只允许已核验的历史记录，按 `step`、`epoch`、`iteration` 的顺序寻找严格递增的
+非负整数横轴。没有可用横轴、没有历史或没有数值时明确跳过。不会自动补点或排序。
+曲线使用单精度标量，精确比较请用原始 CSV 或 JSON。**横轴选 Step**，事件时间
+统一取终态回执时刻，不能用 Wall 或 Relative 推算每步耗时。
+
+可选的本机查看器使用独立的既有 TensorBoard 环境，保持与控制端分离。先核对导出
+目录内容，仅在本机可信账户中运行，使用空闲端口。以下已知文件夹只含本次导出。
+
+```powershell
+$LogDir = Join-Path $Store 'research/reports/REPORT_SHA256/tensorboard'
+tensorboard --logdir "$LogDir" --host 127.0.0.1 --port 6006 --load_fast false
+```
+
+在本机访问 `http://127.0.0.1:6006`，结束时在对应终端按 Ctrl+C。
+LabMoor 不启动查看器。禁止将整个控制器根作为日志目录，禁止外网绑定和端口转发。
+不支持训练端的原生事件文件同步。开发者可按 [ADR-0022](adr/0022-local-tensorboard.md)
+在临时环境独立安装 TensorBoard 2.22.0 后使用
+`python -I -B tools/check-tensorboard.py --source` 检查合成曲线互操作性。
+
 ## 重新连接
 
 1. 在原本机账号下用原来的 `$Store` 打开工作台，或离线执行以下命令。找到原 Run、

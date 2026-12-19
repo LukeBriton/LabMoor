@@ -298,7 +298,8 @@ export function reportDialog(report) {
         ${pairRow("report.json",hash(report.sha256))}
         ${pairRow("measurements.csv",hash(report.csv_sha256))}
       </dl>
-      ${note("报告含私有研究结果和实验编号，请独立复核后再考虑分享。","warn")}`);
+      ${note("报告含私有研究结果和实验编号，请独立复核后再考虑分享。","warn")}`,
+      report.rows?"预览 TensorBoard 曲线":"");
   }
   return open("核对本机报告",html`<p>保存 JSON 证据摘要与 CSV 指标表。共 ${report.rows} 行数据，${bytes(report.bytes)}。</p>
     <dl class="facts">
@@ -313,4 +314,25 @@ export function reportDialog(report) {
     ${note("仅保存到原控制端。不会同步文件、执行 SSH 或发送报告。")}
     <p>报告 SHA-256</p><pre class="code-block confirm-digest">${report.sha256}</pre>`,
     "保存到本机");
+}
+
+/** @param {EventExport} events */
+export function eventDialog(events) {
+  const saved=events.saved;
+  return open(saved?"本机事件文件已保存":"TensorBoard 曲线预览",html`
+    <p>${events.files} 份事件文件 · ${bytes(events.bytes)} · 仅含已核验的历史标量。</p>
+    ${saved && html`<p>在原控制端根目录下，仅把以下子目录作为本机 TensorBoard 的日志目录。</p>
+      <pre class="code-block event-path">${events.directory}</pre>`}
+    <dl class="facts">
+      ${events.experiments.map(e=>html`
+        ${pairRow("实验 "+e.index,e.skipped?explain(e.skipped):
+          e.events+" 步 · "+e.scalars+" 个标量 · 横轴 "+e.axis)}
+        ${e.file && pairRow("文件摘要",hash(e.sha256))}
+        ${e.limited && note("此来源只保留最近 1,024 个历史样本。","warn")}
+        ${e.warnings.map(w=>note(explain(w),"warn"))}`)}
+      ${pairRow("索引摘要",hash(events.index_sha256))}
+    </dl>
+    ${note("曲线使用原始步数和单精度数值。时间戳统一取终态时刻，不能用来估算每步时长。","warn")}
+    <p>使用独立的本机 TensorBoard 查看。LabMoor 不启动其他服务，不读取远端事件流。</p>`,
+    !saved && events.files?"保存事件文件":"");
 }

@@ -180,6 +180,12 @@ type ReportReview = {
   directory?:string;
   experiments:{run:string; execution:string; source:string|null; limited:boolean; warnings:string[]}[];
 };
+type EventExport = {
+  files:number; bytes:number; index_sha256:string; report_sha256:string;
+  saved:boolean; directory?:string; confirm:string;
+  experiments:{index:number;axis:string|null;scalars:number;events:number;warnings:string[];
+    limited:boolean;skipped:string|null;file:string|null;sha256:string|null;bytes:number}[];
+};
 
 type ApiMap = {
   drafts:[{before:string|null},DraftPage];
@@ -191,6 +197,7 @@ type ApiMap = {
   detail: [{run: string; metric?:string},Detail];
   compare: [{items:{run:string;metric:string|null}[]},Comparison];
   report: [{items:{run:string;metric:string|null}[]; confirm:string|null},ReportReview];
+  tensorboard: [{report:string;confirm:string|null},EventExport];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];
