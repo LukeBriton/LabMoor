@@ -144,11 +144,34 @@ Invoke-LabMoor research install --host worker
 
 ## 项目和输入
 
+### 从已有项目生成待审核清单
+
+在可信本机项目中使用 `research select`。下例将 `train.py`、`config.yaml` 和
+Git 索引中 `src` 下的常规 Python 文件列为候选。清单只写入原控制端的
+`research/selections/`。在本地编辑器中打开 `$ProjectFile`，逐一核对，移除无关
+文件。列出某个文件不会自动登记或提交它。示例外的路径请用本机私有变量。
+
+```powershell
+$Source = (Resolve-Path 'PRIVATE_LOCAL_PROJECT').Path
+$List = Invoke-LabMoor research select --project audio --directory $Source --file train.py --file config.yaml --tracked-python src --json | ConvertFrom-Json
+if (-not $List.ok) { throw 'Check selection and Git index' }
+$ProjectFile = Join-Path $Store $List.selection.file
+```
+
+非 Git 项目省略 `--tracked-python` 并逐个重复 `--file`。Git 根用
+`--tracked-python .`。子目录用相对路径，最多 8 个，单次索引输出上限 64 KiB。
+如果范围过大，缩小子目录或逐个选择文件。仅自动选择受跟踪的 `.py`，未跟踪且未被
+忽略的本机文件要另行给出。`excluded_python` 是排除的候选数量，`estimated_bytes`
+只按文件元数据估算。目录应为普通物理目录，Git 需要常规 `.git` 目录。
+
+### 登记审核过的文件
+
 示例目录中的 `project.local.toml` 已指向独立的 `project` 子目录。也可以将它改成
 自己的本地项目根、非敏感代号和显式文件列表。下面两步不会连接服务器。
 
 ```powershell
-$ProjectFile = Join-Path $Kit 'project.local.toml'
+# 仅使用示例时取消下一行的注释。已有上一步的清单时保留注释。
+# $ProjectFile = Join-Path $Kit 'project.local.toml'
 Invoke-LabMoor research register --file $ProjectFile --stage --json
 ```
 

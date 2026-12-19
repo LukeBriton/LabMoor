@@ -96,10 +96,8 @@ def register(home: Path, name: str, root: Path, files: list[str]) -> Record:
     )
 
 
-def select(home: Path, project: Record, files: list[str]) -> tuple[Record, bytes]:
-    wire.paths(files)
-    require(set(files) <= set(project["files"]), "FILE_NOT_REGISTERED", 3)
-    root = local_file(Path(project["root"]))
+def source_root(home: Path, root: Path) -> list[Path]:
+    local_file(root)
     require(
         root.is_absolute() and ".." not in root.parts and root.parent != root, "INVALID_ROOT", 3
     )
@@ -112,12 +110,23 @@ def select(home: Path, project: Record, files: list[str]) -> tuple[Record, bytes
         "INVALID_ROOT",
         3,
     )
-    protected = [
+    return [
         local_path(value) for h in inventory(home) for value in (h.identity_file, h.known_hosts)
     ]
-    selected = sorted(files)
+
+
+def source_stat(path: Path, protected: list[Path]) -> os.stat_result:
+    policy.tree(path.parent)
+    info = policy.plain(path)
+    require(
+        not any(item.exists() and path.samefile(item) for item in protected), "PROTECTED_FILE", 3
+    )
+    return info
+
+
+def source_index(root: Path, selected: list[str]) -> tuple[str | None, dict[str, str]]:
     head = None
-    index = {}
+    index: dict[str, str] = {}
     if os.path.lexists(root / ".git"):
         policy.plain(root / ".git", directory=True)
         head = source.git(root, "rev-parse", "--verify", "--quiet", "HEAD").strip().decode("ascii")
@@ -140,17 +149,21 @@ def select(home: Path, project: Record, files: list[str]) -> tuple[Record, bytes
                 "IGNORED_OR_MISSING",
                 3,
             )
+    return head or None, index
+
+
+def select(home: Path, project: Record, files: list[str]) -> tuple[Record, bytes]:
+    wire.paths(files)
+    require(set(files) <= set(project["files"]), "FILE_NOT_REGISTERED", 3)
+    root = local_file(Path(project["root"]))
+    protected = source_root(home, root)
+    selected = sorted(files)
+    head, index = source_index(root, selected)
     data = bytearray()
     rows = []
     for name in selected:
         path = root / name
-        policy.tree(path.parent)
-        policy.plain(path)
-        require(
-            not any(item.exists() and path.samefile(item) for item in protected),
-            "PROTECTED_FILE",
-            3,
-        )
+        source_stat(path, protected)
         chunk = policy.stable(path, wire.PER_FILE)
         policy.clean(chunk)
         require(len(data) + len(chunk) <= wire.SOURCE, "SOURCE_LIMIT")

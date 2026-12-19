@@ -28,6 +28,7 @@ from . import (
     records,
     registration,
     results,
+    selection,
     templates,
     variants,
     verification,
@@ -46,6 +47,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     for name in (
         "init",
         "examples",
+        "select",
         "verify",
         "brief",
         "revoke-brief",
@@ -81,6 +83,18 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         sub.add_argument("--json", action="store_true")
         if name == "examples":
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
+        if name == "select":
+            sub.add_argument("--project", required=True, help="non-sensitive project alias")
+            sub.add_argument("--directory", required=True, type=Path, help="trusted local project")
+            sub.add_argument(
+                "--file", action="append", default=[], help="literal relative file, repeatable"
+            )
+            sub.add_argument(
+                "--tracked-python",
+                action="append",
+                default=[],
+                help="include tracked .py under this relative directory, or . for the Git root",
+            )
         if name == "verify":
             sub.add_argument("--run", help="check only this Run and its original deployment")
         if name == "brief":
@@ -293,6 +307,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(controller=onboarding.create(home))
     if op == "examples":
         return dict(examples=onboarding.examples(home, args.directory))
+    if op == "select":
+        return dict(
+            selection=selection.prepare(
+                home, args.project, args.directory, args.file, args.tracked_python
+            )
+        )
     if op == "verify":
         return dict(verification=verification.verify(home, args.run))
     if op in ("brief", "revoke-brief"):
