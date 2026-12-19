@@ -264,6 +264,30 @@ CPU 和内存从节点总量扣除本机已知的预留，不能反映其他用�
 文件、检查点或缓存可能比声明多或少。控制器不会按磁盘实测值重置额度，也不强制
 系统级限额。必须事先确认训练代码、缓存与检查点符合授权的实际存储预算。
 
+### 验证现有语音项目的分类头
+
+如果项目有可独立导入的单文件 `SuperbBaseModel`，可只验证这一层。构造参数须为
+`input_size`、`output_size` 和 `hidden_size`，前向输入形状为 `[8,7,16]`，
+输出为 `[8,4]`。先人工检查文件与许可。静态签名检查无法判断 Python 是否可信。
+命令只读指定文件和本机登记，不会运行项目、解析训练配置或下载依赖。
+
+```powershell
+Invoke-LabMoor research prepare-head --project headcheck --directory PRIVATE_PROJECT --file subdir/head.py --copy-to NEW_PRIVATE_FOLDER --host WORKER --environment RUNTIME --json
+```
+
+确认来源、目标、模块摘要和运行范围后，在同一命令末尾添加 `--confirm REVIEW_DIGEST`。
+默认声明 CPU，若另需准备单卡版本，必须在预览和确认中都提供 `--gpu`。
+新目录中只有 `project_head.py` 和 `check_head.py`。返回的 `records` 是控制根内的
+私有相对位置，含来源清单、`project.local.toml` 与 `run.local.toml`。
+没有自动登记、确认或提交。请按上文核对待登记副本，登记后可用
+`research plan --file RUN_LOCAL_TOML --json` 核对声明，仍需获得本次运行批准。
+
+验证需要运行环境提供 NumPy 和支持 `weights_only=True` 的 PyTorch。固定随机种子，
+只更新一次参数，将指标写到 `metrics.json`，保存 `head.pt` 后比对本进程刚生成的
+字节并核对重载输出。不要把第三方权重当作验证输入。每次都以独立输出位置运行。
+这一步不涉及真实数据、预训练特征、原实验指标或多进程训练，详见
+[ADR-0027](adr/0027-research-source-preparation.md)。
+
 ## 保存离线草稿
 
 已登记项目和节点后，即使连接中断也可以准备实验。节点页的「本机登记」只核对操作者、

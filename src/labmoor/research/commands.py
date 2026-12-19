@@ -23,6 +23,7 @@ from . import (
     deployment,
     drafts,
     eventfiles,
+    head_check,
     locations,
     logbook,
     object_transfer,
@@ -55,6 +56,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "examples",
         "config-copy",
         "select",
+        "prepare-head",
         "verify",
         "brief",
         "revoke-brief",
@@ -107,6 +109,17 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             source.add_argument("--host", help="registered host, excludes SSH settings")
             source.add_argument("--project", help="registered project, file list only")
             source.add_argument("--run", help="original Run, settings only")
+        if name == "prepare-head":
+            sub.add_argument("--project", required=True, help="new non-sensitive project alias")
+            sub.add_argument("--directory", required=True, type=Path, help="trusted project root")
+            sub.add_argument("--file", required=True, help="one trusted relative Python module")
+            sub.add_argument(
+                "--copy-to", required=True, type=Path, help="new private source directory"
+            )
+            sub.add_argument("--host", required=True, help="registered candidate alias")
+            sub.add_argument("--environment", required=True, help="declared environment alias")
+            sub.add_argument("--gpu", action="store_true", help="prepare a single-GPU declaration")
+            sub.add_argument("--confirm", help="copy only the exact reviewed inputs")
         if name == "select":
             sub.add_argument("--project", required=True, help="non-sensitive project alias")
             sub.add_argument("--directory", required=True, type=Path, help="trusted local project")
@@ -322,6 +335,20 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(
             configuration=configuration.copy(
                 home, host=args.host, project=args.project, run=args.run
+            )
+        )
+    if op == "prepare-head":
+        return dict(
+            preparation=head_check.prepare(
+                home,
+                args.project,
+                args.directory,
+                args.file,
+                args.copy_to,
+                args.host,
+                args.environment,
+                gpu=args.gpu,
+                confirm=args.confirm,
             )
         )
     if op == "select":

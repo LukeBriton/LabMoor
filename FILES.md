@@ -63,6 +63,7 @@ Project files, relative to the repository root.
 - `docs/adr/0024-offline-input-review.md`
 - `docs/adr/0025-local-research-management.md`
 - `docs/adr/0026-selected-object-transfer.md`
+- `docs/adr/0027-research-source-preparation.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -296,6 +297,8 @@ Project files, relative to the repository root.
 - `src/labmoor/research/exports.py`
 - `src/labmoor/research/exposure.py`
 - `src/labmoor/research/fences.py`
+- `src/labmoor/research/head_check.py`
+- `src/labmoor/research/head_probe.py`
 - `src/labmoor/research/input_review.py`
 - `src/labmoor/research/launch_view.py`
 - `src/labmoor/research/limits.py`
@@ -429,6 +432,7 @@ Project files, relative to the repository root.
 - `tests/test_research_exports.py`
 - `tests/test_research_fences.py`
 - `tests/test_research_gpu_choices.py`
+- `tests/test_research_head_check.py`
 - `tests/test_research_input_review.py`
 - `tests/test_research_inputs.py`
 - `tests/test_research_launch_view.py`
