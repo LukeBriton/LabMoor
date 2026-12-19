@@ -35,11 +35,13 @@ def prepare(
         require(
             type(position) is int and 1 <= position <= len(settings["argv"]), "INVALID_POSITION", 3
         )
-        source, _ = provenance.select(home, settings, provenance.choice(parent))
+        local = provenance.local(parent)
+        origin = provenance.reference(parent, True) if local else provenance.choice(parent)
+        source, _ = provenance.select(home, settings, origin)
         require(
             parent["snapshot"] == source["snapshot"]
             and parent["origin"] == source["origin"]
-            and parent.get("prior") == source.get("prior"),
+            and (local or parent.get("prior") == source.get("prior")),
             "REVIEW_REQUIRED",
             3,
         )
@@ -50,6 +52,8 @@ def prepare(
                 argv = settings["argv"].copy()
                 argv[position - 1] = value
                 ids = planning.identifiers()
+                if local:
+                    ids["draft_version"] = 1
                 ids["variant"] = dict(
                     group=group, parent=confirm, position=position, index=index, count=len(values)
                 )

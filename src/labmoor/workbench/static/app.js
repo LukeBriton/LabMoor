@@ -475,7 +475,7 @@ function useDraft(settings,source,previewPlan=null,template="") {
 async function saveRecipe(key) {
   const source=detail?.run===key && route.page==="detail" ? detail.source :
     plan?.id===key ? {plan:plan.id,confirm:plan.confirm,snapshot:plan.snapshot,
-      mode:plan.baseline?.source.mode || "current"} : null;
+      mode:plan.local_source?.mode || plan.baseline?.source.mode || "current"} : null;
   if (!source) throw new LocalError("REVIEW_REQUIRED");
   const name=await recipeName(source);
   if (!name) return;
@@ -508,6 +508,9 @@ async function press(action,value) {
     if (action==="zone") toggleZone();
     await load();
     if (action==="reload") notice("已读取本机台账，未发起 SSH");
+  } else if (action==="save-draft") {
+    const form=byId("experiment");
+    if (form instanceof HTMLFormElement && form.reportValidity()) await prepare(form,true);
   } else if (action==="help") await help(value);
   else if (action==="verify") {
     const report=await call("verify",value?{run:value}:{});
@@ -555,7 +558,7 @@ async function press(action,value) {
     if (!candidate) throw new LocalError("REVIEW_REQUIRED");
     if (action==="load-plan") {
       if (!candidate.settings) throw new LocalError("PRIVATE_INPUT");
-      useDraft(candidate.settings,candidate.baseline?.source || null,candidate.expired?null:candidate);
+      useDraft(candidate.settings,candidate.local_source || candidate.baseline?.source || null,candidate.expired?null:candidate);
       return;
     }
     if (!await editDraft(data,candidate,action==="withdraw")) return;
@@ -684,14 +687,25 @@ document.addEventListener("submit",event=>{
   event.preventDefault();
   const form=event.target;
   if (!(form instanceof HTMLFormElement) || form.id!=="experiment") return;
-  void task(async()=>{
-    draft=readForm(form,true);
+  void task(()=>prepare(form,false));
+});
+
+/** @param {HTMLFormElement} form @param {boolean} offline */
+async function prepare(form,offline) {
+    draft=readForm(form,true,offline);
     const request=revision;
     const baseline=base?{...base.source,mode:base.mode}:undefined;
-    const result=await call("plan",{settings:draft,baseline});
+    const result=await call(offline?"save-draft":"plan",{settings:draft,baseline});
     const index=await readIndex();
     if (revision!==request || !form.isConnected || currentRoute().page!=="new") {
       notice("表单已更改，请重新预览");
+      return;
+    }
+    if (offline && result.local_source) {
+      applyIndex(index);
+      useDraft(draft,result.local_source,result);
+      byId("preview").scrollIntoView({block:"nearest"});
+      notice("已保存冻结草稿，无网络请求和提交权限");
       return;
     }
     plan=result;
@@ -700,8 +714,7 @@ document.addEventListener("submit",event=>{
     updatePreview();
     box.scrollIntoView({block:"nearest"});
     notice(plan?.can_launch?"计划已生成，等待确认":"请查看放置条件");
-  });
-});
+}
 
 document.addEventListener("input",event=>{
   const control=event.target;

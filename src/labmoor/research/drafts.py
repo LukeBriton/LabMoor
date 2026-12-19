@@ -7,10 +7,42 @@ from pathlib import Path
 
 from ..execution import codec, ledger
 from ..private import Record, digest, encode, require
-from . import access, planning, provenance, records, views
+from . import access, input_review, planning, provenance, records, views, workspace
 from .exposure import Catalog
 
 PAGE = 12
+
+
+def save(home: Path, data: Record, baseline: Record | None = None) -> Record:
+    """Freeze a local draft without consulting device observations or issuing a contract."""
+    cat = Catalog(home)
+    require(type(data) is dict and data.get("gpu_uuid") is None, "OFFLINE_DEVICE", 3)
+    with access.writer(home):
+        with records.transaction(home) as db:
+            settings = cat.private_settings(data, db)
+            declarations = [
+                input_review.audited(db, cat, host)[0]["target"] for host in settings["hosts"]
+            ]
+        source, raw = provenance.select(home, settings, baseline)
+        inputs = workspace.job(settings, source["manifest"])
+        env = settings["environment"]
+        refs = {r["name"] for r in settings["references"]}
+        require(
+            any(
+                (env is None or env in target["environments"])
+                and refs <= target["resources"].keys()
+                for target in declarations
+            ),
+            "NO_REGISTERED_INPUTS",
+            3,
+        )
+        ids = dict(planning.identifiers(), draft_version=1)
+        with records.transaction(home) as db:
+            plan = planning.build(home, db, settings, source, ids, codec.now())
+            require(provenance.local(plan), "INVALID_DRAFT", 5)
+            workspace.freeze(home, inputs, raw)
+            records.save_plan(db, plan)
+    return views.preview(cat, plan)
 
 
 def listing(home: Path, before: str | None = None) -> Record:
@@ -56,11 +88,13 @@ def change(home: Path, action: str, key: str, confirm: str) -> Record:
         source = None
         if action == "replan":
             require(cat.settings(settings) is not None, "PRIVATE_INPUT", 3)
-            source, _ = provenance.select(home, settings, provenance.choice(parent))
+            local = provenance.local(parent)
+            origin = provenance.reference(parent, True) if local else provenance.choice(parent)
+            source, _ = provenance.select(home, settings, origin)
             require(
                 source["snapshot"] == parent["snapshot"]
                 and source["origin"] == parent["origin"]
-                and source.get("prior") == parent.get("prior"),
+                and (local or source.get("prior") == parent.get("prior")),
                 "DRAFT_CHANGED",
                 3,
             )

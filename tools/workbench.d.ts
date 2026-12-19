@@ -84,7 +84,7 @@ type Candidate = {
     issues: string[]; selected: boolean})[];
 };
 type Plan = {
-  expired:boolean; previous_plan:string|null;
+  expired:boolean; previous_plan:string|null; local_source:SourceRef|null;
   baseline: Baseline | null; variant: Variant | null;
   can_launch: boolean; review_until: string; review_error: string|null;
   id: string; confirm: string; run: string; attempt: string; settings: Settings | null;
@@ -249,6 +249,7 @@ type ApiMap = {
   tensorboard: [{report:string;confirm:string|null},EventExport];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
+  "save-draft": [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];
   "save-template": [{label: string; plan: string; confirm: string; mode: SourceRef["mode"]},Recipe];
   "template-state": [RecipeKey & {archived: boolean},Recipe];

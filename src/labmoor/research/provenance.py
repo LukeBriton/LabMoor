@@ -40,6 +40,24 @@ def sealed(plan: Record, entry: Record) -> bool:
     )
 
 
+def local(plan: Record) -> bool:
+    return bool(
+        plan.get("draft_version") == 1
+        and not plan["ready"]
+        and not plan["contract"]
+        and plan["placement"] is None
+        and plan.get("waiting_manifest")
+    )
+
+
+def frozen_inputs(db: sqlite3.Connection, previous: Record) -> Record:
+    if local(previous):
+        return dict(manifest=previous["waiting_manifest"])
+    bound, entry = records.load(db, previous["run"])
+    require(bound == previous and sealed(previous, entry), "SNAPSHOT_UNAVAILABLE", 3)
+    return dict(previous["contract"]["inputs"])
+
+
 def select(home: Path, settings: Record, source: Record | None) -> tuple[Record, bytes]:
     """Read current working files or the reviewed original file set, never a merged tree."""
     project = workspace.stored(home, "projects", settings["project"])
@@ -51,12 +69,10 @@ def select(home: Path, settings: Record, source: Record | None) -> tuple[Record,
         previous = base(db, source)
         require(previous["settings"]["project"] == settings["project"], "PROJECT_CHANGED", 3)
         if source["mode"] == "frozen":
-            bound, entry = records.load(db, previous["run"])
-            require(bound == previous and sealed(previous, entry), "SNAPSHOT_UNAVAILABLE", 3)
+            inputs = frozen_inputs(db, previous)
     if source["mode"] == "current":
         info, raw = workspace.select(home, project, files)
     else:
-        inputs = previous["contract"]["inputs"]
         manifest = inputs["manifest"]
         require(
             sorted(files) == [f["path"] for f in manifest["files"]]

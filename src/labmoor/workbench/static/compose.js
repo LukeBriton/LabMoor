@@ -12,7 +12,7 @@ export function initial(data,name="") {
   const entries=files.filter(f=>f.endsWith(".py"));
   return {...structuredClone(data.defaults), project:project?.name || "",
     group:project?.name || "", files:[...files], entry:entries.length===1?entries[0]:"",
-    hosts:data.nodes.filter(n=>n.configured).map(n=>n.key)};
+    hosts:data.nodes.filter(n=>n.configured || (n.registration && !data.nodes.some(r=>r.configured))).map(n=>n.key)};
 }
 
 /** @param {string} title @param {string} key @param {number} value @param {number} min
@@ -40,7 +40,10 @@ function inputs(data,s,base) {
   const paused=data.nodes.some(n=>n.error==="IDENTITY_UNVERIFIED");
   const envs=Array.from(new Set(data.nodes.flatMap(n=>n.environments.map(e=>e.name))));
   const known=data.nodes.flatMap(n=>n.resources.map(r=>r.name));
-  const resources=Array.from(new Set([...known,...s.references.map(r=>r.name)]));
+  const inactive=Array.from(new Set(data.nodes.flatMap(n=>
+    n.registration?.environments.map(e=>e.name) || []))).filter(key=>!envs.includes(key));
+  const offline=data.nodes.flatMap(n=>n.registration?.resources || []);
+  const resources=Array.from(new Set([...known,...offline,...s.references.map(r=>r.name)]));
   const project=data.projects.find(p=>p.name===s.project);
   const allowed=project?.files || [];
   const locked=base?.mode==="frozen";
@@ -85,8 +88,10 @@ function inputs(data,s,base) {
     <div class="fields">
       <label>既有环境<select name="environment">
         ${option("","系统 Python · 仅 CPU",s.environment || "")}
-        ${unavailable(s.environment,envs,paused?s.environment+" · 环境":"环境",paused)}
+        ${unavailable(s.environment,[...envs,...inactive],paused?s.environment+" · 环境":"环境",paused)}
         ${envs.map(name=>option(name,name,s.environment || ""))}
+        ${inactive.map(name=>html`<option value="${name}" data-paused ${s.environment===name?"selected":""}>
+          ${name} · 环境待核实（离线草稿）</option>`)}
       </select></label>
       <label>启动前导入模块 <span class="hint">逗号分隔</span>
         <input name="imports" value="${s.imports.join(", ")}" placeholder="torch"></label>
@@ -101,6 +106,8 @@ function inputs(data,s,base) {
           <select name="resource.${name}" aria-label="引用 ${name}">
             ${option("","不使用",selected)}
             ${known.includes(name)?[option("dataset","数据集",selected),option("model","模型",selected)]:
+              offline.includes(name)?["dataset","model"].map(v=>html`<option value="${v}" data-paused
+                ${v===selected?"selected":""}>${v==="dataset"?"数据集":"模型"} · 离线</option>`):
               unavailable(selected,[],selected==="model"?"模型":"数据集",paused)}
           </select></label>`;
       })}
@@ -126,7 +133,7 @@ function resources(data,s) {
         ${option("","按资源排序",s.preferred_host || "")}
         ${unavailable(s.preferred_host,hosts,"节点")}
         ${data.nodes.map(n=>n.error==="IDENTITY_UNVERIFIED"?
-          html`<option value="${n.key}" data-paused ${s.preferred_host===n.key?"selected":"disabled"}>
+          html`<option value="${n.key}" data-paused ${s.preferred_host===n.key?"selected":n.registration?"":"disabled"}>
             ${nodeName(data,n.key)} · 暂停</option>`:option(n.key,nodeName(data,n.key),s.preferred_host || ""))}
       </select></label>
     </div>
@@ -147,7 +154,7 @@ function resources(data,s) {
       <div class="host-picks">${data.nodes.map(n=>html`<div>
         <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
           ${s.hosts.includes(n.key)?"checked":""} ${n.error==="IDENTITY_UNVERIFIED"?"data-paused":""}
-          ${n.configured?"":s.hosts.includes(n.key)?"data-missing":"disabled"}>
+          ${n.configured || n.registration?"":s.hosts.includes(n.key)?"data-missing":"disabled"}>
           ${nodeName(data,n.key)}</label>
         ${n.error==="IDENTITY_UNVERIFIED"?html`${status("UNCERTAIN","身份待核实")}
           ${link("nodes/"+n.key,"核对连接","right","text-link small")}`:html`
@@ -206,22 +213,28 @@ export function preview(data,plan) {
   if (!plan) return html`<div class="spread"><h3>放置预览</h3>${icon("nodes")}</div>
     <p>从本地读取快照，核对环境、资源与候选节点。生成计划不会发起 SSH 或运行代码。</p>
     <button type="submit" class="btn primary wide" form="experiment">${icon("search")}生成计划</button>
+    ${button("save-draft","保存离线草稿","source","wide")}
+    <p class="micro">仅在本机冻结勾选的源码和配置。草稿可以重开、保存为模板或生成变体，不会自动提交。</p>
     <ol class="review-steps"><li>核对入口、文件与参数</li><li>查看节点排序与阻塞原因</li>
       <li>确认放置后单次提交</li></ol>`;
   const aged=plan.ready && !plan.can_launch;
-  return html`<div class="spread"><h3>放置预览</h3>${status(plan.review_error?"RECHECK":aged?"STALE":plan.ready?"READY":plan.choices[0].status)}</div>
+  return html`<div class="spread"><h3>${plan.local_source?"离线草稿已保存":"放置预览"}</h3>
+    ${plan.local_source?status("DRAFT","仅本机"):status(plan.review_error?"RECHECK":aged?"STALE":plan.ready?"READY":plan.choices[0].status)}</div>
     <dl class="facts stacked">
       ${plan.placement && pairRow(aged?"原预览放置":plan.ready?"选中放置":"等待目标",placement(data,plan.placement))}
       ${pairRow("快照",hash(plan.snapshot))}
       ${plan.bytes!=null && pairRow("源码",bytes(plan.bytes))}
       ${plan.environment && pairRow("环境",hash(plan.environment))}
       ${ancestry(plan.baseline,plan.variant)}
-      ${!plan.review_error && pairRow(plan.ready?"核对截止":"计划失效",time(plan.ready?plan.review_until:plan.expires,true))}
+      ${plan.local_source?pairRow("保存时间",time(plan.created,true)):
+        !plan.review_error && pairRow(plan.ready?"核对截止":"计划失效",time(plan.ready?plan.review_until:plan.expires,true))}
     </dl>
-    ${plan.review_error?note(explain(plan.review_error),"warn"):
+    ${plan.local_source?note("已冻结本次选择的文件。请恢复原连接、刷新观测再重新评估。生成新计划后仍需批准。"):
+      plan.review_error?note(explain(plan.review_error),"warn"):
       aged?note("放置依据已过期。请刷新候选节点，再重新预览。","warn"):choices(data,plan.choices)}
-    ${!plan.ready && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
-    ${button("launch","核对并提交","run","primary wide",plan.id,!plan.can_launch)}
+    ${!plan.ready && !plan.local_source && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
+    ${plan.local_source?link("runs/drafts","查看本机草稿","list","btn wide"):
+      button("launch","核对并提交","run","primary wide",plan.id,!plan.can_launch)}
     <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>
     <div class="preview-actions">
       ${button("plan-files","核对文件","list","small",plan.id,!plan.settings || plan.bytes==null,
@@ -242,12 +255,13 @@ export function compose(data,settings,plan,base) {
     ${paused.length>0 && html`<div class="note warn paused-inputs" role="region" aria-label="暂停的节点">
       ${icon("warning")}<div><strong>${paused.length} 台节点的身份待核实</strong>
       <p>已保留表单中的原选择。暂停节点的环境、输入和显卡暂时无法核实。
-        请核对原连接，再读取台账。其他可用节点可单独选择。</p>
+        可用本机登记保存离线草稿。生成可执行计划前请核实原连接，或单独选择可用节点。</p>
       <div class="actions">${paused.map(n=>link("nodes/"+n.key,"核对 "+nodeName(data,n.key),"nodes","text-link small"))}</div>
       </div></div>`}
     <div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
       ${inputs(data,settings,base)}${resources(data,settings)}
       <footer class="form-actions">${button("clear-form","清空配置","","subtle")}
+      ${button("save-draft","保存离线草稿","source")}
       <button type="submit" class="btn primary">${icon("search")}生成计划</button></footer>
     </form>
     <aside id="preview" class="panel pad preview" aria-live="polite">${preview(data,plan)}</aside></div>`;
@@ -303,10 +317,10 @@ function lines(value) {
   return rows;
 }
 
-/** @param {HTMLFormElement} form @param {boolean} [validate] @returns {Settings} */
-export function readForm(form,validate=false) {
+/** @param {HTMLFormElement} form @param {boolean} [validate] @param {boolean} [offline] @returns {Settings} */
+export function readForm(form,validate=false,offline=false) {
   const input=new FormData(form);
-  if (validate && form.querySelector("[data-paused]:checked")) throw new LocalError("PAUSED_SELECTION");
+  if (validate && !offline && form.querySelector("[data-paused]:checked")) throw new LocalError("PAUSED_SELECTION");
   if (validate && !input.has("hosts")) throw new LocalError("NO_CANDIDATES");
   if (validate && [...form.querySelectorAll("[data-missing]:checked")].some(
     e=>e.matches("[name=files]") || !e.closest("[hidden]"))) {

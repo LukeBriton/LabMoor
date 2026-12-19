@@ -61,6 +61,7 @@ Project files, relative to the repository root.
 - `docs/adr/0022-local-tensorboard.md`
 - `docs/adr/0023-research-connectivity.md`
 - `docs/adr/0024-offline-input-review.md`
+- `docs/adr/0025-local-research-management.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -419,6 +420,7 @@ Project files, relative to the repository root.
 - `tests/test_research_inputs.py`
 - `tests/test_research_launch_view.py`
 - `tests/test_research_limits.py`
+- `tests/test_research_local_drafts.py`
 - `tests/test_research_locations.py`
 - `tests/test_research_logbook.py`
 - `tests/test_research_measurements.py`

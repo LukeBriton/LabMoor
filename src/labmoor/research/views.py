@@ -367,7 +367,8 @@ def preview(
         baseline=baseline,
         variant=plan.get("variant"),
         previous_plan=plan.get("previous_plan"),
-        expired=plan["expires"] <= at,
+        local_source=provenance.reference(plan, True) if provenance.local(plan) else None,
+        expired=not provenance.local(plan) and plan["expires"] <= at,
         created=plan["created"],
         expires=plan["expires"],
         ready=plan["ready"],
@@ -419,7 +420,7 @@ def plan_counts(
     next_at = None
     review = planning.Review(cat.home, db, at)
     for plan in records.open_plans(db):
-        if plan["expires"] <= at:
+        if plan["expires"] <= at and not provenance.local(plan):
             counts["expired"] += 1
             continue
         counts["active"] += 1

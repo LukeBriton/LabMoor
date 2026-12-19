@@ -108,11 +108,10 @@ def save(home: Path, label: str, plan_id: str, confirm: str, mode: str) -> Recor
             ):
                 source = parent
             bound = provenance.base(db, source)
-            original, entry = records.load(db, bound["run"])
+            inputs = provenance.frozen_inputs(db, bound)
             require(
-                provenance.sealed(original, entry)
-                and original["snapshot"] == plan["snapshot"]
-                and original["settings"]["project"] == plan["settings"]["project"],
+                wire.manifest(inputs["manifest"]) == bound["snapshot"] == plan["snapshot"]
+                and bound["settings"]["project"] == plan["settings"]["project"],
                 "SNAPSHOT_UNAVAILABLE",
                 3,
             )

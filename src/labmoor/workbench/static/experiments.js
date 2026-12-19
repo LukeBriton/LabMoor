@@ -42,7 +42,7 @@ function queueItem(data,p) {
   const aged=p.ready && !p.can_launch;
   return html`<li class="queue-item">
     <div class="spread"><div class="inline">
-      ${status(p.expired?"EXPIRED":p.review_error?"RECHECK":aged?"STALE":p.ready?"READY":p.choices[0].status)}
+      ${p.local_source?status("DRAFT","离线草稿"):status(p.expired?"EXPIRED":p.review_error?"RECHECK":aged?"STALE":p.ready?"READY":p.choices[0].status)}
       <strong>${p.settings?.project || "受保护项目"}</strong><code>${short(p.id)}</code>
       <span>${p.placement?placement(data,p.placement):"暂无可用放置"}</span>
     </div><div class="actions">${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
@@ -53,7 +53,8 @@ function queueItem(data,p) {
     <div class="queue-meta">${variantTag(p)}
       ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>`}
       ${p.previous_plan && html`<span>原计划 ${short(p.previous_plan)}</span>`}
-      ${p.expired?html`<span>生成于 ${time(p.created,true)} · 请重新评估</span>`:
+      ${p.local_source?html`<span>冻结于 ${time(p.created,true)} · 待评估</span>`:
+        p.expired?html`<span>生成于 ${time(p.created,true)} · 请重新评估</span>`:
         p.review_error?html`<span>${explain(p.review_error)}</span>`:
         aged?html`<span>请刷新候选节点并重新预览</span>`:
         html`<span>${p.ready?"核对截止":"计划失效"} ${time(p.ready?p.review_until:p.expires,true)}</span>`}

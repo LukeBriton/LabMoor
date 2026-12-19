@@ -99,8 +99,10 @@ class Service:
             if action == "template-state":
                 codec.fields(args, "id stamp archived")
                 return templates.change(self.home, args["id"], args["stamp"], args["archived"])
-            if action == "plan":
+            if action in ("plan", "save-draft"):
                 codec.fields(args, "settings baseline" if "baseline" in args else "settings")
+                if action == "save-draft":
+                    return drafts.save(self.home, args["settings"], args.get("baseline"))
                 cat = Catalog(self.home)
                 with records.transaction(self.home) as db:
                     private = cat.private_settings(args["settings"], db)

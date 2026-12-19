@@ -234,12 +234,17 @@ def evaluate(
     inputs: Record,
     now: str,
     exclude: str | None = None,
+    *,
+    offline: bool = False,
 ) -> tuple[Record, dict[str, Record]]:
-    past = limits.allocations(db, inputs, now, exclude)
+    past = [] if offline else limits.allocations(db, inputs, now, exclude)
     nodes = {}
     details = {}
     for name in settings["hosts"]:
-        nodes[name], details[name] = observed(home, db, name, settings, now)
+        if offline:
+            nodes[name] = dict(host=name, issue="LOCAL_DRAFT")
+        else:
+            nodes[name], details[name] = observed(home, db, name, settings, now)
     preferred = settings["preferred_host"]
     key = settings["gpu_uuid"]
     request = dict(
@@ -254,11 +259,13 @@ def evaluate(
         environment=None,
         resources=[],
     )
-    holds = store.reservations(db, "p01-cache", exclude)
+    holds = [] if offline else store.reservations(db, "p01-cache", exclude)
     conflicts = planner.gpu_conflicts(request, nodes)
     rows = []
     for name in request["hosts"]:
         row = planner.candidate(request, name, nodes[name], now, holds, conflict=name in conflicts)
+        if offline:
+            row.update(blocked=["LOCAL_DRAFT"], waiting=[])
         explain_devices(row, request, holds)
         install = details.get(name, {}).get("install")
         if install:
@@ -277,7 +284,9 @@ def build(
     exclude: str | None = None,
 ) -> Record:
     inputs = workspace.job(settings, source["manifest"])
-    choice, details = evaluate(home, db, settings, inputs, now, exclude)
+    offline = ids.get("draft_version") == 1
+    choice, details = evaluate(home, db, settings, inputs, now, exclude, offline=offline)
+    require(not offline or choice["selected"] is None, "LOCAL_DRAFT", 3)
     selected = choice["selected"]
     ready = bool(selected and choice["candidates"][0]["status"] == "ELIGIBLE")
     identity = wire.h(
