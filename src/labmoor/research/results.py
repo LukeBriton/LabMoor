@@ -84,7 +84,7 @@ def requests(db: sqlite3.Connection, entry: Record, names: list[str]) -> list[Re
                 "ARTIFACT_UNAVAILABLE",
                 3,
             )
-        verified = segments.inspect(db, entry, name, stop=0)
+        verified = segments.inspect(db, entry, name, stop=0, check_prefix=True)
         identity = entry["copies"].get(name, {}).get("identity")
         items.append(
             dict(name=name, offset=verified.size, prior=verified.digest, identity=identity)
@@ -107,7 +107,7 @@ def accept(
         codec.integer(chunk["offset"], 0, limit)
         codec.integer(chunk["available"], chunk["offset"], limit)
         raw = wire.unb64(chunk["data"], wire.CHUNK)
-        prior = segments.inspect(db, entry, name, stop=0, append=raw)
+        prior = segments.inspect(db, entry, name, stop=0, append=raw, check_prefix=True)
         require(
             chunk["name"] == name
             and chunk["prior"] == request["prior"] == prior.digest

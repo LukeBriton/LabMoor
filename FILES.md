@@ -531,6 +531,7 @@ Project files, relative to the repository root.
 - `tests/test_research_source_review.py`
 - `tests/test_research_storage.py`
 - `tests/test_research_survey.py`
+- `tests/test_research_sync_recovery.py`
 - `tests/test_research_sync_tasks.py`
 - `tests/test_research_templates.py`
 - `tests/test_research_tensorboard.py`

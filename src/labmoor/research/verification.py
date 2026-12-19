@@ -156,7 +156,7 @@ def outputs(db: sqlite3.Connection, entry: Record, row: Record) -> None:
         codec.sha(cursor["identity"])
         codec.timestamp(cursor["synced_at"])
         require(type(cursor["verified"]) is bool, "CURSOR_CORRUPT")
-        scan = segments.inspect(db, entry, name, stop=0)
+        scan = segments.inspect(db, entry, name, stop=0, check_prefix=True)
         codec.integer(cursor["available"], scan.size, wire.STREAM)
         size += scan.size
         if cursor["verified"]:

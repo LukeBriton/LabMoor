@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, encode, require
-from . import access, object_ledger, object_reader, offline, records
+from . import access, object_ledger, object_reader, offline, records, segments
 from . import protocol as wire
 from .exposure import Catalog, code, ref
 
@@ -104,12 +104,15 @@ def change(home: Path, run: str, key: str, previous: str | None, keep: bool) -> 
         row = saved(db).get(key, {})
         require(previous == row.get("stamp") and row.get("saved", False) != keep, "SYNC_CHANGED", 3)
         if keep:
-            remote = (entry["status"] or {}).get("files", [])
+            files = (entry["status"] or {}).get("files", [])
+            remote: Record = next((item for item in files if item["name"] == name), {})
+            local = entry["copies"].get(name, {})
             require(
                 entry["phase"] not in ("NOT_SENT", "REJECTED")
-                and not entry["copies"].get(name, {}).get("verified")
-                and not object_ledger.load(db, run, key).checksum
-                and not any(item["name"] == name and item["error"] for item in remote),
+                and not local.get("verified")
+                and not remote.get("error")
+                and not segments.seal_conflict(local, remote)
+                and not object_ledger.load(db, run, key).checksum,
                 "SYNC_UNAVAILABLE",
                 3,
             )
@@ -147,6 +150,8 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
         verified = saved_copy or bool(transfer.get("checksum"))
         offset = max(offset, stored)
         error = code(src.get("error"))
+        if not verified and segments.seal_conflict(local, src):
+            error = "OUTPUT_CHANGED"
         if error or entry["phase"] in ("NOT_SENT", "REJECTED"):
             state = "UNAVAILABLE"
         elif verified:

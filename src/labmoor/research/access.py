@@ -123,8 +123,10 @@ def record(home: Path, grant: Record) -> str:
 
 def revoke(home: Path, key: str) -> None:
     with transaction(home) as db:
-        row = db.execute("SELECT body FROM research_grants WHERE id=?", (key,)).fetchone()
+        row = db.execute("SELECT body,revoked FROM research_grants WHERE id=?", (key,)).fetchone()
         require(row and decode(row[0])["operator"] == ledger.actor(), "NOT_AUTHORIZED", 3)
+        if row[1] is not None:
+            return
         db.execute("UPDATE research_grants SET revoked=? WHERE id=?", (codec.now(), key))
         ledger.audit(db, key, "research-revoke", "REVOKED")
 

@@ -98,7 +98,7 @@ tests/test_research_tensorboard.py` 25 通过、1 项 POSIX 条件跳过。覆�
 非 BMP 字符、二次发布、冲突、UNC 与设备路径拒绝。映射盘和身份异常为注入。
 不证明第三方查看器或上游报告支持任意深度。没有修改系统策略。
 
-## 共享项目归属
+## 共享项目归属 · 1e1bac2
 
 R02、R16、R19、R21。复现同名、同文件允许清单、同快照改绑到另一根后，旧共享
 仍能生成对应新登记的草稿并消耗额度。没有复现读取未授权实验或原始日志。
@@ -111,6 +111,21 @@ Windows 新增测试 7 通过。另用 `python -I -B -m pytest -q` 验证七个 
 及 `test_research_{tensorboard,reporting}.py`，111 通过、1 项 POSIX 条件跳过。
 覆盖双项目同快照、顺序、分页、独立日志和请求、预算、改绑恢复、登记审计丢失、操作者
 不符和登记文件更新未提交。实际使用前仍要检查旧共享进程，不能由新安装替它收紧权限。
+
+## 读取中断、撤销与封存
+
+R07、R09、R10、R21。变更为 `research/{access,reading,results,segments,sync_tasks,verification}.py`、
+`tests/test_research_sync_recovery.py`、工作台手册、兼容表、`FILES.md` 和本记录。
+初始四个复现全部失败。新增七项测试，检查封存变化和空流、过期跟踪、进程重开、
+撤销竞争及重复收尾。在 512 KiB 分界处切开 UTF-8 字符，撤销后无新票据，重开仅补
+3 字节，导出一致。已提交的片段不丢失。另一写者占锁时，到期已撤销的对象可能
+缺少额外的 EXPIRED 记录，不能据此推断未发生中断。
+
+Windows 用 `python -I -B -m pytest -q` 跑 `test_research_` 下列八组
+`sync_recovery, segments, sync_tasks, reading, access, logbook, download, verification`，
+104 通过。WSL 的 `/usr/bin/python3.12 -B -m pytest -q` 同组另加
+`test_research_tensorboard.py` 及 `test_agent_{project_scope,live,operations}.py`，
+160 通过、2 项 Windows 长路径条件跳过。Ruff、格式及严格 mypy 通过。
 
 未作现场、分布式或实机长时训练鉴定。
 用户操作、限制与回退见[兼容矩阵](../../26-version-coexistence.md)。

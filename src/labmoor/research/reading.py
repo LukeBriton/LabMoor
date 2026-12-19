@@ -12,7 +12,7 @@ from .. import state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..scheduling import spec
-from . import access, actions, control, records
+from . import access, actions, control, offline, records
 from .object_transfer import Download
 
 
@@ -52,8 +52,10 @@ class Series:
     def advance(self, home: Path) -> str:
         require(not self.expired() and self.count < self.rounds, "SERIES_EXPIRED", 3)
         require(time.monotonic() >= self.after, "SERIES_EARLY", 3)
-        previous = control.existing(home, self.run)[1]
+        plan, previous = control.existing(home, self.run)
         require(self.expected == digest(previous), "REVIEW_REQUIRED", 3)
+        if self.mode == "follow" and records.describe(plan, previous)["observation"] != "FRESH":
+            return "RECONCILE"
         entry = control.read_round(
             home, self.run, self.grant, self.scope, self.names, self.expected, self.count
         )
@@ -103,7 +105,13 @@ class Reader:
             access.revoke(self.home, old.grant)
             if isinstance(old, Download) and outcome != "VERIFIED":
                 action = "PAUSED" if outcome == "STOPPED" else outcome
-                old.note(self.home, action, error)
+                try:
+                    old.note(self.home, action, error)
+                except Problem as exc:
+                    # Idle expiry must not stop the accept loop on another client's write.
+                    # The grant is revoked and the last committed range remains authoritative.
+                    if outcome != "EXPIRED" or exc.code != "CONTROLLER_BUSY":
+                        raise
 
     def start(self, review: Record, approval: actions.Decision) -> Record:
         req = review["request"]
@@ -170,7 +178,17 @@ class Reader:
                 if not stop:
                     outcome = item.advance(self.home)
                 if outcome == "CONTINUE":
-                    item.ticket = codec.identifier()
+                    # An in-flight read can finish after revocation. Keep its committed bytes,
+                    # but do not issue another ticket.
+                    with offline.view(self.home) as db:
+                        row = db.execute(
+                            "SELECT revoked FROM research_grants WHERE id=?", (item.grant,)
+                        ).fetchone()
+                    require(row, "NOT_AUTHORIZED", 3)
+                    if row[0] is not None:
+                        outcome = "STOPPED"
+                    else:
+                        item.ticket = codec.identifier()
                 return item.view(outcome)
             except BaseException as exc:
                 error = exc.code if isinstance(exc, Problem) else "LOCAL_ERROR"
