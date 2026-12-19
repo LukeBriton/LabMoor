@@ -198,6 +198,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/batch-v.md`
 - `docs/evidence/P05/check_cleanup.py`
 - `docs/evidence/P05/check_cpu.py`
+- `docs/evidence/P05/classifier-head-field.md`
 - `docs/evidence/P05/cleanup_cpu.py`
 - `docs/evidence/P05/closeout.md`
 - `docs/evidence/P05/connection-recheck.md`

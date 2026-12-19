@@ -351,7 +351,7 @@ Invoke-LabMoor research prepare-head --project headcheck --directory PRIVATE_PRO
 只更新一次参数，将指标写到 `metrics.json`，保存 `head.pt` 后比对本进程刚生成的
 字节并核对重载输出。不要把第三方权重当作验证输入。每次都以独立输出位置运行。
 这一步不涉及真实数据、预训练特征、原实验指标或多进程训练，详见
-[ADR-0027](adr/0027-research-source-preparation.md)。
+[ADR-0027](adr/0027-research-source-preparation.md)与[实机 CPU 记录](evidence/P05/classifier-head-field.md)。
 
 ## 先核对实验输入
 
@@ -615,7 +615,8 @@ LabMoor 不启动查看器。禁止将整个控制器根作为日志目录，禁
    生成图表和实验报告仍需使用「补齐」取回可解析的文本指标。
 5. 旧检查点没有生成时的内容摘要。首次成功取回会固定文件身份、大小和时间属性，
    无法证明在此之前文件内容从未变化。共享账号下仍需信任其他使用者遵守约定。
-   该能力已在本机 Linux 和合成传输环境验证，未取得现场检查点下载资格。
+   [现场一次验证](evidence/P05/classifier-head-field.md)只覆盖一个新生成的 3,037 字节
+   检查点。多段续传和故障注入只在本机验证。
 
 终端使用 `research detail` 返回的 `files[].key`。第一条会在交互终端申请
 本次取回权限。后两条只在本机执行，最后一条仅用于已收齐且尚未发布的文件。
