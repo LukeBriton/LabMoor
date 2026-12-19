@@ -426,6 +426,31 @@ function overview(data,d) {
   ${matrix(d)}`;
 }
 
+/** @param {Detail} d */
+function alternatives(d) {
+  if (!d.routes) return note("备用路线记录无法核验。请保留原部署，在本机检查登记与审计。","warn");
+  if (!d.routes.length) return html`<details class="panel pad route-method">
+    <summary>通过其他已批准的 SSH 路线核对</summary>
+    <p>此部署未登记备用路线。如果站点提供了独立入口，先在可信终端用
+      <code>research register-route</code> 核对同一账号、端点与独立主机密钥。原节点和预留保持不变。</p>
+  </details>`;
+  const network={native:"原生 SSH","institution-vpn":"机构 VPN","external-overlay":"外部覆盖网"};
+  const labels={VERIFIED:"上次回执已核实",TIMEOUT:"上次超时",BLOCKED:"核对未通过，已停用",
+    INCOMPLETE:"上次未完成，已停用",RETIRED:"已撤回",UNTESTED:"尚未核对"};
+  return html`<section class="panel pad route-method" aria-label="备用路线">
+    <header class="section-heading"><h3>备用路线</h3><span class="micro">同一部署 · 当前可达性未知</span></header>
+    <p class="micro">按登记优先级排列。仅核对原实验，不自动换路。网络类型由操作者声明，实际独立性须在站点核实。</p>
+    ${d.routes.map(r=>html`<div class="route-row">
+      <div><strong>${network[r.network]} · ${hash(r.key,10)}</strong><span class="sub">
+        顺序 ${r.priority} · ${labels[r.state]}</span></div>
+      <div><span>${r.at?time(r.at,true):"无核对记录"}</span>
+        ${r.at && html`<span class="sub">${r.same_attempt?"本次实验":"同部署其他实验"}</span>`}</div>
+      <div>${["VERIFIED","UNTESTED","TIMEOUT"].includes(r.state) &&
+        button("route-status","审核并核对","shield","small",r.key,!d.can_recover,"单独审核这条路线，最多两次 SSH 连接")}</div>
+    </div>`)}
+  </section>`;
+}
+
 /** @param {Dashboard} data @param {Detail} d @param {PaneName} pane
  * @param {"stdout"|"stderr"} stream @param {string} query @param {HistoryPage} log */
 export function experiment(data,d,pane,stream,query,log) {
@@ -441,6 +466,7 @@ export function experiment(data,d,pane,stream,query,log) {
         ${button("report","生成报告","source","small",d.run,!d.finished_at,
           d.finished_at?"从本机核验结果生成私有报告":"需要已核实的终态回执")}
         ${button("status","核对状态","refresh","small",d.run,!d.can_recover)}
+        ${d.routes?.length && pane!=="history"?link("detail/"+d.run+"/history","备用路线","shield","btn small"):html``}
         ${button("logs","同步日志","down","small primary",d.run,!d.can_recover)}
         ${button("cancel","请求取消","stop","small danger",d.run,!d.can_cancel,
           d.can_cancel?"核对身份并请求终止":"仅支持已验证且状态新鲜的运行中实验")}
@@ -477,7 +503,7 @@ export function experiment(data,d,pane,stream,query,log) {
       <a href="#detail/${d.run}/${key}" aria-current="${pane===key?"page":"false"}">${label}</a>`)}
   </nav>
   ${pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
-    html`<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
+    html`${alternatives(d)}<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
       <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
       <div class="stack">${inputReview(d)}${proof(d)}</div></div>`:overview(data,d)}`;
 }

@@ -25,6 +25,7 @@ from ..research import (
     registration,
     reporting,
     results,
+    route_recovery,
     source_review,
     sync_tasks,
     templates,
@@ -98,6 +99,9 @@ class Service:
                 if "run" in args:
                     codec.uuid(args["run"])
                 return verification.verify(self.home, args.get("run"))
+            if action == "routes":
+                codec.fields(args, "run")
+                return route_recovery.inspect(self.home, args["run"])
             if action == "detail":
                 codec.fields(args, "run metric" if "metric" in args else "run")
                 return views.detail(self.home, args["run"], metric=args.get("metric"))

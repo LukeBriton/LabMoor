@@ -17,6 +17,7 @@ def main() -> None:
     from test_research_control import SAMPLE, Local, capacity
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
+    from test_research_routes import register as add_route
     from test_research_storage import observed_root
     from test_workbench_http import live
     from test_workbench_observations import inventory_set, receive
@@ -289,6 +290,7 @@ def main() -> None:
                 operator.setup()
                 run = begin(operator)
                 finish(operator, run)
+                add_route(operator, run)
                 before = list(operator.commands)
                 with live(operator.home) as app:
                     print(app.session.launcher.as_uri(), flush=True)
@@ -304,7 +306,8 @@ def main() -> None:
                     print("requests-ready", flush=True)
                     if sys.stdin.readline().strip() != "continue":
                         return
-                assert operator.commands[len(before) :] == ["hello", "read"]
+                assert operator.commands[len(before) :] == ["hello", "read", "hello", "status"]
+                assert operator.commands.count("submit") == 1
                 assert (grants.folder(operator.home) / (key + ".closed")).exists()
                 with records.transaction(operator.home) as db:
                     assert [r["state"] for r in proposals.history(db, key)] == [

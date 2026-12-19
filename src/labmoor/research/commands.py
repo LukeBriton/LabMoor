@@ -34,6 +34,8 @@ from . import (
     registration,
     reporting,
     results,
+    route_recovery,
+    route_registry,
     selection,
     source_review,
     templates,
@@ -65,6 +67,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "revoke-share",
         "dashboard",
         "connections",
+        "register-route",
+        "retire-route",
+        "routes",
+        "route-status",
         "configure",
         "register",
         "observe",
@@ -101,6 +107,21 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         sub = choices.add_parser(name)
         sub.add_argument("--json", action="store_true")
+        if name in ("register-route", "routes", "route-status"):
+            sub.add_argument("--run", required=True, help="Run on the original verified deployment")
+        if name in ("register-route", "retire-route"):
+            sub.add_argument("--confirm", help="confirm a reviewed local change")
+        if name in ("retire-route", "route-status"):
+            sub.add_argument(
+                "--route", required=True, help="exact route digest from research routes"
+            )
+        if name == "register-route":
+            sub.add_argument(
+                "--config", type=Path, required=True, help="private, static OpenSSH file"
+            )
+            sub.add_argument("--alias", required=True, help="one explicitly approved Host alias")
+            sub.add_argument("--network", choices=route_registry.NETWORKS, required=True)
+            sub.add_argument("--priority", type=int, default=50, help="display order only, 1 to 99")
         if name == "examples":
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
         if name == "working":
@@ -418,6 +439,16 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(verification=verification.verify(home, args.run))
     if op == "connections":
         return dict(connections=connections.inspect(home))
+    if op == "register-route":
+        return dict(
+            registration=route_registry.register(
+                home, args.run, args.config, args.alias, args.network, args.priority, args.confirm
+            )
+        )
+    if op == "retire-route":
+        return dict(registration=route_registry.retire(home, args.route, args.confirm))
+    if op == "routes":
+        return dict(routes=route_recovery.inspect(home, args.run))
     if op == "report":
         items = [dict(run=key, metric=args.metric) for key in args.run]
         return dict(report=reporting.prepare(home, items, args.confirm))
@@ -543,6 +574,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         params = dict(host=args.host)
     elif op == "launch":
         params = dict(plan=args.plan, confirm=args.confirm)
+    elif op == "route-status":
+        params = dict(run=args.run, route=args.route)
     elif op == "download":
         params = dict(run=args.run, key=args.key)
     elif op in ("sync", "collect", "follow"):

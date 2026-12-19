@@ -7,6 +7,7 @@ import {ancestry} from "./templates.js";
 const dialog=/** @type {HTMLDialogElement} */ (byId("dialog"));
 const verbs={
   launch:"提交实验",observe:"刷新硬件",refresh:"刷新节点与环境",status:"核对原实验状态",
+  "route-status":"从备用路线核对状态",
   sync:"增量同步",cancel:"请求取消",measure:"核算留存占用",follow:"跟踪训练日志",collect:"补齐所选文件",
   download:"分段取回文件"
 };
@@ -18,9 +19,9 @@ function open(title,body,positive="",style="primary",acknowledge="",expires="") 
   if (dialog.open) return Promise.resolve(false);
   mount(dialog,html`<header class="dialog-title"><h2 id="dialog-title">${title}</h2>
     <button class="icon-btn" type="button" id="dialog-x" aria-label="关闭">${icon("close",20)}</button></header>
-    <div class="dialog-body">${body}
+    <div class="dialog-body" tabindex="0" role="region" aria-labelledby="dialog-title">${body}</div>
     ${acknowledge && html`<label class="check acknowledge">
-      <input type="checkbox" id="acknowledge">${acknowledge}</label>`}</div>
+      <input type="checkbox" id="acknowledge">${acknowledge}</label>`}
     <footer class="dialog-actions">
       <button type="button" class="btn" id="dialog-close">${positive?"返回":"关闭"}</button>
       ${positive && html`<button class="btn ${style}" type="button" id="dialog-approve"
@@ -246,6 +247,14 @@ export function authorize(data,review) {
     <div><strong>${nodeName(data,review.host)} · 单次授权</strong>
     <span>有效至 ${time(review.expires,true)}，仅限以下操作</span></div></div>
     <dl class="facts">
+      ${review.route && [
+        pairRow("路线",hash(review.route.key,16)),
+        pairRow("声明网络",review.route.network),
+        pairRow("原绑定",hash(review.route.primary,16)),
+        pairRow("本次绑定",hash(review.route.alternate,16)),
+        pairRow("原部署",hash(review.route.deployment,16)),
+        pairRow("SSH 连接","最多两次，先核对原 Runner，再读取状态")
+      ]}
       ${review.agent && [
         pairRow("来源","Agent 共享 "+short(review.agent.share,8)+" · 请求 "+review.agent.number),
         pairRow("SSH 连接","只连接原节点，至多两次，含一次握手")
@@ -308,10 +317,12 @@ export function authorize(data,review) {
     ${review.window && note("仅从原 Attempt 续读。停止、离开实验、隐藏页面或连接中断时不再请求下一轮。已发出的读取可能完成，已校验的片段会保留。")}
     ${review.download && note("分段证据与最终副本存放在本机，需预留约两倍文件空间。旧检查点缺少封存摘要，无法排除首次下载前发生过的同大小修改。取回后请保持私有，不要直接加载不可信模型。","warn")}
     ${op==="status" && note("只核对原节点留存的执行证据，不会重新提交。")}
+    ${review.route && note("核实站点授权和独立信任后再连接。只核对原 Attempt，不切换默认路线，不重投实验。","warn")}
     ${op==="measure" && note("只统计这个部署和已结束的实验。核对归档与回执，不读取日志、数据集或检查点内容。")}
     ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
   `;
   return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",
+    review.route?"我已核对站点许可、主机信任和路线绑定，同意本次只读连接":
     review.agent?"我已独立核对原实验、请求动作和范围，同意本次连接":
     op==="download"?"我有权取回这个文件，已核对来源、大小和本机保存位置":
     op==="cancel"?"已核对原始 Attempt 和停止影响":op==="launch"?"已核对来源、参数、输入、放置、资源和输出策略":"",

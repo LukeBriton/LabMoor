@@ -93,9 +93,10 @@ def request(home: Path, op: str, args: Record) -> Record:
         recovery = details["attempt"]
         actions = ["download"]
         scope = wire.h("download", details)
-    elif op in RECOVERY:
-        reading = RECOVERY[op] == "read"
-        codec.fields(args, "run names" if reading else "run")
+    elif op in RECOVERY or op == "route-status":
+        alternate = op == "route-status"
+        reading = RECOVERY.get(op) == "read"
+        codec.fields(args, "run route" if alternate else "run names" if reading else "run")
         codec.uuid(args["run"])
         with records.transaction(home) as db:
             plan, entry = records.load(db, args["run"])
@@ -104,6 +105,12 @@ def request(home: Path, op: str, args: Record) -> Record:
             deployment.association(plan, install)
             deployment.original(home, install)
             original_binding = install["binding"]
+            if alternate:
+                from . import route_recovery
+
+                details["via"] = route_recovery.selection(
+                    home, db, args["route"], plan, entry, install
+                )
             if reading:
                 names = args["names"]
                 require(
@@ -127,8 +134,10 @@ def request(home: Path, op: str, args: Record) -> Record:
                 ).isoformat()
         recovery = plan["attempt"]
         name = plan["placement"]["host"]
-        actions = ["hello", RECOVERY[op]]
-        scope = control.recovery_scope(entry)
+        actions = ["hello", "status" if alternate else RECOVERY[op]]
+        scope = (
+            route_recovery.authority(details["via"]) if alternate else control.recovery_scope(entry)
+        )
         if op in results.SERIES:
             scope = wire.h("series", [scope, op, details])
         details.update(
@@ -223,6 +232,7 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
         digest(body),
         req["scope"],
         recovery=req["recovery"],
+        via=req["details"].get("via"),
     )
     require(grant["binding"] == req["binding"], "IDENTITY_INVALIDATED", 3)
     with records.transaction(home) as db:
@@ -265,6 +275,10 @@ def perform(home: Path, review: Record, approval: Decision) -> Record:
         if op == "measure":
             with access.writer(home):
                 return usage.measure(home, req["host"], key, req["scope"])
+        if op == "route-status":
+            from . import route_recovery
+
+            return route_recovery.recover(home, req, key)
         if op == "launch":
             return control.apply(home, args["plan"], args["confirm"], key)
         return control.recover(

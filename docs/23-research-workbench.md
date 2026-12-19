@@ -548,6 +548,10 @@ Invoke-LabMoor research download-finalize --run RUN_ID --key OBJECT_KEY --json
 
 ## 重新连接
 
+如有站点另行批准的直达 SSH 或机构 VPN 入口，参见[备用路线手册](25-recovery-routes.md)。
+工作台在实验的「配置与证据」里提供独立审核，沿用原 Run 和 Attempt。没有获批入口时
+仅使用下面的原通道手续。
+
 1. 在原本机账号下用原来的 `$Store` 打开工作台，或离线执行以下命令。找到原 Run、
    Attempt、快照指纹、放置和最后观测时间。不要从旧计划另发一次。
 

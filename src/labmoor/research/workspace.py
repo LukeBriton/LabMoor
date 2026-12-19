@@ -114,7 +114,9 @@ def source_root(home: Path, root: Path) -> list[Path]:
 
 
 def protected_files(home: Path) -> list[Path]:
-    return [
+    from . import route_registry
+
+    return route_registry.protected(home) + [
         local_path(value) for h in inventory(home) for value in (h.identity_file, h.known_hosts)
     ]
 

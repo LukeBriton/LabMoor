@@ -469,6 +469,7 @@ async function reviewed(decision) {
   notice(({refresh:"节点与环境观测已更新",observe:"硬件观测已更新",
     measure:"已核对受管目录和历史回执，留存统计已更新",
     sync:"读取完成，可查看最新校验进度",status:"已核对原 Attempt",cancel:"已提交取消请求，请核对退出证据",
+    "route-status":"已从所选路线核对原实验，本次未重新提交",
     launch:"实验记录已更新",follow:"跟踪已结束",collect:"读取已结束",download:"取回已结束"})[operation]);
 }
 
@@ -744,6 +745,10 @@ async function press(action,value) {
     await remote("launch",{plan:intent.id,confirm:intent.confirm});
   } else if (action==="observe-set") await observeSet(value==="candidates");
   else if (action==="refresh" || action==="observe" || action==="measure") await remote(action,{host:value});
+  else if (action==="route-status" && detail) {
+    if (!detail.routes?.some(r=>r.key===value)) throw new LocalError("ROUTE_UNAVAILABLE");
+    await remote(action,{run:detail.run,route:value});
+  }
   else if (action==="status" || action==="cancel") await remote(action,{run:value});
   else if (action==="compare") go("compare");
   else if (action==="baseline" && selected.includes(value)) {

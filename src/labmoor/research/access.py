@@ -60,6 +60,7 @@ def declaration(
     scope: str,
     *,
     recovery: str | None = None,
+    via: Record | None = None,
 ) -> Record:
     """Build the exact grant that a trusted local operator or private mandate covers."""
     codec.sha(scope)
@@ -73,8 +74,21 @@ def declaration(
         codec.uuid(recovery)
         require(set(actions) <= RECOVER and "hello" in actions, "RECOVERY_ONLY", 3)
     require(actions and set(actions) <= OPERATIONS, "INVALID_SCOPE", 3)
+    alternate: Record = {}
+    if via is not None:
+        from . import route_recovery
+
+        require(
+            actions == ["hello", "status"]
+            and scope == route_recovery.authority(via)
+            and recovery == via["attempt"],
+            "RECOVERY_ONLY",
+            3,
+        )
+        alternate["via"] = via
     return dict(
-        policy="research-v1",
+        **alternate,
+        policy="route-status-1" if via is not None else "research-v1",
         operator=ledger.actor(),
         home=str(home.absolute()),
         host=host.id,
@@ -100,6 +114,7 @@ def record(home: Path, grant: Record) -> str:
         grant["authority"],
         grant["scope"],
         recovery=grant["recovery"],
+        via=grant.get("via"),
     )
     require(digest(expected) == digest(grant), "APPROVAL_MISMATCH", 3)
     require(grant["issued"] <= codec.now() < grant["expires"], "APPROVAL_EXPIRED", 3)
@@ -144,7 +159,7 @@ def check(
     grant = decode(row[1])
     require(
         row[0] == digest(grant)
-        and grant["policy"] == "research-v1"
+        and grant["policy"] == ("route-status-1" if "via" in grant else "research-v1")
         and grant["operator"] == ledger.actor()
         and grant["home"] == str(home.absolute())
         and grant["host"] == host.id
@@ -182,7 +197,6 @@ def exchange(
 ) -> bytes:
     """Transport primitive for fixed internal adapters. Never expose command to a client."""
     require(type(timeout) is int and 1 <= timeout <= 120, "INVALID_WINDOW", 3)
-    argv = [*transport.client_args(host), command]
     require(
         type(object_limit) is int
         and (
@@ -201,9 +215,19 @@ def exchange(
     key = token_hex(16)
     with transaction(home) as db:
         grant = check(db, home, host, grant_id, action, scope, attempt, timeout)
+        destination = host
+        channel = host.id
+        if "via" in grant:
+            from . import route_recovery
+
+            destination = route_recovery.destination(
+                home, db, grant, grant_id, action, command, payload
+            )
+            channel = route_recovery.channel(grant["via"]["key"])
+        argv = [*transport.client_args(destination), command]
         intent = dict(
             id=key,
-            host=host.id,
+            host=channel,
             operation=operation,
             grant=grant_id,
             at=codec.now(),
@@ -217,6 +241,10 @@ def exchange(
             response_limit=transport.RESEARCH_OUT if bulk else 65536,
             stderr_limit=8192,
         )
+        if "via" in grant:
+            intent.update(
+                protocol="route-status-1", logical=host.id, endpoint=grant["via"]["alternate"]
+            )
         if object_limit:
             intent.update(
                 protocol="object-1",
@@ -226,7 +254,7 @@ def exchange(
             )
         db.execute(
             "INSERT INTO research_calls VALUES(?,?,?,?,NULL,NULL,NULL)",
-            (key, host.id, grant_id, encode(intent)),
+            (key, channel, grant_id, encode(intent)),
         )
         ledger.audit(db, key, "research-" + operation, digest(intent))
     result = "UNKNOWN"
@@ -234,7 +262,17 @@ def exchange(
     try:
         with transport.recording(home, intent):
             with transaction(home) as db:
-                check(db, home, host, grant_id, action, scope, attempt, timeout)
+                again = check(db, home, host, grant_id, action, scope, attempt, timeout)
+                require(again == grant, "APPROVAL_MISMATCH", 3)
+                if "via" in again:
+                    require(
+                        route_recovery.destination(
+                            home, db, again, grant_id, action, command, payload, started=key
+                        )
+                        == destination,
+                        "ROUTE_CHANGED",
+                        3,
+                    )
             if object_limit:
                 raw = transport.bounded(
                     argv, payload, timeout, request_limit=limit, object_limit=object_limit
@@ -248,7 +286,7 @@ def exchange(
         return raw
     except Problem as exc:
         result = exc.code
-        if result == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED":
+        if result == "SSH_TRUST_AUTH_OR_CONNECTION_FAILED" and "via" not in grant:
             write(state.record_path(home, host, "unverified"), {"version": 1})
         raise
     finally:

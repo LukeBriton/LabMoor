@@ -168,7 +168,9 @@ def ssh_fields(line: str) -> tuple[str, str]:
     return parts[0].lower(), parts[1]
 
 
-def import_ssh(path: Path, alias: str, host_id: str, name: str, mode: str) -> Host:
+def import_ssh(
+    path: Path, alias: str, host_id: str, name: str, mode: str, *, explicit_trust: bool = False
+) -> Host:
     """First matching scalar wins. Multiple additive identities are ambiguous."""
     token(alias)
     selected = False
@@ -209,6 +211,7 @@ def import_ssh(path: Path, alias: str, host_id: str, name: str, mode: str) -> Ho
                 options.setdefault(key, value)
         require(selected, "ALIAS_NOT_FOUND")
         require({"hostname", "user", "identityfile"} <= options.keys(), "INCOMPLETE_SSH_CONFIG")
+        require(not explicit_trust or "userknownhostsfile" in options, "ROUTE_TRUST", 3)
         port = options.get("port", "22")
         require(re.fullmatch("[0-9]{1,5}", port))
         return Host(

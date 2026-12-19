@@ -222,6 +222,8 @@ export function diagnostics(data) {
     <section class="section"><header class="section-heading"><h2>连接证据</h2>
       <span class="micro">连接成功只证明对应传输，不能替代当前身份与 Runner 核验</span></header>
       ${connections(data)}
+      <p class="micro">下表列出原有路线。已获站点许可的独立路线在
+        ${link("runs","实验记录")} 的「配置与证据」中逐项核对，不会自动切换。</p>
       <div class="panel"><div class="table-wrap"><table class="resource-table">
       <thead><tr><th>节点</th><th>通道依赖</th><th>信任与观测</th><th>最近传输成功</th><th>部署记录</th></tr></thead>
       <tbody>${data.nodes.map(n=>html`<tr>

@@ -30,6 +30,7 @@ from . import (
     registration,
     requalification,
     results,
+    route_recovery,
     storage,
     sync_tasks,
     telemetry,
@@ -634,6 +635,14 @@ def review(cat: Catalog, decision: Record) -> Record:
         scope=req["scope"],
         plan=preview(cat, detail["plan"]) if "plan" in detail else None,
     )
+    if "via" in detail:
+        via = detail["via"]
+        shown.update(
+            route={
+                k: via[k]
+                for k in ("key", "network", "priority", "primary", "alternate", "deployment")
+            }
+        )
     if "target" in detail:
         target = detail["target"]
         shown.update(
@@ -733,6 +742,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         return dict(
             **view,
             source=provenance.reference(plan, provenance.sealed(plan, entry)),
+            routes=route_recovery.projection(home,db,plan),
             baseline=preview_data["baseline"],
             variant=preview_data["variant"],
             can_follow=view["can_recover"]

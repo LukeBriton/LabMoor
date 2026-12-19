@@ -37,6 +37,7 @@ Project files, relative to the repository root.
 - `docs/22-runner-v3-draft.md`
 - `docs/23-research-workbench.md`
 - `docs/24-local-agent.md`
+- `docs/25-recovery-routes.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -66,6 +67,7 @@ Project files, relative to the repository root.
 - `docs/adr/0027-research-source-preparation.md`
 - `docs/adr/0028-scoped-local-mcp.md`
 - `docs/adr/0029-recovery-evidence.md`
+- `docs/adr/0030-recovery-routes.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -186,6 +188,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P04/site_result.py`
 - `docs/evidence/P05/README.md`
 - `docs/evidence/P05/acceptance-c.md`
+- `docs/evidence/P05/alternate-routes.md`
 - `docs/evidence/P05/batch-ii.md`
 - `docs/evidence/P05/batch-iii.md`
 - `docs/evidence/P05/batch-iv.md`
@@ -342,6 +345,8 @@ Project files, relative to the repository root.
 - `src/labmoor/research/requalification.py`
 - `src/labmoor/research/results.py`
 - `src/labmoor/research/retained.py`
+- `src/labmoor/research/route_recovery.py`
+- `src/labmoor/research/route_registry.py`
 - `src/labmoor/research/scalars.py`
 - `src/labmoor/research/segments.py`
 - `src/labmoor/research/selection.py`
@@ -475,6 +480,7 @@ Project files, relative to the repository root.
 - `tests/test_research_registration.py`
 - `tests/test_research_reporting.py`
 - `tests/test_research_requalification.py`
+- `tests/test_research_routes.py`
 - `tests/test_research_segments.py`
 - `tests/test_research_selection.py`
 - `tests/test_research_source_review.py`
@@ -502,6 +508,7 @@ Project files, relative to the repository root.
 - `tests/test_workbench_observations.py`
 - `tests/test_workbench_reopen.py`
 - `tools/check-codex.py`
+- `tools/check-routes.py`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`
 - `tools/install-local.py`

@@ -162,7 +162,13 @@ type LogView = {
 };
 type HistoryPage = Omit<LogView,"samples">;
 type InputMatch = "SAME"|"MISSING"|"CHANGED"|"UNKNOWN";
+type RouteLink = {
+  key:string;network:"native"|"institution-vpn"|"external-overlay";priority:number;
+  state:"RETIRED"|"BLOCKED"|"INCOMPLETE"|"TIMEOUT"|"VERIFIED"|"UNTESTED";
+  at:TimeValue;same_attempt:boolean;current:"UNKNOWN";transport:string;last_ok:TimeValue;last_failed:TimeValue
+};
 type Detail = RunRow & {
+  routes:RouteLink[]|null;
   packages:{name:string;version:string|null}[];
   input_review: {registered_at:TimeValue;surveyed_at:TimeValue;
     items:{name:string;kind:string;declared:InputMatch;observed:InputMatch}[]} | null;
@@ -210,7 +216,7 @@ type Dashboard = {
   counts: Record<"running"|"starting"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
 };
-type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect" | "download";
+type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect" | "download" | "route-status";
 type FileIdentity = {bytes:number;sha256:string};
 type SnapshotIdentity = {plan:string;confirm:string;snapshot:string;count:MaybeNumber;bytes:MaybeNumber};
 type SourceChanges = {added:number;modified:number;removed:number;unchanged:number};
@@ -226,7 +232,7 @@ type WorkingReview = Omit<SnapshotReview,"current"> & {
 };
 type ObjectArgs = {run:string;key:string};
 type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null};
-type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]} | ObjectArgs;
+type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]} | ObjectArgs | {route:string;run:string};
 type ShareScope = {
   created:string;expires:string;hosts:number;runs:number;projects:number;
   metrics:boolean;logs:number[];prepare:boolean;request:boolean
@@ -245,6 +251,7 @@ type AgentShare = {
 };
 type Inbox = {items:AgentShare[];page:number;more:boolean;total:number;problems:number;next_change:TimeValue};
 type Review = {
+  route?:Pick<RouteLink,"key"|"network"|"priority"> & {primary:string;alternate:string;deployment:string};
   agent?:AgentAction;agent_read?:{offset:number;bytes:number};
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
   run: string | null; attempt: string | null; names: string[]; scope: string;
