@@ -16,7 +16,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-def client(root, exe, python, controller, key, active):
+def client(
+    root, exe, python, controller, key=None, active=None, *, study=None, controller_profile=False
+):
+    if not ((study and key is None and active is None) or (not study and key and active)):
+        raise ValueError("Choose exactly one client profile")
     profile = root / "user"
     app = profile / "AppData" / "Roaming"
     local = profile / "AppData" / "Local"
@@ -61,7 +65,7 @@ def client(root, exe, python, controller, key, active):
     )
     options = ["-I", "-B", "-m", "labmoor", "--home", str(controller), "agent", "--brief", key]
     dynamic = [*options[:-2], "--live", active]
-    config = f"""
+    config = """
 model = "local-test-only"
 model_provider = "synthetic"
 check_for_update_on_startup = false
@@ -74,6 +78,25 @@ apps = false
 name = "test"
 base_url = "http://127.0.0.1:1/v1"
 wire_api = "responses"
+"""
+    if study:
+        config += f"""
+[mcp_servers.labmoor_study]
+command = {json.dumps(str(python))}
+args = {json.dumps([*options[:-2], "--study", study])}
+startup_timeout_sec = 25
+tool_timeout_sec = 200
+"""
+        if controller_profile:
+            # Only the LabMoor subprocess needs the original ~/ trust paths.
+            variable = "USERPROFILE" if os.name == "nt" else "HOME"
+            config += (
+                f"[mcp_servers.labmoor_study.env]\n{variable} = {json.dumps(str(Path.home()))}\n"
+            )
+            if os.name == "nt":
+                config += f"ProgramData = {json.dumps(os.environ['ProgramData'])}\n"
+    else:
+        config += f"""
 [mcp_servers.labmoor]
 command = {json.dumps(str(python))}
 args = {json.dumps(options)}
@@ -99,7 +122,7 @@ tool_timeout_sec = 15
     return process, project
 
 
-def interop(process, project, revoke, decline, close, forbidden):
+def initialize(process, project, *, timeout=45):
     packets = queue.Queue()
 
     def read():
@@ -126,7 +149,7 @@ def interop(process, project, revoke, decline, close, forbidden):
         process.stdin.flush()
         if ident is None:
             return
-        deadline = time.monotonic() + 45
+        deadline = time.monotonic() + timeout
         while True:
             packet = packets.get(timeout=max(0, deadline - time.monotonic()))
             if packet is None:
@@ -148,6 +171,11 @@ def interop(process, project, revoke, decline, close, forbidden):
     item = rpc("thread/start", dict(cwd=str(project), ephemeral=True, sandbox="read-only"), 2)
     thread = item["thread"]["id"]
     status = rpc("mcpServerStatus/list", dict(threadId=thread, limit=5), 3)
+    return rpc, thread, status
+
+
+def interop(process, project, revoke, decline, close, forbidden):
+    rpc, thread, status = initialize(process, project)
     servers = [r for r in status["data"] if r.get("name") == "labmoor"]
     assert len(servers) == 1 and set(servers[0]["tools"]) == {"labmoor_status", "labmoor_result"}
 
@@ -218,6 +246,43 @@ def interop(process, project, revoke, decline, close, forbidden):
     assert closed["isError"] and "SHARE_CLOSED" in str(closed)
 
 
+def study_client(process, project):
+    """Return the five-tool RPC adapter. Do not issue an approval or make a model call."""
+    rpc, thread, status = initialize(process, project, timeout=210)
+    names = {
+        "labmoor_" + n
+        for n in ("get_study", "run_trial", "supervise_trial", "analyze_study", "plot_study")
+    }
+    assert len(status["data"]) == 1
+    server = status["data"][0]
+    assert server["name"] == "labmoor_study" and set(server["tools"]) == names
+    ident = 3
+
+    def invoke(verb, **arguments):
+        nonlocal ident
+        name = "labmoor_" + verb
+        assert name in names
+        ident += 1
+        return rpc(
+            "mcpServer/tool/call",
+            dict(threadId=thread, server="labmoor_study", tool=name, arguments=arguments),
+            ident,
+        )
+
+    return invoke
+
+
+def finish_client(process):
+    process.stdin.close()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        process.terminate()
+        process.wait(timeout=5)
+        raise
+    assert process.returncode == 0
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Run without optimization")
@@ -233,10 +298,11 @@ def main():
     sys.path[:0] = [str(repo / "src"), str(repo / "tests")]
     from test_agent_briefs import issue, sample
     from test_agent_live import share
+    from test_agent_study import finish, open_study
     from test_research_control import Local
 
     from labmoor import transport
-    from labmoor.agent import grants, receipts, sharing
+    from labmoor.agent import grants, receipts, sharing, study, trial
     from labmoor.workbench.service import Service
 
     with tempfile.TemporaryDirectory(prefix="labmoor-client-") as folder:
@@ -287,17 +353,36 @@ def main():
                 ),
             )
         finally:
-            process.stdin.close()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                process.terminate()
-                process.wait(timeout=5)
-                raise
-        assert process.returncode == 0
+            finish_client(process)
+        peer.live = True
+        peer.events = []
+        with patch.object(transport, "_run", side_effect=peer.receive):
+            study_key = open_study(peer)
+            data = study.load(peer.home, study_key)
+            trial.launch(peer.home, study_key, data, 1)
+            finish(peer)
+            trial.supervise(peer.home, study_key, data, 1)
+        process, project = client(
+            root / "study",
+            args.codex.absolute(),
+            args.python.absolute(),
+            peer.home,
+            study=study_key,
+        )
+        try:
+            invoke = study_client(process, project)
+            assert invoke("get_study")["structuredContent"]["items"][0]["next"] == "ANALYZE"
+            assert invoke("run_trial", trial=1)["isError"]
+            assert invoke("supervise_trial", trial=0)["isError"]
+            assert invoke("analyze_study")["structuredContent"]["reported"] == 1
+            assert invoke("plot_study")["structuredContent"]["chart"]
+            study.close(peer.home, study_key)
+            assert invoke("get_study")["isError"]
+        finally:
+            finish_client(process)
     print(
-        "Codex stdio verified 2 static + 22 live tools, synthetic preparation, denial, "
-        "rejection and both revocations. No model turn."
+        "Codex stdio verified 2 static + 22 live + 5 study tools, synthetic preparation, "
+        "denial, rejection and all revocations. No model turn."
     )
 
 

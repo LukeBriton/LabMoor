@@ -8,7 +8,7 @@ from typing import BinaryIO
 
 from .. import __version__
 from ..private import Problem, Record, decode, encode, local_file
-from . import briefs, grants, live, tools
+from . import briefs, grants, live, study, study_tools, tools
 
 MAX_LINE = 16384
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -47,9 +47,12 @@ def identifier(key: object) -> bool:
 
 
 class Session:
-    def __init__(self, home: Path, key: str, *, shared: bool = False) -> None:
-        self.shared = shared
-        self.info = dict(name=live.INFO_NAME, version=__version__) if shared else INFO
+    def __init__(
+        self, home: Path, key: str, *, shared: bool = False, study_mode: bool = False
+    ) -> None:
+        self.shared = shared or study_mode
+        self.provider = study_tools if study_mode else live
+        self.info = dict(name=self.provider.INFO_NAME, version=__version__) if self.shared else INFO
         self.home = home
         self.key = key
         self.legacy = ""
@@ -130,7 +133,7 @@ class Session:
             if params:
                 return error(key, -32602)
             definitions = (
-                live.definitions(self.home, self.key, typed)
+                self.provider.definitions(self.home, self.key, typed)
                 if self.shared
                 else tools.definitions(typed)
             )
@@ -146,7 +149,7 @@ class Session:
                 or type(args) is not dict
             ):
                 return error(key, -32602)
-            dispatch = live.invoke if self.shared else tools.call
+            dispatch = self.provider.invoke if self.shared else tools.call
             answer = dispatch(self.home, self.key, name, args, typed)
         else:
             return error(key, -32601)
@@ -155,16 +158,28 @@ class Session:
         return dict(jsonrpc="2.0", id=key, result=answer)
 
 
-def run(home: Path, key: str, reader: BinaryIO, writer: BinaryIO, *, shared: bool = False) -> int:
+def run(
+    home: Path,
+    key: str,
+    reader: BinaryIO,
+    writer: BinaryIO,
+    *,
+    shared: bool = False,
+    study_mode: bool = False,
+) -> int:
     try:
         home = local_file(home).absolute()
-        if shared:
+        if shared and study_mode:
+            return 3
+        if study_mode:
+            study.load(home, key)
+        elif shared:
             grants.load(home, key)
         else:
             briefs.load(home, key)
     except (Problem, OSError, ValueError, TypeError, LookupError, RecursionError, OverflowError):
         return 3
-    session = Session(home, key, shared=shared)
+    session = Session(home, key, shared=shared, study_mode=study_mode)
     try:
         while raw := reader.readline(MAX_LINE + 1):
             if len(raw) > MAX_LINE or not raw.endswith(b"\n"):

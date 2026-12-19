@@ -53,10 +53,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return stdio.run(
             args.home,
-            args.live or args.brief,
+            args.study or args.live or args.brief,
             sys.stdin.buffer,
             sys.stdout.buffer,
             shared=args.live is not None,
+            study_mode=args.study is not None,
         )
     if args.action != "validate":
         return host_command(args)

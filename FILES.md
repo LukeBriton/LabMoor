@@ -38,6 +38,7 @@ Project files, relative to the repository root.
 - `docs/23-research-workbench.md`
 - `docs/24-local-agent.md`
 - `docs/25-recovery-routes.md`
+- `docs/25-reviewed-studies.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -74,6 +75,7 @@ Project files, relative to the repository root.
 - `docs/adr/0034-checkpoint-source-digest.md`
 - `docs/adr/0035-sync-selection.md`
 - `docs/adr/0036-known-deployment-drift.md`
+- `docs/adr/0037-reviewed-study.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -269,7 +271,12 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/receipts.py`
 - `src/labmoor/agent/sharing.py`
 - `src/labmoor/agent/stdio.py`
+- `src/labmoor/agent/study.py`
+- `src/labmoor/agent/study_plot.py`
+- `src/labmoor/agent/study_results.py`
+- `src/labmoor/agent/study_tools.py`
 - `src/labmoor/agent/tools.py`
+- `src/labmoor/agent/trial.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/easytier.py`
@@ -428,6 +435,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
 - `tests/test_agent_stdio.py`
+- `tests/test_agent_study.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
 - `tests/test_controller_compatibility.py`

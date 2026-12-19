@@ -75,6 +75,17 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(start.call_count, 1)
         self.assertFalse(start.call_args.kwargs["shell"])
 
+    def test_missing_windows_client_environment_never_quarantines_a_host(self):
+        with (
+            patch.object(transport.os, "name", "nt"),
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(transport.subprocess, "Popen") as start,
+        ):
+            result = capture(["ssh"], b"")
+        start.assert_not_called()
+        self.assertEqual(result.outcome, "SSH_UNAVAILABLE")
+        self.assertIsNone(result.returncode)
+
     def test_start_failure_is_not_an_empty_response(self):
         with patch.object(transport.subprocess, "Popen", side_effect=OSError):
             result = capture(["missing"], b"")

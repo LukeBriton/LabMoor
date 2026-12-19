@@ -203,6 +203,9 @@ def _run(
     reply_limit = object_limit or (RESEARCH_OUT if bulk else 65536)
     keys = ("SystemRoot", "WINDIR", "ProgramData") if os.name == "nt" else ()
     env = {k: os.environ[k] for k in keys if k in os.environ}
+    # Windows OpenSSH can exit 255 before parsing even -V without this system path.
+    if os.name == "nt" and not env.get("ProgramData"):
+        return None, Capture(None, None, None, "SSH_UNAVAILABLE")
     env.update(LC_ALL="C", SSH_ASKPASS_REQUIRE="never")
     try:
         proc = subprocess.Popen(

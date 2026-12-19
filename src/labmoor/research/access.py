@@ -361,7 +361,7 @@ def observe(home: Path, host: Host, grant_id: str, scope: str) -> Record:
 @contextmanager
 def local_lock(home: Path, kind: str) -> Iterator[None]:
     """One holder across CLI, workbench and restart. OS drops this lock on exit."""
-    require(kind in ("writer", "workbench"), "INVALID_SCOPE")
+    require(kind in ("writer", "workbench", "study"), "INVALID_SCOPE")
     folder = policy.folder(home.absolute(), "research")
     path = folder / (kind + ".lock")
     if os.path.lexists(path):

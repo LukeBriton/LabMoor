@@ -40,6 +40,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     source = agent.add_mutually_exclusive_group(required=True)
     source.add_argument("--brief", help="digest returned by research brief")
     source.add_argument("--live", help="short-lived grant returned by research share")
+    source.add_argument("--study", help="isolated preapproved CPU study returned by research study")
     workbench = commands.add_parser("workbench", help="open the authenticated loopback workbench")
     workbench.add_argument("--port", type=int, default=0, help="loopback port, default ephemeral")
     workbench.add_argument("--no-open", action="store_true", help="open the private page manually")

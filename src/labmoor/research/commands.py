@@ -72,6 +72,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "revoke-brief",
         "share",
         "revoke-share",
+        "study",
+        "revoke-study",
         "dashboard",
         "connections",
         "register-route",
@@ -184,6 +186,23 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         if name == "verify":
             sub.add_argument("--run", help="check only this Run and its original deployment")
+        if name == "study":
+            sub.add_argument("--file", type=Path, required=True, help="local run declaration")
+            sub.add_argument(
+                "--axis", type=int, required=True, help="zero-based numeric argv index"
+            )
+            sub.add_argument(
+                "--value", action="append", required=True, help="one reviewed numeric setting"
+            )
+            sub.add_argument("--metric", required=True, help="primary scalar in metrics.json")
+            sub.add_argument("--minutes", type=int, default=15, help="5 to 30 minutes, no renewal")
+            sub.add_argument(
+                "--confirm", help="exact review authorizing real CPU launches and metric disclosure"
+            )
+        if name == "revoke-study":
+            sub.add_argument(
+                "--study", required=True, help="disable this study without cancelling runs"
+            )
         if name == "share":
             sub.add_argument(
                 "--run", action="append", default=[], help="explicit Run, repeatable, up to 24"
@@ -489,6 +508,16 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(report=reporting.prepare(home, items, args.confirm))
     if op == "tensorboard":
         return dict(tensorboard=eventfiles.prepare(home, args.report, args.confirm))
+    if op in ("study", "revoke-study"):
+        from ..agent import study
+
+        if op == "study":
+            return dict(
+                study=study.review(
+                    home, args.file, args.axis, args.value, args.metric, args.minutes, args.confirm
+                )
+            )
+        return dict(study=study.close(home, args.study))
     if op in ("share", "revoke-share"):
         from ..agent import grants
 
