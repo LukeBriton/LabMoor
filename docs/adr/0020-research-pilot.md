@@ -1,6 +1,7 @@
 # ADR-0020 · Research Pilot 的授权、信任与本地工作台
 
-Status: candidate · 维护者授权本轮实施，未冻结
+Status: accepted in scope · 2026-12-19 [维护者裁决](../evidence/P06/pilot-acceptance.md)
+仅限原试点已经证明的部分。一次性权限已结束，独立 v3 不据此整体冻结。
 
 ## 一次性决定
 

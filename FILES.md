@@ -199,6 +199,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/qualification.md`
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
+- `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
 - `docs/evidence/P06/research-workbench.md`
 - `docs/evidence/README.md`

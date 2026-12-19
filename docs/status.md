@@ -16,14 +16,14 @@
 | P05-B Local | accepted in scope | [Batch III](evidence/P05/batch-iii.md)，`713f531` 四格通过。[ADR-0016](adr/0016-queue-execution.md) 限受控 CPU 夹具、台账衔接、独立批准与恢复 |
 | P05-C | accepted in scope | [维护者裁决](evidence/P05/acceptance-c.md)与 [ADR-0017](adr/0017-queue-cpu.md) 限 `b35d804` 单节点生产 CPU，首份回执仅 accepted，校对原 Attempt 后确认成功。SSH 17/19，16 项均缺位，无后续许可。P05 仍开放 |
 | P05-D | accepted in scope | 维护者接受 `06e28ac` [本机与托管四格](evidence/P05/batch-v.md)及 [ADR-0018](adr/0018-placement.md) 已验证的放置修订，未包含现场多机执行 |
-| Research Pilot · P04 Field / P05-D Field / P05-E | review-ready in scope | [独立 v3 原则批准](adr/0019-execution-modes.md)，[一次性范围](adr/0020-research-pilot.md)内完成[三台部署、四个既有前缀、单卡与双候选现场试验](evidence/P05/research-pilot.md)。九次均终止，八次成功、一次确认失败。P05 开放 |
-| P06 · 本机工作台 | review-ready in scope | [浏览器提交、重开、续读和需求映射](evidence/P06/research-workbench.md)，[版本核验与限制](evidence/P06/qualification.md)，[操作手册](23-research-workbench.md)。仅受信单控制端 |
+| Research Pilot · P04 Field / P05-D Field / P05-E | accepted in scope | [维护者限定验收](evidence/P06/pilot-acceptance.md)，[独立 v3 原则批准](adr/0019-execution-modes.md)，[ADR-0020](adr/0020-research-pilot.md) 限[已验证的协作前缀、双候选放置和短单卡任务](evidence/P05/research-pilot.md)。P05 开放 |
+| P06 · 现有工作台 | accepted in scope | [维护者限定验收](evidence/P06/pilot-acceptance.md)，[浏览器提交、重开、续读和需求映射](evidence/P06/research-workbench.md)，[版本核验与限制](evidence/P06/qualification.md)，[操作手册](23-research-workbench.md)。仅受信单控制端 |
 | P07 · 只读接口 | local candidate | [本机摘要](24-local-agent.md)限一份有期限的静态投影，Codex 仅合成数据互通。无控制权限 |
 | P08–P09 | pending | 未开放常在线服务、重启恢复、公开发布或许可变更 |
 
 **现场最后状态**　2026-12-19 UTC，外部通道三台均 TCP 连接超时。身份待核实，
 工作台保留离线结果。原部署和实验未清理，所有本轮授权已撤销。按
 [恢复顺序](23-research-workbench.md#ssh-身份待核实)核对原通道并另行批准。
-核对前禁止将历史启动回执当作当前容量。试点材料未获维护者验收。
+核对前禁止将历史启动回执当作当前容量。新一轮 P05、P06、P07 已授权开发，现场仅限另批的只读恢复。
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。

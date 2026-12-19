@@ -23,7 +23,7 @@
 | [0017](0017-queue-cpu.md) | accepted in scope | 单控制端、协作共享账户、[单节点生产 CPU](../evidence/P05/acceptance-c.md) |
 | [0018](0018-placement.md) | accepted in scope | P05-D 本机与托管显式修订、重批与占用 |
 | [0019](0019-execution-modes.md) | approved in principle | 单独版本的执行器，按 0020 修订，未冻结 |
-| [0020](0020-research-pilot.md) | candidate | 一次性授权、协作信任、v3 候选与本地工作台 |
+| [0020](0020-research-pilot.md) | accepted in scope | 限原试点已验证的协作前缀、放置、执行与本机工作台，一次性权限已结束 |
 | [0021](0021-local-agent-briefs.md) | candidate | P07 限时、本机、只读的脱敏实验摘要 |
 | [0022](0022-local-tensorboard.md) | candidate | 仅从已核验的本机报告导出 TensorBoard 标量 |
 | [0023](0023-research-connectivity.md) | candidate | 本机连接依赖与故障时间，第二条实机路径另审 |

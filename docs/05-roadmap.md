@@ -23,7 +23,13 @@ P03 的单节点验收不要求自动选择 GPU、自动构建环境、Webhook �
 
 [P05-D](evidence/P05/batch-v.md) 已限定验收多库存决策、原输入不变的显式放置修订及冲突设备拒绝，限本机与托管。
 
-## 一次性 Research Pilot
+## Research Pilot 与后续开发
+
+2026-12-19 维护者[按实测范围验收](evidence/P06/pilot-acceptance.md)试点和原工作台。
+本轮继续 P05 生命周期与同步、P06 离线工作台和 P07 有范围的 Agent 工具，允许
+直接相关的本机 P08、P09 恢复、连接与安装准备。保留原协议和逐项授权。
+
+### 上轮一次性范围（已结束）
 
 维护者授权合并 P05-D 现场、P05-E 和必要的 P04 Field，允许并行推进 P06。
 [独立 v3](adr/0019-execution-modes.md) 原则通过，修订与 UTC 期限见
