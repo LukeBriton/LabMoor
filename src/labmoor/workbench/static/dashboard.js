@@ -54,6 +54,22 @@ function runner(n) {
 
 /** @param {Dashboard} data @param {NodeRow} n */
 function summary(data,n) {
+  if (n.error==="IDENTITY_UNVERIFIED") {
+    const count=data.runs.filter(r=>r.placement.host===n.key).length;
+    return html`<article class="panel node-card paused-node">
+      <div class="node-heading">
+        <a href="#nodes/${n.key}" class="node-title">${icon("nodes",19)}${nodeName(data,n.key)}</a>
+        ${status("UNCERTAIN","身份待核实")}
+      </div>
+      <div class="device-list">${noDevices(n)}</div>
+      <div class="spread node-runtime">
+        <span>本机留存 ${count} 项实验</span>
+        <a href="#nodes/${n.key}" class="text-link small">核对连接 ${icon("right",14)}</a>
+      </div>
+      <div class="node-foot"><span>${n.failed_at?html`研究连接失败于 ${time(n.failed_at)}`:
+        "当前资源已隐藏"}</span>${refresh(n)}</div>
+    </article>`;
+  }
   return html`<article class="panel node-card">
     <div class="node-heading">
       <a href="#nodes/${n.key}" class="node-title">${icon("nodes",19)}${nodeName(data,n.key)}</a>
@@ -213,6 +229,30 @@ function retention(n) {
   </section>`;
 }
 
+/** @param {NodeRow} n */
+function launchHistory(n) {
+  if (!n.history.length) return "";
+  return html`<section class="section" aria-label="历史启动回执">
+    <header class="section-heading"><div><h2>历史启动回执</h2>
+      <span class="micro">仅供离线核对</span></div></header>
+    <div class="panel"><div class="table-wrap"><table class="launch-records">
+      <thead><tr><th>原环境与指纹</th><th>当时的运行时</th><th>核验时间</th>
+        <th>入口放行时间</th><th>部署摘要</th><th>原实验</th></tr></thead>
+      <tbody>${n.history.map(r=>html`<tr>
+        <td data-name="原环境"><strong>${r.environment || "系统 Python"}</strong>
+          ${r.fingerprint && html`<span class="sub">${hash(r.fingerprint)}</span>`}</td>
+        <td data-name="运行时">Python ${r.python} · ${r.gpu?"CUDA "+(r.cuda || "版本未知"):"CPU"}
+          ${r.torch && html`<span class="sub">Torch ${r.torch}</span>`}</td>
+        <td data-name="核验时间">${time(r.ready_at,true)}</td>
+        <td data-name="入口放行">${r.started_at?time(r.started_at,true):"尚无放行记录"}</td>
+        <td data-name="部署摘要">${hash(r.deployment)}</td>
+        <td data-name="原实验">${link("detail/"+r.run+"/history","执行记录","right","text-link small")}</td>
+      </tr>`)}</tbody></table></div>
+      <p class="micro history-note">按原部署、环境指纹和 CPU 或 GPU 模式各取最近一次核验，最多显示八项。回执只说明实验启动时的情况，当前节点、环境和设备仍待核对。</p>
+    </div>
+  </section>`;
+}
+
 /** @param {Dashboard} data @param {string} key */
 export function nodes(data,key) {
   const n=key?data.nodes.find(h=>h.key===key):data.nodes[0];
@@ -227,7 +267,9 @@ export function nodes(data,key) {
   </nav>
   ${pending(data,n.key)}
   <div class="section-heading node-page"><div><h2>${nodeName(data,n.key)}</h2>${status(n.state)}
-    <span class="micro">系统观测 ${time(n.observed_at,true)}</span></div>
+    <span class="micro">${n.error==="IDENTITY_UNVERIFIED"?
+      n.failed_at?html`研究连接失败于 ${time(n.failed_at,true)}`:"当前观测已隐藏":
+      html`系统观测 ${time(n.observed_at,true)}`}</span></div>
     <div class="actions">
       ${button("observe","仅刷新硬件","pulse","",n.key,!n.configured)}
       ${refresh(n,true)}
@@ -242,6 +284,7 @@ export function nodes(data,key) {
     </ol>
     <p class="micro">具体命令见工作台指南「SSH 身份待核实」。请勿使用新实验测试恢复。</p>
   </section>`}
+  ${n.error==="IDENTITY_UNVERIFIED" && launchHistory(n)}
   ${n.state==="STALE" && note("硬件观测已超过 120 秒，仅供回看。提交前需重新观测。","warn")}
   ${!n.configured && n.error && n.error!=="ASSOCIATION_MISSING"?
   html`<section class="section">

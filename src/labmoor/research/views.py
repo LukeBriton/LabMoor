@@ -104,6 +104,8 @@ def node(
         configured=False,
         state="UNKNOWN",
         error=None,
+        history=[],
+        failed_at=None,
         observed_at=None,
         gpu_error=None,
         cpu=None,
@@ -434,6 +436,7 @@ def index(home: Path) -> Record:
     checked: dict[str, str | None] = {}
     rows = []
     previous: dict[tuple[str, str], Record] = {}
+    history: dict[str, dict[tuple[str, str | None, bool], Record]] = {}
     at = codec.now()
     with records.browse(home) as db:
         past: list[limits.Allocation] | None
@@ -453,12 +456,16 @@ def index(home: Path) -> Record:
             rows.append(summary(db, cat, plan, entry, checked))
             env = plan["contract"]["env"]
             ready = (entry["status"] or {}).get("ready")
-            if env and ready:
+            if not ready:
+                continue
+            observed = runtime(ready)
+            launch_view.remember(history, rows[-1], plan["contract"], observed)
+            if env:
                 key = plan["placement"]["host"], plan["settings"]["environment"]
                 previous.setdefault(
                     key,
                     dict(
-                        **runtime(ready),
+                        **observed,
                         fingerprint=env["fingerprint"],
                         at=rows[-1]["ready_at"],
                         run=run,
@@ -466,6 +473,10 @@ def index(home: Path) -> Record:
                     ),
                 )
         nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
+        for host, item in zip(cat.nodes, nodes, strict=True):
+            if item["error"] == "IDENTITY_UNVERIFIED":
+                item["history"] = list(history.get(item["key"], {}).values())
+                item["failed_at"] = launch_view.last_failure(db, host.id)
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
         plans, queue, next_draft = plan_counts(db, cat, at)

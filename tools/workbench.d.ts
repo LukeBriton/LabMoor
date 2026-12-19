@@ -34,6 +34,12 @@ type StorageRoot = {error: string} | {
 };
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
+  failed_at: TimeValue;
+  history: {
+    run: string; environment: string | null; fingerprint: string | null;
+    ready_at: string; started_at: TimeValue; deployment: string;
+    python: string; torch: string | null; cuda: string | null; gpu: boolean;
+  }[];
   observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   storage: StorageRoot | null;
