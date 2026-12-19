@@ -24,3 +24,4 @@
 | [0018](0018-placement.md) | accepted in scope | P05-D 本机与托管显式修订、重批与占用 |
 | [0019](0019-execution-modes.md) | approved in principle | 单独版本的执行器，按 0020 修订，未冻结 |
 | [0020](0020-research-pilot.md) | candidate | 一次性授权、协作信任、v3 候选与本地工作台 |
+| [0021](0021-local-agent-briefs.md) | candidate | P07 限时、本机、只读的脱敏实验摘要 |

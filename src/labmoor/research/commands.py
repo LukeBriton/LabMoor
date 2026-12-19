@@ -46,6 +46,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "init",
         "examples",
         "verify",
+        "brief",
+        "revoke-brief",
         "dashboard",
         "configure",
         "register",
@@ -77,6 +79,14 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
         if name == "verify":
             sub.add_argument("--run", help="check only this Run and its original deployment")
+        if name == "brief":
+            sub.add_argument("--run", action="append", required=True, help="select 1 to 8 records")
+            sub.add_argument(
+                "--scores", action="store_true", help="include reviewed numeric summaries"
+            )
+            sub.add_argument("--confirm", help="exact short-lived preview from this controller")
+        if name == "revoke-brief":
+            sub.add_argument("--brief", required=True, help="stop future local reads of this brief")
         if name in ("observe", "refresh", "measure", "configure", "install"):
             sub.add_argument("--host", required=True)
         if name in ("configure", "register", "plan"):
@@ -279,6 +289,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(examples=onboarding.examples(home, args.directory))
     if op == "verify":
         return dict(verification=verification.verify(home, args.run))
+    if op in ("brief", "revoke-brief"):
+        from ..agent import sharing
+
+        if op == "brief":
+            return dict(sharing=sharing.review(home, args.run, args.scores, args.confirm))
+        return dict(sharing=sharing.revoke(home, args.brief))
     if op == "dashboard":
         return dict(dashboard=views.index(home))
     if op in ("configure", "register"):
