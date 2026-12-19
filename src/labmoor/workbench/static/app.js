@@ -461,10 +461,11 @@ function invalidate() {
   if (box) mount(box,preview(data,null));
 }
 
-/** @param {Settings} settings @param {SourceRef|null} source @param {Plan|null} [previewPlan] */
-function useDraft(settings,source,previewPlan=null) {
+/** @param {Settings} settings @param {SourceRef|null} source @param {Plan|null} [previewPlan]
+ * @param {string} [template] */
+function useDraft(settings,source,previewPlan=null,template="") {
   draft=structuredClone(settings);
-  base=source?selection(source,settings):null;
+  base=source?selection(source,settings,template):null;
   plan=previewPlan;
   revision++;
   go("new");
@@ -495,7 +496,7 @@ async function chooseRecipe(key,toggle) {
     notice(row.archived?"已恢复模板":"已归档，仍可恢复");
   } else {
     const recipe=await call("template",{id,stamp});
-    useDraft(recipe.settings,recipe.source);
+    useDraft(recipe.settings,recipe.source,null,row.label);
     notice("模板已载入，核对配置后重新预览");
   }
 }
@@ -735,6 +736,11 @@ document.addEventListener("input",event=>{
 
 document.addEventListener("change",event=>{
   const target=event.target;
+  if (target instanceof HTMLSelectElement && target.id==="recipe") {
+    const load=shell.querySelector('.recipe-select [data-action="use-template"]');
+    if (load instanceof HTMLButtonElement) load.disabled=!target.value;
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id==="only-different") {
     differences=target.checked;
     return;

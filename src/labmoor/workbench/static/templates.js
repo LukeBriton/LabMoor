@@ -2,9 +2,9 @@ import {
   button, hash, html, icon, link, note, option, pairRow, short, time
 } from "./common.js";
 
-/** @param {SourceRef} source @param {Settings} settings @returns {SourceSelection} */
-export function selection(source,settings) {
-  return {source,files:[...settings.files],mode:source.mode};
+/** @param {SourceRef} source @param {Settings} settings @param {string} template @returns {SourceSelection} */
+export function selection(source,settings,template) {
+  return {source,files:[...settings.files],mode:source.mode,template};
 }
 
 /** @param {SourceRef["mode"]} mode */
@@ -66,9 +66,10 @@ export function shortcuts(data) {
   return html`<div class="recipe-select">
     ${icon("copy",18)}
     <select id="recipe" aria-label="选择已有模板">
+      ${option("","选择模板以替换当前配置","")}
       ${rows.map(r=>option(r.id,r.label+" · "+r.project+" · "+origin(r.source.mode),""))}
     </select>
-    ${button("use-template","载入模板","","small")}
+    ${button("use-template","载入模板","","small","",true)}
     ${link("projects","管理模板")}
   </div>`;
 }
@@ -82,7 +83,8 @@ export function sourceChoice(base) {
       ${base.source.mode==="frozen" && option("frozen","使用原始冻结快照",base.mode)}
       ${option("current","读取当前项目文件",base.mode)}
     </select></label>
-    <div><span class="micro">来源快照 ${hash(base.source.snapshot)}</span>
+    <div>${base.template && html`<p class="micro recipe-origin">起始模板 · <strong>${base.template}</strong></p>`}
+    <span class="micro">来源快照 ${hash(base.source.snapshot)}</span>
     <p class="micro">${locked?"文件集合锁定，预览时再次验证原始内容。":"预览时将与原快照比较，展示源码变化。"}</p></div>
   </div>`;
 }

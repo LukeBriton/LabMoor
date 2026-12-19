@@ -341,6 +341,8 @@ try {
   await page.locator(".archive").waitFor({state:"detached"});
   await click(page,"use-template");
   await title(page,"新建实验");
+  await page.locator(".recipe-origin").getByText("试验基线 01",{exact:true}).waitFor();
+  assert.equal(await page.locator("#recipe").inputValue(),"");
   assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\na b");
   assert.equal(await page.locator("[name=sourceMode]").inputValue(),"frozen");
   await page.locator('#preview button[type="submit"]').click();
@@ -361,6 +363,8 @@ try {
   await choice.locator('[data-action="load-plan"]').click();
   await title(page,"新建实验");
   assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\nx y <b>two</b>");
+  assert.equal(await page.locator(".recipe-origin").count(),0);
+  assert.equal(await page.locator("#recipe").inputValue(),"");
   await click(page,"launch");
   await page.getByText("参数变体",{exact:true}).last().waitFor();
   await page.locator("#dialog-close").click();
@@ -375,6 +379,9 @@ try {
   await page.keyboard.press("n");
   await title(page,"新建实验");
   await width(page);
+  assert(await page.locator('.recipe-select [data-action="use-template"]').isDisabled());
+  await page.locator("#recipe").selectOption({index:1});
+  assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\nx y <b>two</b>");
   await click(page,"use-template");
   await page.locator("#shell:not([aria-busy])").waitFor();
   assert.equal(await page.locator("[name=argv]").inputValue(),"$(exit 4) ; 'safe'\na b");
@@ -386,6 +393,7 @@ try {
   page=await paired();
   await page.keyboard.press("n");
   await title(page,"新建实验");
+  await page.locator("#recipe").selectOption({index:1});
   await click(page,"use-template");
   await page.locator("[name=sourceMode]").waitFor();
   await page.locator('#preview button[type="submit"]').click();

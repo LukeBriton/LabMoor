@@ -61,7 +61,7 @@ type Settings = {
 };
 type Placement = {host: RefKey; devices: Device[]};
 type SourceRef = {plan: string; confirm: string; snapshot: string; mode: "current" | "frozen"};
-type SourceSelection = {source: SourceRef; files: string[]; mode: SourceRef["mode"]};
+type SourceSelection = {source: SourceRef; files: string[]; mode: SourceRef["mode"]; template:string};
 type Baseline = {
   source: SourceRef; changed: boolean; different_inputs: boolean;
   different_environment: boolean | null; placement: Placement | null;

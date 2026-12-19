@@ -333,7 +333,9 @@ Invoke-LabMoor research snapshot --run RUN_ID --against BASELINE_RUN_ID
 
 ### 模板、变体和比较
 
-从详情保存本机模板。已封存实验可固定原快照或改用当前文件。修改预览时可以只替换
+从详情保存本机模板。选择已有模板后点击「载入模板」才会替换当前配置。
+「起始模板」标明表单来源，后续修改以这次预览和确认的参数为准。
+已封存实验可固定原快照或改用当前文件。修改预览时可以只替换
 某一个参数元素的 2 至 6 个字面值。每份新计划独立审批。模板不保存执行许可。
 CLI 也可使用 `plan --template TEMPLATE_ID`，添加 `--file` 指定覆盖项。
 `--source-run RUN_ID` 使用原封存文件，`--baseline-run RUN_ID` 以旧实验为基线读取
