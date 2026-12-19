@@ -360,6 +360,8 @@ const errors = {
   SENSITIVE_ARGUMENT:"参数可能包含凭据，已阻止提交。",
   ENVIRONMENT_CHANGED:"环境与计划指纹不一致，已拒绝执行。",
   SOURCE_LIMIT:"所选源码超过 8 MiB。",
+  MANIFEST_LIMIT:"文件清单超过 40,000 字节，请减少所选文件数量或缩短相对路径。",
+  CONTRACT_LIMIT:"执行契约超过 49,152 字节，请减少所选文件或参数。",
   FILE_LIMIT:"所选单文件超出传输限制。",
   NOT_VERIFIED:"仅可导出完整校验通过的内容。"
 };
