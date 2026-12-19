@@ -440,6 +440,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
+- `tests/test_agent_processes.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_agent_study.py`
 - `tests/test_cleanup.py`
