@@ -417,6 +417,11 @@ const errors = {
   MANIFEST_LIMIT:"文件清单超过 40,000 字节，请减少所选文件数量或缩短相对路径。",
   CONTRACT_LIMIT:"执行契约超过 49,152 字节，请减少所选文件或参数。",
   FILE_LIMIT:"所选单文件超出传输限制。",
+  SHARE_CLOSED:"共享已撤销，未决定的请求已关闭。",
+  SHARE_EXPIRED:"共享已到期，请先核对本机共享范围。",
+  UNKNOWN_SHARE:"找不到这份共享，请重新读取本机记录。",
+  SHARE_DIRECTORY_LIMIT:"共享历史目录过大，请通过受信终端核对。",
+  AGENT_HISTORY:"共享操作的审计记录不一致，已停止。",
   NOT_VERIFIED:"仅可导出完整校验通过的内容。"
 };
 /** @param {string|null|undefined} code */

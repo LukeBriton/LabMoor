@@ -165,6 +165,16 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 "--metrics", action="store_true", help="share selected verified summary scores"
             )
             sub.add_argument(
+                "--prepare",
+                action="store_true",
+                help="allow up to eight frozen local drafts from selected Runs",
+            )
+            sub.add_argument(
+                "--request",
+                action="store_true",
+                help="allow up to eight proposals for operator review, no remote permission",
+            )
+            sub.add_argument(
                 "--log",
                 action="append",
                 default=[],
@@ -424,6 +434,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
                     hosts=args.host,
                     projects=args.project,
                     metrics=args.metrics,
+                    prepare=args.prepare,
+                    request=args.request,
                     logs=args.log,
                     minutes=args.minutes,
                     confirm=args.confirm,

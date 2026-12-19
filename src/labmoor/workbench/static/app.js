@@ -1,4 +1,5 @@
 import {call,LocalError,pair} from "./api.js";
+import {agent,mailbox,shareOptions} from "./agent.js";
 import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
@@ -8,7 +9,7 @@ import {library,scope,resources} from "./library.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
-  priorityDialog,organizeDialog,retryDialog,localDownload
+  priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -20,14 +21,14 @@ import {comparison,tray} from "./compare.js";
 /** @type {Record<Page,string>} */
 const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",
   nodes:"节点与环境",projects:"项目",compare:"结果对比",queue:"实验队列",resources:"环境与资源",
-  sync:"同步中心",results:"结果与检查点",diagnostics:"诊断与设置"};
+  sync:"同步中心",results:"结果与检查点",agent:"Agent 与 MCP",diagnostics:"诊断与设置"};
 /** @type {[Page,string,string][]} */
 const routes=[
   ["home","home","总览"],["new","plus","新建实验"],["queue","list","实验队列"],
   ["runs","flask","实验记录"],["compare","compare","结果对比"],
   ["results","box","结果与检查点"],["sync","down","同步中心"],
   ["nodes","nodes","计算节点"],["resources","chip","环境与资源"],["projects","source","项目与源码"],
-  ["diagnostics","settings","诊断与设置"]
+  ["agent","log","Agent 与 MCP"],["diagnostics","settings","诊断与设置"]
 ];
 const shell=byId("shell");
 const modal=/** @type {HTMLDialogElement} */ (byId("dialog"));
@@ -65,6 +66,8 @@ const pendingSources=new Map();
 let filter=filters();
 /** @type {SyncPage|null} */
 let files=null;
+/** @type {Inbox|null} */
+let messages=null;
 let busy=false;
 let connected=false;
 let diagnosing=false;
@@ -109,6 +112,7 @@ function content() {
     case "resources":return resources(data);
     case "sync":
     case "results":return files?library(data,files,route.page==="sync"):html``;
+    case "agent":return messages?agent(data,messages):html``;
     case "diagnostics":return diagnostics(data);
     case "nodes":return nodes(data,route.key);
     case "projects":return projects(data);
@@ -204,6 +208,11 @@ function updatePreview() {
 
 async function age() {
   due=false;
+  if (route.page==="agent" && messages) {
+    applyIndex(await readIndex());
+    await refreshMailbox(messages.page);
+    return;
+  }
   if (route.page==="new") {
     // Preserve incomplete arguments, checkbox selections, focus and in-progress edits.
     const previous=plan;
@@ -271,6 +280,10 @@ async function load(navigate=false) {
   files=next.page==="sync" || next.page==="results" ? await call("sync-list",{
     mode:scope(next.page,next.key),page:navigate?0:(files?.page || 0),run:null
   }):null;
+  messages=next.page==="agent"?await call("agent-inbox",{page:navigate?0:(messages?.page || 0)}):null;
+  if (messages?.next_change && (!index.next_change || messages.next_change<index.next_change)) {
+    index.next_change=messages.next_change;
+  }
   if (!browse || navigate) cursors=[null];
   archive=browse?await call("drafts",{before:cursors.at(-1) || null}):null;
   if (archive?.next_change && (!index.next_change || archive.next_change<index.next_change)) {
@@ -420,6 +433,12 @@ async function remote(operation,params) {
   capture();
   transfers.stop();
   const decision=await call("review",{operation,params});
+  await reviewed(decision);
+}
+
+/** @param {Review} decision */
+async function reviewed(decision) {
+  const operation=decision.operation;
   if (operation==="launch" && (!decision.manifest || !decision.plan ||
       decision.manifest.current.confirm!==decision.plan.confirm ||
       decision.manifest.current.snapshot!==decision.plan.snapshot)) throw new LocalError("SOURCE_MISMATCH");
@@ -522,8 +541,52 @@ async function chooseRecipe(key,toggle) {
   }
 }
 
+/** @param {number} page */
+async function refreshMailbox(page) {
+  const updated=await call("agent-inbox",{page});
+  if (route.page!=="agent" || !messages) return;
+  messages=updated;
+  if (updated.next_change && (!data.next_change || updated.next_change<data.next_change)) {
+    applyIndex({...data,next_change:updated.next_change});
+  }
+  mount(byId("mailbox"),mailbox(data,updated));
+}
+
+/** @param {string} action @param {string} value */
+async function agentAction(action,value) {
+  if (!messages || route.page!=="agent") return;
+  if (action==="agent-refresh" || action==="agent-page") {
+    await refreshMailbox(action==="agent-page"?Number(value):messages.page);
+    return;
+  }
+  const [share,index]=value.split("/");
+  const number=Number(index);
+  const origin={share,number};
+  if (!messages.items.some(item=>item.share===share)) throw new LocalError("UNKNOWN_SHARE");
+  if (action==="agent-draft") {
+    const candidate=await call(action,origin);
+    if (!candidate.settings || !candidate.local_source) throw new LocalError("PRIVATE_INPUT");
+    useDraft(candidate.settings,candidate.local_source,candidate);
+    notice("已载入冻结源码草稿。提交前需重新规划并审核");
+  } else if (action==="agent-review") {
+    transfers.stop();
+    const decision=await call(action,origin);
+    if (decision.agent?.share!==share || decision.agent.number!==number ||
+        !["status","sync"].includes(decision.operation)) throw new LocalError("REVIEW_REQUIRED");
+    await reviewed(decision);
+  } else if (action==="agent-revoke" || action==="agent-decline") {
+    const revoke=action==="agent-revoke";
+    if (!await closeSharing(share,revoke?0:number)) return;
+    if (revoke) await call("agent-revoke",{share});
+    else await call("agent-decline",origin);
+    await refreshMailbox(messages.page);
+    notice(revoke?"共享已撤销":"已拒绝此项请求");
+  }
+}
+
 /** @param {string} action @param {string} value */
 async function press(action,value) {
+  if (action.startsWith("agent-")) return agentAction(action,value);
   if (action==="theme") {
     const root=document.documentElement;
     root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";
@@ -848,6 +911,10 @@ document.addEventListener("input",event=>{
 
 document.addEventListener("change",event=>{
   const target=event.target;
+  if (route.page==="agent" && target instanceof HTMLElement && target.closest("#share-options")) {
+    shareOptions(data);
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.id==="recipe") {
     const load=shell.querySelector('.recipe-select [data-action="use-template"]');
     if (load instanceof HTMLButtonElement) load.disabled=!target.value;
@@ -924,6 +991,7 @@ document.addEventListener("visibilitychange",()=>{
   if (document.visibilityState!=="visible") transfers.stop();
   if (document.visibilityState!=="visible" || busy || !connected || modal.open) return;
   if (due || (data?.next_change && Date.now()>=Date.parse(data.next_change))) void task(age);
+  else if (messages && route.page==="agent") void task(()=>refreshMailbox(messages?.page || 0));
   else if (["home","nodes"].includes(route.page)) void task(()=>load());
 });
 window.addEventListener("pagehide",()=>transfers.stop());

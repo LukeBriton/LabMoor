@@ -13,6 +13,7 @@ from unittest.mock import patch
 def main() -> None:
     here = Path(__file__).resolve().parent
     sys.path[:0] = [str(here.parent / "src"), str(here)]
+    from test_agent_live import ask, share
     from test_research_control import SAMPLE, Local, capacity
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
@@ -22,6 +23,7 @@ def main() -> None:
     from test_workbench_reopen import rotate
 
     from labmoor import state, transport
+    from labmoor.agent import grants, proposals
     from labmoor.execution import codec
     from labmoor.private import decode, digest, encode
     from labmoor.research import (
@@ -280,6 +282,35 @@ def main() -> None:
                 if sys.stdin.readline().strip() != "continue":
                     return
                 assert remote.call_count == 5
+            area = Path(folder) / "agent"
+            area.mkdir(mode=0o700)
+            operator = Local(area)
+            with patch.object(transport, "_run", side_effect=operator.receive):
+                operator.setup()
+                run = begin(operator)
+                finish(operator, run)
+                before = list(operator.commands)
+                with live(operator.home) as app:
+                    print(app.session.launcher.as_uri(), flush=True)
+                    if sys.stdin.readline().strip() != "propose":
+                        return
+                    key = share(
+                        operator.home, [run], hosts=[operator.host.id], prepare=True, request=True
+                    )
+                    ask(operator, key, "create_draft", run=1, budget=dict(seconds=16))
+                    ask(operator, key, "request_status", run=1)
+                    ask(operator, key, "request_sync", run=1, object=3)
+                    assert before == operator.commands
+                    print("requests-ready", flush=True)
+                    if sys.stdin.readline().strip() != "continue":
+                        return
+                assert operator.commands[len(before) :] == ["hello", "read"]
+                assert (grants.folder(operator.home) / (key + ".closed")).exists()
+                with records.transaction(operator.home) as db:
+                    assert [r["state"] for r in proposals.history(db, key)] == [
+                        "DECLINED",
+                        "RETURNED",
+                    ]
             print("isolated-browser-ok", flush=True)
 
 

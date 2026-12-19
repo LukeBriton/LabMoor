@@ -227,7 +227,25 @@ type WorkingReview = Omit<SnapshotReview,"current"> & {
 type ObjectArgs = {run:string;key:string};
 type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null};
 type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]} | ObjectArgs;
+type ShareScope = {
+  created:string;expires:string;hosts:number;runs:number;projects:number;
+  metrics:boolean;logs:number[];prepare:boolean;request:boolean
+};
+type AgentAction = {share:string;number:number};
+type AgentRequest = {
+  number:number;run:number;object:number|null;operation:"sync"|"status";
+  state:"PENDING"|"EXPIRED"|"APPROVED"|"RETURNED"|"CHECK_REQUIRED"|"DECLINED";
+  issued:string;expires:string
+};
+type AgentShare = {
+  share:string;state:"ACTIVE"|"CLOSED"|"EXPIRED";scope:ShareScope;runs:string[];hosts:RefKey[];
+  requests:AgentRequest[];
+  drafts:{draft:number;plan:string;run:number;state:"DRAFT"|"CLOSED";created:string;
+    budget:{cpu:number;memory_mib:number;seconds:number}}[]
+};
+type Inbox = {items:AgentShare[];page:number;more:boolean;total:number;problems:number;next_change:TimeValue};
 type Review = {
+  agent?:AgentAction;agent_read?:{offset:number;bytes:number};
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
   run: string | null; attempt: string | null; names: string[]; scope: string;
   plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
@@ -276,6 +294,11 @@ type EventExport = {
 };
 
 type ApiMap = {
+  "agent-inbox":[{page:number},Inbox];
+  "agent-review":[AgentAction,Review];
+  "agent-decline":[AgentAction,{declined:boolean}];
+  "agent-revoke":[{share:string},{closed:boolean}];
+  "agent-draft":[AgentAction,Plan];
   "download-check":[ObjectArgs,ObjectLocal];
   "download-finalize":[ObjectArgs,ObjectLocal];
   "sync-list":[{mode:string;page:number;run:string|null},SyncPage];
@@ -316,7 +339,7 @@ type ApiMap = {
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare" |
-  "queue" | "resources" | "sync" | "results" | "diagnostics";
+  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics";
 type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query:string;status:string;group:string;host:string;project:string;
   environment:string;tag:string;after:string;before:string;archive:string};

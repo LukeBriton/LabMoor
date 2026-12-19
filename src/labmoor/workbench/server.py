@@ -35,6 +35,7 @@ FILES = {
         "/" + name + ".js": (name + ".js", "text/javascript; charset=utf-8")
         for name in (
             "app",
+            "agent",
             "api",
             "common",
             "dashboard",

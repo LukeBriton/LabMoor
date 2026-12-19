@@ -210,6 +210,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
 - `docs/evidence/P06/research-workbench.md`
+- `docs/evidence/P07/local-agent.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
@@ -248,9 +249,14 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/briefs.py`
 - `src/labmoor/agent/contracts.py`
 - `src/labmoor/agent/grants.py`
+- `src/labmoor/agent/inbox.py`
 - `src/labmoor/agent/live.py`
 - `src/labmoor/agent/menus.py`
+- `src/labmoor/agent/operations.py`
+- `src/labmoor/agent/prepare.py`
+- `src/labmoor/agent/proposals.py`
 - `src/labmoor/agent/queries.py`
+- `src/labmoor/agent/receipts.py`
 - `src/labmoor/agent/sharing.py`
 - `src/labmoor/agent/stdio.py`
 - `src/labmoor/agent/tools.py`
@@ -381,6 +387,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/pairing.py`
 - `src/labmoor/workbench/server.py`
 - `src/labmoor/workbench/service.py`
+- `src/labmoor/workbench/static/agent.js`
 - `src/labmoor/workbench/static/api.js`
 - `src/labmoor/workbench/static/app.js`
 - `src/labmoor/workbench/static/charts.js`
@@ -401,6 +408,7 @@ Project files, relative to the repository root.
 - `tests/browser_fixture.py`
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_live.py`
+- `tests/test_agent_operations.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`

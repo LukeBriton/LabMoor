@@ -1,6 +1,6 @@
 """Opt-in Codex app-server smoke test. Run with the development Python and a clean wheel.
 
-Only the local Codex stdio client receives a synthetic brief. No model turn is made.
+An isolated local Codex client receives synthetic records only. No model turn is made.
 """
 
 import argparse
@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-def client(root, exe, python, controller, key):
+def client(root, exe, python, controller, key, active):
     profile = root / "user"
     app = profile / "AppData" / "Roaming"
     local = profile / "AppData" / "Local"
@@ -60,6 +60,7 @@ def client(root, exe, python, controller, key):
         ALL_PROXY="http://127.0.0.1:1",
     )
     options = ["-I", "-B", "-m", "labmoor", "--home", str(controller), "agent", "--brief", key]
+    dynamic = [*options[:-2], "--live", active]
     config = f"""
 model = "local-test-only"
 model_provider = "synthetic"
@@ -79,6 +80,11 @@ args = {json.dumps(options)}
 enabled_tools = ["labmoor_status","labmoor_result"]
 startup_timeout_sec = 25
 tool_timeout_sec = 10
+[mcp_servers.labmoor_live]
+command = {json.dumps(str(python))}
+args = {json.dumps(dynamic)}
+startup_timeout_sec = 25
+tool_timeout_sec = 15
 """
     (home / "config.toml").write_text(config, encoding="utf-8")
     process = subprocess.Popen(
@@ -93,7 +99,7 @@ tool_timeout_sec = 10
     return process, project
 
 
-def interop(process, project, revoke):
+def interop(process, project, revoke, decline, close, forbidden):
     packets = queue.Queue()
 
     def read():
@@ -145,9 +151,16 @@ def interop(process, project, revoke):
     servers = [r for r in status["data"] if r.get("name") == "labmoor"]
     assert len(servers) == 1 and set(servers[0]["tools"]) == {"labmoor_status", "labmoor_result"}
 
-    def tool(name, args, n):
-        params = dict(threadId=thread, server="labmoor", tool=name, arguments=args)
-        return rpc("mcpServer/tool/call", params, n)
+    scopes = [r for r in status["data"] if r.get("name") == "labmoor_live"]
+    assert len(scopes) == 1 and len(scopes[0]["tools"]) == 22
+    names = set(scopes[0]["tools"])
+    checked = set()
+
+    def tool(name, args, n, server="labmoor"):
+        params = dict(threadId=thread, server=server, tool=name, arguments=args)
+        result = rpc("mcpServer/tool/call", params, n)
+        assert not any(w in json.dumps(result) for w in forbidden)
+        return result
 
     first = tool("labmoor_status", {}, 4)
     assert not first.get("isError")
@@ -161,6 +174,48 @@ def interop(process, project, revoke):
     revoke()
     after = tool("labmoor_result", dict(index=1), 6)
     assert after["isError"] and "BRIEF_CLOSED" in str(after)
+
+    def query(verb, **arguments):
+        name = "labmoor_" + verb
+        checked.add(name)
+        result = tool(name, arguments, 100 + len(checked), server="labmoor_live")
+        if result.get("isError"):
+            raise RuntimeError("Synthetic tool failed: " + name)
+        body = result["structuredContent"]
+        assert body["untrusted"] and body["source"] == "LOCAL_RECORDS"
+        return body
+
+    assert query("scope")["runs"] == 2
+    assert query("list_hosts")["items"][0]["host"] == 1
+    assert query("get_host", host=1)["item"]["binding_current"]
+    query("list_environments", host=1)
+    assert query("get_connectivity", host=1)["current"] == "UNKNOWN"
+    assert query("list_projects")["items"][0]["python_files"] == 1
+    assert query("list_experiments", limit=1)["next_offset"] == 1
+    assert query("get_experiment", run=2)["item"]["execution"] == "SUCCEEDED"
+    assert query("get_attempt", run=1)["item"]["run"] == 1
+    assert query("list_artifacts", run=1)["items"][0]["kind"] == "log"
+    assert query("list_sync_tasks")["items"][0]["run"] == 1
+    assert query("get_metrics", run=1)["item"]["scores"]["accuracy"] == 0.75
+    assert len(query("get_comparison", runs=[1, 2])["items"]) == 2
+    assert query("get_logs", run=1, stream="stdout")["verified"]
+    assert query("validate", run=1)["snapshot"] == "VERIFIED"
+    assert query("preview_placement", run=1)["items"][0]["host"] == 1
+    assert query("create_draft", run=1)["remaining"] == 7
+    budgets = [dict(seconds=12), dict(seconds=13)]
+    assert query("create_variants", run=1, budgets=budgets)["remaining"] == 5
+    assert len(query("list_drafts")["items"]) == 3
+    assert query("request_status", run=1)["item"]["state"] == "PENDING"
+    assert query("request_sync", run=1, object=2)["item"]["state"] == "PENDING"
+    decline()
+    assert [r["state"] for r in query("list_requests")["items"]] == ["DECLINED", "PENDING"]
+    assert names == checked
+    for n, run, code in ((501, False, "INVALID_ARGUMENTS"), (502, 3, "NOT_SHARED")):
+        invalid = tool("labmoor_get_experiment", dict(run=run), n, server="labmoor_live")
+        assert invalid["isError"] and code in str(invalid)
+    close()
+    closed = tool("labmoor_list_requests", {}, 503, server="labmoor_live")
+    assert closed["isError"] and "SHARE_CLOSED" in str(closed)
 
 
 def main():
@@ -177,22 +232,60 @@ def main():
     repo = Path(__file__).resolve().parents[1]
     sys.path[:0] = [str(repo / "src"), str(repo / "tests")]
     from test_agent_briefs import issue, sample
+    from test_agent_live import share
     from test_research_control import Local
 
     from labmoor import transport
-    from labmoor.agent import sharing
+    from labmoor.agent import grants, receipts, sharing
+    from labmoor.workbench.service import Service
 
     with tempfile.TemporaryDirectory(prefix="labmoor-client-") as folder:
         root = Path(folder).resolve()
         peer = Local(root)
         with patch.object(transport, "_run", side_effect=peer.receive):
             peer.setup()
-            key = issue(peer.home, sample(peer), True)
+            run = sample(peer)
+            key = issue(peer.home, run, True)
+            peer.events = []
+            peer.live = True
+            other = sample(peer)
+            active = share(
+                peer.home,
+                [run, other],
+                hosts=[peer.host.id],
+                projects=["example"],
+                logs=[run],
+                metrics=True,
+                prepare=True,
+                request=True,
+            )
+
+        def decline():
+            Service(peer.home).handle(
+                "agent-decline", dict(share=receipts.handle(active), number=1)
+            )
+
         process, project = client(
-            root, args.codex.absolute(), args.python.absolute(), peer.home, key
+            root, args.codex.absolute(), args.python.absolute(), peer.home, key, active
         )
         try:
-            interop(process, project, lambda: sharing.revoke(peer.home, key))
+            interop(
+                process,
+                project,
+                lambda: sharing.revoke(peer.home, key),
+                decline,
+                lambda: grants.revoke(peer.home, active),
+                (
+                    run,
+                    other,
+                    active,
+                    key,
+                    "/fixture",
+                    "private-user",
+                    "training_log",
+                    "metrics.json",
+                ),
+            )
         finally:
             process.stdin.close()
             try:
@@ -202,7 +295,10 @@ def main():
                 process.wait(timeout=5)
                 raise
         assert process.returncode == 0
-    print("Codex stdio verified 2 tools, 2 synthetic results and revocation. No model turn.")
+    print(
+        "Codex stdio verified 2 static + 22 live tools, synthetic preparation, denial, "
+        "rejection and both revocations. No model turn."
+    )
 
 
 if __name__ == "__main__":

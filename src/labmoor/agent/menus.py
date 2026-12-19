@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..private import Record
-from . import briefs, grants
+from . import briefs, grants, operations
 from .contracts import (
     FLAG,
     NUMBER,
@@ -169,6 +169,8 @@ def definitions(scope: Record) -> list[Record]:
             projects=COUNT,
             runs=COUNT,
             metrics=FLAG,
+            prepare=FLAG,
+            request=FLAG,
             logs=array(RUN, grants.MAX_RUNS),
         )
     ]
@@ -316,4 +318,4 @@ def definitions(scope: Record) -> list[Record]:
                 samples=array(LOG_SAMPLE, 16),
             )
         )
-    return tools
+    return tools + operations.definitions(scope)

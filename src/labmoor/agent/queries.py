@@ -251,7 +251,7 @@ def logs(db: sqlite3.Connection, cat: Catalog, entry: Record, args: Record) -> R
 
 def query(home: Path, scope: Record, name: str, args: Record) -> Record:
     if name == "scope":
-        return pick(scope, "metrics", "logs") | {
+        return pick(grants.summary(scope), "metrics", "logs", "prepare", "request") | {
             k: len(scope[k]) for k in ("runs", "hosts", "projects")
         }
     if name == "get_logs":

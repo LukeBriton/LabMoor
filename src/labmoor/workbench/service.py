@@ -6,6 +6,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from ..agent import grants, inbox, proposals
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..research import (
@@ -52,6 +53,24 @@ class Service:
             if action == "index":
                 codec.fields(args, "")
                 return views.index(self.home)
+            if action == "agent-inbox":
+                codec.fields(args, "page")
+                return inbox.listing(self.home, args["page"])
+            if action == "agent-revoke":
+                codec.fields(args, "share")
+                return grants.revoke(self.home, inbox.resolve(self.home, args["share"]))
+            if action == "agent-draft":
+                codec.fields(args, "share number")
+                return inbox.draft(self.home, args["share"], args["number"])
+            if action == "agent-review":
+                codec.fields(args, "share number")
+                return self.remember(*inbox.review(self.home, args["share"], args["number"]))
+            if action == "agent-decline":
+                codec.fields(args, "share number")
+                proposals.decide(
+                    self.home, inbox.resolve(self.home, args["share"]), args["number"], "DECLINED"
+                )
+                return dict(declined=True)
             if action == "sync-list":
                 codec.fields(args, "mode page run")
                 return sync_tasks.listing(self.home, args["mode"], args["page"], args["run"])
@@ -230,5 +249,9 @@ class Service:
             return dict(
                 applied=True, run=active["run"], attempt=item["request"]["recovery"], window=active
             )
-        result = actions.perform(self.home, item, decision)
+        if "agent" in item:
+            key = inbox.resolve(self.home, item["agent"]["share"])
+            result = proposals.execute(self.home, key, item, decision)
+        else:
+            result = actions.perform(self.home, item, decision)
         return dict(applied=True, run=result.get("run"), attempt=result.get("attempt"))

@@ -246,6 +246,11 @@ export function authorize(data,review) {
     <div><strong>${nodeName(data,review.host)} · 单次授权</strong>
     <span>有效至 ${time(review.expires,true)}，仅限以下操作</span></div></div>
     <dl class="facts">
+      ${review.agent && [
+        pairRow("来源","Agent 共享 "+short(review.agent.share,8)+" · 请求 "+review.agent.number),
+        pairRow("SSH 连接","只连接原节点，至多两次，含一次握手")
+      ]}
+      ${review.agent_read && pairRow("读取范围","从 "+review.agent_read.offset+" B 起，最多 "+bytes(review.agent_read.bytes))}
       ${pairRow("操作",review.actions.join(" · "))}
       ${review.run && pairRow("原始 Run",hash(review.run,16))}
       ${review.attempt && pairRow("原始 Attempt",hash(review.attempt,16))}
@@ -307,6 +312,7 @@ export function authorize(data,review) {
     ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
   `;
   return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",
+    review.agent?"我已独立核对原实验、请求动作和范围，同意本次连接":
     op==="download"?"我有权取回这个文件，已核对来源、大小和本机保存位置":
     op==="cancel"?"已核对原始 Attempt 和停止影响":op==="launch"?"已核对来源、参数、输入、放置、资源和输出策略":"",
     review.expires);
@@ -564,4 +570,15 @@ export function observedNodes(data,result) {
           ${n?.gpu_error && html`<br>GPU · ${explain(n.gpu_error)}`}`);
     })}</dl>
     ${note("完成读取仅表示收到了观测。请在节点页核对环境、存储和显卡状态，重新预览后再决定是否提交。")}`);
+}
+
+
+/** @param {string} share @param {number} number */
+export function closeSharing(share,number) {
+  const revoke=!number;
+  return open(revoke?"撤销这份共享？":"拒绝这次请求？",html`
+    <p>共享 <code>${short(share,8)}</code> ${number?"· 请求 "+number:""}</p>
+    <p>${revoke?"后续模型调用和待审请求将被拦截。撤销无法收回已披露的信息，也不会停止已批准的操作或清除本机草稿。":
+      "这条请求会永久关闭。不会连接研究节点，其余请求不受影响。"}</p>`,
+    revoke?"确认撤销":"确认拒绝","danger-solid");
 }

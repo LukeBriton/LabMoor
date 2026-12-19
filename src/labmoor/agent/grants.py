@@ -48,8 +48,19 @@ def binding(db: sqlite3.Connection, cat: Catalog, kind: str, value: str) -> str:
 
 
 def limits(data: Record) -> None:
-    codec.fields(data, "version owner nonce created expires runs hosts projects logs metrics")
-    codec.integer(data["version"], 1, 1)
+    base = "version owner nonce created expires runs hosts projects logs metrics"
+    editable = data.get("version") == 2
+    codec.fields(data, base + (" prepare request" if editable else ""))
+    codec.integer(data["version"], 1, 2)
+    if editable:
+        require(
+            type(data["prepare"]) is bool
+            and type(data["request"]) is bool
+            and data["runs"]
+            and (data["prepare"] or data["request"]),
+            "INVALID_SHARE",
+            3,
+        )
     codec.sha(data["owner"])
     codec.sha(data["nonce"])
     for field in ("created", "expires"):
@@ -104,6 +115,8 @@ def summary(data: Record) -> Record:
         runs=len(data["runs"]),
         logs=data["logs"],
         metrics=data["metrics"],
+        prepare=data.get("prepare", False),
+        request=data.get("request", False),
     )
 
 
@@ -117,6 +130,8 @@ def review(
     metrics: bool,
     minutes: int,
     confirm: str | None,
+    prepare: bool = False,
+    request: bool = False,
 ) -> Record:
     codec.integer(minutes, 1, 60)
     selections = dict(runs=runs, hosts=hosts, projects=projects)
@@ -152,6 +167,9 @@ def review(
         metrics=metrics,
         logs=sorted(runs.index(key) + 1 for key in logs),
     )
+    require(type(prepare) is bool and type(request) is bool, "INVALID_SHARE", 3)
+    if prepare or request:
+        data.update(version=2, prepare=prepare, request=request)
     with access.writer(home) if confirm is not None else nullcontext():
         cat = Catalog(home)
         with offline.view(home) if runs else offline.calls(home) as db:

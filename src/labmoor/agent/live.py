@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .. import state
 from ..private import Problem, Record, encode, require
-from . import grants, menus, queries, tools
+from . import grants, menus, prepare, proposals, queries, tools
 from .contracts import matches
 
 INFO_NAME = "labmoor-local"
@@ -21,6 +21,15 @@ ERRORS = frozenset(
         "CONTROLLER_BUSY",
         "RESULT_LIMIT",
         "INVALID_SHARE",
+        "SHARE_LIMIT",
+        "BUDGET_EXCEEDED",
+        "DUPLICATE_VARIANT",
+        "PREPARATION_UNAVAILABLE",
+        "SNAPSHOT_UNAVAILABLE",
+        "SYNC_UNAVAILABLE",
+        "REVIEW_REQUIRED",
+        "APPROVAL_CLOSED",
+        "AGENT_HISTORY",
     }
 )
 
@@ -53,7 +62,13 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
         assert item is not None
         require(matches(item["inputSchema"], args), "INVALID_ARGUMENTS", 3)
         at = state.now().isoformat()
-        values = queries.query(home, scope, name.removeprefix("labmoor_"), args)
+        verb = name.removeprefix("labmoor_")
+        if verb in prepare.TOOLS:
+            values = prepare.invoke(home, key, scope, verb, args)
+        elif verb in proposals.TOOLS:
+            values = proposals.invoke(home, key, scope, verb, args)
+        else:
+            values = queries.query(home, scope, verb, args)
         data = dict(
             as_of=at, expires=scope["expires"], source="LOCAL_RECORDS", untrusted=True, **values
         )

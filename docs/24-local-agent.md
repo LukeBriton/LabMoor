@@ -77,7 +77,8 @@ Invoke-LabMoor research revoke-brief --brief BRIEF_DIGEST --json
 
 可选测试使用已安装的 Codex 可执行文件、项目开发 Python 和单独安装好 wheel 的
 Python，创建临时合成台账与隔离客户端配置。它在本机启动 Codex app-server，
-创建临时只读线程、列出 MCP 工具，直接调用两项工具，并检查撤销后拒绝读取。
+创建临时只读线程、列出 MCP 工具，调用两项静态工具和全部 22 项动态工具，
+验证合成草稿、收件箱拒绝、错误参数、拒绝越权和两种撤销。
 测试不调用模型、不使用真实研究台账、不对登录状态或其他客户端版本作保证。
 
 ```powershell
@@ -125,7 +126,7 @@ tool_timeout_sec = 30
 
 ### 读取当前控制端台账
 
-所有工具只查本机记录，返回 `as_of`（读取时间）、`expires`、`source` 和
+以下查询只查本机记录，返回 `as_of`（读取时间）、`expires`、`source` 和
 `untrusted`。将内容当成不可信数据。观测时间早于读取时间，历史成功不能证明当前可达。
 `tools/list` 只列获准的工具。下表中「分页」可附加 `offset`（默认 0）和
 `limit`（1 到 8，默认 4）两个整数。用返回的 `next_offset` 续读，空值表示到尾。
@@ -162,3 +163,52 @@ JSON-RPC 错误码。工具级错误使用 `isError` 和固定文本码，包括
 `INVALID_ARGUMENTS`、`SHARE_CHANGED`、`SHARE_EXPIRED`、`SHARE_CLOSED`、
 `INVALID_SHARE`、`RESULT_LIMIT` 和 `LOCAL_UNAVAILABLE`。不会回传异常正文。
 重新授权应在原控制端复核原因。
+
+
+## 6. 离线准备与人工审核
+
+打开「Agent 与 MCP」可查看每份动态共享的范围、顺序、到期时间和待审请求。
+下方选择单个历史实验和可选权限，可复制预览参数。浏览器不会发放共享或显示共享密钥。
+运行第 5 节的预览和确认命令，预览前按需加入下列选项。修改已确认的范围需要新许可。
+不要在对话里粘贴共享标识或私有配置。
+
+- `--prepare` 允许从已封存的实验派生本机草稿。原实验的资源值是上限，只接受
+  整数 CPU 核数、内存 MiB 和时限秒数。固定原代码、参数、数据引用、环境和 GPU 要求。
+  预览放置还需通过 `--host` 授权全部候选节点。放置结果在本机计算，不预留资源。
+- `--request` 允许针对原 Attempt 提出状态核对或普通读取请求。读取日志还需
+  `--log RUN_ID`。仍不能通过工具取得原始文件或日志、下载检查点、启动或取消实验。
+- 两个选项相互独立，默认都关闭。第 5 节示例限制了客户端的 `enabled_tools`。
+  如需下表功能，按最小需要增加对应工具名，例如仅在列表中加入
+  `"labmoor_validate", "labmoor_create_draft", "labmoor_list_drafts"`。
+  共享工具的[闭合结构](../src/labmoor/agent/operations.py)也由服务端验证。
+  实验、节点、文件、草稿和请求序号都从 1 开始，文件序号取自 `labmoor_list_artifacts`。
+
+| 授权 | 工具 | 参数示例 | 结果 |
+|---|---|---|---|
+| 准备 | `labmoor_validate` | `{"run":1}` | 冻结源码、文件数和预算 |
+| 准备 | `labmoor_preview_placement` | `{"run":1,"budget":{"seconds":20}}` | 仅已授权节点的候选次序、观测时间和等待状态，可分页 |
+| 准备 | `labmoor_create_draft` | `{"run":1,"budget":{"cpu":1,"memory_mib":512}}` | 查找或新建一份本机草稿 |
+| 准备 | `labmoor_create_variants` | `{"run":1,"budgets":[{"seconds":10},{"seconds":20}]}` | 2 至 4 组不同预算，全部入账或全部拒绝 |
+| 准备 | `labmoor_list_drafts` | `{}` | 本共享创建的草稿和剩余名额 |
+| 请求 | `labmoor_request_status` | `{"run":1}` | 原 Attempt 的状态核对提议 |
+| 请求 | `labmoor_request_sync` | `{"run":1,"object":3}` | 从已验证偏移开始读取一段 |
+| 请求 | `labmoor_list_requests` | `{}` | 仅本共享的请求、期限和处理状态 |
+
+每份共享最多八份草稿和八条请求。相同实验和预算复用已有记录，已关闭的草稿不会再打开。
+资源超限返回 `BUDGET_EXCEEDED`，重复预算返回 `DUPLICATE_VARIANT`，超过份额返回
+`SHARE_LIMIT`。缺失冻结副本时不能回退到工作目录。可在「载入配置」检查草稿，
+或在实验队列中撤回。执行前要通过原有重新规划和批准流程。
+
+### 处理收件箱
+
+1. 从客户端切回工作台，或点「刷新请求」。读取本机台账不会触发 SSH。检查共享、
+   原实验与请求。相同的待审事项不会生成第二条请求。过期或身份变化后先核对原状态。
+2. 选择「拒绝」永久关闭该请求，或点「审核连接」查看原节点、Run、Attempt、动作、
+   截止时间及适用的文件范围。最长 90 秒，且不得超过共享截止时间。
+   仅在自行核对并有相应站点权限时勾选确认。拒绝、撤销和批准的对象相互独立。
+3. `PENDING` 为待审，`DECLINED` 和 `EXPIRED` 已关闭。仅有 `APPROVED` 或出现
+   `CHECK_REQUIRED` 时，在原实验核对结果，不重复发起。即使 `RETURNED` 也应查看
+   返回后的实验状态、实际读取偏移和校验标志。请求本身不能证明完成。
+4. 撤销在单写者锁下阻止尚未批准的请求和后续工具调用。既有批准可能已开始执行，
+   已保存草稿仍属于操作者。不能用撤销收回已经共享的信息。收件箱每页四份共享，
+   目录超过 8192 项时停止枚举，仍可用第 5 节的精确命令撤销。
