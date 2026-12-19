@@ -26,6 +26,31 @@ from .console import Reopen
 from .pairing import Session
 from .service import Authorizer, Service
 
+# Fetch port blocking for non-privileged HTTP ports. Some Windows dynamic
+# ranges include these values. Do not listen or issue pairing data on them.
+BLOCKED_PORTS = frozenset(
+    {
+        1719,
+        1720,
+        1723,
+        2049,
+        3659,
+        4045,
+        5060,
+        5061,
+        6000,
+        6566,
+        6665,
+        6666,
+        6667,
+        6668,
+        6669,
+        6697,
+        10080,
+    }
+)
+MAX_BINDS = 8
+
 STATIC = Path(__file__).with_name("static")
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -87,6 +112,7 @@ class Server(ThreadingHTTPServer):
         if sys.platform == "win32":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+        require(self.server_port not in BLOCKED_PORTS, "BROWSER_PORT_BLOCKED", 3)
 
     def service_actions(self) -> None:
         self.session.expire()
@@ -287,13 +313,25 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, dict(result=result))
 
 
+def bind_loopback(home: Path, port: int, authorize: Authorizer | None) -> Server:
+    if not port:
+        for _ in range(MAX_BINDS - 1):
+            try:
+                return Server(home, 0, authorize)
+            except Problem as exc:
+                if exc.code != "BROWSER_PORT_BLOCKED":
+                    raise
+    return Server(home, port, authorize)
+
+
 @contextmanager
 def serving(home: Path, port: int = 0, *, authorize: Authorizer | None = None) -> Iterator[Server]:
     require(type(port) is int and (port == 0 or 1024 <= port <= 65535), "INVALID_PORT")
+    require(port not in BLOCKED_PORTS, "BROWSER_PORT_BLOCKED", 3)
     root = local_file(home).absolute()
     require(root.is_dir(), "CONTROLLER_MISSING", 3)
     policy.tree(root)
-    with access.local_lock(root, "workbench"), Server(root, port, authorize) as server:
+    with access.local_lock(root, "workbench"), bind_loopback(root, port, authorize) as server:
         try:
             yield server
         finally:
