@@ -51,7 +51,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.action == "agent":
         from .agent import stdio
 
-        return stdio.run(args.home, args.brief, sys.stdin.buffer, sys.stdout.buffer)
+        return stdio.run(
+            args.home,
+            args.live or args.brief,
+            sys.stdin.buffer,
+            sys.stdout.buffer,
+            shared=args.live is not None,
+        )
     if args.action != "validate":
         return host_command(args)
     try:

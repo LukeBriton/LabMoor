@@ -61,6 +61,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "verify",
         "brief",
         "revoke-brief",
+        "share",
+        "revoke-share",
         "dashboard",
         "connections",
         "configure",
@@ -146,6 +148,34 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         if name == "verify":
             sub.add_argument("--run", help="check only this Run and its original deployment")
+        if name == "share":
+            sub.add_argument(
+                "--run", action="append", default=[], help="explicit Run, repeatable, up to 24"
+            )
+            sub.add_argument(
+                "--host", action="append", default=[], help="registered node, repeatable, up to 12"
+            )
+            sub.add_argument(
+                "--project",
+                action="append",
+                default=[],
+                help="registered project, repeatable, up to 12",
+            )
+            sub.add_argument(
+                "--metrics", action="store_true", help="share selected verified summary scores"
+            )
+            sub.add_argument(
+                "--log",
+                action="append",
+                default=[],
+                help="also share bounded visible telemetry for this selected Run",
+            )
+            sub.add_argument(
+                "--minutes", type=int, default=15, help="live disclosure window, 1 to 60 minutes"
+            )
+            sub.add_argument("--confirm", help="exact short-lived sharing review")
+        if name == "revoke-share":
+            sub.add_argument("--share", required=True, help="stop future access to one live share")
         if name == "brief":
             sub.add_argument("--run", action="append", required=True, help="select 1 to 8 records")
             sub.add_argument(
@@ -383,6 +413,23 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(report=reporting.prepare(home, items, args.confirm))
     if op == "tensorboard":
         return dict(tensorboard=eventfiles.prepare(home, args.report, args.confirm))
+    if op in ("share", "revoke-share"):
+        from ..agent import grants
+
+        if op == "share":
+            return dict(
+                sharing=grants.review(
+                    home,
+                    runs=args.run,
+                    hosts=args.host,
+                    projects=args.project,
+                    metrics=args.metrics,
+                    logs=args.log,
+                    minutes=args.minutes,
+                    confirm=args.confirm,
+                )
+            )
+        return dict(sharing=grants.revoke(home, args.share))
     if op in ("brief", "revoke-brief"):
         from ..agent import sharing
 

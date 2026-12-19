@@ -1,1 +1,1 @@
-"""Local read-only briefs. No client or server is started on import."""
+"""Private research sharing. No client or server is started on import."""

@@ -31,3 +31,4 @@
 | [0025](0025-local-research-management.md) | proposed | 仅本机的草稿、整理与同步视图，显式重新评估 |
 | [0026](0026-selected-object-transfer.md) | proposed | 已封存对象的分段取回、本机续传与发布 |
 | [0027](0027-research-source-preparation.md) | proposed | 本机选源、Git 核对与分类头验证 |
+| [0028](0028-scoped-local-mcp.md) | proposed | P07 本机 stdio 的按对象共享、撤销和独立审批 |

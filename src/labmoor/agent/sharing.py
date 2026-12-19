@@ -18,7 +18,7 @@ from . import briefs
 REVIEW = timedelta(minutes=5)
 
 
-def selected(db: sqlite3.Connection, entry: Record, include: bool) -> tuple[str, Record]:
+def report(db: sqlite3.Connection, entry: Record, include: bool) -> tuple[str, Record]:
     if not include:
         return "OMITTED", {}
     if entry["phase"] != "SUCCEEDED":
@@ -45,10 +45,15 @@ def selected(db: sqlite3.Connection, entry: Record, include: bool) -> tuple[str,
             if key in briefs.FIELDS and briefs.number(key, v)
         }
         if summary:
-            reports.append(summary)
+            reports.append(dict(source=name, values=report["values"], scores=summary))
     if len(reports) != 1:
         return ("MULTIPLE" if reports else "MISSING"), {}
     return "REPORTED", reports[0]
+
+
+def selected(db: sqlite3.Connection, entry: Record, include: bool) -> tuple[str, Record]:
+    status, data = report(db, entry, include)
+    return status, data.get("scores", {})
 
 
 def snapshot(home: Path, keys: list[str], scores: bool, start: datetime) -> Record:

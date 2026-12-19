@@ -1,4 +1,4 @@
-"""Small synchronous MCP stdio adapter. A fixed input file is chosen at process start."""
+"""Synchronous MCP stdio. One brief or one independent live grant per process."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import BinaryIO
 
 from .. import __version__
 from ..private import Problem, Record, decode, encode, local_file
-from . import briefs, tools
+from . import briefs, grants, live, tools
 
 MAX_LINE = 16384
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -47,7 +47,9 @@ def identifier(key: object) -> bool:
 
 
 class Session:
-    def __init__(self, home: Path, key: str) -> None:
+    def __init__(self, home: Path, key: str, *, shared: bool = False) -> None:
+        self.shared = shared
+        self.info = dict(name=live.INFO_NAME, version=__version__) if shared else INFO
         self.home = home
         self.key = key
         self.legacy = ""
@@ -97,7 +99,7 @@ class Session:
                 return error(key, -32602)
             version = params["protocolVersion"]
             self.legacy = version if version in LEGACY else LEGACY[0]
-            result = dict(protocolVersion=self.legacy, capabilities=FEATURES, serverInfo=INFO)
+            result = dict(protocolVersion=self.legacy, capabilities=FEATURES, serverInfo=self.info)
             return dict(jsonrpc="2.0", id=key, result=result)
         modern = VERSION in meta or CAPS in meta or method == "server/discover"
         if modern:
@@ -127,31 +129,42 @@ class Session:
         elif method == "tools/list":
             if params:
                 return error(key, -32602)
-            answer = dict(tools=tools.definitions(typed))
+            definitions = (
+                live.definitions(self.home, self.key, typed)
+                if self.shared
+                else tools.definitions(typed)
+            )
+            answer = dict(tools=definitions)
         elif method == "tools/call":
             name = params.get("name")
             args = params.get("arguments", {})
             if (
                 set(params) - {"name", "arguments"}
-                or name not in (tools.STATUS, tools.RESULT)
+                or type(name) is not str
+                or (self.shared and not re.fullmatch(r"labmoor_[a-z_]{1,52}", name))
+                or (not self.shared and name not in (tools.STATUS, tools.RESULT))
                 or type(args) is not dict
             ):
                 return error(key, -32602)
-            answer = tools.call(self.home, self.key, name, args, typed)
+            dispatch = live.invoke if self.shared else tools.call
+            answer = dispatch(self.home, self.key, name, args, typed)
         else:
             return error(key, -32601)
         if modern:
-            answer.update(resultType="complete", _meta={SERVER: INFO})
+            answer.update(resultType="complete", _meta={SERVER: self.info})
         return dict(jsonrpc="2.0", id=key, result=answer)
 
 
-def run(home: Path, key: str, reader: BinaryIO, writer: BinaryIO) -> int:
+def run(home: Path, key: str, reader: BinaryIO, writer: BinaryIO, *, shared: bool = False) -> int:
     try:
         home = local_file(home).absolute()
-        briefs.load(home, key)
+        if shared:
+            grants.load(home, key)
+        else:
+            briefs.load(home, key)
     except (Problem, OSError, ValueError, TypeError, LookupError, RecursionError, OverflowError):
         return 3
-    session = Session(home, key)
+    session = Session(home, key, shared=shared)
     try:
         while raw := reader.readline(MAX_LINE + 1):
             if len(raw) > MAX_LINE or not raw.endswith(b"\n"):

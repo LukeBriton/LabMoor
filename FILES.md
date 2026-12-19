@@ -64,6 +64,7 @@ Project files, relative to the repository root.
 - `docs/adr/0025-local-research-management.md`
 - `docs/adr/0026-selected-object-transfer.md`
 - `docs/adr/0027-research-source-preparation.md`
+- `docs/adr/0028-scoped-local-mcp.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -243,6 +244,11 @@ Project files, relative to the repository root.
 - `src/labmoor/_wintrust.py`
 - `src/labmoor/agent/__init__.py`
 - `src/labmoor/agent/briefs.py`
+- `src/labmoor/agent/contracts.py`
+- `src/labmoor/agent/grants.py`
+- `src/labmoor/agent/live.py`
+- `src/labmoor/agent/menus.py`
+- `src/labmoor/agent/queries.py`
 - `src/labmoor/agent/sharing.py`
 - `src/labmoor/agent/stdio.py`
 - `src/labmoor/agent/tools.py`
@@ -391,6 +397,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/transfer.js`
 - `tests/browser_fixture.py`
 - `tests/test_agent_briefs.py`
+- `tests/test_agent_live.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
