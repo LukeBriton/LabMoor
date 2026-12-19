@@ -100,20 +100,34 @@ def line(raw: bytes) -> tuple[str | None, Record | None]:
     return text, None
 
 
-def tail(raw: bytes, verified: bool, blocked: set[str]) -> Record:
+def tail(
+    raw: bytes, verified: bool, blocked: set[str], *, offset: int = 0, latest: bool = True
+) -> Record:
     """Never render a cut line or arbitrary exception, path, identifier or log field."""
-    short = len(raw) > MAX_TAIL
+    end = offset + len(raw)
     data = raw[-MAX_TAIL:]
+    first = end - len(data)
+    pending = bool(latest and not verified and data and not data.endswith(b"\n"))
+    # The first line may start in an earlier window. Defer it in its entirety.
+    if first:
+        index = data.find(b"\n") + 1
+        if not 0 < index < len(data):
+            # One oversized line. Move backward without ever rendering a fragment.
+            return dict(
+                text="", hidden=1, pending=pending, limited=True, samples=[], end=end, before=first
+            )
+        first += index
+        data = data[index:]
     lines = data.split(b"\n")
-    if short:
-        lines = lines[1:]
-    pending = bool(lines and lines[-1] and not verified)
-    if lines and (pending or not lines[-1]):
+    if not lines[-1] or not latest or not verified:
         lines.pop()
+    if len(lines) > 500:
+        first += sum(len(item) + 1 for item in lines[:-500])
+        lines = lines[-500:]
     text = []
     skipped = 0
     series = []
-    for item in lines[-500:]:
+    for item in lines:
         rendered, fields = line(item)
         if rendered is None or any(word in rendered.casefold() for word in blocked):
             skipped += 1
@@ -125,6 +139,8 @@ def tail(raw: bytes, verified: bool, blocked: set[str]) -> Record:
         text="\n".join(text),
         hidden=skipped,
         pending=pending,
-        limited=short or len(lines) > 500,
+        limited=first > 0,
+        end=end,
+        before=first or None,
         samples=series,
     )

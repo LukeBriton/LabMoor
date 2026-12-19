@@ -20,6 +20,7 @@ from . import (
     actions,
     control,
     deployment,
+    logbook,
     provenance,
     reading,
     records,
@@ -58,6 +59,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "follow",
         "collect",
         "detail",
+        "log-page",
         "cancel",
         "export",
         "locate",
@@ -107,6 +109,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "follow",
             "collect",
             "detail",
+            "log-page",
             "cancel",
             "export",
             "locate",
@@ -120,6 +123,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 required=name == "collect",
                 help="up to three approved streams or outputs",
             )
+        if name == "log-page":
+            sub.add_argument("--stream", choices=wire.LOGS, default="stdout")
+            sub.add_argument("--before", type=int)
+            sub.add_argument("--anchor", help="exact anchor from the preceding local page")
         if name == "export":
             sub.add_argument("--name", required=True)
 
@@ -337,6 +344,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run))
+    if op == "log-page":
+        return dict(page=logbook.browse(home, args.run, args.stream, args.before, args.anchor))
     if op == "locate":
         return locate(home, args.run)
     if op == "export":

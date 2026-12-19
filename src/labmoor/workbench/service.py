@@ -12,6 +12,7 @@ from ..research import (
     access,
     actions,
     control,
+    logbook,
     reading,
     records,
     results,
@@ -41,6 +42,11 @@ class Service:
             if action == "detail":
                 codec.fields(args, "run")
                 return views.detail(self.home, args["run"])
+            if action == "log-page":
+                codec.fields(args, "run stream before anchor")
+                return logbook.browse(
+                    self.home, args["run"], args["stream"], args["before"], args["anchor"]
+                )
             if action == "save-template":
                 codec.fields(args, "label plan confirm mode")
                 return templates.save(

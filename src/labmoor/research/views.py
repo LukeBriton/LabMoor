@@ -15,11 +15,11 @@ from . import (
     access,
     control,
     deployment,
+    logbook,
     planning,
     provenance,
     records,
     results,
-    segments,
     telemetry,
     templates,
     workspace,
@@ -479,10 +479,7 @@ def detail(home: Path, run: str) -> Record:
         logs = {}
         metrics = None
         for name in wire.LOGS:
-            copy = entry["copies"].get(name, {})
-            start = max(0, copy.get("offset", 0) - telemetry.MAX_TAIL - 1)
-            raw = segments.inspect(db, entry, name, start=start).data
-            logs[name] = telemetry.tail(raw, bool(copy.get("verified")), cat.blocked)
+            logs[name] = logbook.page(db, entry, name, cat.blocked)
         for name in plan["settings"]["outputs"]:
             if name.endswith(".json") and entry["copies"].get(name, {}).get("verified"):
                 metric = telemetry.metric(results.content(db, entry, name))
