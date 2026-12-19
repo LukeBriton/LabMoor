@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -35,7 +36,46 @@ def audit(db: sqlite3.Connection, key: str, op: str, outcome: str) -> None:
     db.execute("INSERT INTO audit VALUES(?,?,?,?,?)", (now(), actor(), key, op, outcome))
 
 
-def database(home: Path) -> tuple[Path, bool]:
+@contextmanager
+def _write(path: Path) -> Iterator[sqlite3.Connection]:
+    try:
+        db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, isolation_level=None, timeout=10)
+        try:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+            db.commit()
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        raise Problem("LEDGER_UNAVAILABLE", 5) from exc
+
+
+def _initialize(root: Path) -> None:
+    """Publish a committed empty ledger before the first operation can roll back."""
+    with tempfile.TemporaryDirectory(prefix=".lm-", dir=root.parent) as folder:
+        staged = Path(folder) / "db"
+        staged.mkdir(mode=0o700)
+        path = staged / "ledger.sqlite3"
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        with _write(path) as db:
+            ensure(db, *layout.BASE)
+            db.execute(f"PRAGMA user_version={layout.VERSION}")
+        policy.durable(staged)
+        if os.path.lexists(root):
+            return
+        try:
+            # A completed directory is nonempty, so a concurrent winner cannot be replaced.
+            staged.rename(root)
+        except OSError:
+            if not os.path.lexists(root):
+                raise
+        else:
+            policy.durable(root.parent)
+
+
+def database(home: Path) -> Path:
     """Only a first use can create the ledger. Losing a file must not reset history."""
     home = local_file(home).absolute()
     require(".." not in home.parts, "INVALID_ROOT", 3)
@@ -45,58 +85,32 @@ def database(home: Path) -> tuple[Path, bool]:
     path = root / "ledger.sqlite3"
     if not os.path.lexists(root):
         retained = ("archives", "snapshots", "downloads", "shares", "studies", "backups")
+        research = home / "research"
+        if os.path.lexists(research):
+            policy.plain(research, directory=True)
         require(
-            not any(os.path.lexists(home / "research" / key) for key in retained),
+            not any(os.path.lexists(research / key) for key in retained) or os.path.lexists(root),
             "LEDGER_MISSING",
             3,
         )
-    try:
-        root.mkdir(mode=0o700)
-    except FileExistsError:
-        policy.plain(root, directory=True)
-        require(os.path.lexists(path), "LEDGER_MISSING", 3)
-        new = False
-    else:
-        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
-        new = True
+        _initialize(root)
+    policy.plain(root, directory=True)
+    require(os.path.lexists(path), "LEDGER_MISSING", 3)
     info = policy.plain(path)
     if sys.platform != "win32":
         for item in (root.stat(), info):
             require(item.st_uid == os.getuid() and item.st_mode & 0o077 == 0, "UNSAFE_LEDGER", 3)
-    return path, new
+    return path
 
 
 @contextmanager
 def transaction(home: Path) -> Iterator[sqlite3.Connection]:
-    path, new = database(home)
-    try:
-        db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, isolation_level=None, timeout=10)
-        try:
-            db.execute("PRAGMA trusted_schema=OFF")
-            db.execute("PRAGMA synchronous=FULL")
-            db.execute("BEGIN IMMEDIATE")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                # BEGIN IMMEDIATE can expose one in-memory page for an empty file.
-                require(
-                    new
-                    and path.stat().st_size == 0
-                    and db.execute("PRAGMA schema_version").fetchone() == (0,)
-                    and db.execute("PRAGMA application_id").fetchone() == (0,),
-                    "LEDGER_SCHEMA",
-                    3,
-                )
-                ensure(db, *layout.BASE)
-                db.execute(f"PRAGMA user_version={layout.VERSION}")
-            else:
-                require(version == layout.VERSION, "LEDGER_VERSION", 5)
-                layout.writable(db, actor())
-            yield db
-            db.commit()
-        finally:
-            db.close()
-    except sqlite3.Error as exc:
-        raise Problem("LEDGER_UNAVAILABLE", 5) from exc
+    with _write(database(home)) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        require(version != 0, "LEDGER_SCHEMA", 3)
+        require(version == layout.VERSION, "LEDGER_VERSION", 5)
+        layout.writable(db, actor())
+        yield db
 
 
 def save(home: Path, source: Path, plan: Record) -> Record:

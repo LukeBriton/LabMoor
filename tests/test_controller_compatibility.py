@@ -3,8 +3,12 @@
 import json
 import os
 import sqlite3
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +28,93 @@ def root(tmp_path):
 
 def database(home):
     return home / "execution" / "ledger.sqlite3"
+
+
+def test_unsuccessful_first_query_does_not_strand_a_new_controller(tmp_path, capsys):
+    home = tmp_path / "首次查询"
+    with patch("labmoor.transport._run", side_effect=AssertionError):
+        assert cli.main(["--home", str(home), "status", "unknown", "--json"]) != 0
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == "UNKNOWN_RUN"
+        assert cli.main(["--home", str(home), "runs", "list", "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["runs"] == []
+    with records.transaction(home) as db:
+        assert not records.keys(db)
+
+
+def test_first_use_is_not_visible_until_the_base_ledger_commits(tmp_path):
+    home = tmp_path / "多个客户端"
+    original = ledger.ensure
+    started = Event()
+    resume = Event()
+
+    def wait_once(db, *tables):
+        original(db, *tables)
+        if not started.is_set():
+            started.set()
+            assert resume.wait(15)
+
+    def record(subject):
+        with records.transaction(home) as db:
+            ledger.audit(db, subject, "test", "ok")
+
+    with patch.object(ledger, "ensure", wait_once), ThreadPoolExecutor(2) as pool:
+        first = pool.submit(record, "first")
+        try:
+            assert started.wait(10)
+            assert not database(home).parent.exists()
+            pool.submit(record, "second").result(timeout=10)
+            original_identity = compatibility.identity(home)
+        finally:
+            resume.set()
+        first.result(timeout=10)
+    assert compatibility.identity(home) == original_identity
+    assert list(home.iterdir()) == [database(home).parent]
+    with offline.view(home) as db:
+        assert db.execute("SELECT subject FROM audit ORDER BY rowid").fetchall() == [
+            ("second",),
+            ("first",),
+        ]
+
+
+@pytest.mark.parametrize("stage", ["base", "operation"])
+def test_process_exit_during_first_use_preserves_only_committed_schema(tmp_path, stage):
+    home = tmp_path / "初次中断"
+    child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from labmoor.execution import ledger
+from labmoor.research import records
+if sys.argv[3] == 'base':
+    original = ledger.ensure
+    def stop(db, *tables):
+        original(db, *tables)
+        os._exit(17)
+    ledger.ensure = stop
+with records.transaction(Path(sys.argv[2])) as db:
+    ledger.audit(db, "unfinished", "test", "ok")
+    os._exit(17)
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", child, Path(ledger.__file__).parents[2], home, stage],
+        timeout=20,
+    )
+    assert result.returncode == 17
+    assert database(home).exists() == (stage == "operation")
+    with records.transaction(home) as db:
+        assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert not db.execute("SELECT * FROM audit").fetchall()
+        ledger.audit(db, "retry", "test", "ok")
+    assert compatibility.review(home)["runs"] == 0
+
+
+def test_existing_empty_execution_directory_is_not_a_first_use(tmp_path):
+    home = tmp_path / "已存在"
+    database(home).parent.mkdir(mode=0o700, parents=True)
+    with pytest.raises(Problem, match="LEDGER_MISSING"):
+        ledger.runs(home)
+    assert not list(database(home).parent.iterdir())
 
 
 def test_identify_without_migration_or_unintended_setup(root, capsys):

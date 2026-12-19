@@ -66,8 +66,23 @@ SSH 为受控替身。没有交叉加载不同版本的浏览器资源，没有�
 - 独立审查复现首次事务回滚后空库被拒及并发首次打开误拒。保留对来历不明的零版本
   文件的拒绝，修正首用时机后重新验证，再交付候选版。原 dev1 未受到此项回归影响。
 
-本轮变更为 `tools/check-coexistence.py`、`tests/installed_peer.py`、
+`5d283c9` 变更为 `tools/check-coexistence.py`、`tests/installed_peer.py`、
 `tests/test_research_download.py`、`MANIFEST.in`、`FILES.md` 和本记录。
 开发分支仍为 main，检查时远端为 f7cab0d，尚未推送中间构建。
+## 首次打开修复
+
+`execution/ledger.py`、`tests/test_controller_compatibility.py`、ADR-0040 和本记录。
+R01、R04、R20、R21。增加未知 Run 查询后重试、受控并发首次写入、实际子进程分别
+在基础建表和第一次操作中退出、原有空目录拒绝五项测试。修复前
+`python -I -B -m pytest -q tests/test_controller_compatibility.py -k "first or empty_execution"`
+4 失败、1 通过。改为先发布已提交的基础库后，按以下命令复核。
+
+```sh
+python -I -B -m pytest -q tests/test_controller_compatibility.py tests/test_capabilities.py tests/test_research_onboarding.py tests/test_research_verification.py tests/test_research_access.py tests/test_local_installer.py tests/test_research_backup.py
+```
+
+Windows 109 通过、3 项 POSIX 条件跳过。另在三个临时根各用六个独立进程首写，
+保留 18 条不同审计，三库 quick_check 均为 ok。WSL 于 Linux 文件系统用
+`/usr/bin/python3.12 -B -m pytest -q` 跑上述前五个文件，87 通过。未模拟硬件断电。
 未作现场、分布式或实机长时训练鉴定。
 用户操作、限制与回退见[兼容矩阵](../../26-version-coexistence.md)。
