@@ -54,7 +54,7 @@ SSH 调用。没有声称后续每个界面版本都重新提交过实机任务�
 |---|---|---|
 | R01–R03、R19、R25 / Q01–Q03、Q11、Q26 | `research_access`、`research_trust`、`research_bindings`、`research_survey`、`research_storage` | 权限范围、两路留证、信任文件与凭据别名冲突、路径分量和显式协作例外。T3/T4 有真实身份绑定、现场超时和只读元数据，不含实机更换主机公钥 |
 | R04、R05、R07、R28 / Q04–Q06、Q17、Q27 | `research_protocol`、`research_control`、`research_actions`、`research_fences`、`research_recovery` | 回放、发送围栏、重复与丢确认、保留占用、隔离后同一尝试恢复。现场有真实进程重开和取回。无法证明投递恰好一次，未知状态保留 |
-| R06 / Q07–Q08 | `research_worker`、`research_control`、`workbench_http` | Linux 本机直接子进程、身份核对、信号与退出分离，浏览器取消竞态。实机没有为验证而取消实验，未验证远端重启 |
+| R06 / Q07–Q08 | `research_worker`、`research_control`、`workbench_http`、`workbench_linux` | Linux 本机直接子进程、身份核对、信号与退出分离，浏览器取消竞态。实机没有为验证而取消实验，未验证远端重启 |
 | R08、R23–R24、R31 / Q09–Q11、Q21–Q23 | `research_inputs`、`research_selection`、`research_provenance`、`research_source_review`、`research_configuration`、`research_registration` | 选择、摘要、冻结、源变化、私有配置更新、旧批准失效与原快照取用。T3/T4 包含独立 Python 入口和远端只读输入 |
 | R09–R10 / Q12、Q27、Q31 | `research_segments`、`research_logbook`、`research_reading`、`research_capacity`、`research_exports`、`research_locations` | 有界续读、UTF-8 跨界、偏移、截断、写入失败、重读冲突和独占导出。现场 26 项校验完成。16 MiB 产物与 64 MiB 读取测试为本机范围 |
 | R11–R12、R25 / Q14–Q15、Q23–Q24 | `research_survey`、`research_worker`、`research_launch_view`、`research_inputs` | 仅已有外部前缀、指定库和批准输入，启动核对解释器、导入和真实 CUDA。目录身份不代表模型权重内容。R26 缓存、Q13 现场构建和 E4 不在本轮 |
@@ -63,6 +63,20 @@ SSH 调用。没有声称后续每个界面版本都重新提交过实机任务�
 | R15、R29 / Q18、Q29 | `research_comparison`、`research_measurements`、`research_templates`、`research_reporting`、`research_tensorboard` | 只在必要条件一致时求差。样本数、划分、来源或数据绑定不一致时保留警告。支持 2–4 次实验比较和单个 argv 位置的 2–6 组预览。无自动排名或自动启动 |
 | R16 / Q19 | `test_agent_briefs.py`、`test_agent_stdio.py`、[本地 Codex 检查](../../../tools/check-codex.py) | 仅单份限时摘要和两个只读工具。互通用合成摘要，没有把现场记录交给模型或配置常驻服务 |
 | R20、R21 / Q30 | `research_cli`、`research_verification`、`research_usage`、`research_onboarding`、`test_local_installer.py` | 离线自检、审计对应、可归档报告、留存清点和原根重开。未验证整个控制根跨机恢复，不提供无人值守清理 |
+
+### 同一 Linux 进程的两次丢回执
+
+[工作台与本机 Linux 联合测试](../../../tests/test_workbench_linux.py)在临时目录内启动
+实际 v3 监督者及单个 CPU 进程。只用本地管道替代 SSH，并对测试文件系统单独适配。
+这是回环 HTTP 客户端的受控故障测试，未使用研究端点或真实 GPU。
+
+1. 控制端批准提交。适配器从 Runner 收到并校验接受回执，再向控制端报告传输超时。
+   重新打开本机服务，实验状态为未知，保留占用，不可取消。原批准重放被拒绝。
+2. 通过同一 Attempt 取回启动事件和第一条标准输出采样，确认运行后单独批准取消。
+   适配器确认收到取消请求回执，再模拟超时。再次打开服务，原记录仍在等待核对，
+   不能重复请求取消，不能提前释放预留。
+3. 核对到取消原因、信号回执和实际退出码 `-15` 后才释放占用。两路输出封存完整。
+   一次提交，一次创建进程、放行及退出，一次取消，最终全局离线核验通过。
 
 ### 本机验证中发现的问题
 

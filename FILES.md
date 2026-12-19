@@ -444,6 +444,7 @@ Project files, relative to the repository root.
 - `tests/test_transport_evidence.py`
 - `tests/test_winroutes.py`
 - `tests/test_workbench_http.py`
+- `tests/test_workbench_linux.py`
 - `tests/test_workbench_observations.py`
 - `tests/test_workbench_reopen.py`
 - `tools/check-codex.py`
