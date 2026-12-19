@@ -21,3 +21,13 @@
 | Managed environment | 受管环境 | Versioned prefix published after validation |
 | Adoption | 只读关联 | Observe an existing resource without taking control |
 | Experiment group | 实验组 | Related runs for comparison |
+| Research Pilot | 研究试点 | Independent v3 execution candidate with a local workbench |
+| Workbench | 研究工作台 | Loopback browser interface for the same controller and ledger as the CLI |
+| Submission fence | 发送围栏 | Durable transition before a submission could reach a host |
+| Original Attempt recovery | 原尝试恢复 | Check the first host and existing receipt without dispatching again |
+| Admission | 准入 | Check declared resources, actual observations, bindings and cooperative reservations |
+| Runtime verification | 运行时核验 | Runner checks the actual interpreter, imports and requested device before releasing the entry point |
+| Sealed output | 封存输出 | Terminal record of size and identity, with a content digest for transferable files |
+| Remote checkpoint | 远端检查点 | Indexed metadata only in the research pilot |
+| Cooperative trust | 协作信任 | Explicit trust in a specific reviewed shared path subject to residual replacement risk |
+| Local brief | 本机实验摘要 | Expiring, explicitly shared static projection for a local read-only MCP client |

@@ -1,8 +1,62 @@
-# Protocol and state contract · P02 v1 / P03 v2
+# Protocol and state contract · P02 v1 / P03 v2 / Research Pilot v3
+
+**研究试点 v3 为独立候选**。仅限 [ADR-0020](adr/0020-research-pilot.md)
+记录的单机单进程范围。`research-3.1` 未冻结，无跨版本降级、迁移或替代恢复。
+操作说明见[工作台指南](23-research-workbench.md)。v1、v2 仍遵守各自的既有契约。
 
 **[协议 v2 已限定冻结](evidence/P03/protocol-v2.md)**，仅适用于 [P03 验收范围](evidence/P03/acceptance.md)的 p03.1 和显式快照工作流。受测实现 `851b08eae546a8da73e5df45053b2e14453847f2` 沿用 v1 内层提交与事件，外层 protocol_version=2、schema_version=1。独立选择版本，不自动降级。环境与资源绑定不在冻结范围内。
 
 **已冻结，限 P02 已有入口和 Runner p02.1。** 适用范围见[限定验收](evidence/P02/acceptance.md)。以下 v1 章节描述受测实现。末尾 v0 和 P00 提案仅供追溯，快照、产物与完整日志同步见上方 v2。
+
+## v3 研究候选
+
+### 连接和能力
+
+[引导端](../src/labmoor/research/bootstrap.py)从固定命令启动，先处理私有部署头。
+部署使用新分配的独占目录，核对目录、归档及节点身份。后续 RPC 固定同一引导命令
+和目标。`hello` 的 `versions` 只接受 `[3]`。回应中版本、能力、节点、部署和
+安装证明的摘要、Runner 身份和限额须与记录一致。能力为 `direct-python`、`prefix`、
+`cuda-uuid`、`indexed-output`、`incremental-read`。握手本身无提交能力。
+
+[帧](../src/labmoor/research/protocol.py)是一行规范 JSON 加 LF，重编码必须逐字节相等。
+键为可打印 ASCII，值只允许字符串、绝对值小于 2⁶⁴ 的整数、布尔值、空值、列表和对象。
+v3 对象摘要是 SHA-256，输入依次为 ASCII `LabMoor/v3/`、类型标签、单个零字节与规范
+JSON 字节，不加换行。源码和封存文件的内容摘要直接计算原字节。每个请求有新的
+32 位小写十六进制 `id` 与固定 `op`。握手以外附 `v=3`、`body`。回应有 `id`、
+`v`、`ok`、原请求摘要 `request` 和 `body`，失败正文只有 `code`。受损原帧可以没有
+合法应答。详细向量和拒绝用例见[协议测试](../tests/test_research_protocol.py)。
+
+| 通道 | 边界 |
+|---|---|
+| 控制 | 通常单帧至多 65,536 B。非批量传输的 SSH 标准输入上限还包括引导头 |
+| 提交 | 源码总计至多 8 MiB，文件 1–256 个，每个至多 2 MiB。清单至多 40,000 B，契约至多 49,152 B。源码拼接后用标准 Base64 编码，含引导头的请求至多 12 MiB |
+| 输出读取 | 每轮 1–3 个不同名称，每项最多 512 KiB 原始字节。应答含状态，总长至多 3 MiB。SSH 诊断流独立限制 8,192 B |
+| 作业 | 1–2 核，64–8192 MiB，1–7200 秒。每路日志最多 64 MiB，白名单文本产物总额最多 16 MiB。许可和协作额度还可缩小这些范围 |
+
+### 单次发送和接管原记录
+
+1. [本机计划](../src/labmoor/research/planning.py)固定源码、入口、逐项参数、运行时、
+   已批准目录引用、资源与输出、候选观测和选择。未就绪计划无提交契约。确认后先冻结
+   本机源码，再在同一台账记录 Run、唯一 Attempt、`PREPARING` 和协作预留。
+2. `preflight` 独立返回契约摘要和复检值。最后复核计划、输入、端点和期限后，
+   [控制端](../src/labmoor/research/control.py)在发出 `submit` 前持久化 `IN_FLIGHT`。
+   `submit` 内含 `submission` 和 `source`。前者绑定 Run、Attempt、批准、计划、
+   截止时间与契约。同一 Attempt 已存在时 Runner 只允许相同提交取得原回执。
+   即便如此，客户端也只发一次。越过围栏后无答复须保留预留并核对原记录。
+3. [远端回执](../src/labmoor/research/receipts.py)以引用摘要为起点，事件依次绑定
+   序号、前序摘要、UTC 秒、事件类型及数据。最多 20 项。`accepted` 表示已接受，
+   `supervisor` 登记监督者，`spawn` 登记子进程与第二次可见的资源复检，`ready`
+   核验解释器、导入和设备，`started` 才表明入口获放行。GPU 需单个可见设备、
+   真实 CUDA 整数运算结果 `[4,6]` 和当前上下文的物理 UUID 匹配。
+4. 原 Attempt 的 `status`、`read`、`cancel` 均需新授权和原部署握手。`ref`
+   只含原 Run、Attempt 与提交摘要。[回放](../src/labmoor/research/evidence.py)
+   必须保留旧事件前缀，拒绝冲突、错机和旧代次。断连、运行中、请求取消与终态分开。
+   `rejected` 或 `exited` 才能证明远端终态。取消还需请求、已核实发信号和对应退出值。
+   本机证明从未发送的 `NOT_SENT` 另计。训练退出与结果可用性分别核对。
+5. `read` 另带 `reads`，逐项指定名称、偏移、前缀 SHA-256 和文件身份。验证通过
+   后在同一事务写入片段和游标。运行时只读日志，终态才能读允许的文本产物。
+   完整核对以封存长度、身份和内容摘要为准。检查点只索引远端元数据，不返回正文。
+   详见[本机结果校验](../src/labmoor/research/segments.py)及[恢复步骤](23-research-workbench.md#重新连接)。
 
 ## 已实施的帧与身份
 
