@@ -228,6 +228,8 @@ const errors = {
   MEASURE_MEASURE_LIMIT:"受管目录超出核算范围，未写入部分统计。",
   MEASURE_UNEXPECTED_OBJECT:"部署目录包含未知对象。已停止统计，未改动任何文件。",
   MEASURE_RECEIPT_CONFLICT:"回执与实验台账不一致。请核对原始 Attempt。",
+  CHECKPOINT_CHANGED:"检查点身份或原实验记录不匹配，请重读本机台账并核对封存回执。",
+  LOCATION_CONFLICT:"本机位置记录与原提交不一致，已保留现有文件。请检查控制端的私有记录。",
   SURVEY_REQUIRED:"需要核验环境和存储",
   STORAGE_UNAVAILABLE:"本次无法检查受管根目录，请确认路径权限后刷新节点。",
   ACL_UNKNOWN:"无法核实目录访问控制列表。",

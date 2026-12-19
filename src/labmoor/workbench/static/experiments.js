@@ -178,7 +178,7 @@ function outputs(d) {
           ${f.sha256 && html`<span class="sub">SHA-256 ${hash(f.sha256,10)}</span>`}</td>
         <td>${hash(f.identity,10)}</td>
         <td>${f.verified ? button("export","导出","down","small",f.name):
-          f.kind==="checkpoint" ? button("location","定位","source","small",d.run,!f.identity):
+          f.kind==="checkpoint" ? button("location","定位","source","small",f.name,!f.can_locate):
           button("sync-one","同步","down","small",f.name,!f.can_read || !d.can_recover)}</td>
       </tr>`)}</tbody>
     </table></div>

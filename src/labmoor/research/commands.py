@@ -12,8 +12,7 @@ from typing import TypeVar
 
 from .. import operation, state
 from ..execution import codec, controller
-from ..private import Problem, Record, digest, local_file, require, write
-from ..snapshot import policy
+from ..private import Problem, Record, digest, local_file, require
 from . import (
     access,
     actions,
@@ -23,6 +22,7 @@ from . import (
     deployment,
     drafts,
     eventfiles,
+    locations,
     logbook,
     onboarding,
     provenance,
@@ -291,30 +291,6 @@ def install(home: Path, name: str, cooperative: bool) -> Record:
         return dict(state=result["state"], runner=result["target"]["runner"])
 
 
-def locate(home: Path, run: str) -> Record:
-    """Record the exact managed provenance privately. No path or endpoint on stdout."""
-    with access.writer(home), records.transaction(home) as db:
-        plan, entry = records.load(db, run)
-        installed = deployment.load(db, plan["deployment"])
-        folder = policy.folder(home.absolute(), "research", "locations")
-        root = installed["target"]["root"] + "/" + installed["target"]["folder"]
-        target = folder / (run + ".json")
-        data = dict(
-            run=run,
-            attempt=plan["attempt"],
-            host=installed["host"],
-            runner=root,
-            output=root + "/" + plan["attempt"] + "/output",
-            snapshot=plan["snapshot"],
-            submission=entry["submission_digest"],
-            files=(entry["status"] or {}).get("files", []),
-        )
-        write(target, data)
-        return dict(
-            recorded=True, record="research/locations/" + run + ".json", digest=digest(data)
-        )
-
-
 def execute(args: argparse.Namespace) -> tuple[Record, int]:
     try:
         result = route(local_file(args.home).absolute(), args)
@@ -431,7 +407,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op == "log-page":
         return dict(page=logbook.browse(home, args.run, args.stream, args.before, args.anchor))
     if op == "locate":
-        return locate(home, args.run)
+        return locations.record(home, args.run)
     if op == "export":
         with access.writer(home):
             results.export(home, args.run, args.name)

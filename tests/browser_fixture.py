@@ -65,6 +65,14 @@ def main() -> None:
                 if sys.stdin.readline().strip() != "continue":
                     return
             # Reopen against a changed working file. Let a real review expire in the browser.
+            locations = fixture.home / "research" / "locations"
+            saved_path = locations / (fixture.ref["run"] + ".json")
+            assert list(locations.iterdir()) == [saved_path]
+            location = json.loads(saved_path.read_bytes())
+            assert location["attempt"] == fixture.ref["attempt"]
+            assert location["output"].endswith("/" + fixture.ref["attempt"] + "/output")
+            assert location["files"][-1]["name"] == "epoch.pt"
+            assert location["files"][-1]["sha256"] is None
             count = len(fixture.commands)
             (Path(folder) / "项目" / "run.py").write_bytes(b"print('changed')\n")
             access.keep(

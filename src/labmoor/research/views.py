@@ -573,6 +573,10 @@ def outputs(cat: Catalog, entry: Record) -> list[Record]:
                     available=copy.get("available"),
                     synced_at=copy.get("synced_at"),
                     verified=bool(copy.get("verified")),
+                    can_locate=kind == "checkpoint"
+                    and cat.clean(name)
+                    and bool(item.get("identity"))
+                    and not item.get("error"),
                     can_read=cat.clean(name)
                     and not item.get("error")
                     and (kind == "log" or (kind == "artifact" and bool(item))),

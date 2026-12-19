@@ -102,6 +102,7 @@ type RunRow = {
   can_cancel: boolean; can_recover: boolean; recovery_error: string|null; needs_check: boolean;
 };
 type Output = {
+  can_locate: boolean;
   name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;
   bytes: MaybeNumber; sha256: string | null; truncated: boolean | null; verified: boolean;
   offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; can_collect: boolean; error: string | null;
@@ -247,6 +248,8 @@ type ApiMap = {
   pull: [{ticket: string},Transfer];
   stop: [{ticket: string},Transfer];
   export: [{run: string;name: string},{exported: boolean}];
+  locate: [{run:string;attempt:string;submission:string;name:string;identity:string;bytes:number},
+           {recorded:boolean;record:string;digest:string}];
 };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "logs" | "outputs" | "history";

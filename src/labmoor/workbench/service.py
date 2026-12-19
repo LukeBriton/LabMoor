@@ -15,6 +15,7 @@ from ..research import (
     control,
     drafts,
     eventfiles,
+    locations,
     logbook,
     reading,
     records,
@@ -124,6 +125,8 @@ class Service:
                 with access.writer(self.home):
                     results.export(self.home, args["run"], args["name"])
                 return dict(exported=True)
+            if action == "locate":
+                return locations.record(self.home, args["run"], selection=args)
             raise Problem("UNSUPPORTED_OPERATION", 3)
         except (
             KeyError,

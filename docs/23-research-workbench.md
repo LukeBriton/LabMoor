@@ -439,9 +439,17 @@ Invoke-LabMoor research locate --run RUN_ID
 ```
 
 只对尚未完整核验的封存项使用 `collect`，多个文件分别提供 `--name`。导出写入
-`research/results/RUN_ID/ATTEMPT_ID/`。`locate` 在控制端生成
-`research/locations/RUN_ID.json`，保存原节点、部署、输出位置和远端文件记录。
-该记录不要公开。远端检查点只记录身份及观测大小，不自动下载、不声称已做内容校验。
+`research/results/RUN_ID/ATTEMPT_ID/`。远端检查点只记录文件身份及观测大小，
+没有取回内容或计算文件内容摘要。
+
+在「结果文件」的检查点一行点「定位」。核对原节点、Run、Attempt 和文件身份后，
+点「保存位置记录」。也可用上面的 `locate` 命令。两条路径共用同一份本机记录
+`research/locations/RUN_ID.json`。若命令行曾在实验封存前保存空清单，带文件清单的
+版本另存为 `RUN_ID.sealed.json`，以返回的相对位置为准。已有不同内容时停止写入。
+私下查看 JSON 中的 `host`、`runner`、`output` 以及 `files` 中的文件名。
+该文件含有私有路径，不要分享。页面显示的摘要用于校验这份 JSON。
+定位只核对实验当时的封存证据，无法确认原位置的文件现在是否仍存在。
+
 单路日志上限 64 MiB，文本产物预算上限 16 MiB。指标解析限定于完整核验且不超过
 2 MiB 的已声明 JSON 或 CSV。查看文件的截断与错误标志。
 
@@ -511,6 +519,10 @@ Invoke-LabMoor research withdraw --plan OTHER_PLAN_ID --confirm OTHER_DIGEST --j
 SSH 退出 255 可能来自网络、认证或主机身份检查。`IDENTITY_UNVERIFIED` 会暂停该节点的
 远端操作。`recovery_error` 表示此刻能否针对原部署进入核对流程。即使上次运行状态
 仍显示 `RUNNING`，也不能据此假定进程还在。工作台保留本地日志和已核验文件。
+若节点页出现「历史启动回执」，可按原部署和环境指纹查看当时的 Python、Torch、
+CUDA 与放行时间，点击「执行记录」跳回原实验。最多列出八组，缺少放行事件时单独
+提示。身份隔离期间两种通道的巡检缓存继续隐藏。最近一次研究连接失败时间仅指工作台
+或研究命令的连接记录，单独的 `doctor` 巡检不更新这个时间。
 
 1. 停止发起连接。保留原私有根，执行 `research verify --run RUN_ID`。必要时在本机用
    `research locate --run RUN_ID` 找回原库存编号。独立核实原账号、主机公钥、身份

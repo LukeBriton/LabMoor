@@ -6,7 +6,7 @@ import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
-  selectNodes,reviewNodes,observedNodes,snapshotDialog
+  selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -521,7 +521,16 @@ async function press(action,value) {
     await load();
     notice(result.saved?"本机关联已保存":"已撤回申请，原关联不变");
   }
-  else if (action==="location") await help("location",detail);
+  else if (action==="location" && detail) {
+    const d=detail;
+    const file=d.files.find(f=>f.can_locate && f.name===value);
+    if (!file?.identity || file.bytes==null) throw new LocalError("CHECKPOINT_CHANGED");
+    const args={run:d.run,attempt:d.attempt,submission:d.submission,name:file.name,
+      identity:file.identity,bytes:file.bytes};
+    if (!await reviewLocation(data,d,file)) return;
+    const result=await call("locate",args);
+    await savedLocation(result.record,result.digest);
+  }
   else if (action==="new-project" || action==="clear-form") {
     useDraft(initial(data,value),null);
   } else if (action==="duplicate" && detail?.settings) {

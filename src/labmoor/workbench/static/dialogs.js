@@ -247,14 +247,32 @@ export function authorize(data,review) {
     review.expires);
 }
 
+/** @param {Dashboard} data @param {Detail} d @param {Output} file */
+export function reviewLocation(data,d,file) {
+  return open("定位远端检查点",html`<p>依据该实验的封存回执，在本机保存原节点、部署、输出目录和文件清单。</p>
+    <dl class="facts">
+      ${pairRow("原节点",nodeName(data,d.placement.host))}
+      ${pairRow("检查点",file.name)}
+      ${pairRow("记录大小",bytes(file.bytes))}
+      ${pairRow("文件身份",hash(file.identity))}
+      ${pairRow("Run",hash(d.run))}
+      ${pairRow("Attempt",hash(d.attempt))}
+      ${pairRow("提交摘要",hash(d.submission))}
+    </dl>
+    ${note("只保存位置记录，不连接节点、不复制检查点。当前文件是否存在及其内容完整性仍待核实。")}`,
+    "保存位置记录");
+}
+
+/** @param {string} record @param {string} digest */
+export function savedLocation(record,digest) {
+  return open("已保存私有位置记录",html`<p>在本机控制根下打开以下文件。用其中的 output 目录和文件名核对原位置。</p>
+    <pre class="code-block">${record}</pre>
+    <dl class="facts">${pairRow("位置记录 SHA-256",hash(digest,16))}</dl>
+    ${note("该摘要仅校验本机 JSON。文件包含私有节点和目录信息，请勿上传或分享。","warn")}`);
+}
+
 /** @param {string} topic @param {Detail|null} [d] */
 export function help(topic="",d=null) {
-  if (topic==="location" && d) {
-    return open("定位远端检查点",html`<p>文件保留在原节点的受管目录内。请在原控制端使用以下命令生成私有位置记录。</p>
-      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research locate --run ${d.run}</pre>
-      <p>在私有根下打开 <code>research/locations/${d.run}.json</code>，查看精确目录、来源和已观测的文件身份。</p>
-      ${note("定位只写入本机记录，不会连接节点或复制检查点。") }`);
-  }
   if (topic==="export" && d) {
     return open("已导出已核验的文件",html`<p>文件位于控制端私有根下</p>
       <pre class="code-block">research/results/${d.run}/${d.attempt}/</pre>
