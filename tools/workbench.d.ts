@@ -220,6 +220,13 @@ type Dashboard = {
   resources:ResourceEntry[];
   controller_version:string;
   controller_tag:string;
+  compatibility:{
+    package:string; edition:"candidate"|"development"; controller:string; workbench:string;
+    cli_schema:number; ledger_schema:number; automatic_migration:boolean; runners:string[];
+    research:{protocol:number;capabilities:string[];max_seconds:number;source_bytes:number;
+      log_stream_bytes:number;artifact_bytes:number;read_bytes:number;object_protocol:string;
+      object_bytes:number;range_bytes:number;ranges_per_review:number};
+  };
   organization_available:boolean;sync_available:boolean;sync:SyncTotals;
   fleet:Record<"registered"|"observed"|"isolated"|"unreachable"|"stale"|"unknown",number>;
   connections:{external:number; native:number; external_only:boolean; window:number; nodes:ConnectionRow[]};

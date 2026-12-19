@@ -39,6 +39,7 @@ Project files, relative to the repository root.
 - `docs/24-local-agent.md`
 - `docs/25-recovery-routes.md`
 - `docs/25-reviewed-studies.md`
+- `docs/26-version-coexistence.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -78,6 +79,7 @@ Project files, relative to the repository root.
 - `docs/adr/0037-reviewed-study.md`
 - `docs/adr/0038-process-context.md`
 - `docs/adr/0039-resource-book.md`
+- `docs/adr/0040-controller-coexistence.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -221,6 +223,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
 - `docs/evidence/P05/study-field.md`
+- `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
@@ -282,6 +285,7 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/study_tools.py`
 - `src/labmoor/agent/tools.py`
 - `src/labmoor/agent/trial.py`
+- `src/labmoor/capabilities.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/easytier.py`
@@ -300,6 +304,7 @@ Project files, relative to the repository root.
 - `src/labmoor/execution/commands.py`
 - `src/labmoor/execution/controller.py`
 - `src/labmoor/execution/evidence.py`
+- `src/labmoor/execution/layout.py`
 - `src/labmoor/execution/ledger.py`
 - `src/labmoor/execution/runtime.py`
 - `src/labmoor/execution/supervisor.py`
@@ -444,6 +449,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_processes.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_agent_study.py`
+- `tests/test_capabilities.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
 - `tests/test_controller_compatibility.py`

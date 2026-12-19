@@ -156,6 +156,11 @@ try {
   await page.locator('.nav-item[href="#diagnostics"]').click();
   await title(page,"诊断与设置");
   await page.getByText("控制根指纹",{exact:true}).waitFor();
+  await page.getByText("本机控制端 · 开发版",{exact:true}).waitFor();
+  await page.getByText("SQLite v1 · 不自动迁移",{exact:true}).waitFor();
+  await page.getByText("本机支持的协议与传输上限",{exact:true}).click();
+  await page.getByText("p02.1 · p03.1 · research-3.1",{exact:true}).waitFor();
+  await page.getByText(/object-1 · 16/).waitFor();
   await page.locator(".facts dd").filter({hasText:/^[a-f0-9]{16}$/}).first().waitFor();
   await inspect(page,"diagnostics-dark");
   await page.getByRole("button",{name:"升级与备份",exact:true}).click();

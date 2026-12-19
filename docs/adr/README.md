@@ -43,3 +43,4 @@
 | [0037](0037-reviewed-study.md) | proposed | 操作员精确授权的串行 CPU 对照、核对、分析和撤销 |
 | [0038](0038-process-context.md) | proposed | 单个获准进程的即时目录关系 |
 | [0039](0039-resource-book.md) | proposed | 本机资源用途、版本、身份基线及真实使用关联 |
+| [0040](0040-controller-coexistence.md) | proposed | 并列版本、控制器写入前检查和兼容性发现 |

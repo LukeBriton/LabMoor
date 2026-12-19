@@ -15,10 +15,7 @@ from .exposure import Catalog
 
 
 def table(db: sqlite3.Connection) -> None:
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS research_templates "
-        "(id TEXT PRIMARY KEY, label TEXT UNIQUE, digest TEXT UNIQUE, body BLOB)"
-    )
+    ledger.ensure(db, "research_templates")
 
 
 def load(db: sqlite3.Connection, key: str, stamp: str | None = None) -> tuple[Record, Record]:

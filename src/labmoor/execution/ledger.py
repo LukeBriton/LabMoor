@@ -2,7 +2,6 @@
 
 import os
 import sqlite3
-import stat
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,17 +10,17 @@ from pathlib import Path
 
 from ..private import Problem, Record, decode, encode, local_file, require
 from ..private import digest as checksum
-from ..snapshot import wire
+from ..snapshot import policy, wire
 from ..snapshot.policy import BLOCK
+from . import layout
 from .codec import fingerprint, identifier, now, reference, validate_submission
 from .evidence import TERMINAL, observation
 
-SCHEMA = (
-    "CREATE TABLE plans(id TEXT PRIMARY KEY, digest TEXT UNIQUE, source TEXT, body BLOB)",
-    "CREATE TABLE runs(id TEXT PRIMARY KEY, attempt TEXT UNIQUE, plan TEXT UNIQUE, "
-    "approval BLOB, submission BLOB, state BLOB)",
-    "CREATE TABLE audit(at TEXT, actor TEXT, subject TEXT, operation TEXT, outcome TEXT)",
-)
+
+def ensure(db: sqlite3.Connection, *tables: str) -> None:
+    for name in tables:
+        definition = layout.TABLES[name]
+        db.execute(f"CREATE TABLE IF NOT EXISTS {name} {definition}")
 
 
 def actor() -> str:
@@ -36,38 +35,62 @@ def audit(db: sqlite3.Connection, key: str, op: str, outcome: str) -> None:
     db.execute("INSERT INTO audit VALUES(?,?,?,?,?)", (now(), actor(), key, op, outcome))
 
 
+def database(home: Path) -> tuple[Path, bool]:
+    """Only a first use can create the ledger. Losing a file must not reset history."""
+    home = local_file(home).absolute()
+    require(".." not in home.parts, "INVALID_ROOT", 3)
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    policy.tree(home)
+    root = home / "execution"
+    path = root / "ledger.sqlite3"
+    if not os.path.lexists(root):
+        retained = ("archives", "snapshots", "downloads", "shares", "studies", "backups")
+        require(
+            not any(os.path.lexists(home / "research" / key) for key in retained),
+            "LEDGER_MISSING",
+            3,
+        )
+    try:
+        root.mkdir(mode=0o700)
+    except FileExistsError:
+        policy.plain(root, directory=True)
+        require(os.path.lexists(path), "LEDGER_MISSING", 3)
+        new = False
+    else:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        new = True
+    info = policy.plain(path)
+    if sys.platform != "win32":
+        for item in (root.stat(), info):
+            require(item.st_uid == os.getuid() and item.st_mode & 0o077 == 0, "UNSAFE_LEDGER", 3)
+    return path, new
+
+
 @contextmanager
 def transaction(home: Path) -> Iterator[sqlite3.Connection]:
-    root = local_file(home) / "execution"
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = root / "ledger.sqlite3"
-    require(not root.is_symlink() and not path.is_symlink(), "UNSAFE_LEDGER", 3)
-    if sys.platform != "win32":
-        files = [root, path] if path.exists() else [root]
-        for file in files:
-            info = file.stat()
-            require(
-                info.st_uid == os.getuid()
-                and info.st_mode & 0o077 == 0
-                and (file == root or stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
-                "UNSAFE_LEDGER",
-                3,
-            )
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
-        except FileExistsError:
-            pass
+    path, new = database(home)
     try:
-        db = sqlite3.connect(path, isolation_level=None, timeout=10)
+        db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, isolation_level=None, timeout=10)
         try:
+            db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA synchronous=FULL")
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
-                for sql in SCHEMA:
-                    db.execute(sql)
-                db.execute("PRAGMA user_version=1")
-            require(version in (0, 1), "LEDGER_VERSION", 5)
+                # BEGIN IMMEDIATE can expose one in-memory page for an empty file.
+                require(
+                    new
+                    and path.stat().st_size == 0
+                    and db.execute("PRAGMA schema_version").fetchone() == (0,)
+                    and db.execute("PRAGMA application_id").fetchone() == (0,),
+                    "LEDGER_SCHEMA",
+                    3,
+                )
+                ensure(db, *layout.BASE)
+                db.execute(f"PRAGMA user_version={layout.VERSION}")
+            else:
+                require(version == layout.VERSION, "LEDGER_VERSION", 5)
+                layout.writable(db, actor())
             yield db
             db.commit()
         finally:

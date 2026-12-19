@@ -221,8 +221,20 @@ def bind(app: Path, home: Path, controller: str, version: str, wheel: str, sha25
         launcher.chmod(0o700)
 
 
-def install(wheel: Path, sha256: str, app: Path, home: Path, initialize: bool) -> str:
+def install(
+    wheel: Path,
+    sha256: str,
+    app: Path,
+    home: Path,
+    initialize: bool,
+    expect_controller: str | None = None,
+) -> str:
     check(sys.version_info >= (3, 11) and sys.flags.isolated, "USE_PYTHON_311_WITH_ISOLATION")
+    if expect_controller is not None:
+        check(
+            not initialize and re.fullmatch("[a-f0-9]{16}", expect_controller),
+            "INVALID_CONTROLLER_TAG",
+        )
     app = directory(app, new=True)
     home = directory(home, new=initialize)
     check(
@@ -260,6 +272,8 @@ def install(wheel: Path, sha256: str, app: Path, home: Path, initialize: bool) -
             "INITIALIZATION_FAILED",
         )
     controller = command(python, ["-c", CONTROLLER, str(home)], "CONTROLLER_UNAVAILABLE")
+    if expect_controller is not None:
+        check(controller[:16] == expect_controller, "CONTROLLER_CHANGED")
     bind(app, home, controller, version, wheel.name, sha256)
     raw = command(python, [str(app / "workbench.py"), "--check"], "APP_CHECK_FAILED")
     report = json.loads(raw)
@@ -279,10 +293,17 @@ def main() -> int:
     parser.add_argument("--sha256", required=True, help="independently reviewed wheel digest")
     parser.add_argument("--app", type=Path, required=True, help="new local application directory")
     parser.add_argument("--home", type=Path, required=True, help="private controller root")
-    parser.add_argument("--initialize", action="store_true", help="create a new controller only")
+    binding = parser.add_mutually_exclusive_group()
+    binding.add_argument("--initialize", action="store_true", help="create a new controller only")
+    binding.add_argument(
+        "--expect-controller",
+        help="require the 16-character tag of a previously checked existing controller",
+    )
     args = parser.parse_args()
     try:
-        version = install(args.wheel, args.sha256, args.app, args.home, args.initialize)
+        version = install(
+            args.wheel, args.sha256, args.app, args.home, args.initialize, args.expect_controller
+        )
     except Refused as exc:
         print("Installation stopped.", str(exc), file=sys.stderr)
         return 3

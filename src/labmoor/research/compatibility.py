@@ -8,30 +8,10 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from ..execution import ledger
+from ..execution import layout, ledger
 from ..private import Record, digest, local_file, require
 from ..snapshot import policy
 from . import access, offline
-
-# Baseline shared by the original pilot and fresh research init. Optional feature
-# tables have their own validators and are not created as part of preflight.
-CORE = {
-    "plans": "id digest source body",
-    "runs": "id attempt plan approval submission state",
-    "queue_plans": "id digest body",
-    "queue_runs": "id plan digest body",
-    "queue_order": "plan at sample",
-    "queue_history": "id attempt plan approval submission state",
-    "research_observations": "host kind id at binding digest body error",
-    "research_plan_closures": "plan successor digest body",
-    "audit": "at actor subject operation outcome",
-    "research_grants": "id digest body revoked",
-    "research_calls": "id host grant_id intent outcome received finished",
-    "research_deployments": "id host state digest body",
-    "research_plans": "id run digest body",
-    "research_runs": "id attempt plan digest body",
-    "research_segments": "run name start identity digest body",
-}
 
 
 def identity(home: Path) -> str:
@@ -66,22 +46,10 @@ def standalone(home: Path) -> Path:
 
 
 def inspect(db: sqlite3.Connection) -> Record:
-    require(db.execute("PRAGMA journal_mode").fetchone() == ("delete",), "LEDGER_FORMAT", 3)
+    layout.writable(db, ledger.actor(), preflight=True)
     require(db.execute("PRAGMA quick_check(1)").fetchone() == ("ok",), "UNSAFE_LEDGER", 3)
-    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    require(CORE.keys() <= tables, "LEDGER_SCHEMA", 3)
-    for table, columns in CORE.items():
-        actual = [r[1] for r in db.execute("SELECT * FROM pragma_table_info(?)", (table,))]
-        require(actual == columns.split(), "LEDGER_SCHEMA", 3)
-    require(
-        not db.execute(
-            "SELECT 1 FROM audit WHERE actor IS NOT ? LIMIT 1", (ledger.actor(),)
-        ).fetchone(),
-        "CONTROLLER_OWNER_CHANGED",
-        3,
-    )
     return dict(
-        schema=1,
+        schema=layout.VERSION,
         runs=db.execute("SELECT count(*) FROM research_runs").fetchone()[0],
         deployments=db.execute("SELECT count(*) FROM research_deployments").fetchone()[0],
     )

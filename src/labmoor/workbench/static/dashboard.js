@@ -4,6 +4,11 @@ import {
 } from "./common.js";
 import {recipes} from "./templates.js";
 
+/** @param {Dashboard} data */
+export function edition(data) {
+  return data.compatibility.edition==="candidate"?"候选版":"开发版";
+}
+
 /** @param {NodeRow} node @param {boolean} [detail] */
 function refresh(node,detail=false) {
   return button("refresh", detail ? "刷新节点与环境" : "刷新节点", "refresh", "subtle small",
@@ -201,10 +206,13 @@ function connections(data,node) {
 
 /** @param {Dashboard} data */
 export function diagnostics(data) {
+  const c=data.compatibility, research=c.research;
   return html`<div class="detail-grid">
     <section class="panel pad"><h3>本机控制端</h3><dl class="facts">
-      ${pairRow("应用版本",data.controller_version)}
+      ${pairRow("应用版本",edition(data)+" · "+c.package)}
+      ${pairRow("工作台 / 控制器",c.workbench+" / "+c.controller)}
       ${pairRow("控制根指纹",data.controller_tag)}
+      ${pairRow("账本格式","SQLite v"+c.ledger_schema+" · 不自动迁移")}
       ${pairRow("台账读取",time(data.at,true))}
       ${pairRow("实验与部署",data.runs.length+" 次实验 · "+data.fleet.registered+" 台登记节点")}
       ${pairRow("自动提交","关闭")}
@@ -221,6 +229,21 @@ export function diagnostics(data) {
       </dl>
       ${link("nodes","逐节点核对","nodes")}</section>
     </div>
+    <details class="panel asset-help">
+      <summary>本机支持的协议与传输上限</summary>
+      <dl class="facts">
+        ${pairRow("Runner",c.runners.join(" · "))}
+        ${pairRow("研究协议","v"+research.protocol+" · 单进程 CPU 或单卡")}
+        ${pairRow("单次运行",research.max_seconds+" 秒以内，依准入与授权进一步限制")}
+        ${pairRow("源码快照",bytes(research.source_bytes))}
+        ${pairRow("单路日志",bytes(research.log_stream_bytes)+" · 每轮 "+bytes(research.read_bytes))}
+        ${pairRow("普通产物合计",bytes(research.artifact_bytes))}
+        ${pairRow("单个大文件",research.object_protocol+" · "+bytes(research.object_bytes))}
+        ${pairRow("每次审批",research.ranges_per_review+" 段以内 · 每段 "+bytes(research.range_bytes))}
+      </dl>
+      <p>这里只列出本机软件的能力。使用前仍须核对原节点、Runner 身份和每次授权范围。
+        各版本独立安装，切换工作台前请确认控制根指纹。不要用旧备份覆盖活动台账。</p>
+    </details>
     <section class="section"><header class="section-heading"><h2>连接证据</h2>
       <span class="micro">连接成功只证明对应传输，不能替代当前身份与 Runner 核验</span></header>
       ${connections(data)}

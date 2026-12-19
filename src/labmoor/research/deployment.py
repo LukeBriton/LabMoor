@@ -119,10 +119,7 @@ def rpc(
 
 
 def table(db: sqlite3.Connection) -> None:
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS research_deployments "
-        "(id TEXT PRIMARY KEY, host TEXT, state TEXT, digest TEXT, body BLOB)"
-    )
+    ledger.ensure(db, "research_deployments")
 
 
 def load(db: sqlite3.Connection, key: str) -> Record:

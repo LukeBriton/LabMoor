@@ -10,7 +10,7 @@ import zipfile
 from importlib import metadata
 from pathlib import Path
 
-from . import __version__
+from . import __version__, capabilities
 from .execution import bundle, codec
 from .private import Record, decode, local_file, require
 from .research import compatibility, deployment, onboarding
@@ -115,6 +115,8 @@ def check(app: Path, pin: str) -> tuple[Path, Record]:
     return home, dict(
         ok=True,
         version=__version__,
+        edition=capabilities.edition(),
+        runners=capabilities.local()["runners"],
         wheel_sha256=link["sha256"],
         controller_tag=facts["controller"][:16],
         runs=facts["runs"],

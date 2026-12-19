@@ -4,7 +4,7 @@ import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
 import {checkedInputs,compose,fileSelection,goToField,initial,preview,readForm} from "./compose.js";
-import {dashboard,nodes,projects,diagnostics} from "./dashboard.js";
+import {dashboard,nodes,projects,diagnostics,edition} from "./dashboard.js";
 import {library,scope,resources,resourceRows} from "./library.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
@@ -109,7 +109,7 @@ function menu() {
     <div class="nav-foot">
       ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","nav-item")}
       <button type="button" class="nav-item" data-action="help">${icon("help",19)}使用指南</button>
-      <div class="local"><span></span><div><b>本机控制端</b><small>LabMoor ${data.controller_version}</small></div></div>
+      <div class="local"><span></span><div><b>本机控制端 · ${edition(data)}</b><small>LabMoor ${data.controller_version}</small></div></div>
     </div></aside>
     <button class="scrim" data-action="menu" type="button" aria-label="收起导航" tabindex="-1"></button>`;
 }

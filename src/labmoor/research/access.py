@@ -27,20 +27,7 @@ MAX_STORAGE = 5 * 1024**3
 @contextmanager
 def transaction(home: Path) -> Iterator[sqlite3.Connection]:
     with store.transaction(home) as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_grants "
-            "(id TEXT PRIMARY KEY, digest TEXT UNIQUE, body BLOB, revoked TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_calls "
-            "(id TEXT PRIMARY KEY, host TEXT, grant_id TEXT, intent BLOB, outcome TEXT, "
-            "received INTEGER, finished TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_observations "
-            "(host TEXT, kind TEXT, id TEXT PRIMARY KEY, at TEXT, binding TEXT, "
-            "digest TEXT, body BLOB, error TEXT)"
-        )
+        ledger.ensure(db, "research_grants", "research_calls", "research_observations")
         yield db
 
 

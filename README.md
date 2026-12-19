@@ -7,6 +7,14 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Research Pilot · 本机研究工作台
 
+The [coexistence guide](docs/26-version-coexistence.md) separates the operational
+0.1.0.dev1 installation from 0.1.0.dev2 candidates. Use `research capabilities --json`
+on the new package to inspect supported versions and limits without opening a ledger.
+Use a separate empty controller for development. Keep the original launcher for active work.
+
+现有实验请继续使用原安装及原控制根。开发和试用使用全新的隔离目录。
+[版本兼容表和切换步骤](docs/26-version-coexistence.md)区分软件能力、实际授权和现场证据。
+
 Use the [workbench guide](docs/23-research-workbench.md) to install an offline wheel,
 register selected project files, bind an existing Python or Conda environment and compare
 candidate hosts. The pilot runs one reviewed Python process on CPU or one physical GPU.

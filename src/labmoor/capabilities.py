@@ -1,0 +1,110 @@
+"""Public local capabilities. No inventory, credentials or experiment values."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from importlib import metadata
+from pathlib import Path
+
+from . import __version__
+from .execution import codec, layout, ledger
+from .private import Problem, Record, digest, require
+from .research import compatibility, object_reader, object_transfer, offline, protocol, records
+from .snapshot import policy
+
+
+@lru_cache(maxsize=1)
+def edition() -> str:
+    """Source trees (including editable installs) are never labeled as a qualified build."""
+    base = Path(__file__).absolute().parents[1]
+    for dist in metadata.distributions(name="labmoor", path=[str(base)]):
+        if dist.version == __version__ and dist.read_text("WHEEL"):
+            return "candidate"
+    return "development"
+
+
+def catalog() -> Record:
+    """Describe available tool contracts, independent of the current client's grants."""
+    from .agent import menus, stdio, study, study_tools, tools
+
+    full = dict(hosts=True, projects=True, runs=True, logs=True, metrics=True, prepare=True)
+    definitions = {
+        "brief": tools.definitions(True),
+        "live": menus.definitions(dict(full, request=True)),
+        "study": study_tools.menu(study.MAX_TRIALS),
+    }
+    return dict(
+        protocols=[stdio.MODERN, *stdio.LEGACY],
+        tools={mode: [item["name"] for item in items] for mode, items in definitions.items()},
+        typed_contract=digest(
+            {
+                item["name"]: [item["inputSchema"], item["outputSchema"]]
+                for items in definitions.values()
+                for item in items
+            }
+        ),
+        grant_required=True,
+    )
+
+
+def local() -> Record:
+    """The controller and the served browser bundle ship in the same package."""
+    return dict(
+        package=__version__,
+        edition=edition(),
+        controller=__version__,
+        workbench=__version__,
+        cli_schema=1,
+        ledger_schema=layout.VERSION,
+        automatic_migration=False,
+        runners=[codec.RUNNER, policy.VERSION, protocol.VERSION],
+        research=dict(
+            protocol=3,
+            capabilities=list(protocol.CAPABILITIES),
+            max_seconds=protocol.RUN_LIMIT,
+            source_bytes=protocol.SOURCE,
+            log_stream_bytes=protocol.STREAM,
+            artifact_bytes=protocol.ARTIFACT,
+            read_bytes=protocol.CHUNK,
+            object_protocol=object_reader.VERSION,
+            object_bytes=object_reader.LIMIT,
+            range_bytes=object_reader.RANGE,
+            ranges_per_review=object_transfer.ROUNDS,
+        ),
+    )
+
+
+def snapshot(home: Path) -> Record:
+    """Take one read snapshot without claiming a workbench or writer lock."""
+    try:
+        identity = compatibility.identity(home)
+        compatibility.standalone(home)
+        with offline.view(home) as db:
+            layout.writable(db, ledger.actor(), preflight=True)
+            held = uncertain = 0
+            keys = records.keys(db)
+            for run in keys:
+                _, entry = records.load(db, run)
+                held += entry["phase"] in records.HELD
+                uncertain += entry["phase"] in ("IN_FLIGHT", "AMBIGUOUS")
+            require(compatibility.identity(home) == identity, "CONTROLLER_CHANGED", 3)
+            return dict(
+                at=codec.now(),
+                controller_tag=identity[:16],
+                schema=layout.VERSION,
+                runs=len(keys),
+                held=held,
+                uncertain_submissions=uncertain,
+                migration=False,
+            )
+    except FileNotFoundError as exc:
+        raise Problem("LEDGER_MISSING", 3) from exc
+
+
+def describe(home: Path | None = None) -> Record:
+    return dict(
+        **local(),
+        mcp=catalog(),
+        network=False,
+        ledger=snapshot(home) if home is not None else None,
+    )

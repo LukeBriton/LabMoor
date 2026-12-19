@@ -113,10 +113,7 @@ def change(home: Path, run: str, key: str, previous: str | None, keep: bool) -> 
                 "SYNC_UNAVAILABLE",
                 3,
             )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_sync_intents_v1 "
-            "(id TEXT, stamp TEXT PRIMARY KEY, body BLOB NOT NULL)"
-        )
+        ledger.ensure(db, "research_sync_intents_v1")
         data = dict(
             version=1, id=key, prior=previous, actor=ledger.actor(), at=codec.now(), saved=keep
         )

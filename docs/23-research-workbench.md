@@ -19,19 +19,19 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 先核对来源和构建记录，仅从同一个未知下载计算摘要无法建立信任。使用独占的本机目录，
 避免同步盘、共享目录和路径链接。更换版本后务必使用新目录，保留旧版和原台账。
 
-**以下默认连接已存在的原控制端**，要求其下有 `execution/ledger.sqlite3`。
-只有全新用户才在安装命令末尾增加 `--initialize`，控制器目录必须尚不存在。
+**以下默认在全新目录试用候选版**。试用控制器必须尚不存在，不能用它接管运行中的实验。
+在已有控制端开展工作请直接用原启动器。计划切换版本时先看[兼容表和切换步骤](26-version-coexistence.md)。
 安装和初始化均无需 SSH，不下载依赖。若安装中断，保留现场，排查后另选空缺目录。
 
 ### Windows
 
 ```powershell
-$App = Join-Path $HOME 'LabMoor-app-dev1'
-$Store = Join-Path $HOME '.labmoor-research'
+$App = Join-Path $HOME 'LabMoor-app-dev2'
+$Store = Join-Path $HOME '.labmoor-evaluation-dev2'
 $Kit = Join-Path $HOME 'LabMoor-examples'
-$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev1-py3-none-any.whl').Path
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev2-py3-none-any.whl').Path
 $Digest = 'REVIEWED_SHA256'
-python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store
+python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store --initialize
 if ($LASTEXITCODE) { throw 'Installation stopped' }
 $Py = Join-Path $App 'Scripts/python.exe'
 & $Py -I -B -m labmoor --version
@@ -53,12 +53,12 @@ Invoke-LabMoor research examples --directory $Kit
 ### Linux
 
 ```sh
-app="$HOME/LabMoor-app-dev1"
-store="$HOME/.labmoor-research"
+app="$HOME/LabMoor-app-dev2"
+store="$HOME/.labmoor-evaluation-dev2"
 kit="$HOME/LabMoor-examples"
-wheel=dist/labmoor-0.1.0.dev1-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev2-py3-none-any.whl
 digest=REVIEWED_SHA256
-python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store"
+python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store" --initialize
 # 确认安装成功后再继续
 "$app/bin/python" -I -B -X utf8 "$app/workbench.py" --check
 labmoor_local() { "$app/bin/python" -I -B -m labmoor --home "$store" "$@"; }
@@ -72,8 +72,9 @@ labmoor_local research examples --directory "$kit"
 
 ### 核对并列安装
 
-1. 等待本机操作结束，关闭旧工作台。新旧应用不要同时工作。先用独立来源核对构建摘要，
-   再运行上面的安装命令。保留输出中的 16 位控制根指纹。
+1. 独立试用不需要关闭原工作台。若要在**同一根**切换，先安排维护窗口，等操作结束后
+   关闭原工作台。核对构建摘要，指定原 `--home`，将 `--initialize` 换为
+   `--expect-controller` 和原控制根的 16 位指纹。不要把试用控制器拷回原处。
 2. 运行 `workbench.py --check` 核对绑定、wheel 与包文件、启动文件、示例、三版
    Runner、引导命令、SQLite 结构及审计归属。成功输出只含短标识、版本、摘要、计数与
    兼容性结论。它不检查服务器。再用 `research verify --json` 单独核验历史证据。

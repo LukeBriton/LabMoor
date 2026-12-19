@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TypeVar
 
-from .. import operation, state
+from .. import capabilities, operation, state
 from ..execution import codec, controller
 from ..private import Problem, Record, digest, local_file, require
 from . import (
@@ -59,6 +59,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     choices = group.add_subparsers(dest="operation", required=True)
     for name in (
         "init",
+        "capabilities",
         "check-controller",
         "check-settings",
         "backup",
@@ -116,6 +117,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         sub = choices.add_parser(name)
         sub.add_argument("--json", action="store_true")
+        if name == "capabilities":
+            sub.add_argument(
+                "--controller",
+                action="store_true",
+                help="also inspect the existing local ledger in a read-only transaction",
+            )
         if name == "backup":
             sub.add_argument(
                 "--confirm", help="reviewed private export stamp, expires in five minutes"
@@ -448,6 +455,8 @@ def execute(args: argparse.Namespace) -> tuple[Record, int]:
 
 def route(home: Path, args: argparse.Namespace) -> Record:
     op = args.operation
+    if op == "capabilities":
+        return dict(capabilities=capabilities.describe(home if args.controller else None))
     if op == "backup":
         return dict(backup=backup.prepare(home, args.confirm))
     if op == "backup-check":

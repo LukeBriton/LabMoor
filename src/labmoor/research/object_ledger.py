@@ -180,10 +180,7 @@ def load(db: sqlite3.Connection, run: str, key: str) -> Trace:
 
 
 def save(db: sqlite3.Connection, trace: Trace, action: str, data: Record) -> None:
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS research_objects_v1 "
-        "(id TEXT, stamp TEXT PRIMARY KEY, body BLOB NOT NULL)"
-    )
+    ledger.ensure(db, "research_objects_v1")
     head = db.execute(
         "SELECT stamp FROM research_objects_v1 WHERE id=? ORDER BY rowid DESC LIMIT 1", (trace.key,)
     ).fetchone()

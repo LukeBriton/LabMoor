@@ -7,7 +7,7 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
-from .. import __version__, state
+from .. import __version__, capabilities, state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..scheduling import spec, store
@@ -670,6 +670,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         at=at,
         controller_version=__version__,
         controller_tag=compatibility.identity(home)[:16],
+        compatibility=capabilities.local(),
         organization_available=notes is not None,
         fleet=monitor.totals(nodes),
         sync_available=tasks is not None,

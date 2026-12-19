@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..execution import layout
 from ..private import Problem, local_file, require
 from ..snapshot import policy
 
@@ -45,11 +46,12 @@ def _reader(home: Path) -> Iterator[sqlite3.Connection]:
             db.execute("PRAGMA temp_store=MEMORY")
             db.execute("BEGIN")
             require(
-                db.execute("PRAGMA user_version").fetchone() == (1,)
+                db.execute("PRAGMA user_version").fetchone() == (layout.VERSION,)
                 and db.execute("PRAGMA query_only").fetchone() == (1,),
                 "LEDGER_VERSION",
                 5,
             )
+            layout.definitions(db)
             yield db
         finally:
             db.close()

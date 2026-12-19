@@ -110,10 +110,7 @@ def lookup(index: Index | None, kind: str, key: str) -> Record:
 def append(
     db: sqlite3.Connection, kind: str, key: str, previous: str | None, values: Record
 ) -> Record:
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS research_organization_v1 "
-        "(kind TEXT, item TEXT, stamp TEXT PRIMARY KEY, body BLOB NOT NULL)"
-    )
+    ledger.ensure(db, "research_organization_v1")
     row = dict(
         version=1,
         kind=kind,

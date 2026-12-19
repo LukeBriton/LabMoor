@@ -97,6 +97,16 @@ def test_wheel_allowlist_link_and_size(selection):
         verify(wheel, SHA)
 
 
+def test_expected_controller_is_exclusive_and_not_free_text(selection):
+    wheel, app, home = selection
+    args = ["--wheel", wheel, "--app", app, "--home", home, "--sha256", SHA]
+    assert invoke(*args, "--initialize", "--expect-controller", "a" * 16).returncode == 2
+    bad = invoke(*args, "--expect-controller", "private path/identifier")
+    assert bad.returncode == 3 and "INVALID_CONTROLLER_TAG" in bad.stderr
+    assert "private path" not in bad.stderr
+    assert not app.exists() and not home.exists()
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX symlink without elevated privileges")
 def test_refuse_link_ancestors_and_destinations(selection):
     wheel, app, home = selection

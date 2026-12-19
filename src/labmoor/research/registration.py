@@ -87,10 +87,7 @@ def save(home: Path, review: Record) -> None:
 
 
 def table(db: sqlite3.Connection) -> None:
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS research_imports "
-        "(slot TEXT PRIMARY KEY, id TEXT UNIQUE, digest TEXT, body BLOB)"
-    )
+    ledger.ensure(db, "research_imports")
 
 
 def slot(data: Record) -> str:

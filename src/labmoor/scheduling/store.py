@@ -17,22 +17,7 @@ def transaction(home: Path) -> Iterator[sqlite3.Connection]:
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     policy.tree(home)
     with ledger.transaction(home) as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS queue_plans (id TEXT PRIMARY KEY, "
-            "digest TEXT NOT NULL UNIQUE, body BLOB NOT NULL)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS queue_runs (id TEXT PRIMARY KEY, "
-            "plan TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, body BLOB NOT NULL)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS queue_order (plan TEXT PRIMARY KEY, "
-            "at TEXT NOT NULL, sample TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS queue_history (id TEXT, attempt TEXT PRIMARY KEY, "
-            "plan TEXT UNIQUE, approval BLOB, submission BLOB, state BLOB)"
-        )
+        ledger.ensure(db, "queue_plans", "queue_runs", "queue_order", "queue_history")
         yield db
 
 

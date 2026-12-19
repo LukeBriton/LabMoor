@@ -12,7 +12,7 @@ import pytest
 from labmoor import cli, installation
 from labmoor.execution import ledger
 from labmoor.private import Problem
-from labmoor.research import access, compatibility, onboarding, records
+from labmoor.research import access, compatibility, offline, onboarding, records
 
 
 @pytest.fixture
@@ -105,3 +105,120 @@ def test_check_all_frozen_recovery_paths():
     with patch.object(installation.deployment, "command", return_value="wrong"):
         with pytest.raises(Problem, match="RECOVERY_FILES_CHANGED"):
             installation.frozen()
+
+
+@pytest.mark.parametrize(
+    "ddl",
+    [
+        "DROP TABLE research_runs; CREATE TABLE research_runs "
+        "(id TEXT PRIMARY KEY, attempt TEXT, plan TEXT UNIQUE, digest TEXT, body BLOB)",
+        "DROP TABLE plans; CREATE TABLE plans "
+        "(id TEXT PRIMARY KEY, digest TEXT UNIQUE, source TEXT, body TEXT)",
+        "CREATE TABLE research_objects_v1(id TEXT, stamp TEXT, body BLOB NOT NULL)",
+        "CREATE TABLE future_grants(secret TEXT)",
+        "CREATE UNIQUE INDEX extra ON audit(subject)",
+        "CREATE TRIGGER mirror AFTER INSERT ON audit BEGIN DELETE FROM research_runs; END",
+        "CREATE VIEW masquerade AS SELECT * FROM research_calls",
+        "PRAGMA application_id=123",
+    ],
+)
+def test_same_version_with_incompatible_constraints_never_reaches_a_writer(root, ddl):
+    with closing(sqlite3.connect(database(root))) as db:
+        db.executescript(ddl)
+    before = database(root).read_bytes()
+    with pytest.raises(Problem, match="LEDGER_SCHEMA"):
+        compatibility.review(root)
+    with pytest.raises(Problem, match="LEDGER_SCHEMA"), offline.view(root):
+        pytest.fail("untrusted ledger reached a reader")
+    for writer in (ledger.transaction, access.transaction, records.transaction):
+        with pytest.raises(Problem, match="LEDGER_SCHEMA"), writer(root):
+            pytest.fail("untrusted ledger reached a writer")
+    assert database(root).read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "ddl",
+    [
+        "CREATE TABLE unrelated(value INTEGER)",
+        "PRAGMA application_id=456",
+        "CREATE TABLE orphan(value TEXT); DROP TABLE orphan",
+    ],
+)
+def test_foreign_or_interrupted_version_zero_is_not_a_new_ledger(root, ddl):
+    home = root.with_name("另一个工具")
+    path = database(home)
+    path.parent.mkdir(parents=True, mode=0o700)
+    path.touch(mode=0o600)
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(ddl)
+    before = path.read_bytes()
+    with pytest.raises(Problem, match="LEDGER_SCHEMA"), records.transaction(home):
+        pytest.fail("foreign database initialized as a controller")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("table", ["research_runs", "research_grants", "queue_history"])
+def test_no_implicit_reconstruction_of_partial_research_schema(root, table):
+    with closing(sqlite3.connect(database(root))) as db:
+        db.execute(f"DROP TABLE {table}")
+    before = database(root).read_bytes()
+    with pytest.raises(Problem, match="LEDGER_MISSING|LEDGER_SCHEMA"), records.transaction(root):
+        pytest.fail("partial tables silently recreated")
+    assert database(root).read_bytes() == before
+
+
+def test_optional_feature_cannot_be_reinitialized_after_loss(root):
+    with records.transaction(root) as db:
+        ledger.audit(db, "item", "research-object-v1", "saved")
+    before = database(root).read_bytes()
+    with pytest.raises(Problem, match="RESEARCH_LEDGER_MISSING"), records.transaction(root):
+        pytest.fail("lost transfer evidence")
+    assert database(root).read_bytes() == before
+
+
+def test_interrupted_upgrade_rolls_back_and_successful_future_upgrade_blocks_writer(root):
+    with closing(sqlite3.connect(database(root), isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("ALTER TABLE research_runs ADD COLUMN extra TEXT")
+        db.execute("PRAGMA user_version=2")
+    assert compatibility.review(root)["schema"] == 1
+    with records.transaction(root) as db:
+        ledger.audit(db, "transition", "test", "ok")
+    with closing(sqlite3.connect(database(root))) as db:
+        db.execute("PRAGMA user_version=2")
+    before = database(root).read_bytes()
+    with pytest.raises(Problem, match="LEDGER_VERSION"), records.transaction(root):
+        pytest.fail("future version accepted")
+    assert database(root).read_bytes() == before
+
+
+@pytest.mark.parametrize("damage", ["removed", "truncated", "alias", "moved_folder"])
+def test_dashboard_or_writer_must_not_reset_a_damaged_ledger(root, damage):
+    path = database(root)
+    if damage == "removed":
+        path.unlink()
+    if damage == "truncated":
+        path.write_bytes(b"")
+    if damage == "alias":
+        os.link(path, root / "other")
+    if damage == "moved_folder":
+        (root / "research" / "archives").mkdir(parents=True)
+        path.parent.rename(root / "moved")
+    before = list(root.rglob("*"))
+    for operation in (records.browse, ledger.transaction):
+        with pytest.raises(
+            Problem, match="LEDGER_MISSING|LEDGER_VERSION|LEDGER_SCHEMA|UNSAFE_PATH"
+        ):
+            with operation(root):
+                pytest.fail("a lost ledger was accepted")
+    assert list(root.rglob("*")) == before
+
+
+def test_write_fails_before_exposing_foreign_operator_ledger(root):
+    with records.transaction(root) as db:
+        ledger.audit(db, "run", "test", "ok")
+    before = database(root).read_bytes()
+    with patch.object(ledger, "actor", return_value="other"):
+        with pytest.raises(Problem, match="OPERATOR_MISMATCH"), ledger.transaction(root):
+            pytest.fail("foreign ledger reached writer")
+    assert database(root).read_bytes() == before

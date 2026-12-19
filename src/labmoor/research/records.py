@@ -21,22 +21,8 @@ HELD = frozenset({"PREPARING", "IN_FLIGHT", "AMBIGUOUS", "OBSERVED"})
 def transaction(home: Path) -> Iterator[sqlite3.Connection]:
     with access.transaction(home) as db:
         deployment.table(db)
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_plans "
-            "(id TEXT PRIMARY KEY, run TEXT UNIQUE, digest TEXT UNIQUE, body BLOB)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_plan_closures "
-            "(plan TEXT PRIMARY KEY, successor TEXT UNIQUE, digest TEXT UNIQUE, body BLOB)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_runs "
-            "(id TEXT PRIMARY KEY, attempt TEXT UNIQUE, plan TEXT UNIQUE, digest TEXT, body BLOB)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_segments "
-            "(run TEXT, name TEXT, start INTEGER, identity TEXT, digest TEXT, body BLOB, "
-            "PRIMARY KEY(run,name,start))"
+        ledger.ensure(
+            db, "research_plans", "research_plan_closures", "research_runs", "research_segments"
         )
         yield db
 

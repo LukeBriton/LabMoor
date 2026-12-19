@@ -269,10 +269,7 @@ def update(home: Path, args: Record) -> Record:
             values=values,
         )
         stamp = digest([ACTION, row])
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_resource_notes_v1 "
-            "(id TEXT,stamp TEXT PRIMARY KEY,body BLOB NOT NULL)"
-        )
+        ledger.ensure(db, "research_resource_notes_v1")
         db.execute(
             "INSERT INTO research_resource_notes_v1 VALUES(?,?,?)", (key, stamp, encode(row))
         )

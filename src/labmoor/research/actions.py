@@ -236,10 +236,7 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
     )
     require(grant["binding"] == req["binding"], "IDENTITY_INVALIDATED", 3)
     with records.transaction(home) as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS research_decisions "
-            "(id TEXT PRIMARY KEY, digest TEXT UNIQUE, body BLOB)"
-        )
+        ledger.ensure(db, "research_decisions")
         require(
             db.execute(
                 "INSERT OR IGNORE INTO research_decisions VALUES(?,?,?)",
