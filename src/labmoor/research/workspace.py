@@ -110,6 +110,10 @@ def source_root(home: Path, root: Path) -> list[Path]:
         "INVALID_ROOT",
         3,
     )
+    return protected_files(home)
+
+
+def protected_files(home: Path) -> list[Path]:
     return [
         local_path(value) for h in inventory(home) for value in (h.identity_file, h.known_hosts)
     ]
@@ -283,10 +287,8 @@ def from_toml(home: Path, path: Path) -> Record:
     path = local_file(path).absolute()
     policy.tree(path.parent)
     policy.plain(path)
-    for host in inventory(home):
-        for ref in (host.identity_file, host.known_hosts):
-            protected = local_path(ref)
-            require(not protected.exists() or not path.samefile(protected), "PROTECTED_FILE", 3)
+    for protected in protected_files(home):
+        require(not protected.exists() or not path.samefile(protected), "PROTECTED_FILE", 3)
     try:
         return tomllib.loads(policy.stable(path, 65536).decode("utf-8-sig"))
     except (ValueError, RecursionError, TypeError) as exc:

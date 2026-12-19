@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..private import Record, require
@@ -27,6 +28,7 @@ def inspect(
     start: int = 0,
     stop: int | None = None,
     append: bytes = b"",
+    consume: Callable[[bytes], None] | None = None,
 ) -> Scan:
     """A zero-length window still verifies every segment, offset, identity and prefix."""
     submission = entry["submission"]
@@ -38,6 +40,7 @@ def inspect(
     require(type(size) is int and 0 <= size <= limit <= wire.STREAM, "CURSOR_CORRUPT", 5)
     if stop is None:
         stop = size
+    require(consume is None or (start == stop == 0 and not append), "INVALID_LOCAL_RANGE", 3)
     require(
         type(start) is int and type(stop) is int and 0 <= start <= stop <= size,
         "INVALID_LOCAL_RANGE",
@@ -65,6 +68,8 @@ def inspect(
             5,
         )
         hasher.update(blob)
+        if consume is not None:
+            consume(blob)
         if start < offset + len(blob) and offset < stop:
             data.extend(blob[max(start - offset, 0) : stop - offset])
         offset += len(blob)

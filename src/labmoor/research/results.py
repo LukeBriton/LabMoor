@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
 from ..snapshot import policy
+from . import exports, records, segments, workspace
 from . import protocol as wire
-from . import records, segments, workspace
 
 SERIES = frozenset({"follow", "collect"})
 
@@ -176,16 +177,19 @@ def export(home: Path, run: str, name: str) -> Path:
             3,
         )
         assert sealed is not None
-        raw = content(db, entry, name)
+        checked = segments.inspect(db, entry, name, stop=0)
         require(
-            policy.hash_bytes(raw) == sealed["sha256"] and len(raw) == sealed["bytes"],
+            checked.digest == sealed["sha256"] and checked.size == sealed["bytes"],
             "OUTPUT_CHANGED",
             5,
         )
-    folder = policy.folder(
-        workspace.directory(home, "results"), run, entry["submission"]["attempt"]
-    )
-    dest = folder / name
-    policy.publish(dest, raw)
-    require(policy.stable(dest, len(raw)) == raw, "OUTPUT_CHANGED", 5)
-    return dest
+        folder = policy.folder(
+            workspace.directory(home, "results"), run, entry["submission"]["attempt"]
+        )
+        dest = folder / name
+        protected = workspace.protected_files(home)
+        require(dest not in protected, "PROTECTED_FILE", 3)
+        if os.path.lexists(dest):
+            workspace.source_stat(dest, protected)
+        exports.publish(db, entry, name, dest, checked.size)
+        return dest
