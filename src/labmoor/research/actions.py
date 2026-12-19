@@ -61,6 +61,7 @@ def request(home: Path, op: str, args: Record) -> Record:
         codec.uuid(args["plan"])
         with records.transaction(home) as db:
             plan = records.plan(db, args["plan"])
+            records.open_plan(db, plan["id"])
         scope = records.plan_digest(plan)
         require(scope == args["confirm"] and plan["ready"], "APPROVAL_MISMATCH", 3)
         require(plan["created"] <= codec.now() < plan["expires"], "APPROVAL_EXPIRED", 3)

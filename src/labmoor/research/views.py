@@ -351,6 +351,8 @@ def preview(cat: Catalog, plan: Record) -> Record:
         settings=cat.settings(plan["settings"]),
         baseline=baseline,
         variant=plan.get("variant"),
+        previous_plan=plan.get("previous_plan"),
+        expired=plan["expires"] <= codec.now(),
         created=plan["created"],
         expires=plan["expires"],
         ready=plan["ready"],
@@ -429,11 +431,8 @@ def index(home: Path) -> Record:
         nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
-        for (key,) in db.execute(
-            "SELECT id FROM research_plans WHERE run NOT IN "
-            "(SELECT id FROM research_runs) ORDER BY rowid DESC LIMIT 25"
-        ):
-            pending = records.plan(db, key)
+        for plan_id in records.pending(db, 25):
+            pending = records.plan(db, plan_id)
             if pending["expires"] > at:
                 plans.append(preview(cat, pending))
     counts = dict(

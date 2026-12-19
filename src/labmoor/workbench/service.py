@@ -13,6 +13,7 @@ from ..research import (
     actions,
     comparison,
     control,
+    drafts,
     logbook,
     reading,
     records,
@@ -42,6 +43,12 @@ class Service:
             if action == "index":
                 codec.fields(args, "")
                 return views.index(self.home)
+            if action == "drafts":
+                codec.fields(args, "before")
+                return drafts.listing(self.home, args["before"])
+            if action in ("replan", "withdraw"):
+                codec.fields(args, "plan confirm")
+                return drafts.change(self.home, action, args["plan"], args["confirm"])
             if action == "registration":
                 codec.fields(args, "id stamp decision")
                 return registration.decide(self.home, args["id"], args["stamp"], args["decision"])

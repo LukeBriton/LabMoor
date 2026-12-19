@@ -20,6 +20,7 @@ from . import (
     comparison,
     control,
     deployment,
+    drafts,
     logbook,
     onboarding,
     provenance,
@@ -56,6 +57,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "measure",
         "install",
         "plan",
+        "drafts",
+        "replan",
+        "withdraw",
         "save-template",
         "variants",
         "archive-template",
@@ -101,7 +105,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 help="review once in the local workbench within one hour",
             )
             mode.add_argument("--confirm", help="exact preview digest")
-        if name == "launch":
+        if name == "drafts":
+            sub.add_argument("--before", help="cursor from the preceding page of local plans")
+        if name in ("launch", "replan", "withdraw"):
             sub.add_argument("--confirm", required=True, help="exact preview digest")
             sub.add_argument("--plan", required=True)
         if name == "variants":
@@ -297,6 +303,10 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(sharing=sharing.revoke(home, args.brief))
     if op == "dashboard":
         return dict(dashboard=views.index(home))
+    if op == "drafts":
+        return dict(drafts=drafts.listing(home, args.before))
+    if op in ("replan", "withdraw"):
+        return drafts.change(home, op, args.plan, args.confirm)
     if op in ("configure", "register"):
         return dict(registration=setup(home, args))
     if op == "install":

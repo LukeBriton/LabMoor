@@ -28,6 +28,7 @@ def prepare(
     with access.writer(home):
         with records.transaction(home) as db:
             parent = records.plan(db, plan_id)
+            records.open_plan(db, plan_id)
         settings = parent["settings"]
         require(confirm == records.plan_digest(parent), "REVIEW_REQUIRED", 3)
         require(cat.settings(settings) is not None, "PRIVATE_INPUT", 3)

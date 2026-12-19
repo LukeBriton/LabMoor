@@ -26,6 +26,10 @@ def transaction(home: Path) -> Iterator[sqlite3.Connection]:
             "(id TEXT PRIMARY KEY, run TEXT UNIQUE, digest TEXT UNIQUE, body BLOB)"
         )
         db.execute(
+            "CREATE TABLE IF NOT EXISTS research_plan_closures "
+            "(plan TEXT PRIMARY KEY, successor TEXT UNIQUE, digest TEXT UNIQUE, body BLOB)"
+        )
+        db.execute(
             "CREATE TABLE IF NOT EXISTS research_runs "
             "(id TEXT PRIMARY KEY, attempt TEXT UNIQUE, plan TEXT UNIQUE, digest TEXT, body BLOB)"
         )
@@ -39,6 +43,34 @@ def transaction(home: Path) -> Iterator[sqlite3.Connection]:
 
 def plan_digest(plan: Record) -> str:
     return wire.h("plan", plan)
+
+
+def open_plan(db: sqlite3.Connection, key: str) -> None:
+    require(
+        not db.execute("SELECT 1 FROM research_plan_closures WHERE plan=?", (key,)).fetchone(),
+        "PLAN_CLOSED",
+        3,
+    )
+
+
+def pending(db: sqlite3.Connection, count: int, before: str | None = None) -> list[str]:
+    where = (
+        "FROM research_plans AS p WHERE NOT EXISTS "
+        "(SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
+        "AND NOT EXISTS (SELECT 1 FROM research_plan_closures AS c WHERE c.plan=p.id) "
+    )
+    params: list[int] = []
+    if before is not None:
+        row = db.execute("SELECT rowid FROM research_plans WHERE id=?", (before,)).fetchone()
+        require(row, "UNKNOWN_PLAN")
+        where += "AND p.rowid < ? "
+        params.append(row[0])
+    return [
+        r[0]
+        for r in db.execute(
+            "SELECT p.id " + where + "ORDER BY p.rowid DESC LIMIT ?", [*params, count]
+        )
+    ]
 
 
 def save_plan(db: sqlite3.Connection, plan: Record) -> str:

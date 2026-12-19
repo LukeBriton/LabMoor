@@ -286,6 +286,25 @@ Invoke-LabMoor research locate --run RUN_ID
 单路日志上限 64 MiB，文本产物预算上限 16 MiB。指标解析限定于完整核验且不超过
 2 MiB 的已声明 JSON 或 CSV。查看文件的截断与错误标志。
 
+### 找回尚未提交的计划
+
+在同一私有根查看本机草稿，包含已过期的等待计划。每页最多 12 项。查看更早的记录
+使用上一页返回的 `before`。没有下一页时该值为空。以下操作不会连接节点或执行实验。
+
+```powershell
+Invoke-LabMoor research drafts --json
+Invoke-LabMoor research drafts --before CURSOR --json
+Invoke-LabMoor research replan --plan PLAN_ID --confirm ORIGINAL_DIGEST --json
+Invoke-LabMoor research withdraw --plan OTHER_PLAN_ID --confirm OTHER_DIGEST --json
+```
+
+先按需单独刷新节点，再对选中的计划使用 `replan`。若源码、关联和参数仍匹配，
+会按最新本机观测生成一份独立预览，原计划同时关闭。请检查新的放置、输入、预留、
+时限与摘要。原确认不再有效。源码变更时先查看原配置并另行生成计划。
+`withdraw` 只移出指定的未提交计划，保留台账。两种操作都不适用于已有 Run 的记录，
+也不能撤回已经发出的提交。若本机响应中断，先重读草稿和实验记录，查找继承自
+原计划的 `previous_plan` 及对应 Run。
+
 ### 不确定状态与取消
 
 | 状态或现象 | 安全操作 |

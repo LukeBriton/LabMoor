@@ -31,6 +31,7 @@ def reservation(
         require(records.plan_digest(plan) == confirm, "APPROVAL_MISMATCH", 3)
         if db.execute("SELECT 1 FROM research_runs WHERE id=?", (plan["run"],)).fetchone():
             return plan, records.load(db, plan["run"])[1], None
+        records.open_plan(db, plan_id)
     require(plan["ready"], "NO_PLACEMENT", 3)
     settings = plan["settings"]
     source, raw = provenance.select(home, settings, provenance.choice(plan))

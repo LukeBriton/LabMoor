@@ -319,8 +319,9 @@ def review_until(plan: Record) -> str:
 
 def identity(plan: Record) -> Record:
     result = {k: plan[k] for k in ("id", "run", "attempt", "created", "expires")}
-    if "variant" in plan:
-        result["variant"] = plan["variant"]
+    for key in ("variant", "previous_plan"):
+        if key in plan:
+            result[key] = plan[key]
     return result
 
 
@@ -342,6 +343,7 @@ def verify(
     exclude: str | None = None,
 ) -> None:
     require(plan["ready"] and records.plan_digest(plan) == confirm, "APPROVAL_MISMATCH", 3)
+    records.open_plan(db, plan["id"])
     require(plan["created"] <= codec.now() < plan["expires"], "APPROVAL_EXPIRED", 3)
     fresh = build(home, db, plan["settings"], source, identity(plan), codec.now(), exclude)
     require(encode(plan) == encode(fresh), "REVIEW_REQUIRED", 3)
