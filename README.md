@@ -33,6 +33,15 @@ python -I -B -m labmoor --home $Store workbench
 单独的 v3 候选保留既有 v1/v2 的入口与身份。当前范围和未验证项见
 [项目台账](docs/status.md)及 [ADR-0020](docs/adr/0020-research-pilot.md)。
 
+The [field record](docs/evidence/P05/research-pilot.md) covers three deployments,
+four existing prefixes and nine terminal runs. All three connections timed out on
+the last checks. Review results offline and [verify the original SSH binding](docs/23-research-workbench.md#ssh-身份待核实)
+before any new operation.
+
+本次[现场记录](docs/evidence/P05/research-pilot.md)含三台部署、四个既有前缀与九次终态实验。
+最后一次三台均连接超时。可离线查看[工作台实测](docs/evidence/P06/research-workbench.md)
+和[版本核验](docs/evidence/P06/qualification.md)。真实操作需先核实原通道并另获批准。
+
 The optional [read-only Agent interface](docs/24-local-agent.md) serves one reviewed,
 expiring summary over local stdio. It does not expose logs, paths or execution controls.
 如需让本机 Codex 读取少量实验摘要，请先核对[分享边界和撤销步骤](docs/24-local-agent.md)。

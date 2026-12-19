@@ -94,3 +94,13 @@ Q01–Q03、Q26、Q30 的具体映射见 [P01 交接](evidence/P01/README.md)。
 [Batch V](evidence/P05/batch-v.md) 对应 Q02–Q06、Q16、Q17、Q21–Q23、Q25 的本地子集。T0 覆盖三机排名、双卡、显存与占用、冻结后修订、过期与并发批准。T1 用安装包和 Linux 生产路径在改选目标的本地管道实跑。T2 覆盖歧义不转单、旧回执拒绝、缺权限或不支持绑定时零新增连接。未做本批 T3/T4，无多机现场执行、真实显存竞争或环境启动证明。
 
 [分阶段现场提案](evidence/P05/field-v.md)与 [v3 草案](22-runner-v3-draft.md)列出尚未执行的 Q04–Q10、Q13–Q17、Q21–Q25、Q30–Q31 后续判据。哈希样本只可复算规范字节，不能作为协议实现或现场通过记录。
+
+## Research Pilot、P06 与有限 P07
+
+P05-D 已按本机与托管范围验收。合并后的[三节点记录](evidence/P05/research-pilot.md)
+覆盖 T3 单进程 CPU 与 T4 的既有前缀单卡子集。没有现场环境构建、重启或 T5。
+独立实现 `research-3.1` 的[协议约定](03-protocol.md)与草案样本分开。
+[工作台验证](evidence/P06/research-workbench.md)将真实操作、离线重开、受控故障、
+容量与只读接口分列。[版本与命令](evidence/P06/qualification.md)保留托管失败及修正、
+局部安装测试与冻结归档复算。最后一次 TCP 超时不改变实验终态。后续按
+[恢复步骤](23-research-workbench.md#ssh-身份待核实)另批核对原绑定，不能用历史证据放行。
