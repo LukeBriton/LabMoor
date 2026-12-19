@@ -506,6 +506,8 @@ export function projects(data) {
         ${pairRow("最近实验",last?link("detail/"+last.run,short(last.run)):"—")}
         ${pairRow("上次快照",hash(last?.snapshot))}</dl>
         <details><summary>已登记文件</summary><ul class="files">${p.files.map(f=>html`<li><code>${f}</code></li>`)}</ul></details>
+        <div class="actions">${button("working","核对当前文件","source","small",p.name)}
+          <span class="micro">${last?"与最近实验对照":"读取本机登记清单"}</span></div>
       </article>`;
     })}</div>
     ${!data.projects.length && empty("没有已登记的项目","请在本地 CLI 登记明确选择的文件。","source")}

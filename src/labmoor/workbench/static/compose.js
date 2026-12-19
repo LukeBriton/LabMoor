@@ -72,6 +72,9 @@ function inputs(data,s,base) {
         ${!locked && !allowed.includes(f)?"data-missing":""}><code>${f}</code>
         ${!locked && !allowed.includes(f) && html`<span class="danger-text">已移出登记</span>`}</label>`)}</div>
       <p class="micro" id="no-file-match" hidden>没有匹配项。更改筛选词不会改变选择。</p>
+      ${project && !locked && html`<div class="actions">
+        ${button("working-selected","核对已选文件","source","small",project.name)}
+        <span class="micro">只读本机，按所选文件计算快照</span></div>`}
     </details>
     <label>Python 入口<select name="entry" required aria-describedby="entry-hint">
       ${option("","选择 .py 文件",s.entry)}

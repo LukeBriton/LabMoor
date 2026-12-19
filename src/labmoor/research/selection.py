@@ -11,8 +11,8 @@ from ..execution import codec
 from ..inventory import token
 from ..private import Problem, Record, local_file, require
 from ..snapshot import policy, source
+from . import discovery, workspace
 from . import protocol as wire
-from . import workspace
 from .exposure import Catalog
 
 
@@ -75,17 +75,26 @@ def render(name: str, root: Path, selected: list[str]) -> bytes:
 
 
 def prepare(
-    home: Path, project: str, directory: Path, files: list[str], subtrees: list[str]
+    home: Path,
+    project: str,
+    directory: Path,
+    files: list[str],
+    subtrees: list[str],
+    *,
+    scan: list[str] | None = None,
 ) -> Record:
     name = token(project)
+    require(not (scan and subtrees), "INCOMPATIBLE_SELECTION", 3)
+    subtrees = scan or subtrees
     require(files or subtrees, "EMPTY_SELECTION", 3)
     require(len(files) <= 256 and len(subtrees) <= 8, "SELECTION_LIMIT", 3)
-    require(len(set(subtrees)) == len(subtrees), "DUPLICATE_SELECTION", 3)
+    keys = [value.upper().casefold() for value in subtrees]
+    require(len(set(keys)) == len(subtrees), "DUPLICATE_SELECTION", 3)
     require(
         not any(
             left != right and (left == "." or right.startswith(left + "/"))
-            for left in subtrees
-            for right in subtrees
+            for left in keys
+            for right in keys
         ),
         "OVERLAPPING_SELECTION",
         3,
@@ -98,10 +107,16 @@ def prepare(
     if files:
         wire.paths(files)
     sizes = {path: metadata(root, path, protected, catalog) for path in files}
-    excluded = 0
+    excluded = skipped = 0
+    discovered: dict[str, list[str]] = {}
+    if scan:
+        discovered, excluded, skipped = discovery.discover(root, subtrees, catalog)
     for subtree in subtrees:
-        entries, rejected = tracked(root, subtree)
-        excluded += rejected
+        if scan:
+            entries = discovered[subtree]
+        else:
+            entries, rejected = tracked(root, subtree)
+            excluded += rejected
         matched = False
         for path in entries:
             try:
@@ -111,7 +126,7 @@ def prepare(
                 continue
             matched = True
             require(len(sizes) <= 256, "SELECTION_LIMIT", 3)
-        require(matched, "NO_TRACKED_PYTHON", 3)
+        require(matched, "NO_DISCOVERED_PYTHON" if scan else "NO_TRACKED_PYTHON", 3)
     selected = sorted(sizes)
     wire.paths(selected)
     # Apply the same manifest and Git limits as registration without opening a source file.
@@ -120,7 +135,10 @@ def prepare(
     rows = [dict(path=path, bytes=sizes[path], sha256="0" * 64) for path in selected]
     wire.manifest(dict(version=3, files=rows, bytes=total))
     _, index = workspace.source_index(root, selected)
-    require(set(sizes).difference(files) <= index.keys(), "GIT_SELECTION", 3)
+    if scan:
+        require(not index and not discovery.boundary(root), "DISCOVERY_BOUNDARY", 3)
+    else:
+        require(set(sizes).difference(files) <= index.keys(), "GIT_SELECTION", 3)
     data = render(name, root, selected)
     dest = policy.folder(home, "research", "selections") / (codec.identifier() + ".local.toml")
     require(not os.path.lexists(dest), "DESTINATION_EXISTS", 3)
@@ -130,6 +148,7 @@ def prepare(
         files=len(sizes),
         tracked=len(index),
         excluded_python=excluded,
+        skipped_directories=skipped,
         estimated_bytes=total,
         registered=False,
         submitted=False,

@@ -30,6 +30,7 @@ from ..research import (
     variants,
     verification,
     views,
+    working,
 )
 from ..research.exposure import Catalog
 from . import observing
@@ -81,6 +82,8 @@ class Service:
             if action == "detail":
                 codec.fields(args, "run metric" if "metric" in args else "run")
                 return views.detail(self.home, args["run"], metric=args.get("metric"))
+            if action == "working":
+                return working.inspect(self.home, args)
             if action == "snapshot":
                 return source_review.inspect(self.home, args)
             if action == "compare":

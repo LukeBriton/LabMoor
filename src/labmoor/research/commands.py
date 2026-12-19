@@ -40,6 +40,7 @@ from . import (
     variants,
     verification,
     views,
+    working,
     workspace,
 )
 from . import protocol as wire
@@ -86,6 +87,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "download-finalize",
         "detail",
         "snapshot",
+        "working",
         "compare",
         "report",
         "tensorboard",
@@ -99,6 +101,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         sub.add_argument("--json", action="store_true")
         if name == "examples":
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
+        if name == "working":
+            sub.add_argument("--project", required=True, help="registered project alias")
+            sub.add_argument("--file", action="append", help="registered filename, repeatable")
+            sub.add_argument("--against", help="compare with one recorded Run of this project")
         if name == "snapshot":
             target = sub.add_mutually_exclusive_group(required=True)
             target.add_argument("--plan", help="saved plan with its original manifest")
@@ -131,6 +137,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 action="append",
                 default=[],
                 help="include tracked .py under this relative directory, or . for the Git root",
+            )
+            sub.add_argument(
+                "--scan-python",
+                action="append",
+                default=[],
+                help="discover .py in a non-Git subtree, or . for the project root",
             )
         if name == "verify":
             sub.add_argument("--run", help="check only this Run and its original deployment")
@@ -354,7 +366,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op == "select":
         return dict(
             selection=selection.prepare(
-                home, args.project, args.directory, args.file, args.tracked_python
+                home,
+                args.project,
+                args.directory,
+                args.file,
+                args.tracked_python,
+                scan=args.scan_python,
             )
         )
     if op == "verify":
@@ -423,6 +440,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run, metric=args.metric))
+    if op == "working":
+        return dict(working=working.review(home, args.project, args.file, args.against))
     if op == "snapshot":
         request = dict(plan=args.plan) if args.plan is not None else dict(run=args.run)
         if args.against is not None:

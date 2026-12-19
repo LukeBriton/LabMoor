@@ -57,6 +57,12 @@ def compare(cat: Catalog, current: Record, previous: Record | None) -> Record:
             3,
         )
         before = files(cat, previous)
+    return dict(current=describe(current, after), **difference(after, previous, before))
+
+
+def difference(
+    after: dict[str, Record], previous: Record | None, before: dict[str, Record] | None
+) -> Record:
     changes = dict(added=0, modified=0, removed=0, unchanged=0)
     rows = []
     for path in sorted(set(after).union(before or {})):
@@ -75,7 +81,6 @@ def compare(cat: Catalog, current: Record, previous: Record | None) -> Record:
             changes[kind] += 1
         rows.append(dict(path=path, before=old, after=new, change=kind))
     return dict(
-        current=describe(current, after),
         baseline=describe(previous, before) if previous is not None else None,
         changes=changes if before is not None else None,
         files=rows,

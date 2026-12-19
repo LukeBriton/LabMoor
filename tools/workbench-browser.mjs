@@ -167,6 +167,11 @@ try {
   stage("project");
   await page.locator('.nav-item[href="#projects"]').click();
   await title(page,"项目");
+  await click(page,"working");
+  await page.getByText("核对本机工作文件",{exact:true}).waitFor();
+  const localSha=await page.locator("dialog[open] .manifest-list .hash").getAttribute("title");
+  assert.match(localSha,/^[0-9a-f]{64}$/);
+  await page.locator("#dialog-close").click();
   await click(page,"new-project");
   await title(page,"新建实验");
   await page.locator('[name="argv"]').fill("$(exit 4) ; 'safe'\na b");
@@ -187,6 +192,7 @@ try {
   await manifest.getByText("run.py",{exact:true}).waitFor();
   const originalSha=await manifest.locator(".manifest-list .hash").getAttribute("title");
   assert.match(originalSha,/^[0-9a-f]{64}$/);
+  assert.equal(originalSha,localSha);
   await page.locator("#dialog-close").click();
   await click(page,"launch");
   await page.locator("#dialog-close").click();
@@ -471,9 +477,16 @@ try {
   await page.locator("#recipe").selectOption({index:1});
   await click(page,"use-template");
   await page.locator("[name=sourceMode]").waitFor();
+  assert.equal(await page.locator('[data-action="working-selected"]').count(),0);
   await page.locator('#preview button[type="submit"]').click();
   await page.locator("#preview").getByText(/源码一致 · 输入一致/).waitFor();
   await page.locator("[name=sourceMode]").selectOption("current");
+  await click(page,"working-selected");
+  await page.locator("dialog[open]").getByText(/新增 0 · 修改 1 · 移除 0 · 未变 0/).waitFor();
+  assert.equal(await page.locator(".manifest-list .hash").first().getAttribute("title"),originalSha);
+  assert(await page.locator("#notice").evaluate(el=>el.getBoundingClientRect().height<80));
+  await inspect(page,"working");
+  await page.locator("#dialog-close").click();
   await page.locator('#preview button[type="submit"]').click();
   await page.locator("#preview").getByText(/源码已变化 · 输入已变化/).waitFor();
   stage("review ages in place");

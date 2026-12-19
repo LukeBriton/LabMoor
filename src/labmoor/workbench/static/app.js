@@ -660,6 +660,15 @@ async function press(action,value) {
       useDraft(updated.settings,updated.baseline?.source || null,updated);
       notice("已按本机观测重新评估，请核对新放置");
     }
+  } else if (action==="working" || action==="working-selected") {
+    const project=data.projects.find(row=>row.name===value);
+    if (!project) throw new LocalError("PROJECT_CHANGED");
+    const selected=action==="working-selected"
+      ? Array.from(shell.querySelectorAll('input[name="files"]:checked'),el=>/** @type {HTMLInputElement} */ (el).value)
+      : project.files;
+    if (!selected.length) throw new LocalError("EMPTY_SELECTION");
+    const against=data.runs.find(r=>r.project===project.name)?.run;
+    await snapshotDialog(await call("working",{project:value,key:project.key,files:selected,against}));
   } else if (action==="plan-files") {
     await snapshotDialog(await call("snapshot",{plan:value}));
   } else if (action==="run-files") {

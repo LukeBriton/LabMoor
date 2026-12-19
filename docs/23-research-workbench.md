@@ -193,11 +193,25 @@ if (-not $List.ok) { throw 'Check selection and Git index' }
 $ProjectFile = Join-Path $Store $List.selection.file
 ```
 
-非 Git 项目省略 `--tracked-python` 并逐个重复 `--file`。Git 根用
+有两种目录发现方式。Git 项目使用 `--tracked-python`。Git 根用
 `--tracked-python .`。子目录用相对路径，最多 8 个，单次索引输出上限 64 KiB。
 如果范围过大，缩小子目录或逐个选择文件。仅自动选择受跟踪的 `.py`，未跟踪且未被
 忽略的本机文件要另行给出。`excluded_python` 是排除的候选数量，`estimated_bytes`
 只按文件元数据估算。目录应为普通物理目录，Git 需要常规 `.git` 目录。
+
+非 Git 项目可以逐项给出 `--file`，也可显式选定一个可信子树。例如
+
+```powershell
+Invoke-LabMoor research select --project audio --directory PRIVATE_LOCAL_PROJECT --scan-python src --file config.yaml --json
+```
+
+`--scan-python` 仅查找小写 `.py`，可指定 `.`。不会解析忽略规则。遇到
+`.git`、`.gitignore`、其他受支持的版本库或虚拟环境标记会跳过子树，
+若起点已在此边界则拒绝。Git 项目应从仓库根使用前一种方式。
+排除隐藏路径、链接、缓存、模型、数据和凭据等。查看 `skipped_directories`
+和 `excluded_python`，排除整目录时不枚举其中文件。每次至多 8 个互不重叠的
+子树、128 个目录、4096 个目录项，超限请缩小范围。未打开候选文件的正文，
+仍须人工检查私有清单和文件内容。不要把私有配置或密钥纳入项目。
 
 ### 登记审核过的文件
 
@@ -390,6 +404,20 @@ Invoke-LabMoor research snapshot --run RUN_ID --against BASELINE_RUN_ID
 
 以上查询只读原台账，不读取工作目录、正文或远端文件。文件相同不能证明入口、
 参数、环境和数据一致。用「本机自检」另行核实保存的源码内容和执行证据。
+
+如需重读已登记工作文件，项目页用「核对当前文件」，配置实验时用「核对已选文件」。
+有历史时自动对照该项目最近的实验。选择冻结来源时不读取当前文件。
+CLI 默认核对整个登记清单。可重复指定 `--file`，并用 `--against` 选定同项目的一次实验。
+
+```powershell
+Invoke-LabMoor research working --project audio --file train.py --file config.yaml --against RUN_ID --json
+```
+
+查看对照时，「移除」表示未纳入本次选择。Git 计数只覆盖这次选择的文件，
+分别比较提交与索引中的内容标识、工作文件原始字节与索引，以及未跟踪项。
+不执行 Git 筛选程序，不比较权限位。换行转换可能导致不同。此操作只返回
+相对文件摘要和来源证据，不冻结源码、不更新计划、不传输。若发现登记或索引
+变化，请重新读取台账并核对文件。计划与提交仍会独立核对所选来源。
 
 ### 模板、变体和比较
 

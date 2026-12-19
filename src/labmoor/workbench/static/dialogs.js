@@ -191,15 +191,20 @@ export async function variantValues(p) {
   return {position,values:lines.replace(/\n$/,"").split("\n")};
 }
 
-/** @param {SnapshotReview} value */
+/** @param {SnapshotReview|WorkingReview} value */
 function manifest(value) {
   const {current,baseline,changes,files}=value;
+  const live="working" in value?value.working:null;
+  const git=live?.git;
   const terms={added:"新增",removed:"移除",modified:"修改",unchanged:"未变"};
   /** @param {SnapshotReview["files"]} items */
   const list=items=>html`<ul class="manifest-list" tabindex="0" aria-label="文件大小及 SHA-256">
     ${items.map(f=>html`<li>
       <div class="file-line"><code>${f.path}</code>
         ${f.change && html`<span class="file-flag ${f.change}">${terms[f.change]}</span>`}</div>
+      ${f.git && html`<div class="file-line micro">
+        <span>${f.git.matches_index===null?"未跟踪":f.git.matches_index?"与索引相同":"与索引不同"}</span>
+        ${f.git.staged && html`<span>已暂存${terms[f.git.staged]}</span>`}</div>`}
       ${f.before && f.change!=="unchanged" && html`<div class="file-line micro">
         <span>对照 · ${bytes(f.before.bytes)}</span>${hash(f.before.sha256,16)}</div>`}
       ${f.after && html`<div class="file-line micro">
@@ -210,19 +215,25 @@ function manifest(value) {
   const rest=files.filter(f=>f.change==="unchanged");
   return html`<section class="source-review" aria-label="快照清单">
     <div class="spread"><h3>${current.count} 个文件 · ${bytes(current.bytes)}</h3>${hash(current.snapshot)}</div>
+    ${live && html`<div class="spread micro"><span>${live.project} · 工作文件来源</span>${hash(live.origin)}</div>
+      ${git?html`<div class="spread micro"><span>Git · HEAD</span>${git.head?hash(git.head):"尚无提交"}</div>
+        <p class="micro">已暂存 ${git.staged} · 工作文件与索引不同 ${git.changed} · 未跟踪 ${git.untracked}</p>
+        <p class="micro">只比较所选文件内容。换行和 Git 过滤器可能造成字节差异。</p>`
+        :html`<p class="micro">登记根目录没有 Git 仓库信息。</p>`}
+      ${live.against && html`<div class="spread micro"><span>最近实验</span>${hash(live.against)}</div>`}`}
     ${baseline && html`<div class="spread micro"><span>对照快照 · ${bytes(baseline.bytes)}</span>${hash(baseline.snapshot)}</div>`}
     ${changes && html`<p class="file-changes">新增 ${changes.added} · 修改 ${changes.modified} · 移除 ${changes.removed} · 未变 ${changes.unchanged}</p>`}
     ${baseline && !changes && note("对照只有快照摘要，无法逐项计算变更。","warn")}
     ${focus.length>0 && list(focus)}
     ${rest.length>0 && html`<details ${focus.length?"":"open"}>
       <summary>${rest.length} 个文件内容未变</summary>${list(rest)}</details>`}
-    <p class="micro">按记录的相对路径核对大小和 SHA-256。点击可复制完整摘要。未重读当前工作目录或远端文件。</p>
+    <p class="micro">${live?"按当前工作文件计算 SHA-256。移除表示未纳入本次选择。尚未冻结或提交。":"按记录的相对路径核对大小和 SHA-256。点击可复制完整摘要。未重读当前工作目录或远端文件。"}</p>
   </section>`;
 }
 
-/** @param {SnapshotReview} value */
+/** @param {SnapshotReview|WorkingReview} value */
 export function snapshotDialog(value) {
-  return open("核对快照文件",manifest(value));
+  return open("working" in value?"核对本机工作文件":"核对快照文件",manifest(value));
 }
 
 /** @param {Dashboard} data @param {Review} review */
@@ -359,7 +370,7 @@ export function help(topic="",d=null) {
       <p>重新读取台账，在节点页核对 CLI 指纹并保存，然后按需刷新元数据。
         首次安装 Runner 需在本机 CLI 另行批准。</p></details>
     <details ${topic==="project"?"open":""}><summary>登记项目与文件</summary>
-      <p>在原控制端选择受信任的本机项目。逐个指定文件，可增加 --tracked-python src 列出 Git 已跟踪的 Python 源码。</p>
+      <p>在原控制端选择受信任的本机项目。逐个指定文件，可增加 --tracked-python src 列出 Git 已跟踪的 Python 源码。非 Git 项目可用 --scan-python src 发现候选文件。</p>
       <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research select --project trial --directory PRIVATE_LOCAL_PROJECT --file train.py --file config.yaml</pre>
       <p>按返回的相对位置，在控制端根下找到清单，先逐项核对。将 PRIVATE_LIST 换成该清单的完整路径。</p>
       <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research register --file PRIVATE_LIST --stage</pre>

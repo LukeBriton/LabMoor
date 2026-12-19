@@ -290,6 +290,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/control.py`
 - `src/labmoor/research/deployment.py`
 - `src/labmoor/research/diagnosis.py`
+- `src/labmoor/research/discovery.py`
 - `src/labmoor/research/drafts.py`
 - `src/labmoor/research/entry.py`
 - `src/labmoor/research/eventfiles.py`
@@ -341,6 +342,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/verification.py`
 - `src/labmoor/research/views.py`
 - `src/labmoor/research/worker.py`
+- `src/labmoor/research/working.py`
 - `src/labmoor/research/workspace.py`
 - `src/labmoor/route_audit.py`
 - `src/labmoor/routes.py`
@@ -424,6 +426,7 @@ Project files, relative to the repository root.
 - `tests/test_research_connections.py`
 - `tests/test_research_control.py`
 - `tests/test_research_diagnosis.py`
+- `tests/test_research_discovery.py`
 - `tests/test_research_download.py`
 - `tests/test_research_download_linux.py`
 - `tests/test_research_drafts.py`
@@ -466,6 +469,7 @@ Project files, relative to the repository root.
 - `tests/test_research_verification.py`
 - `tests/test_research_views.py`
 - `tests/test_research_worker.py`
+- `tests/test_research_working.py`
 - `tests/test_residual.py`
 - `tests/test_runner_linux.py`
 - `tests/test_snapshot.py`

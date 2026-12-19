@@ -29,3 +29,5 @@
 | [0023](0023-research-connectivity.md) | candidate | 本机连接依赖与故障时间，第二条实机路径另审 |
 | [0024](0024-offline-input-review.md) | proposed | P06 断线时的本机登记与原实验输入核对，静态观测另列 |
 | [0025](0025-local-research-management.md) | proposed | 仅本机的草稿、整理与同步视图，显式重新评估 |
+| [0026](0026-selected-object-transfer.md) | proposed | 已封存对象的分段取回、本机续传与发布 |
+| [0027](0027-research-source-preparation.md) | proposed | 本机选源、Git 核对与分类头验证 |

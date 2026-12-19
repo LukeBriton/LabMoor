@@ -210,9 +210,15 @@ type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" 
 type FileIdentity = {bytes:number;sha256:string};
 type SnapshotIdentity = {plan:string;confirm:string;snapshot:string;count:MaybeNumber;bytes:MaybeNumber};
 type SourceChanges = {added:number;modified:number;removed:number;unchanged:number};
+type GitFile = {staged:keyof SourceChanges|null;matches_index:boolean|null};
+type GitSummary = {head:string|null;staged:number;changed:number;untracked:number};
 type SnapshotReview = {
   current:SnapshotIdentity; baseline:SnapshotIdentity|null; changes:SourceChanges|null;
-  files:{path:string;before:FileIdentity|null;after:FileIdentity|null;change:keyof SourceChanges|null}[];
+  files:{path:string;before:FileIdentity|null;after:FileIdentity|null;change:keyof SourceChanges|null;git?:GitFile}[];
+};
+type WorkingReview = Omit<SnapshotReview,"current"> & {
+  current:Omit<SnapshotIdentity,"plan"|"confirm">;
+  working:{project:string;origin:string;git:GitSummary|null;against:string|null};
 };
 type ObjectArgs = {run:string;key:string};
 type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null};
@@ -281,6 +287,7 @@ type ApiMap = {
   index: [Record<string,never>,Dashboard];
   detail: [{run: string; metric?:string},Detail];
   snapshot: [({plan:string}|{run:string}) & {against?:string},SnapshotReview];
+  working: [{project:string;key:string;files:string[];against?:string},WorkingReview];
   compare: [{items:{run:string;metric:string|null}[]},Comparison];
   report: [{items:{run:string;metric:string|null}[]; confirm:string|null},ReportReview];
   tensorboard: [{report:string;confirm:string|null},EventExport];
