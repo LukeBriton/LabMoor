@@ -10,6 +10,7 @@ from ..execution import codec, ledger
 from ..private import Problem, Record, decode, digest, require
 from ..snapshot import policy
 from . import (
+    checkpoint_claim,
     deployment,
     evidence,
     fences,
@@ -295,9 +296,16 @@ def verify(home: Path, run: str | None = None) -> Record:
             for obj, trace in object_ledger.traces(db).items():
                 if run is not None and run != trace.run:
                     continue
-                object_transfer.selected(db, trace.run, obj)
+                _, entry, item, _ = object_transfer.selected(db, trace.run, obj)
                 trace.verify(home)
                 if trace.checksum:
+                    try:
+                        reference = checkpoint_claim.expected(db, entry, item)
+                        checkpoint_claim.compare(reference, trace.checksum)
+                    except Problem as exc:
+                        if exc.code not in ("CHECKPOINT_MISMATCH", "CHECKPOINT_DECLARATION"):
+                            raise
+                        issues.append(exc.code)
                     downloads["verified"] += 1
                 elif trace.parts:
                     downloads["partial"] += 1

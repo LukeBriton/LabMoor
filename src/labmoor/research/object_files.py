@@ -12,8 +12,8 @@ from secrets import token_hex
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
+from . import checkpoint_claim, object_wire
 from . import object_reader as reader
-from . import object_wire
 
 
 def destination(home: Path, key: str) -> Path:
@@ -91,7 +91,9 @@ def mark(info: os.stat_result) -> str:
     return digest(policy.identity(info)[:4])
 
 
-def assemble(home: Path, key: str, item: Record, segments: Iterable[Record]) -> Record:
+def assemble(
+    home: Path, key: str, item: Record, segments: Iterable[Record], *, reference: str | None = None
+) -> Record:
     """Hash an exclusive private staging file independently and checkpoint its identity."""
     available(home, key, item["bytes"], item["bytes"])
     folder = policy.folder(home, "research", "downloads", key)
@@ -115,6 +117,7 @@ def assemble(home: Path, key: str, item: Record, segments: Iterable[Record]) -> 
             os.fsync(stream.fileno())
         sha = checksum.hexdigest()
         require(total == item["bytes"] and item["sha256"] in (None, sha), "OBJECT_CHECKSUM", 5)
+        checkpoint_claim.compare(reference, sha)
         verify(temp, total, sha)
         current = policy.plain(temp)
         require(os.path.samestat(created, current), "LOCAL_OBJECT_CHANGED", 5)

@@ -335,6 +335,8 @@ export function localDownload(item) {
     <dl class="facts">${pairRow("已核验",bytes(item.bytes))}
       ${item.sha256 && pairRow("完整 SHA-256",hash(item.sha256))}
       ${pairRow("原始 Run",hash(item.run))}
+      ${item.verified && pairRow("生成端摘要",item.metrics_matched?
+        "与同一实验的 metrics.json 一致":"未比对指标声明")}
     </dl>
     ${item.location?html`<p>文件位于私有控制根内，请按相对路径查找。</p>
       <pre class="code-block">${item.location}</pre>

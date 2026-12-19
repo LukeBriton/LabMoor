@@ -13,6 +13,7 @@ from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from . import (
     access,
+    checkpoint_claim,
     deployment,
     object_audit,
     object_files,
@@ -64,6 +65,7 @@ def review(home: Path, args: Record) -> tuple[Record, Record]:
     codec.fields(args, "run key")
     with records.browse(home) as db:
         install, entry, item, trace = selected(db, args["run"], args["key"])
+        checkpoint_claim.expected(db, entry, item)
     deployment.original(home, install)
     require(Catalog(home).clean(item["name"]), "PRIVATE_INPUT", 3)
     require(
@@ -103,15 +105,16 @@ def review(home: Path, args: Record) -> tuple[Record, Record]:
     return install, details
 
 
-def publish(home: Path, trace: Trace, item: Record) -> str:
+def publish(home: Path, trace: Trace, item: Record, reference: str | None) -> str:
     require(trace.offset == item["bytes"] and not trace.checksum, "INCOMPLETE_DOWNLOAD", 3)
     if trace.sealed is None:
-        sealed = object_files.assemble(home, trace.key, item, trace.parts)
+        sealed = object_files.assemble(home, trace.key, item, trace.parts, reference=reference)
         with records.transaction(home) as db:
             object_ledger.save(db, trace, "SEALED", sealed)
     else:
         trace.verify(home)
         sealed = trace.sealed
+        checkpoint_claim.compare(reference, sealed["sha256"])
     object_files.release(home, trace.key, trace.offset, sealed)
     checksum = str(sealed["sha256"])
     with records.transaction(home) as db:
@@ -123,16 +126,20 @@ def local(home: Path, run: str, key: str, *, finish: bool) -> Record:
     """Independent local recheck or recovery of a fully persisted range set. Never opens SSH."""
     with access.writer(home):
         with records.browse(home) as db:
-            _, _, item, trace = selected(db, run, key)
+            _, entry, item, trace = selected(db, run, key)
+            reference = checkpoint_claim.expected(db, entry, item)
         require(trace.parts, "INCOMPLETE_DOWNLOAD", 3)
         if finish:
-            publish(home, trace, item)
+            publish(home, trace, item, reference)
         else:
             trace.verify(home)
+            if trace.checksum:
+                checkpoint_claim.compare(reference, trace.checksum)
         return dict(
             key=key,
             run=run,
             verified=bool(trace.checksum),
+            metrics_matched=bool(trace.checksum and reference),
             bytes=trace.offset,
             sha256=trace.checksum,
             location="research/downloads/" + key + "/verified.bin" if trace.checksum else None,
@@ -272,7 +279,9 @@ class Download:
             self.offset, self.prior = trace.offset, trace.prior
             if trace.offset == self.size:
                 try:
-                    publish(home, trace, item)
+                    with records.browse(home) as db:
+                        reference = checkpoint_claim.expected(db, entry, item)
+                    publish(home, trace, item, reference)
                 finally:
                     self.prior = trace.prior
                 return "VERIFIED"

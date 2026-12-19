@@ -222,6 +222,8 @@ const errors = {
   SYNC_UNAVAILABLE:"请先核对原尝试和文件状态。",
   OBJECT_UNAVAILABLE:"原回执缺少可用文件，或大小超出分段取回范围。",
   OBJECT_CHECKSUM:"文件内容校验失败。保留原始证据，等待人工核实。",
+  CHECKPOINT_DECLARATION:"同一次实验的 metrics.json 中，检查点大小或摘要声明格式错误。请保留原始证据。",
+  CHECKPOINT_MISMATCH:"检查点与本次实验的指标声明不一致。请勿使用副本，先核对生成端与已取回分段。",
   OBJECT_SOURCE_CHANGED:"来源已变化，已停止续传。请核对原文件的身份、大小和时间。",
   OBJECT_LENGTH:"区间长度与请求不符。请先检查网络和原始文件。",
   OBJECT_EVIDENCE_CHANGED:"本机分段或双流证据不匹配，请核对私有控制根。",

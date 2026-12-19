@@ -33,12 +33,19 @@ export function chooseSource(d) {
     </select></label>`;
 }
 
+/** @type {Record<string,string>} */
+const validationLabels={
+  loss_before:"更新前损失",loss_after:"更新后损失",
+  updated_tensors:"已更新张量",reload_max_error:"重载最大误差"
+};
+
 /** @param {Detail} d */
 export function overviewMetrics(d) {
   const latestPoint=latest(d);
   const report=d.metrics;
   const keys=Object.keys(latestPoint);
-  const priority=["step","epoch","iteration","loss","accuracy","acc","uar","f1","validation_loss",
+  const priority=["loss_before","loss_after","updated_tensors","reload_max_error",
+    "step","epoch","iteration","loss","accuracy","acc","uar","f1","validation_loss",
     "val_loss","test_loss","train_loss","validation_accuracy","val_accuracy","test_accuracy","precision",
     "recall","mae","mse","rmse","perplexity","completed","total","elapsed_seconds","samples"];
   const main=priority.filter(k=>typeof latestPoint[k]==="number").slice(0,4);
@@ -49,7 +56,7 @@ export function overviewMetrics(d) {
     ${chooseSource(d)}
     ${keys.length?html`
       ${main.length>0 && html`<div class="metric-grid">${main.map(k=>html`<div>
-        <span>${k}</span><b title="${latestPoint[k]}">${formatted(k,latestPoint[k])}</b></div>`)}</div>`}
+        <span title="${k}">${validationLabels[k] || k}</span><b title="${latestPoint[k]}">${formatted(k,latestPoint[k])}</b></div>`)}</div>`}
       ${rest.length>0 && html`<details><summary>其他字段 · ${rest.length}</summary>
         <dl class="facts">${rest.map(([k,v])=>pairRow(k,formatted(k,v)))}</dl></details>`}
       ${report?.limited && note("曲线仅使用最近 1,024 条历史采样。")}

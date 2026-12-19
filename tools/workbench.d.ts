@@ -235,7 +235,7 @@ type WorkingReview = Omit<SnapshotReview,"current"> & {
   working:{project:string;origin:string;git:GitSummary|null;against:string|null};
 };
 type ObjectArgs = {run:string;key:string};
-type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null};
+type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null;metrics_matched:boolean};
 type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]} | ObjectArgs | {route:string;run:string};
 type ShareScope = {
   created:string;expires:string;hosts:number;runs:number;projects:number;

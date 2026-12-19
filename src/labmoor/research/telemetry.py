@@ -14,7 +14,8 @@ NUMERIC = frozenset(
     "eval_accuracy test_accuracy uar f1 precision recall lr learning_rate elapsed_seconds "
     "train_samples validation_samples train_size validation_size seed width classes samples "
     "best_step completed total duration_seconds peak_mib perplexity top1 top5 mae mse rmse "
-    "avg_loss cer wer auc speed progress throughput samples_per_second".split()
+    "avg_loss cer wer auc speed progress throughput samples_per_second "
+    "loss_before loss_after updated_tensors reload_max_error checkpoint_bytes".split()
 )
 CATEGORIES = {
     "device": {"cuda", "cpu"},

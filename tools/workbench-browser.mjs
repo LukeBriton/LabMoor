@@ -378,6 +378,9 @@ try {
   await page.getByRole("button",{name:"核对副本"}).waitFor();
   await click(page,"download-check");
   await page.getByText("本机副本已核验",{exact:true}).waitFor();
+  await page.locator("dialog").getByText("与同一实验的 metrics.json 一致",{exact:true}).waitFor();
+  await width(page);
+  await inspect(page,"matching-checkpoint");
   assert.match(await page.locator("#dialog pre").innerText(),/^research\/downloads\/[a-f0-9]{64}\/verified\.bin$/);
   await page.locator("#dialog-close").click();
   stage("local-only recovery checks");

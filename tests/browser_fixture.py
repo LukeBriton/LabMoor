@@ -76,8 +76,15 @@ def main() -> None:
                 + b"step 4\n" * 999
                 + b"2026-12-19T15:00:00+08:00 step 4\n"
             )
+            fixture.payloads["epoch.pt"] = bytes(range(256)) * 4096
             fixture.payloads["metrics.json"] = json.dumps(
                 dict(
+                    labmoor_checkpoints_v1={
+                        "epoch.pt": dict(
+                            bytes=len(fixture.payloads["epoch.pt"]),
+                            sha256=hashlib.sha256(fixture.payloads["epoch.pt"]).hexdigest(),
+                        )
+                    },
                     accuracy=0.75,
                     step=36,
                     samples=24,
@@ -97,7 +104,6 @@ def main() -> None:
                 )
             ).encode()
             fixture.payloads["trend.csv"] = b"epoch,accuracy,extra\n1,31%,private\n2,62.5%,hidden\n"
-            fixture.payloads["epoch.pt"] = bytes(range(256)) * 4096
             finish(fixture, fixture.ref["run"], outputs=("metrics.json", "trend.csv"))
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)

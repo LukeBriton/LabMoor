@@ -71,6 +71,7 @@ Project files, relative to the repository root.
 - `docs/adr/0031-local-upgrade.md`
 - `docs/adr/0032-input-review.md`
 - `docs/adr/0033-queue-window.md`
+- `docs/adr/0034-checkpoint-source-digest.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -307,6 +308,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/backup_archive.py`
 - `src/labmoor/research/bindings.py`
 - `src/labmoor/research/bootstrap.py`
+- `src/labmoor/research/checkpoint_claim.py`
 - `src/labmoor/research/commands.py`
 - `src/labmoor/research/comparison.py`
 - `src/labmoor/research/compatibility.py`
@@ -453,6 +455,7 @@ Project files, relative to the repository root.
 - `tests/test_research_bindings.py`
 - `tests/test_research_budget.py`
 - `tests/test_research_capacity.py`
+- `tests/test_research_checkpoint_claim.py`
 - `tests/test_research_cli.py`
 - `tests/test_research_comparison.py`
 - `tests/test_research_composition.py`
