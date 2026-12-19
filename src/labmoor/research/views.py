@@ -19,6 +19,7 @@ from . import (
     limits,
     logbook,
     measurement,
+    offline,
     planning,
     provenance,
     records,
@@ -434,7 +435,7 @@ def index(home: Path) -> Record:
     rows = []
     previous: dict[tuple[str, str], Record] = {}
     at = codec.now()
-    with records.transaction(home) as db:
+    with records.browse(home) as db:
         past: list[limits.Allocation] | None
         try:
             past = limits.installed(db)
@@ -611,7 +612,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
     codec.uuid(run)
     require(metric is None or type(metric) is str, "INVALID_REQUEST")
     cat = Catalog(home)
-    with records.transaction(home) as db:
+    with offline.view(home) as db:
         plan, entry = records.load(db, run)
         status = entry["status"] or {}
         ready = status.get("ready")

@@ -13,6 +13,18 @@ from ..private import Problem, local_file, require
 from ..snapshot import policy
 
 
+def optional(db: sqlite3.Connection, table: str, operation: str) -> bool:
+    """An unused feature can predate its table. Never hide a lost audited table."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+        return True
+    require(
+        not db.execute("SELECT 1 FROM audit WHERE operation=? LIMIT 1", (operation,)).fetchone(),
+        "RESEARCH_LEDGER_MISSING",
+        3,
+    )
+    return False
+
+
 @contextmanager
 def view(home: Path) -> Iterator[sqlite3.Connection]:
     path = local_file(home).absolute() / "execution" / "ledger.sqlite3"

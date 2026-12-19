@@ -7,8 +7,8 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Problem, Record, digest, require
+from . import offline, records, workspace
 from . import protocol as wire
-from . import records, workspace
 
 
 def reference(plan: Record, frozen: bool) -> Record:
@@ -47,7 +47,7 @@ def select(home: Path, settings: Record, source: Record | None) -> tuple[Record,
     if source is None:
         return workspace.select(home, project, files)
     wire.paths(files)
-    with records.transaction(home) as db:
+    with offline.view(home) as db:
         previous = base(db, source)
         require(previous["settings"]["project"] == settings["project"], "PROJECT_CHANGED", 3)
         if source["mode"] == "frozen":

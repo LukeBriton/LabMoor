@@ -17,7 +17,7 @@ def listing(home: Path, before: str | None = None) -> Record:
     if before is not None:
         codec.uuid(before)
     cat = Catalog(home)
-    with records.transaction(home) as db:
+    with records.browse(home) as db:
         at = codec.now()
         keys = records.pending(db, PAGE + 1, before)
         items = [views.preview(cat, records.plan(db, key), at=at) for key in keys[:PAGE]]

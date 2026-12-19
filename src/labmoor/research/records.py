@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from ..execution import ledger
-from ..private import Record, decode, digest, encode, require
+from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
-from . import access, deployment, evidence, fences
+from . import access, deployment, evidence, fences, offline
 from . import protocol as wire
 
 DONE = evidence.TERMINAL | {"NOT_SENT"}
@@ -41,6 +41,28 @@ def transaction(home: Path) -> Iterator[sqlite3.Connection]:
         yield db
 
 
+@contextmanager
+def browse(home: Path) -> Iterator[sqlite3.Connection]:
+    """Only first use needs setup. Never retry an error from the reader as a writer."""
+    with ExitStack() as stack:
+        try:
+            db = stack.enter_context(offline.view(home))
+        except Problem as exc:
+            if exc.code not in {"LEDGER_MISSING", "RESEARCH_LEDGER_MISSING"}:
+                raise
+            with transaction(home) as setup:
+                require(
+                    not setup.execute(
+                        "SELECT 1 FROM audit WHERE operation IN "
+                        "('research-plan','research-reserve') LIMIT 1"
+                    ).fetchone(),
+                    "RESEARCH_LEDGER_MISSING",
+                    3,
+                )
+            db = stack.enter_context(offline.view(home))
+        yield db
+
+
 def plan_digest(plan: Record) -> str:
     return wire.h("plan", plan)
 
@@ -49,17 +71,19 @@ def open_plan(db: sqlite3.Connection, key: str) -> None:
     fences.open_plan(db, key)
 
 
-_OPEN = (
-    "FROM research_plans AS p WHERE NOT EXISTS "
-    "(SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
-    "AND NOT EXISTS (SELECT 1 FROM research_plan_closures AS c WHERE c.plan=p.id) "
-)
+def open_filter(db: sqlite3.Connection) -> str:
+    fences.reservations(db)
+    query = (
+        "FROM research_plans AS p WHERE NOT EXISTS "
+        "(SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
+    )
+    if fences.closures(db):
+        query += "AND NOT EXISTS (SELECT 1 FROM research_plan_closures AS c WHERE c.plan=p.id) "
+    return query
 
 
 def pending(db: sqlite3.Connection, count: int, before: str | None = None) -> list[str]:
-    fences.reservations(db)
-    fences.closures(db)
-    where = _OPEN
+    where = open_filter(db)
     params: list[int] = []
     if before is not None:
         row = db.execute("SELECT rowid FROM research_plans WHERE id=?", (before,)).fetchone()
@@ -108,9 +132,7 @@ def checked_plan(key: str, run: str, checksum: str, body: bytes, actor: str) -> 
 def open_plans(db: sqlite3.Connection) -> Iterator[Record]:
     """Stream checked open plans without retaining their full manifests in the dashboard."""
     operator = ledger.actor()
-    fences.reservations(db)
-    fences.closures(db)
-    query = "SELECT p.id,p.run,p.digest,p.body " + _OPEN + "ORDER BY p.rowid DESC"
+    query = "SELECT p.id,p.run,p.digest,p.body " + open_filter(db) + "ORDER BY p.rowid DESC"
     for key, run, checksum, body in db.execute(query):
         item = checked_plan(key, run, checksum, body, operator)
         fences.planned(db, key, checksum, operator)

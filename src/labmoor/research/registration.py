@@ -11,7 +11,7 @@ from ..execution import codec, controller, ledger
 from ..inventory import token
 from ..private import Record, decode, encode, local_file, require
 from ..scheduling import spec
-from . import access, configuration, records, survey, workspace
+from . import access, configuration, offline, records, survey, workspace
 from . import protocol as wire
 from .exposure import Catalog, ref
 
@@ -157,7 +157,8 @@ def pending(home: Path, row: tuple[str, str, str, bytes]) -> Record:
 
 
 def listing(db: sqlite3.Connection, cat: Catalog, at: str) -> list[Record]:
-    table(db)
+    if not offline.optional(db, "research_imports", "research-stage"):
+        return []
     result = []
     for row in db.execute("SELECT slot,id,digest,body FROM research_imports ORDER BY rowid DESC"):
         data = pending(cat.home, row)

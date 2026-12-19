@@ -9,7 +9,17 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
-from . import access, deployment, evidence, planning, provenance, records, results, workspace
+from . import (
+    access,
+    deployment,
+    evidence,
+    offline,
+    planning,
+    provenance,
+    records,
+    results,
+    workspace,
+)
 from . import protocol as wire
 
 
@@ -19,7 +29,7 @@ def prepare(home: Path, settings: Record, *, baseline: Record | None = None) -> 
 
 
 def existing(home: Path, key: str) -> tuple[Record, Record]:
-    with records.transaction(home) as db:
+    with offline.view(home) as db:
         return records.load(db, key)
 
 

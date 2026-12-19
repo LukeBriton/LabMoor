@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
-from . import diagnosis, records, segments, telemetry
+from . import diagnosis, offline, records, segments, telemetry
 from . import protocol as wire
 from .exposure import Catalog
 
@@ -53,6 +53,6 @@ def page(
 def browse(home: Path, run: str, stream: str, before: int | None, anchor: str | None) -> Record:
     codec.uuid(run)
     cat = Catalog(home)
-    with records.transaction(home) as db:
+    with offline.view(home) as db:
         _, entry = records.load(db, run)
         return page(db, entry, stream, cat.blocked, before, anchor)

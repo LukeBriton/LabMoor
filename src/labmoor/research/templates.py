@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..execution import codec, ledger
 from ..private import Record, decode, encode, require
-from . import access, provenance, records
+from . import access, offline, provenance, records
 from . import protocol as wire
 from .exposure import Catalog
 
@@ -23,7 +23,9 @@ def table(db: sqlite3.Connection) -> None:
 
 def load(db: sqlite3.Connection, key: str, stamp: str | None = None) -> tuple[Record, Record]:
     codec.uuid(key)
-    table(db)
+    require(
+        offline.optional(db, "research_templates", "research-save-template"), "UNKNOWN_TEMPLATE", 3
+    )
     row = db.execute(
         "SELECT label,digest,body FROM research_templates WHERE id=?", (key,)
     ).fetchone()
@@ -69,7 +71,8 @@ def summary(cat: Catalog, data: Record, plan: Record) -> Record:
 
 
 def listing(db: sqlite3.Connection, cat: Catalog) -> list[Record]:
-    table(db)
+    if not offline.optional(db, "research_templates", "research-save-template"):
+        return []
     keys = [r[0] for r in db.execute("SELECT id FROM research_templates ORDER BY rowid DESC")]
     return [summary(cat, *load(db, key)) for key in keys]
 
@@ -168,7 +171,7 @@ def change(home: Path, key: str, stamp: str, archived: bool) -> Record:
 
 
 def settings(home: Path, key: str, stamp: str | None = None) -> tuple[Record, Record]:
-    with records.transaction(home) as db:
+    with offline.view(home) as db:
         data, plan = load(db, key, stamp)
         require(not data["archived"], "TEMPLATE_ARCHIVED", 3)
         return plan["settings"], data["source"]
