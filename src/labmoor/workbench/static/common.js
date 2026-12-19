@@ -295,6 +295,8 @@ const errors = {
   REPORT_CHANGED:"报告内容或选择已变化。请重新读取台账并生成预览。",
   LOCAL_CHECK_FAILED:"本机证据核验未通过。请在总览执行本机自检，保留原始台账和归档。",
   CHOOSE_METRIC:"有多个可用的指标文件。请先在实验详情中选择一个来源。",
+  START_UNVERIFIED:"进程已退出，未获得完整启动证据。请核对解释器、依赖、设备与标准错误。",
+  OUTPUT_ERROR:"程序已结束，部分声明的输出不可用。请查看结果文件中的错误和截断标记。",
   NO_SCALARS:"没有可导出的标量。",
   NO_HISTORY:"没有已核验的历史样本。",
   AXIS_UNAVAILABLE:"未找到严格递增的非负整数步数或轮次。",

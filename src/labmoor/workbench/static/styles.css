@@ -326,6 +326,13 @@ input:disabled { cursor: not-allowed; }
 .file-picks label { align-items: flex-start; }
 .file-picks input { margin-top: 2px; }
 .form-block .form-foot { margin-top: 7px; }
+.fault { margin-top: 16px; border-left: 4px solid #bd4d3c; }
+.fault .section-heading { margin: 0 0 8px; }
+.fault h3 { display: inline-flex; align-items: center; gap: 8px; }
+.fault .section-heading strong, .fault h3 { color: #963d2f; }
+.fault p { margin: 0 0 12px; }
+.fault .micro { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.fault .actions { gap: 16px; }
 .resource-picks label, .host-picks > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; padding: 6px 0; }
 .resource-picks label:first-child, .host-picks > div:first-child { padding-top: 0; }
 .resource-picks label:last-child, .host-picks > div:last-child { padding-bottom: 0; }

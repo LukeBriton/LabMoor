@@ -7,8 +7,8 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
+from . import diagnosis, records, segments, telemetry
 from . import protocol as wire
-from . import records, segments, telemetry
 from .exposure import Catalog
 
 
@@ -19,6 +19,8 @@ def page(
     blocked: set[str],
     before: int | None = None,
     anchor: str | None = None,
+    *,
+    diagnose: bool = False,
 ) -> Record:
     require(stream in wire.LOGS, "INVALID_LOG_PAGE", 3)
     cursor = entry["copies"].get(stream, {})
@@ -43,6 +45,8 @@ def page(
         scan.data, bool(cursor.get("verified")), blocked, offset=start, latest=before is None
     )
     next_end = view["before"]
+    if diagnose and stream == "stderr" and before is None:
+        view["diagnosis"] = diagnosis.describe(entry, scan.data, start)
     return dict(**view, anchor=bookmark(next_end) if next_end else None)
 
 

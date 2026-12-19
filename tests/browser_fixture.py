@@ -167,6 +167,25 @@ def main() -> None:
                 if sys.stdin.readline().strip() != "continue":
                     return
             assert mark.exists() and len(fixture.commands) == count
+            other = Path(folder) / "error"
+            other.mkdir(mode=0o700)
+            failed = Local(other)
+            with patch.object(transport, "_run", side_effect=failed.receive):
+                failed.setup()
+                failed.payloads["stderr"] = (
+                    b'Traceback (most recent call last):\n  File "private-name", line 12\n'
+                    b"RuntimeError: CUDA out of memory. <script>alert(1)</script>\n"
+                )
+                run = begin(failed)
+                finish(failed, run, code=1)
+                count = failed.commands.count("submit")
+                with live(failed.home) as app:
+                    print(app.session.launcher.as_uri(), flush=True)
+                    if sys.stdin.readline().strip() != "continue":
+                        return
+                assert failed.commands.count("submit") == count == 1
+                assert failed.commands.count("read") == 1
+                assert "cancel" not in failed.commands
             print("isolated-browser-ok", flush=True)
 
 

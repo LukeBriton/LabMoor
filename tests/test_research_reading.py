@@ -23,7 +23,7 @@ def begin(peer):
     return plan["run"]
 
 
-def finish(peer, run, *, notify=True, outputs=("metrics.json",)):
+def finish(peer, run, *, notify=True, outputs=("metrics.json",), code=0, truncated=False):
     files = []
     for name, kind in (
         ("stdout", "log"),
@@ -39,20 +39,19 @@ def finish(peer, run, *, notify=True, outputs=("metrics.json",)):
                 identity=digest("stream"),
                 bytes=len(payload),
                 sha256=None if kind == "checkpoint" else policy.hash_bytes(payload),
-                truncated=False,
+                truncated=truncated and name == "stderr",
                 error=None,
             )
         )
     peer.events.append(
         evidence.event(
-            peer.ref, peer.events, "exited", dict(files=files, output_error=False, code=0)
+            peer.ref, peer.events, "exited", dict(files=files, output_error=False, code=code)
         )
     )
     peer.live = False
     if notify:
-        assert (
-            control.recover(peer.home, run, "status", peer.recovery(run))["execution"]
-            == "SUCCEEDED"
+        assert control.recover(peer.home, run, "status", peer.recovery(run))["execution"] == (
+            "SUCCEEDED" if code == 0 else "FAILED"
         )
 
 

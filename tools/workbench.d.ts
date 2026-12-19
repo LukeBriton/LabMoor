@@ -119,6 +119,7 @@ type LogView = {
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
 type Detail = RunRow & {
+  diagnosis: {hint:string|null; state:string; sha256:string|null; examined_bytes:number}|null;
   source: SourceRef; baseline: Baseline | null; variant: Variant | null;
   can_follow: boolean;
   files: Output[]; logs: {stdout: LogView; stderr: LogView};

@@ -593,7 +593,8 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         logs = {}
         sources, metrics = reports(db, cat, entry, metric)
         for name in wire.LOGS:
-            logs[name] = logbook.page(db, entry, name, cat.blocked)
+            logs[name] = logbook.page(db, entry, name, cat.blocked, diagnose=True)
+        diagnosis = logs["stderr"].pop("diagnosis", None)
         stages = []
         if metrics:
             stages = measurement.stages([*metrics["history"], metrics["values"]], metrics["source"])
@@ -614,6 +615,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             and view["observation"] == "FRESH",
             files=files,
             logs=logs,
+            diagnosis=diagnosis,
             events=events,
             metrics=metrics,
             metric_sources=sources,

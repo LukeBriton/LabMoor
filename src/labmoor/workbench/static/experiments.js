@@ -232,6 +232,58 @@ function proof(d) {
     </section>`}`;
 }
 
+/** @type {Record<string,string>} */
+const failureHints={
+  IMPORT_MISSING:"程序未能找到模块。请检查快照中是否缺少本地模块，并在原环境中核对已登记的依赖。",
+  IMPORT_INCOMPATIBLE:"程序导入模块时出错。请核对实际解释器、库搜索路径和依赖版本。",
+  PATH_MISSING:"程序报告找不到文件或目录。请核对快照文件、数据引用和模型引用。",
+  ACCESS_DENIED:"程序报告权限不足。请核对原账户的读取权限与实验输出目录，不要修改共享权限。",
+  MEMORY:"程序无法分配内存。请核对工作集、输入大小和主机可用内存。",
+  CUDA_MEMORY:"程序报告 CUDA 显存不足。请核对模型大小、批次和设备显存需求。",
+  CUDA_RUNTIME:"程序报告 CUDA 运行时错误。请核对启动证据、驱动与框架版本。",
+  CUDA_NOT_REQUESTED:"此实验仅申请 CPU，程序却报告 CUDA 异常。请核对训练代码和设备参数，实际分配以启动证据为准。",
+  STORAGE:"程序报告写入空间不足。请核对存储配额与实验输出，不要清理共享目录。",
+  SHAPE:"程序报告张量形状不匹配。请核对输入维度、批次和模型配置。",
+  TYPE:"程序报告类型错误。请核对入口参数、输入类型与依赖接口。",
+  INDEX:"程序报告键或索引错误。请核对数据字段、索引范围和标签映射。",
+  ASSERTION:"程序触发断言。请在本机查看原始标准错误并核对输入条件。",
+  ARITHMETIC:"程序报告数值运算错误。请核对输入数值和训练稳定性。",
+  SYNTAX:"程序报告语法或缩进错误。请核对冻结源码与解释器版本。",
+  VALUE_MISMATCH:"程序报告数值或输入不一致。请核对数据格式、输入形状和配置约束。",
+  VALUE:"程序报告参数值错误。请核对输入数据、入口参数和配置。",
+  EMPTY:"标准错误为空，无法从此文件获取线索。",
+  UNAVAILABLE:"远端未提供可用的标准错误。请检查结果文件与启动证据。",
+  NOT_RETRIEVED:"本机尚未取回标准错误。核对原实验后，可按需同步。",
+  PARTIAL:"标准错误尚未完整取回。请检查游标并继续同步。",
+  TRUNCATED:"标准错误在远端已截断。请查看保存下来的片段与事件记录。",
+  UNCLASSIFIED:"没有识别出明确的异常类别。可在本机导出标准错误进一步核对。"
+};
+
+/** @param {Detail} d */
+function diagnosis(d) {
+  const info=d.diagnosis;
+  if (!info) return null;
+  const stderr=d.files.find(f=>f.name==="stderr");
+  const label=d.code==null?"退出状态待核对":d.code<0?"退出信号 "+(-d.code):"退出码 "+d.code;
+  const request=d.reason==="deadline"?"已到时限":d.reason==="cancel_requested"?"曾请求取消":"";
+  const signal=d.signal==="signal_sent"?"已发出信号":d.signal==="signal_unverified"?"信号对象未获核验":"";
+  const hint=failureHints[info.hint || info.state] || failureHints.UNCLASSIFIED;
+  return html`<section class="panel pad fault" aria-label="失败排查">
+    <header class="section-heading"><h3>${icon("warning",17)} 失败排查</h3>
+      <strong>${[label,request,signal].filter(Boolean).join(" · ")}</strong></header>
+    <p>${hint}</p>
+    <div class="spread"><span class="micro">
+      ${info.hint?"线索来自已核验的标准错误，仅供排查。":"标准错误"}
+      ${info.sha256 && hash(info.sha256)}</span>
+      <div class="actions">
+        ${link("detail/"+d.run+"/history","启动与退出证据","list","text-link")}
+        ${stderr?.verified?button("export","本机导出 stderr","down","small","stderr"):
+          stderr?.can_read && button("sync-one","同步 stderr","down","small","stderr")}
+      </div>
+    </div>
+  </section>`;
+}
+
 /** @param {Dashboard} data @param {Detail} d */
 function overview(data,d) {
   const gpu=d.runtime?.checked;
@@ -243,6 +295,7 @@ function overview(data,d) {
         ${pairRow("协作预留",d.held?"保留中":"已释放")}
         ${pairRow("收到启动证据",time(d.started_at,true))}
         ${pairRow("终态",time(d.finished_at,true))}
+        ${d.code!==null && pairRow(d.code<0?"退出信号":"退出码",String(Math.abs(d.code)))}
         ${pairRow("执行环境",d.environment || "系统 Python")}
         ${d.runtime && pairRow("运行时",["Python "+d.runtime.python,d.runtime.torch && "Torch "+d.runtime.torch,
           d.runtime.cuda && "CUDA "+d.runtime.cuda].filter(Boolean).join(" · "))}
@@ -281,6 +334,7 @@ export function experiment(data,d,pane,stream,query,log) {
     </div>
   </section>
   <div id="transfer" hidden></div>
+  ${pane==="overview" && diagnosis(d)}
   ${d.error && note(explain(d.error)+" · "+d.error,"bad")}
   ${d.recovery_error && html`<div class="attention-bar">${icon("shield")}
     <div><strong>远端操作暂停</strong><br>${explain(d.recovery_error)}
