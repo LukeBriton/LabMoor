@@ -7,6 +7,17 @@ include examples/queue.synthetic.json
 include examples/snapshot-project/*.py
 include examples/snapshot-project/message.txt
 include examples/research/*.py
+include examples/research/project.toml.example
+include examples/research/host.toml.example
+include examples/research/cpu.toml.example
+include examples/research/gpu.toml.example
+include package.json
+include package-lock.json
+include tsconfig.json
+include tools/workbench.d.ts
+include tools/check-ui.mjs
+include tools/workbench-browser.mjs
+include tests/browser_fixture.py
 include examples/experiment.target.toml.example
 include examples/easytier.synthetic.toml
 include examples/ssh.synthetic.conf

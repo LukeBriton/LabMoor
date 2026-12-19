@@ -1,0 +1,20 @@
+# Replace all placeholders locally. Never put SSH credentials in this file.
+# Use the physical, approved, existing storage root.
+root = "/private/research"
+
+# Remove this section to use only the system interpreter on CPU.
+# In that case add an empty [environments] table instead.
+[environments.training]
+prefix = "/private/environments/training"
+python = "python3.11"
+cooperative = false
+
+[resources]
+# corpus = "/private/research/corpus"
+# weights = "/private/research/weights"
+
+[aliases]
+# Pin a required symlink to its physical target only after checking it.
+
+[catalog]
+# Optional metadata discovery, scoped and explicit.

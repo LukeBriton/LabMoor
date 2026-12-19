@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "labmoor"
 version = "0.1.0.dev0"
-description = "Local-first SSH-native experiment orchestration (initialization scaffold)"
+description = "Local research workbench for reviewed CPU and single-GPU experiments over SSH"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
@@ -21,6 +21,16 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "labmoor.workbench" = ["static/*.html", "static/*.svg", "static/*.css", "static/*.js"]
+
+[tool.setuptools.data-files]
+"share/labmoor/research" = [
+  "examples/research/linear_fit.py",
+  "examples/research/spirals.py",
+  "examples/research/project.toml.example",
+  "examples/research/host.toml.example",
+  "examples/research/cpu.toml.example",
+  "examples/research/gpu.toml.example",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

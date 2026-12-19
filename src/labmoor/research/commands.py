@@ -21,6 +21,7 @@ from . import (
     control,
     deployment,
     logbook,
+    onboarding,
     provenance,
     reading,
     records,
@@ -41,6 +42,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     group = commands.add_parser("research", help="v3 Research Pilot, explicit operation approval")
     choices = group.add_subparsers(dest="operation", required=True)
     for name in (
+        "init",
+        "examples",
         "dashboard",
         "configure",
         "register",
@@ -68,6 +71,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         sub = choices.add_parser(name)
         sub.add_argument("--json", action="store_true")
+        if name == "examples":
+            sub.add_argument("--directory", required=True, type=Path, help="new local directory")
         if name in ("observe", "refresh", "measure", "configure", "install"):
             sub.add_argument("--host", required=True)
         if name in ("configure", "register", "plan"):
@@ -261,6 +266,10 @@ def execute(args: argparse.Namespace) -> tuple[Record, int]:
 
 def route(home: Path, args: argparse.Namespace) -> Record:
     op = args.operation
+    if op == "init":
+        return dict(controller=onboarding.create(home))
+    if op == "examples":
+        return dict(examples=onboarding.examples(home, args.directory))
     if op == "dashboard":
         return dict(dashboard=views.index(home))
     if op in ("configure", "register"):

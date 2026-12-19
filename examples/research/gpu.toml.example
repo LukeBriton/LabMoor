@@ -1,0 +1,21 @@
+# Requires a qualified existing PyTorch prefix on every selected candidate.
+project = "fit"
+group = "spirals"
+files = ["spirals.py"]
+entry = "spirals.py"
+argv = ["--device", "cuda", "--seed", "17", "--steps", "500", "--checkpoint"]
+hosts = ["worker"]
+environment = "training"
+imports = ["torch"]
+libraries = false
+seconds = 180
+cpu = 1
+memory_mib = 4096
+gpu_count = 1
+min_free_mib = 2048
+log_bytes = 1048576
+artifact_bytes = 1048576
+outputs = ["metrics.json"]
+checkpoints = ["epoch.pt"]
+# Only with project code that consumes the matching registered inputs.
+# references = [{kind="dataset", name="corpus"}, {kind="model", name="weights"}]

@@ -1,0 +1,14 @@
+# Replace "worker" with a configured inventory ID on this controller.
+project = "fit"
+group = "regression"
+files = ["linear_fit.py"]
+entry = "linear_fit.py"
+argv = ["--seed", "17", "--steps", "30"]
+hosts = ["worker"]
+seconds = 60
+cpu = 1
+memory_mib = 512
+gpu_count = 0
+log_bytes = 1048576
+artifact_bytes = 1048576
+outputs = ["metrics.json"]
