@@ -629,6 +629,13 @@ export function observedNodes(data,result) {
 }
 
 
+/** @param {StudyCard} card */
+export function closeStudy(card) {
+  return open("撤销试验授权？",html`<p>${card.axis} · ${card.metric} · ${time(card.created,true)}</p>
+    <p>关闭此组后续试验和指标访问权限。已开始的操作可能完成。请在原实验中核对运行状态。</p>`,
+    "确认撤销","danger-solid");
+}
+
 /** @param {string} share @param {number} number */
 export function closeSharing(share,number) {
   const revoke=!number;

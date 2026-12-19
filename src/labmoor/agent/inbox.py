@@ -14,7 +14,7 @@ from ..research import offline, records, views
 from ..research import protocol as wire
 from ..research.exposure import Catalog, ref
 from ..snapshot import policy
-from . import grants, prepare, proposals, receipts
+from . import grants, prepare, proposals, receipts, study_inbox
 
 PAGE = 4
 SCAN = 8192
@@ -85,11 +85,16 @@ def listing(home: Path, page: int) -> Record:
         if row["state"] == "ACTIVE":
             expires.append(row["scope"]["expires"])
             expires.extend(r["expires"] for r in row["requests"] if r["state"] == "PENDING")
+    studies = study_inbox.page(home, start, PAGE, at)
+    for study in studies["rows"]:
+        if study["state"] == "ACTIVE":
+            expires.extend(v for v in (study["expires"], study["launch_before"]) if v and v > at)
     return dict(
+        studies=studies,
         items=cards,
         problems=problems,
         page=page,
-        more=start + PAGE < len(keys),
+        more=start + PAGE < len(keys) or studies["more"],
         total=len(keys),
         next_change=min(expires, default=None),
     )

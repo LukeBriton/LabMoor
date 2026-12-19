@@ -1125,6 +1125,11 @@ try {
   await page.setViewportSize({width:375,height:812});
   await width(page);
   await inspect(page,"agent-narrow");
+  await page.getByText("已授权",{exact:true}).waitFor();
+  await click(page,"agent-close-study");
+  await approve(page);
+  await page.getByText("授权已撤销",{exact:true}).waitFor();
+  await width(page);
   await click(page,"agent-decline");
   await approve(page);
   await page.getByText("已拒绝",{exact:true}).waitFor();

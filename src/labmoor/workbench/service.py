@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from ..agent import grants, inbox, proposals
+from ..agent import grants, inbox, proposals, study_inbox
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..research import (
@@ -63,6 +63,9 @@ class Service:
             if action == "agent-inbox":
                 codec.fields(args, "page")
                 return inbox.listing(self.home, args["page"])
+            if action == "agent-close-study":
+                codec.fields(args, "handle")
+                return study_inbox.revoke(self.home, args["handle"])
             if action == "agent-revoke":
                 codec.fields(args, "share")
                 return grants.revoke(self.home, inbox.resolve(self.home, args["share"]))

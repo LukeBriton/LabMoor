@@ -59,6 +59,37 @@ function share(data,item) {
   </article>`;
 }
 
+/** @param {Dashboard} data @param {StudyCard} card */
+function studyCard(data,card) {
+  const rights=card.state==="ACTIVE";
+  const phases=/** @type {Record<string,string>} */({
+    UNUSED:"未使用",SUCCEEDED:"成功",FAILED:"失败",CANCELLED:"已取消",NOT_SENT:"未发送",
+    OBSERVED:"有回执",CHECK_REQUIRED:"需人工核对",REJECTED:"已拒绝",AMBIGUOUS:"回执不明",
+    IN_FLIGHT:"发送中",PREPARING:"准备中"
+  });
+  const count=card.items.filter(i=>i.run && i.score!==null).length;
+  return html`<article class="panel pad agent-card study-card">
+    <div class="spread">
+      <div class="inline"><h3>${nodeName(data,card.host)} · ${card.axis} · ${card.metric}</h3>
+        <span class="state ${rights?"good":"muted"}">${rights?"已授权":card.state==="EXPIRED"?"授权已到期":"授权已撤销"}</span>
+      </div>
+      <div class="actions">
+        ${count>=2 && button("agent-compare-study","对比已核验结果","compare","small",card.handle)}
+        ${rights && button("agent-close-study","撤销试验授权","stop","small",card.handle)}
+      </div>
+    </div>
+    <p class="micro">每项 ${card.cpu} 核 · ${mib(card.memory_mib)} · ${card.seconds} 秒　授权于 ${time(card.created,true)}
+      ${rights && html`<br>启动截止 ${time(card.launch_before,true)}　访问截止 ${time(card.expires,true)}`}</p>
+    ${card.items.map(item=>html`<div class="agent-line">
+      <div><b>#${item.trial}　${card.axis} ${item.value}</b>
+        <span class="sub">${phases[item.phase] || "待核对"} · 已核验 ${item.verified} / 3</span></div>
+      <div>${item.score!==null?html`<b>${card.metric}　${Number(item.score.toPrecision(7))}</b>`:"暂无可核验末值"}
+        ${rights && html`<span class="sub">剩余状态核对 ${item.checks} 次</span>`}</div>
+      <div class="actions">${item.run && link("detail/"+item.run,"原实验 "+short(item.run,8),"right")}</div>
+    </div>`)}
+  </article>`;
+}
+
 /** @param {Dashboard} data @param {Inbox} model */
 export function mailbox(data,model) {
   const count=model.items.filter(s=>s.state==="ACTIVE").flatMap(s=>s.requests).filter(r=>r.state==="PENDING").length;
@@ -71,7 +102,20 @@ export function mailbox(data,model) {
   </header>
   ${model.problems>0 && html`<p role="alert">有 ${model.problems} 份共享记录无法核验，请通过受信终端检查。</p>`}
   ${model.total===0?html`<div class="panel">${empty("暂无动态共享","可在下方生成预览参数。静态摘要由原命令单独管理。","log")}</div>`:
-    model.items.map(item=>share(data,item))}`;
+    model.items.map(item=>share(data,item))}
+    <div class="section-heading"><h2>受托 CPU 对照实验</h2><span class="micro">共 ${model.studies.total} 份授权</span></div>
+    ${model.studies.problems>0 && html`<p role="alert">部分授权记录无法核验，请通过受信终端检查。</p>`}
+    ${model.studies.rows.map(card=>studyCard(data,card))}
+    <details class="panel asset-help">
+      <summary>如何让 Codex 在批准范围内选择试验、监督和画图</summary>
+      <p>先审查程序和资源预算，在节点页核准最新调查。操作员在本机用 <code>research study</code>
+        预览并确认单个数值参数的候选值，再单独配置 <code>agent --study</code>。
+        该权限可启动真实实验，普通限时共享无法启动。每个选项只允许一次。</p>
+      <p>使用 <code>labmoor_get_study</code> 选择选项，随后调用 <code>labmoor_run_trial</code> 和
+        <code>labmoor_supervise_trial</code>。未决时先核对原实验。读取已核验指标用
+        <code>labmoor_analyze_study</code>，生成本机图表用 <code>labmoor_plot_study</code>。
+        本页只读本机结果并可撤销许可，不能重新批准或重投。</p>
+    </details>`;
 }
 
 /** @param {Dashboard} data @param {Inbox} model */

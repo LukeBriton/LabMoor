@@ -275,6 +275,7 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/sharing.py`
 - `src/labmoor/agent/stdio.py`
 - `src/labmoor/agent/study.py`
+- `src/labmoor/agent/study_inbox.py`
 - `src/labmoor/agent/study_plot.py`
 - `src/labmoor/agent/study_results.py`
 - `src/labmoor/agent/study_tools.py`

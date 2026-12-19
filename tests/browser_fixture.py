@@ -335,12 +335,18 @@ def main() -> None:
                     ask(operator, key, "create_draft", run=1, budget=dict(seconds=16))
                     ask(operator, key, "request_status", run=1)
                     ask(operator, key, "request_sync", run=1, object=3)
+                    from test_agent_study import open_study
+
+                    study_key = open_study(operator)
                     assert before == operator.commands
                     print("requests-ready", flush=True)
                     if sys.stdin.readline().strip() != "continue":
                         return
                 assert operator.commands[len(before) :] == ["hello", "read", "hello", "status"]
                 assert operator.commands.count("submit") == 1
+                from labmoor.agent import study_tools
+
+                assert not study_tools.definitions(operator.home, study_key, True)
                 assert (grants.folder(operator.home) / (key + ".closed")).exists()
                 with records.transaction(operator.home) as db:
                     assert [r["state"] for r in proposals.history(db, key)] == [

@@ -223,3 +223,26 @@ def test_modified_grant_never_produces_tools(peer):
     assert study_tools.definitions(peer.home, key, True) == []
     assert study_tools.invoke(peer.home, key, "labmoor_run_trial", dict(trial=1), True)["isError"]
     assert start == len(peer.commands)
+
+
+def test_gui_receipts_are_local_owner_views_not_delegations(peer):
+    from labmoor.workbench.service import Service
+
+    key = open_study(peer)
+    app = Service(peer.home)
+    call(peer, key, "run_trial", trial=1)
+    finish(peer)
+    call(peer, key, "supervise_trial", trial=1)
+    start = len(peer.commands)
+    page = app.handle("agent-inbox", dict(page=0))["studies"]
+    assert page["total"] == 1 and key not in str(page)
+    (card,) = page["rows"]
+    assert card["state"] == "ACTIVE" and card["items"][0]["score"] == 0.02
+    assert card["items"][1]["phase"] == "UNUSED"
+    with pytest.raises(Problem, match="UNKNOWN_SHARE"):
+        app.handle("agent-close-study", dict(handle=key))
+    assert app.handle("agent-close-study", dict(handle=card["handle"])) == dict(closed=True)
+    assert not study_tools.definitions(peer.home, key, True)
+    row = app.handle("agent-inbox", dict(page=0))["studies"]["rows"][0]
+    assert row["state"] == "CLOSED" and row["items"][0]["score"] == 0.02
+    assert len(peer.commands) == start

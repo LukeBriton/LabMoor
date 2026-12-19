@@ -10,7 +10,7 @@ import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
   priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing,editArguments,
-  resourceDialog,useResourceDialog
+  resourceDialog,useResourceDialog,closeStudy
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -644,6 +644,23 @@ async function agentAction(action,value) {
   if (!messages || route.page!=="agent") return;
   if (action==="agent-refresh" || action==="agent-page") {
     await refreshMailbox(action==="agent-page"?Number(value):messages.page);
+    return;
+  }
+  if (action==="agent-close-study" || action==="agent-compare-study") {
+    const card=messages.studies.rows.find(row=>row.handle===value);
+    if (!card) throw new LocalError("UNKNOWN_SHARE");
+    if (action==="agent-close-study") {
+      if (!await closeStudy(card)) return;
+      await call(action,{handle:value});
+      await refreshMailbox(messages.page);
+      notice("试验授权已撤销，正在运行的实验仍需单独核对");
+    } else {
+      const runs=card.items.flatMap(item=>item.run && item.score!==null?[item.run]:[]);
+      if (runs.length<2 || runs.length>4) throw new LocalError("REVIEW_REQUIRED");
+      selected=runs;
+      for (const run of runs) sources.delete(run);
+      go("compare");
+    }
     return;
   }
   const [share,index]=value.split("/");

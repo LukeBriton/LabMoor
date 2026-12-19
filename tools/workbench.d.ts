@@ -266,7 +266,13 @@ type AgentShare = {
   drafts:{draft:number;plan:string;run:number;state:"DRAFT"|"CLOSED";created:string;
     budget:{cpu:number;memory_mib:number;seconds:number}}[]
 };
-type Inbox = {items:AgentShare[];page:number;more:boolean;total:number;problems:number;next_change:TimeValue};
+type StudyCard = {
+  handle:string;state:"ACTIVE"|"CLOSED"|"EXPIRED";host:RefKey;created:string;expires:string;
+  launch_before:TimeValue;axis:string;metric:string;cpu:number;memory_mib:number;seconds:number;
+  items:{trial:number;value:number;phase:string;run:string|null;verified:number;checks:number;score:MaybeNumber}[];
+};
+type Inbox = {items:AgentShare[];page:number;more:boolean;total:number;problems:number;next_change:TimeValue;
+  studies:{rows:StudyCard[];total:number;more:boolean;problems:number}};
 type Review = {
   route?:Pick<RouteLink,"key"|"network"|"priority"> & {primary:string;alternate:string;deployment:string};
   agent?:AgentAction;agent_read?:{offset:number;bytes:number};
@@ -328,6 +334,7 @@ type ApiMap = {
   "agent-review":[AgentAction,Review];
   "agent-decline":[AgentAction,{declined:boolean}];
   "agent-revoke":[{share:string},{closed:boolean}];
+  "agent-close-study":[{handle:string},{closed:boolean}];
   "agent-draft":[AgentAction,Plan];
   "download-check":[ObjectArgs,ObjectLocal];
   "download-finalize":[ObjectArgs,ObjectLocal];
