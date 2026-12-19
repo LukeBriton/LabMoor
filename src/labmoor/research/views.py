@@ -15,6 +15,7 @@ from . import (
     access,
     control,
     deployment,
+    launch_view,
     limits,
     logbook,
     measurement,
@@ -220,10 +221,12 @@ def runtime(ready: Record) -> Record:
     gpu = ready["gpu"]
     return dict(
         python=".".join(str(v) for v in ready["python"]),
-        torch=next(
-            (version(p["version"]) for p in ready["packages"] if p["name"] == "torch"), None
-        ),
+        torch=version(gpu["torch"])
+        if gpu
+        else next((version(p["version"]) for p in ready["packages"] if p["name"] == "torch"), None),
         cuda=version(gpu["cuda"]) if gpu else None,
+        driver_api=gpu["driver_api"] if gpu else None,
+        device_mib=gpu["total_mib"] if gpu else None,
         checked=device(gpu["uuid"]) if gpu else None,
         result=gpu["integer_result"] if gpu else None,
     )
@@ -272,7 +275,7 @@ def summary(
         memory_mib=settings["memory_mib"],
         seconds=settings["seconds"],
         environment=cat.title(settings["environment"]) if settings["environment"] else None,
-        started_at=next((e["at"] for e in events if e["kind"] == "started"), None),
+        **launch_view.milestones(events),
         finished_at=events[-1]["at"] if events and row["phase"] in records.DONE else None,
         recovery_error=problem,
         needs_check=row["held"] and (problem is not None or limits.uncertain(entry, codec.now())),
@@ -454,7 +457,11 @@ def index(home: Path) -> Record:
                 previous.setdefault(
                     key,
                     dict(
-                        **runtime(ready), fingerprint=env["fingerprint"], at=rows[-1]["created_at"]
+                        **runtime(ready),
+                        fingerprint=env["fingerprint"],
+                        at=rows[-1]["ready_at"],
+                        run=run,
+                        released=rows[-1]["started_at"] is not None,
                     ),
                 )
         nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
@@ -655,6 +662,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             pending=status.get("pending", False),
             approval=entry["submission"]["approval"],
             preflight=bool(entry["preflight"]),
+            checks=launch_view.checks(plan["contract"], entry),
             source_bytes=preview_data["bytes"],
             runner=plan["contract"]["deployment"],
             input=plan["input_identity"],

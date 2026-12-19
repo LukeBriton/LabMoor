@@ -10,13 +10,14 @@ type Card = Device & {
 };
 type Runtime = {
   python: string; torch: string | null; cuda: string | null; checked: Device | null;
+  driver_api: MaybeNumber; device_mib: MaybeNumber;
   result: number[] | null;
 };
 type EnvironmentRow = {
   name: string; kind: string | null; fingerprint: string | null; cooperative: boolean;
   shared: MaybeNumber; python: string | null; torch: string | null; packages: MaybeNumber;
   drift: boolean; error: string | null;
-  runtime: (Runtime & { at: string; fingerprint: string }) | null;
+  runtime: (Runtime & { at: string; fingerprint: string; run:string; released:boolean }) | null;
 };
 type StorageCounts = {files: number; directories: number; logical: number; allocated: number};
 type Budget = {
@@ -88,6 +89,8 @@ type RunRow = {
   run: string; attempt: string; project: string; group: string; phase: string; observation: string;
   execution: string; placement: Placement; held: boolean; error: string | null;
   created_at: string; observed_at: TimeValue; started_at: TimeValue; finished_at: TimeValue;
+  spawned_at: TimeValue; ready_at: TimeValue; process_seconds: MaybeNumber;
+  entry_seconds: MaybeNumber; clock_reversed:boolean;
   cpu: number; memory_mib: number; seconds: number; environment: string | null;
   control: string; code: MaybeNumber; verified: number; snapshot: string; submission: string;
   can_cancel: boolean; can_recover: boolean; recovery_error: string|null; needs_check: boolean;
@@ -126,6 +129,8 @@ type LogView = {
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
 type Detail = RunRow & {
+  checks: { stage:"preflight"|"spawn";cpu:number;memory_mib:number;
+    gpu:(Device & {total_mib:number;free_mib:number;used_mib:number;utilization:number})|null }[];
   diagnosis: {hint:string|null; state:string; sha256:string|null; examined_bytes:number}|null;
   source: SourceRef; baseline: Baseline | null; variant: Variant | null;
   can_follow: boolean;

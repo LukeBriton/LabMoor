@@ -128,8 +128,9 @@ function environment(env,current) {
       env.fingerprint?status(current?"FRESH":"STALE",current?"静态已核验":"静态已过期"):
       status("NEVER_OBSERVED","待核验")}
       <span class="sub">${env.packages==null?"":env.packages+" 个包记录"}</span></td>
-    <td>${verified?html`<div>Python ${verified.python}</div>
-      <span class="sub">${verified.cuda?"CUDA "+verified.cuda:"CPU"} · ${time(verified.at)}</span>`:
+    <td>${verified?html`<div>Python ${verified.python} · ${verified.checked?"CUDA "+(verified.cuda || "版本未知"):"CPU"}</div>
+      <span class="sub">${time(verified.at,true)}</span>
+      ${link("detail/"+verified.run+"/history",verified.released?"放行记录":"尚无放行记录","right","text-link small")}`:
       html`<span class="muted">尚无启动证据</span>`}</td>
     <td>${env.cooperative?"指定前缀协作信任":"严格模式"}
       ${env.shared!=null && html`<span class="sub">${env.shared} 级共享可写</span>`}</td>
@@ -277,7 +278,7 @@ function hardware(n) {
     ${button("help","关联环境","help","subtle","environment")}</header>
     ${n.survey_error && note(observationError(n.survey_error),"warn")}
     <div class="panel">${n.environments.length ? html`<div class="table-wrap">
-      <table><thead><tr><th>名称</th><th>Python / Torch</th><th>静态检查</th><th>上次启动核验</th>
+      <table><thead><tr><th>名称</th><th>Python / Torch</th><th>静态检查</th><th>最近运行时核验</th>
       <th>信任范围</th><th>环境指纹</th></tr></thead>
       <tbody>${n.environments.map(env=>environment(env,n.survey_fresh))}</tbody>
       </table></div>`:empty("尚未关联可展示的环境","通过私有配置绑定现有 Python 或 Conda 前缀。","box")}

@@ -109,6 +109,7 @@ class Local:
         self.events = []
         self.raw = b"hello\n"
         self.pending = False
+        self.environment = None
         self.payloads = {}
         self.live = True
 
@@ -166,7 +167,9 @@ class Local:
         elif op == "preflight":
             answer = dict(
                 contract=wire.h("contract", body["contract"]),
-                observed=dict(cpu=4, memory_mib=8192, environment=None, gpu=None, references=[]),
+                observed=dict(
+                    cpu=4, memory_mib=8192, environment=self.environment, gpu=None, references=[]
+                ),
             )
             if self.mode == "drift":
                 self.update()
@@ -186,7 +189,11 @@ class Local:
                             child=dict(pid=235, uid=101, start=2),
                             executable=[2, 3],
                             capacity=dict(
-                                cpu=4, memory_mib=8192, gpu=None, environment=None, references=[]
+                                cpu=4,
+                                memory_mib=8192,
+                                gpu=None,
+                                environment=self.environment,
+                                references=[],
                             ),
                         ),
                     ),

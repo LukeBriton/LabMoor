@@ -1,5 +1,5 @@
 import {
-  button, bytes, explain, hash, html, icon, link, mib, nodeName,
+  button, bytes, elapsed, explain, gpuName, hash, html, icon, link, mib, nodeName,
   note, option, pairRow, placement, runState, runTable, short, status, time
 } from "./common.js";
 import {charts} from "./charts.js";
@@ -205,7 +205,23 @@ function timeline(d) {
       ${d.events.map(e=>html`<li><strong>${eventNames[e.kind] || e.kind}</strong>
         ${time(e.at,true)}${hash(e.digest)}</li>`)}
     </ol>
-    <p class="micro">时间来自对应控制端或 Runner。事件摘要按原 Attempt 顺序回放校验。</p>
+    <p class="micro">批准和发送来自控制端。其余事件按原 Attempt 回放，时间来自 Runner，精确到秒。</p>
+    ${d.clock_reversed && note("节点事件的时钟有倒退。保留原始时刻和事件顺序，无法确认耗时。","warn")}
+  </section>`;
+}
+
+/** @param {Detail} d */
+function admission(d) {
+  if (d.checks.length===0) return null;
+  return html`<section class="panel pad launch-checks" aria-label="启动资源复核">
+    <h3>启动资源复核</h3>
+    ${d.checks.map(c=>html`<div class="launch-check">
+      <strong>${c.stage==="preflight"?"提交前预检":"创建进程前复检"}</strong>
+      <span>CPU ${c.cpu} 核 · 可用内存 ${mib(c.memory_mib)}</span>
+      ${c.gpu && html`<span>${gpuName(c.gpu)} · 利用率 ${c.gpu.utilization}%</span>
+        <span>显存空闲 ${mib(c.gpu.free_mib)} / ${mib(c.gpu.total_mib)} · 已用 ${mib(c.gpu.used_mib)}</span>`}
+    </div>`)}
+    <p class="micro">预检无独立时间戳。各项为检查时的容量，不能据此推算本次进程消耗。${d.checks.some(c=>c.gpu)?"空闲和已用显存分开采样。":""}</p>
   </section>`;
 }
 
@@ -296,13 +312,18 @@ function overview(data,d) {
         ${pairRow("原始放置",placement(data,d.placement))}
         ${pairRow("资源请求",d.cpu+" 核 · "+mib(d.memory_mib)+" · "+d.seconds+" 秒")}
         ${pairRow("协作预留",d.held?"保留中":"已释放")}
-        ${pairRow("收到启动证据",time(d.started_at,true))}
+        ${pairRow("运行时核验",time(d.ready_at,true))}
+        ${pairRow("入口放行",time(d.started_at,true))}
         ${pairRow("终态",time(d.finished_at,true))}
+        ${d.spawned_at && pairRow("创建进程至退出",elapsed(d.process_seconds,d.clock_reversed))}
+        ${d.started_at && pairRow("入口放行至退出",elapsed(d.entry_seconds,d.clock_reversed))}
         ${d.code!==null && pairRow(d.code<0?"退出信号":"退出码",String(Math.abs(d.code)))}
         ${pairRow("执行环境",d.environment || "系统 Python")}
         ${d.runtime && pairRow("运行时",["Python "+d.runtime.python,d.runtime.torch && "Torch "+d.runtime.torch,
           d.runtime.cuda && "CUDA "+d.runtime.cuda].filter(Boolean).join(" · "))}
         ${gpu && pairRow("设备核验","UUID 尾号 "+gpu.suffix+" · CUDA ["+d.runtime?.result?.join(", ")+"]")}
+        ${gpu && pairRow("进程可见显存",mib(d.runtime?.device_mib))}
+        ${gpu && pairRow("CUDA 驱动 API 值",d.runtime?.driver_api)}
       </dl>
     </section>
     ${overviewMetrics(d)}
@@ -352,7 +373,7 @@ export function experiment(data,d,pane,stream,query,log) {
       <a href="#detail/${d.run}/${key}" aria-current="${pane===key?"page":"false"}">${label}</a>`)}
   </nav>
   ${pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
-    html`<div class="detail-grid"><div class="stack">${timeline(d)}
+    html`<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
       <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
       <div class="stack">${proof(d)}</div></div>`:overview(data,d)}`;
 }

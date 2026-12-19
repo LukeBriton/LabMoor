@@ -692,3 +692,5 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .file-flag.added { color: var(--accent); }
 .file-flag.modified { color: var(--warn); }
 .source-review summary { margin-top: 10px; font-weight: 550; }
+.launch-check { display: grid; gap: 4px; margin: 12px 0; font-size: 13px; }
+.launch-check + .launch-check { border-top: 1px solid var(--fine); padding-top: 12px; }

@@ -239,6 +239,9 @@ try {
   await inspect(page,"results");
   stage("local-only recovery checks");
   await page.locator('.tabs a[href$="/history"]').click();
+  await page.locator(".launch-checks").getByText("提交前预检",{exact:true}).waitFor();
+  await page.locator(".launch-checks").getByText("创建进程前复检",{exact:true}).waitFor();
+  assert.equal(await page.locator(".launch-checks").getByText(/可用内存 8,192 MiB/).count(),2);
   await click(page,"run-files");
   assert.equal(await page.locator(".manifest-list .hash").getAttribute("title"),originalSha);
   await page.locator("#dialog-close").click();

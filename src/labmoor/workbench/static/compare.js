@@ -1,5 +1,5 @@
 import {
-  button, empty, explain, hash, html, link, metricLabel, mib, note, pairRow, percent,
+  button, elapsed, empty, explain, hash, html, link, metricLabel, mib, note, pairRow, percent,
   placement, runState, short, time
 } from "./common.js";
 import {charts,latest} from "./charts.js";
@@ -113,6 +113,8 @@ export function comparison(data,result,only) {
         <tr><th scope="row">指标来源</th>${details.map(d=>html`<td>${source(d)}
           ${chooseSource(d)}</td>`)}</tr>
         ${line("状态",details.map(runState))}
+        ${line("创建进程至退出",details.map(d=>elapsed(d.process_seconds,d.clock_reversed)))}
+        ${line("入口放行至退出",details.map(d=>elapsed(d.entry_seconds,d.clock_reversed)))}
         ${line("划分",details.map(d=>latest(d).split || "未声明"))}
         ${line("结果摘要",details.map(d=>hash(d.metrics?.sha256)))}
         ${scores.length>0 && section("分数",size)}${scores.map(score)}

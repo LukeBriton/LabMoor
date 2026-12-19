@@ -173,10 +173,11 @@ export function time(value,long=false) {
   return html`<time datetime="${value || ""}" title="${value || "无时间记录"}">${stamp(value,long)}</time>`;
 }
 
-/** @param {TimeValue} from @param {TimeValue} to */
-export function elapsed(from,to) {
-  if (!from || !to) return "—";
-  const seconds = Math.max(0,Math.round((Date.parse(to)-Date.parse(from))/1000));
+/** @param {MaybeNumber} seconds @param {boolean} reversed */
+export function elapsed(seconds,reversed) {
+  if (reversed) return "时序待核实";
+  if (seconds===null) return "—";
+  if (seconds===0) return "同秒内";
   const m = Math.floor(seconds / 60);
   return m ? m + " 分 " + seconds%60 + " 秒" : seconds + " 秒";
 }
@@ -400,7 +401,7 @@ export function runTable(data,rows,compare=false,selected=[]) {
   if (!rows.length) return empty("暂无匹配的实验","可以从已注册的项目新建实验，或调整筛选条件。","flask");
   return html`<div class="table-wrap"><table class="runs-table">
     <thead><tr>${compare && html`<th>对比</th>`}<th>实验 / Run</th><th>执行状态</th>
-    <th>原始放置</th><th>环境</th><th>已验证文件</th><th>创建时间</th><th>运行时长</th><th></th></tr></thead>
+    <th>原始放置</th><th>环境</th><th>已验证文件</th><th>创建时间</th><th>放行至退出</th><th></th></tr></thead>
     <tbody>${rows.map(r => html`<tr>
       ${compare && html`<td><input type="checkbox" name="compare" value="${r.run}"
         aria-label="对比 ${short(r.run)}" ${selected.includes(r.run)?"checked":""}></td>`}
@@ -411,7 +412,7 @@ export function runTable(data,rows,compare=false,selected=[]) {
       <td>${nodeName(data,r.placement.host)}
         <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>
       <td>${r.environment || "系统 Python"}</td><td class="num">${r.verified}</td>
-      <td>${time(r.created_at)}</td><td>${elapsed(r.started_at,r.finished_at)}</td>
+      <td>${time(r.created_at)}</td><td>${elapsed(r.entry_seconds,r.clock_reversed)}</td>
       <td><a class="icon-link" href="#detail/${r.run}" aria-label="打开 ${short(r.run)}">${icon("right")}</a></td>
     </tr>`)}</tbody></table></div>`;
 }
