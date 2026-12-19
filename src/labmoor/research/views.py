@@ -16,6 +16,7 @@ from . import (
     control,
     deployment,
     logbook,
+    measurement,
     planning,
     provenance,
     records,
@@ -467,8 +468,42 @@ def outputs(cat: Catalog, entry: Record) -> list[Record]:
     return items
 
 
-def detail(home: Path, run: str) -> Record:
+def reports(
+    db: sqlite3.Connection, cat: Catalog, entry: Record, selected: str | None
+) -> tuple[list[Record], Record | None]:
+    """Keep sources independent. Never splice log rows into a verified result."""
+    names = entry["submission"]["contract"]["inputs"]["outputs"]
+    selected_report = None
+    choices: list[Record] = []
+    for name in names:
+        cursor = entry["copies"].get(name, {})
+        if (
+            not cursor.get("verified")
+            or not name.endswith((".json", ".csv"))
+            or not cat.clean(name)
+        ):
+            continue
+        report = None
+        large = cursor["offset"] > measurement.LIMIT
+        if not large:
+            report = telemetry.metric(results.content(db, entry, name), csv=name.endswith(".csv"))
+        choices.append(
+            dict(
+                source=name,
+                sha256=cursor["sha256"],
+                rows=len(report["history"]) if report else 0,
+                error="METRIC_LIMIT" if large else None if report else "METRIC_FORMAT",
+            )
+        )
+        if report and (selected == name or (selected is None and selected_report is None)):
+            selected_report = dict(**report, source=name, sha256=cursor["sha256"])
+    require(selected is None or selected_report is not None, "METRIC_UNAVAILABLE", 3)
+    return choices, selected_report
+
+
+def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
     codec.uuid(run)
+    require(metric is None or type(metric) is str, "INVALID_REQUEST")
     cat = Catalog(home)
     with records.transaction(home) as db:
         plan, entry = records.load(db, run)
@@ -477,15 +512,14 @@ def detail(home: Path, run: str) -> Record:
         view = summary(cat, plan, entry)
         files = outputs(cat, entry)
         logs = {}
-        metrics = None
+        sources, metrics = reports(db, cat, entry, metric)
         for name in wire.LOGS:
             logs[name] = logbook.page(db, entry, name, cat.blocked)
-        for name in plan["settings"]["outputs"]:
-            if name.endswith(".json") and entry["copies"].get(name, {}).get("verified"):
-                metric = telemetry.metric(results.content(db, entry, name))
-                if metric and cat.clean(name):
-                    metrics = dict(**metric, source=name)
-                    break
+        stages = []
+        if metrics:
+            stages = measurement.stages([*metrics["history"], metrics["values"]], metrics["source"])
+        if not stages:
+            stages = measurement.stages(logs["stdout"]["samples"], "stdout")
         events = [
             dict(at=e["at"], kind=e["kind"], digest=e["digest"]) for e in status.get("events", [])
         ]
@@ -501,6 +535,9 @@ def detail(home: Path, run: str) -> Record:
             logs=logs,
             events=events,
             metrics=metrics,
+            metric_sources=sources,
+            progress=stages[-1] if stages else None,
+            stages=stages,
             settings=preview_data["settings"],
             references=preview_data["references"],
             choices=preview_data["choices"],

@@ -40,8 +40,8 @@ class Service:
                 codec.fields(args, "")
                 return views.index(self.home)
             if action == "detail":
-                codec.fields(args, "run")
-                return views.detail(self.home, args["run"])
+                codec.fields(args, "run metric" if "metric" in args else "run")
+                return views.detail(self.home, args["run"], metric=args.get("metric"))
             if action == "log-page":
                 codec.fields(args, "run stream before anchor")
                 return logbook.browse(

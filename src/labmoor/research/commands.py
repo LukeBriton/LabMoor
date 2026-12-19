@@ -123,6 +123,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 required=name == "collect",
                 help="up to three approved streams or outputs",
             )
+        if name == "detail":
+            sub.add_argument("--metric", help="a verified, declared JSON or CSV artifact")
         if name == "log-page":
             sub.add_argument("--stream", choices=wire.LOGS, default="stdout")
             sub.add_argument("--before", type=int)
@@ -343,7 +345,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         result = control.prepare(home, settings, baseline=baseline)
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
-        return dict(experiment=views.detail(home, args.run))
+        return dict(experiment=views.detail(home, args.run, metric=args.metric))
     if op == "log-page":
         return dict(page=logbook.browse(home, args.run, args.stream, args.before, args.anchor))
     if op == "locate":

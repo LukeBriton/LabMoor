@@ -23,12 +23,12 @@ def begin(peer):
     return plan["run"]
 
 
-def finish(peer, run, *, notify=True):
+def finish(peer, run, *, notify=True, outputs=("metrics.json",)):
     files = []
     for name, kind in (
         ("stdout", "log"),
         ("stderr", "log"),
-        ("metrics.json", "artifact"),
+        *((name, "artifact") for name in outputs),
         ("epoch.pt", "checkpoint"),
     ):
         payload = peer.payloads.get(name, peer.raw)

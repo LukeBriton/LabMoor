@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
 import re
 
 from ..private import Problem, Record, decode, encode
+from . import measurement
 
 NUMERIC = frozenset(
     "step epoch iteration steps epochs batch batches loss train_loss val_loss test_loss "
@@ -17,7 +17,7 @@ NUMERIC = frozenset(
 )
 CATEGORIES = {
     "device": {"cuda", "cpu"},
-    "mode": {"compat", "pilot", "train", "test", "eval"},
+    "mode": {"compat", "pilot", "train", "test", "eval", "validate"},
     "task": {"synthetic_spirals", "speech_baseline", "classification", "regression"},
     "stage": {"start", "bound", "features", "train", "validation", "test", "complete"},
     "split": {"train", "validation", "valid", "test", "eval"},
@@ -34,30 +34,27 @@ WORDS = NUMERIC | frozenset(
 )
 TOKENS = re.compile(r"[A-Za-z][A-Za-z0-9_]*|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 TEXT = re.compile(r"[a-zA-Z0-9 .,;:{}()\[\]=%+/_\t|\-]+")
-NUM = re.compile(r"-?\d{1,12}(?:\.\d{1,22})?(?:[eE][+-]?\d{1,3})?")
+INDEX = re.compile(r"(?i)(step|epoch|batch|iteration)(?:\s*[:=]\s*|\s+)(\d{1,12})(?:/(\d{1,12}))?")
+PAIR = re.compile(
+    r"[\t ,;|]+(?:- )?([a-zA-Z][a-zA-Z0-9_]{0,30})(?:\s*[:=]\s*|\s+)"
+    r"(-?\d{1,12}(?:\.\d{1,22})?(?:[eE][+-]?\d{1,3})?%?)"
+)
 MAX_TAIL = 65536
-
-
-def numeric(value: object) -> bool:
-    return (
-        type(value) in (int, float)
-        and isinstance(value, (float, int))
-        and -1e15 < value < 1e15
-        and math.isfinite(value)
-    )
 
 
 def values(data: Record) -> Record:
     return {
         k: v
         for k, v in data.items()
-        if (k in NUMERIC and numeric(v))
+        if (k in NUMERIC and measurement.finite(v))
         or (k in CATEGORIES and type(v) is str and v in CATEGORIES[k])
     }
 
 
-def metric(raw: bytes) -> Record | None:
-    if not raw or len(raw) > 2 * 1024**2:
+def metric(raw: bytes, *, csv: bool = False) -> Record | None:
+    if csv:
+        return measurement.csv_history(raw, NUMERIC, CATEGORIES)
+    if not raw or len(raw) > measurement.LIMIT:
         return None
     try:
         obj = decode(raw)
@@ -67,11 +64,50 @@ def metric(raw: bytes) -> Record | None:
     rows = obj.get("history", [])
     if type(rows) is not list:
         rows = []
-    history = [values(v) for v in rows[-1024:] if type(v) is dict]
+    history = [values(v) for v in rows[-measurement.HISTORY :] if type(v) is dict]
     history = [row for row in history if row]
-    if not fields and not history:
+    matrix, warnings = measurement.matrix(obj)
+    if not fields and not history and not matrix:
         return None
-    return dict(values=fields, history=history, limited=len(rows) > 1024)
+    last = not fields and bool(history)
+    return dict(
+        values=history[-1] if last else fields,
+        history=history,
+        limited=len(rows) > measurement.HISTORY,
+        matrix=matrix,
+        warnings=warnings,
+        origin="last_row" if last else "summary",
+        format="json",
+    )
+
+
+def conventional(text: str) -> Record | None:
+    """Only an entire indexed series of known scalar pairs qualifies as a sample."""
+    start = INDEX.match(text)
+    if not start:
+        return None
+    field = start[1].lower()
+    point: Record = {field: int(start[2])}
+    if start[3] is not None:
+        if field not in ("step", "epoch", "batch"):
+            return None
+        point[field + "s"] = int(start[3])
+    offset = start.end()
+    if offset == len(text):
+        return None
+    while offset < len(text):
+        pair = PAIR.match(text, offset)
+        if not pair:
+            return None
+        key = pair[1].lower()
+        if key not in NUMERIC or key in point or key in measurement.INDICES:
+            return None
+        scalar = measurement.number(key, pair[2])
+        if scalar is None:
+            return None
+        point[key] = scalar
+        offset = pair.end()
+    return point
 
 
 def line(raw: bytes) -> tuple[str | None, Record | None]:
@@ -95,9 +131,9 @@ def line(raw: bytes) -> tuple[str | None, Record | None]:
     tokens = TOKENS.findall(text)
     if not tokens or not any(t.lower() in WORDS for t in tokens):
         return None, None
-    if any(not NUM.fullmatch(t) and t.lower() not in WORDS for t in tokens):
+    if any(not measurement.NUMBER.fullmatch(t) and t.lower() not in WORDS for t in tokens):
         return None, None
-    return text, None
+    return text, conventional(text)
 
 
 def tail(
