@@ -13,6 +13,7 @@ from ..private import Problem, Record, digest, require
 from ..scheduling import spec, store
 from . import (
     access,
+    compatibility,
     connections,
     control,
     deployment,
@@ -589,6 +590,7 @@ def index(home: Path) -> Record:
     return dict(
         at=at,
         controller_version=__version__,
+        controller_tag=compatibility.identity(home)[:16],
         organization_available=notes is not None,
         fleet=monitor.totals(nodes),
         sync_available=tasks is not None,

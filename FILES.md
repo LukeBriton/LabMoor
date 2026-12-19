@@ -68,6 +68,7 @@ Project files, relative to the repository root.
 - `docs/adr/0028-scoped-local-mcp.md`
 - `docs/adr/0029-recovery-evidence.md`
 - `docs/adr/0030-recovery-routes.md`
+- `docs/adr/0031-local-upgrade.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -284,6 +285,7 @@ Project files, relative to the repository root.
 - `src/labmoor/execution/ledger.py`
 - `src/labmoor/execution/runtime.py`
 - `src/labmoor/execution/supervisor.py`
+- `src/labmoor/installation.py`
 - `src/labmoor/inventory.py`
 - `src/labmoor/managed.py`
 - `src/labmoor/managed_cache.py`
@@ -302,6 +304,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/bootstrap.py`
 - `src/labmoor/research/commands.py`
 - `src/labmoor/research/comparison.py`
+- `src/labmoor/research/compatibility.py`
 - `src/labmoor/research/configuration.py`
 - `src/labmoor/research/connections.py`
 - `src/labmoor/research/control.py`
@@ -417,6 +420,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_stdio.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
+- `tests/test_controller_compatibility.py`
 - `tests/test_dispatch.py`
 - `tests/test_environments.py`
 - `tests/test_execution.py`

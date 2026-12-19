@@ -141,6 +141,8 @@ try {
   await page.locator(".resource-table").waitFor();
   await page.locator('.nav-item[href="#diagnostics"]').click();
   await title(page,"诊断与设置");
+  await page.getByText("控制根指纹",{exact:true}).waitFor();
+  await page.locator(".facts dd").filter({hasText:/^[a-f0-9]{16}$/}).first().waitFor();
   await inspect(page,"diagnostics-dark");
   await page.setViewportSize({width:360,height:800});
   await width(page);

@@ -17,6 +17,7 @@ from . import (
     access,
     actions,
     comparison,
+    compatibility,
     configuration,
     connections,
     control,
@@ -56,6 +57,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     choices = group.add_subparsers(dest="operation", required=True)
     for name in (
         "init",
+        "check-controller",
         "examples",
         "config-copy",
         "select",
@@ -400,6 +402,8 @@ def execute(args: argparse.Namespace) -> tuple[Record, int]:
 
 def route(home: Path, args: argparse.Namespace) -> Record:
     op = args.operation
+    if op == "check-controller":
+        return dict(compatibility=compatibility.summary(home))
     if op == "init":
         return dict(controller=onboarding.create(home))
     if op == "examples":

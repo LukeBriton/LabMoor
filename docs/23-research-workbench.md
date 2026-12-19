@@ -26,15 +26,16 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 ### Windows
 
 ```powershell
-$App = Join-Path $HOME 'LabMoor-app-v1'
+$App = Join-Path $HOME 'LabMoor-app-dev1'
 $Store = Join-Path $HOME '.labmoor-research'
 $Kit = Join-Path $HOME 'LabMoor-examples'
-$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev0-py3-none-any.whl').Path
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev1-py3-none-any.whl').Path
 $Digest = 'REVIEWED_SHA256'
 python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store
 if ($LASTEXITCODE) { throw 'Installation stopped' }
 $Py = Join-Path $App 'Scripts/python.exe'
 & $Py -I -B -m labmoor --version
+& $Py -I -B -X utf8 (Join-Path $App 'workbench.py') --check
 ```
 
 双击 `$App` 中的 `Open-LabMoor.cmd` 即可打开。以下示例用一个仅在当前
@@ -46,19 +47,20 @@ function Invoke-LabMoor { & $Py -I -B -m labmoor --home $Store @args }
 # 可选，在不存在的新目录中导出示例
 Invoke-LabMoor research examples --directory $Kit
 # 或通过命令启动，不要与双击方式并用
-Invoke-LabMoor workbench
+& $Py -I -B -X utf8 (Join-Path $App 'workbench.py')
 ```
 
 ### Linux
 
 ```sh
-app="$HOME/LabMoor-app-v1"
+app="$HOME/LabMoor-app-dev1"
 store="$HOME/.labmoor-research"
 kit="$HOME/LabMoor-examples"
-wheel=dist/labmoor-0.1.0.dev0-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev1-py3-none-any.whl
 digest=REVIEWED_SHA256
 python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store"
 # 确认安装成功后再继续
+"$app/bin/python" -I -B -X utf8 "$app/workbench.py" --check
 labmoor_local() { "$app/bin/python" -I -B -m labmoor --home "$store" "$@"; }
 # 可选，导出示例
 labmoor_local research examples --directory "$kit"
@@ -67,6 +69,24 @@ labmoor_local research examples --directory "$kit"
 
 安装目录保存 venv、核对过的 wheel 和私有 `controller.local.json`。不要分享该目录。
 启动器只使用绑定的原台账，不能传入其他操作。可用上面的命令行函数显式传参。
+
+### 核对并列安装
+
+1. 等待本机操作结束，关闭旧工作台。新旧应用不要同时工作。先用独立来源核对构建摘要，
+   再运行上面的安装命令。保留输出中的 16 位控制根指纹。
+2. 运行 `workbench.py --check` 核对绑定、wheel 与包文件、启动文件、示例、三版
+   Runner、引导命令、SQLite 结构及审计归属。成功输出只含短标识、版本、摘要、计数与
+   兼容性结论。它不检查服务器。再用 `research verify --json` 单独核验历史证据。
+3. 若需区分多个已知的可信根，使用 `--home PRIVATE_CONTROLLER research check-controller --json`
+   逐个核对，不会枚举目录。工作台「诊断与设置」显示同一短指纹。升级沿用账本版本 1。
+   首次使用新增的整理、草稿、传输等操作会按需增加表，不改写原实验或旧许可。
+4. 出现 `CONTROLLER_BUSY` 先查原终端。锁由进程持有，不要删锁文件。遇到
+   `LEDGER_SIDECAR` 先确认没有写入和异常退出，不手删事务文件。遇到身份、版本或
+   完整性错误，保留现场并停止写操作。勿改绑定文件或初始化来绕过。文件移动和磁盘还原
+   均可能改变身份，须另行核对。
+5. 旧版仅适合在新版完全关闭后核对它支持的历史资料。不要用旧版处理新版待办、授权或
+   未决尝试，禁止还原旧账本覆盖近期记录。CLI 的显式 `--home` 是独立的本机操作，
+   不经过应用目录的绑定启动器。详见 [ADR-0031](adr/0031-local-upgrade.md)。
 
 ### 打开工作台
 
@@ -713,7 +733,8 @@ Invoke-LabMoor research connections --json
 如果所有节点都登记为外部覆盖网，逐一核对系统实际路由、受信组网实例的连接状态和
 原端点的可达性。登记方式不能确定网卡、直连或中继。若另有独立可达的站点网络，
 可为**新的、已核实的目标**采用 `native`。请勿更换原实验的地址或反复尝试提交。
-当前没有自动切换、跳板或跨路径恢复。设计和证据边界见
+同一部署的备选直连地址仅支持[手动核对原 Attempt 状态](25-recovery-routes.md)，
+没有自动切换或跳板支持。设计和证据边界见
 [ADR-0023](adr/0023-research-connectivity.md)。
 
 ### SSH 身份待核实

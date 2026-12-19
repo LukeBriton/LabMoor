@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
-from labmoor import cli
-from labmoor.research import onboarding
+from labmoor import __version__, cli, installation
+from labmoor.research import compatibility, onboarding
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "install-local.py"
 INSTALLER = runpy.run_path(str(SCRIPT))
@@ -136,13 +136,14 @@ def test_private_install_commands_are_isolated_and_bounded(monkeypatch):
             command(Path(sys.executable), [], "STEP")
 
 
-def test_installed_entry_opens_only_bound_home(selection):
+def test_installed_entry_opens_only_bound_home(selection, capsys):
     _, app, home = selection
     app.mkdir()
     link = app / "controller.local.json"
     entry = app / "workbench.py"
-    entry.write_text(INSTALLER["ENTRY"], encoding="ascii")
-    link.write_text(json.dumps({"home": str(home)}), encoding="ascii")
+    onboarding.create(home)
+    tag = compatibility.identity(home)
+    INSTALLER["bind"](app, home, tag, __version__, "test.whl", SHA)
 
     def launch(*args):
         with patch.object(sys, "argv", [str(entry), *args]):
@@ -150,10 +151,11 @@ def test_installed_entry_opens_only_bound_home(selection):
                 runpy.run_path(str(entry), run_name="__main__")
             return raised.value.code
 
-    with patch.object(cli, "main", return_value=0) as start:
-        assert "Invalid" in launch()
-        assert not home.exists()
-        onboarding.create(home)
+    with patch.object(cli, "main", return_value=0) as start, patch.object(installation, "package"):
+        assert launch("--check") == 0
+        raw = capsys.readouterr().out
+        assert json.loads(raw)["controller_tag"] == tag[:16]
+        assert str(home) not in raw and str(app) not in raw and tag not in raw
         assert "Only" in launch("--home", "other")
         assert "Only" in launch("--port", "9999")
         start.assert_not_called()
@@ -161,6 +163,23 @@ def test_installed_entry_opens_only_bound_home(selection):
             assert launch(*args) == 0
             start.assert_called_once_with(["--home", str(home), "workbench", *args])
             start.reset_mock()
+        other = home.with_name("other")
+        onboarding.create(other)
+        original = link.read_bytes()
+        body = json.loads(original)
+        body["home"] = str(other)
+        link.write_text(json.dumps(body, sort_keys=True), encoding="ascii")
+        assert "BINDING_CHANGED" in launch()
+        link.write_bytes(original)
+        launcher = app / ("Open-LabMoor.cmd" if os.name == "nt" else "Open-LabMoor")
+        before = launcher.read_bytes()
+        launcher.write_bytes(before + b"\n")
+        assert "LAUNCHER_CHANGED" in launch()
+        launcher.write_bytes(before)
+        ledger = home / "execution" / "ledger.sqlite3"
+        ledger.rename(ledger.with_suffix(".old"))
+        (other / "execution" / "ledger.sqlite3").rename(ledger)
+        assert "CONTROLLER_CHANGED" in launch("--no-open")
         link.write_text(json.dumps({"home": "../another"}), encoding="ascii")
         assert "Invalid" in launch()
         start.assert_not_called()

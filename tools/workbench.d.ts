@@ -205,6 +205,7 @@ type ConnectionRow = {
 };
 type Dashboard = {
   controller_version:string;
+  controller_tag:string;
   organization_available:boolean;sync_available:boolean;sync:SyncTotals;
   fleet:Record<"registered"|"observed"|"isolated"|"unreachable"|"stale"|"unknown",number>;
   connections:{external:number; native:number; external_only:boolean; window:number; nodes:ConnectionRow[]};

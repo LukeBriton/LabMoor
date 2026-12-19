@@ -1,0 +1,125 @@
+"""Verify an isolated, bound workbench installation. Never initialize a controller."""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+import sys
+import zipfile
+from importlib import metadata
+from pathlib import Path
+
+from . import __version__
+from .execution import bundle, codec
+from .private import Record, decode, local_file, require
+from .research import compatibility, deployment, onboarding
+from .snapshot import policy
+
+LIMIT = 16 * 1024**2
+RUNNERS = (
+    (34612, "8380607b71680ca31bb9e78b7923054c2336dfec85f1ec49ad789fc0e7103bad"),
+    (57461, "aa97ea674d6d898e044fb789c057af5ea2e72a1e680a3b431fdf416abfc82604"),
+    (122037, "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"),
+    (9030, "1f4eeb58bdb26811675efb91c22948cea2e259d8c680a15905fce434ac201f1b"),
+)
+
+
+def frozen() -> None:
+    outputs = (
+        bundle.archive(),
+        bundle.archive(snapshot=True),
+        deployment.archive(),
+        deployment.command().encode(),
+    )
+    actual = tuple((len(data), policy.hash_bytes(data)) for data in outputs)
+    require(actual == RUNNERS, "RECOVERY_FILES_CHANGED", 5)
+
+
+def package(app: Path, wheel: str, checksum: str) -> None:
+    codec.sha(checksum)
+    require(
+        sys.flags.isolated
+        and sys.flags.dont_write_bytecode
+        and sys.prefix != sys.base_prefix
+        and app == Path(sys.prefix).absolute(),
+        "WRONG_INTERPRETER",
+        3,
+    )
+    base = Path(__file__).absolute().parents[1]
+    require(
+        base.is_relative_to(app)
+        and wheel == f"labmoor-{__version__}-py3-none-any.whl"
+        and metadata.version("labmoor") == __version__
+        and [d.metadata["Name"].lower() for d in metadata.distributions()] == ["labmoor"],
+        "PACKAGE_CONFLICT",
+        3,
+    )
+    raw = policy.stable(app / "wheels" / wheel, LIMIT)
+    require(policy.hash_bytes(raw) == checksum, "WHEEL_CHANGED", 5)
+    examples = onboarding.read()
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        names = archive.namelist()
+        require(
+            "labmoor/workbench/static/index.html" in names and len(names) == len(set(names)),
+            "INSTALLED_FILES_INVALID",
+            5,
+        )
+        for name in names:
+            if name.startswith("labmoor/") and not name.endswith("/"):
+                require(".." not in Path(name).parts, "UNSAFE_PATH", 3)
+                require(
+                    policy.stable(base / name, LIMIT) == archive.read(name),
+                    "INSTALLED_FILES_INVALID",
+                    5,
+                )
+        for key in onboarding.EXAMPLES:
+            path = f"labmoor-{__version__}.data/data/share/labmoor/research/{key}"
+            require(examples[key] == archive.read(path), "EXAMPLE_CHANGED", 5)
+    frozen()
+
+
+def binding(app: Path, pin: str) -> Record:
+    codec.sha(pin)
+    raw = policy.stable(app / "controller.local.json", 65536)
+    require(policy.hash_bytes(raw) == pin, "BINDING_CHANGED", 3)
+    link = decode(raw)
+    codec.fields(link, "format version home controller wheel sha256 launcher entry")
+    require(link["format"] == "local-2" and link["version"] == __version__, "APP_VERSION", 3)
+    path = link["home"]
+    require(isinstance(path, str) and path.isprintable(), "INVALID_ROOT", 3)
+    root = local_file(Path(path))
+    require(root.is_absolute() and ".." not in root.parts, "INVALID_ROOT", 3)
+    if os.name == "nt":
+        require(
+            not any(re.search(r'[:*?"<>|]|[. ]$', p) for p in root.parts[1:]), "INVALID_ROOT", 3
+        )
+    launcher = app / ("Open-LabMoor.cmd" if os.name == "nt" else "Open-LabMoor")
+    entry = policy.stable(app / "workbench.py", 65536).replace(pin.encode(), b"PIN_SHA", 1)
+    require(
+        policy.hash_bytes(policy.stable(launcher, 65536)) == link["launcher"]
+        and policy.hash_bytes(entry) == link["entry"],
+        "LAUNCHER_CHANGED",
+        3,
+    )
+    return link
+
+
+def check(app: Path, pin: str) -> tuple[Path, Record]:
+    app = local_file(app).absolute()
+    link = binding(app, pin)
+    package(app, link["wheel"], link["sha256"])
+    home = Path(link["home"])
+    facts = compatibility.review(home)
+    require(facts["controller"] == link["controller"], "CONTROLLER_CHANGED", 3)
+    return home, dict(
+        ok=True,
+        version=__version__,
+        wheel_sha256=link["sha256"],
+        controller_tag=facts["controller"][:16],
+        runs=facts["runs"],
+        deployments=facts["deployments"],
+        schema=facts["schema"],
+        migration=False,
+        network=False,
+    )

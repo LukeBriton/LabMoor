@@ -204,6 +204,7 @@ export function diagnostics(data) {
   return html`<div class="detail-grid">
     <section class="panel pad"><h3>本机控制端</h3><dl class="facts">
       ${pairRow("应用版本",data.controller_version)}
+      ${pairRow("控制根指纹",data.controller_tag)}
       ${pairRow("台账读取",time(data.at,true))}
       ${pairRow("实验与部署",data.runs.length+" 次实验 · "+data.fleet.registered+" 台登记节点")}
       ${pairRow("自动提交","关闭")}

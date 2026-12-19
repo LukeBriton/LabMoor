@@ -34,60 +34,39 @@ import json
 import sys
 from pathlib import Path
 
-from labmoor.cli import main
-from labmoor.private import Problem, local_file
-from labmoor.snapshot import policy
-
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--no-open"]):
-        raise SystemExit("Only --no-open is supported here.")
+    if sys.argv[1:] not in ([], ["--no-open"], ["--check"]):
+        raise SystemExit("Only --check or --no-open is supported here.")
     try:
-        path = Path(__file__).with_name("controller.local.json")
-        home = json.loads(policy.stable(path, 65536))["home"]
-        if type(home) is not str or not Path(home).is_absolute() or ".." in Path(home).parts:
-            raise ValueError
-        root = local_file(Path(home))
-        policy.tree(root / "execution")
-        policy.plain(root / "execution" / "ledger.sqlite3")
-    except (OSError, TypeError, KeyError, ValueError, Problem):
-        raise SystemExit("Invalid private controller reference.") from None
-    raise SystemExit(main(["--home", home, "workbench", *sys.argv[1:]]))
+        from labmoor import installation
+        from labmoor.private import Problem
+        try:
+            root, report = installation.check(Path(__file__).parent, "PIN_SHA")
+        except Problem as exc:
+            raise SystemExit("Invalid installation or controller. " + exc.code) from None
+        if sys.argv[1:] == ["--check"]:
+            print(json.dumps(report, sort_keys=True))
+            raise SystemExit(0)
+        from labmoor.cli import main
+    except Exception:
+        raise SystemExit("Invalid installation or private controller.") from None
+    raise SystemExit(main(["--home", str(root), "workbench", *sys.argv[1:]]))
 '''
 
-# Run this comparison with the newly installed interpreter, with no development source on sys.path.
+# Run these with the newly installed interpreter, with no development tree on sys.path.
 VERIFY = """
-from hashlib import sha256
-from importlib import metadata
 from pathlib import Path
-import sys, zipfile
-import labmoor
-from labmoor.execution import bundle
-from labmoor.research import deployment,onboarding
-def check(condition):
-    if not condition:
-        raise SystemExit(1)
-root=Path(sys.prefix).resolve()
-base=Path(labmoor.__file__).resolve().parent.parent
-check(sys.flags.isolated and base.is_relative_to(root))
-check(metadata.version("labmoor")==labmoor.__version__)
-check({d.metadata["Name"].lower() for d in metadata.distributions()}=={"labmoor"})
-check(sha256(Path(sys.argv[1]).read_bytes()).hexdigest()==sys.argv[2])
-with zipfile.ZipFile(sys.argv[1]) as wheel:
-    for name in wheel.namelist():
-        if name.startswith("labmoor/") and not name.endswith("/"):
-            file=(base/name).resolve()
-            check(file.is_relative_to(base) and file.read_bytes()==wheel.read(name))
-check((base/"labmoor"/"workbench"/"static"/"index.html").is_file())
-check(len(onboarding.read())==6)
-for raw,size,digest in [
-    (bundle.archive(),34612,"8380607b71680ca31bb9e78b7923054c2336dfec85f1ec49ad789fc0e7103bad"),
-    (bundle.archive(snapshot=True),57461,
-        "aa97ea674d6d898e044fb789c057af5ea2e72a1e680a3b431fdf416abfc82604"),
-    (deployment.archive(),122037,
-        "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"),
-]:
-    check(len(raw)==size and sha256(raw).hexdigest()==digest)
-print(labmoor.__version__)
+import sys
+from labmoor import __version__, installation
+installation.package(Path(sys.prefix).absolute(), Path(sys.argv[1]).name, sys.argv[2])
+print(__version__)
+"""
+
+CONTROLLER = """
+from pathlib import Path
+import sys
+from labmoor.research import compatibility
+print(compatibility.review(Path(sys.argv[1]))["controller"])
 """
 
 
@@ -218,6 +197,30 @@ def create(path: Path, data: bytes) -> None:
         os.fsync(stream.fileno())
 
 
+def bind(app: Path, home: Path, controller: str, version: str, wheel: str, sha256: str) -> None:
+    check(re.fullmatch(r"[0-9a-f]{64}", controller), "INVALID_CONTROLLER")
+    windows = os.name == "nt"
+    launcher = app / ("Open-LabMoor.cmd" if windows else "Open-LabMoor")
+    body = (WINDOWS.replace("\n", "\r\n") if windows else POSIX).encode("ascii")
+    link = dict(
+        format="local-2",
+        home=str(home),
+        controller=controller,
+        version=version,
+        wheel=wheel,
+        sha256=sha256.lower(),
+        launcher=hashlib.sha256(body).hexdigest(),
+        entry=hashlib.sha256(ENTRY.encode("ascii")).hexdigest(),
+    )
+    raw = json.dumps(link, sort_keys=True).encode("ascii")
+    entry = ENTRY.replace("PIN_SHA", hashlib.sha256(raw).hexdigest())
+    create(app / "controller.local.json", raw)
+    create(app / "workbench.py", entry.encode("ascii"))
+    create(launcher, body)
+    if not windows:
+        launcher.chmod(0o700)
+
+
 def install(wheel: Path, sha256: str, app: Path, home: Path, initialize: bool) -> str:
     check(sys.version_info >= (3, 11) and sys.flags.isolated, "USE_PYTHON_311_WITH_ISOLATION")
     app = directory(app, new=True)
@@ -256,15 +259,17 @@ def install(wheel: Path, sha256: str, app: Path, home: Path, initialize: bool) -
             ["-m", "labmoor", "--home", str(home), "research", "init", "--json"],
             "INITIALIZATION_FAILED",
         )
-    link = dict(home=str(home), version=version, wheel=wheel.name, sha256=sha256.lower())
-    create(app / "controller.local.json", json.dumps(link, sort_keys=True).encode("ascii"))
-    create(app / "workbench.py", ENTRY.encode("ascii"))
-    if os.name == "nt":
-        create(app / "Open-LabMoor.cmd", WINDOWS.replace("\n", "\r\n").encode("ascii"))
-    else:
-        launcher = app / "Open-LabMoor"
-        create(launcher, POSIX.encode("ascii"))
-        launcher.chmod(0o700)
+    controller = command(python, ["-c", CONTROLLER, str(home)], "CONTROLLER_UNAVAILABLE")
+    bind(app, home, controller, version, wheel.name, sha256)
+    raw = command(python, [str(app / "workbench.py"), "--check"], "APP_CHECK_FAILED")
+    report = json.loads(raw)
+    check(
+        report.get("ok") is True
+        and report.get("version") == version
+        and report.get("controller_tag") == controller[:16],
+        "APP_CHECK_FAILED",
+    )
+    print("Controller", controller[:16], "verified. Runs:", report["runs"])
     return version
 
 
