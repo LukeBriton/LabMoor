@@ -97,10 +97,10 @@ export function logText(log,query) {
     log.text || "尚无可展示的日志行。";
 }
 
-/** @param {Detail} d @param {"stdout"|"stderr"} stream @param {string} query */
-function logs(d,stream,query) {
-  const log=d.logs[stream];
+/** @param {Detail} d @param {"stdout"|"stderr"} stream @param {string} query @param {LogView} log */
+function logs(d,stream,query,log) {
   const current=d.files.find(f=>f.name===stream);
+  const older=log.end<d.logs[stream].end;
   return html`<section class="panel pad"><div class="section-heading"><div>
       <h2>增量日志</h2><span class="micro">按字节续读 · 每路每次最多 512 KiB</span></div>
       <div class="actions">
@@ -112,7 +112,17 @@ function logs(d,stream,query) {
       <div class="segments">${["stdout","stderr"].map(k=>html`<button type="button" data-action="stream"
         data-value="${k}" aria-pressed="${k===stream?"true":"false"}">${k}</button>`)}</div>
       <label class="search">${icon("search")}<input type="search" id="log-query" value="${query}"
-         placeholder="搜索当前日志" aria-label="搜索当前日志"></label>
+         placeholder="搜索本机日志" aria-label="搜索本机日志"></label>
+    </div>
+    <div class="spread log-steps">
+      <div class="actions">
+        ${button("log-older","较早一段","back","small","",!log.before)}
+        ${button("log-newer","较新一段","arrow","small","",!older)}
+        ${button("log-latest","回到最新","","small subtle","",!older)}
+        ${button("log-find","向前查找","search","small","",!query.trim() || !log.before,
+           "在更早的本机可见记录中查找，最多 8 段")}
+      </div>
+      <span class="micro">${older?"历史片段":"最新片段"} · 截至第 ${log.end.toLocaleString()} 字节</span>
     </div>
     <div class="console">
       <div class="spread"><span>${stream} · ${bytes(current?.offset)} / ${bytes(current?.bytes ?? current?.available)}</span>
@@ -120,7 +130,7 @@ function logs(d,stream,query) {
       <pre id="log-text" tabindex="0" aria-label="训练日志">${logText(log,query)}</pre>
     </div>
     <p class="micro">仅展示可识别的训练字段与进度行。隐藏 ${log.hidden} 行。
-      ${log.pending?"最后一行尚未写完。":""}${log.limited?"当前显示尾部 64 KiB 内最多 500 行。":""}
+      ${log.pending?"最后一行尚未写完。":""}每段最多 64 KiB、500 行。翻页和查找仅使用本机副本。
       完整内容可在终态核验后导出到私有目录。</p>
   </section>`;
 }
@@ -252,8 +262,8 @@ function overview(data,d) {
 }
 
 /** @param {Dashboard} data @param {Detail} d @param {PaneName} pane
- * @param {"stdout"|"stderr"} stream @param {string} query */
-export function experiment(data,d,pane,stream,query) {
+ * @param {"stdout"|"stderr"} stream @param {string} query @param {LogView} log */
+export function experiment(data,d,pane,stream,query,log) {
   return html`<section class="run-header panel pad">
     <div class="spread">
       <div class="run-heading"><h2>${d.project}</h2>${runState(d)}
@@ -282,7 +292,7 @@ export function experiment(data,d,pane,stream,query) {
     ${[["overview","概况与指标"],["logs","训练日志"],["outputs","结果文件"],["history","配置与证据"]].map(([key,label])=>html`
       <a href="#detail/${d.run}/${key}" aria-current="${pane===key?"page":"false"}">${label}</a>`)}
   </nav>
-  ${pane==="logs"?logs(d,stream,query):pane==="outputs"?outputs(d):pane==="history"?
+  ${pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
     html`<div class="detail-grid"><div class="stack">${timeline(d)}
       <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
       <div class="stack">${proof(d)}</div></div>`:overview(data,d)}`;

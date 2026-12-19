@@ -42,6 +42,7 @@ FILES = {
             "charts",
             "dialogs",
             "templates",
+            "logbook",
             "transfer",
         )
     },

@@ -82,6 +82,7 @@ type Output = {
 };
 type MetricValues = Record<string,number|string>;
 type LogView = {
+  end: number; before: number|null; anchor: string|null;
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
 type Detail = RunRow & {
@@ -121,6 +122,7 @@ type Applied = {applied: boolean; run: string | null; attempt: string | null; wi
 type ApiMap = {
   index: [Record<string,never>,Dashboard];
   detail: [{run: string},Detail];
+  "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];
   "save-template": [{label: string; plan: string; confirm: string; mode: SourceRef["mode"]},Recipe];

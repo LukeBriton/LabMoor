@@ -7,6 +7,7 @@ import {dashboard,nodes,projects} from "./dashboard.js";
 import {authorize,copy,failure,help,notice,recipeName,variantValues} from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
+import {LogPages} from "./logbook.js";
 import {comparison,experiment,experiments,filtered,filters,logText} from "./experiments.js";
 
 /** @type {Record<Page,string>} */
@@ -39,6 +40,7 @@ let selected=[];
 /** @type {"stdout"|"stderr"} */
 let stream="stdout";
 let query="";
+const pages=new LogPages();
 let filter=filters();
 let busy=false;
 let connected=false;
@@ -79,7 +81,7 @@ function content() {
     case "projects":return projects(data);
     case "new":return compose(data,draft ||= initial(data),plan,base);
     case "runs":return experiments(data,filter,selected,route.key==="plans");
-    case "detail":return detail?experiment(data,detail,route.pane,stream,query):html``;
+    case "detail":return detail?experiment(data,detail,route.pane,stream,query,pages.view(detail.logs[stream])):html``;
     case "compare":return comparison(data,comparisons);
   }
 }
@@ -212,7 +214,9 @@ async function load(navigate=false) {
   if (next.page==="runs" && navigate && route.key!==next.key && next.key) filter=filters(next.key);
   if (next.page==="detail") {
     if (next.key!==detail?.run) { query=""; stream="stdout"; }
-    detail=await call("detail",{run:next.key});
+    const item=await call("detail",{run:next.key});
+    if (item.run!==detail?.run || detail.logs[stream].anchor!==item.logs[stream].anchor) pages.reset();
+    detail=item;
   }
   if (next.page==="compare") {
     comparisons=await Promise.all(selected.map(run=>call("detail",{run})));
@@ -391,9 +395,18 @@ async function press(action,value) {
   else if (action==="compare") go("compare");
   else if (action==="clear-filters") { filter=filters(); render(); }
   else if (action==="stream" && (value==="stdout" || value==="stderr")) {
+    pages.reset();
     stream=value;
     query="";
     render();
+  } else if (detail && ["log-older","log-newer","log-latest","log-find"].includes(action)) {
+    if (transfers.current) {
+      transfers.stop();
+      notice("正在浏览本机记录，已停止后续跟踪");
+    }
+    await pages.turn(action,detail,stream,query);
+    render();
+    byId("log-text").focus({preventScroll:true});
   } else if (action==="export" && detail) {
     await call("export",{run:detail.run,name:value});
     await help("export",detail);
@@ -480,7 +493,10 @@ document.addEventListener("input",event=>{
     mount(byId("filtered"),filtered(data,filter,selected));
   } else if (control.id==="log-query" && detail) {
     query=control.value;
-    byId("log-text").textContent=logText(detail.logs[stream],query);
+    const log=pages.view(detail.logs[stream]);
+    byId("log-text").textContent=logText(log,query);
+    const find=shell.querySelector('[data-action="log-find"]');
+    if (find instanceof HTMLButtonElement) find.disabled=!query.trim() || !log.before;
   }
 });
 

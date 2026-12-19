@@ -28,7 +28,9 @@ def main() -> None:
                     if sys.stdin.readline().strip() != "continue":
                         return
             # The job exits normally before the cancellation request is confirmed.
-            fixture.payloads["stdout"] = fixture.raw + b"step 3\n" * 80000
+            fixture.payloads["stdout"] = (
+                fixture.raw + b"step 3\n" * 79000 + b"step 7042\n" + b"step 4\n" * 1000
+            )
             fixture.payloads["metrics.json"] = b'{"accuracy":0.75,"step":3}'
             finish(fixture, fixture.ref["run"])
             with live(fixture.home) as app:
