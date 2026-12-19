@@ -196,3 +196,105 @@ Windows 与 WSL 均对 dev1 原包和此包执行 `tools/check-coexistence.py`�
 
 人工队列项目筛选仍按名称。历史比较、模板与复用配置仍须人工核对输入来源。
 原报告恢复限制尚存。同 UID 下不能用筛选隔离访问，开发控制器不能代替原控制器调度。
+
+## dev4 按可用容量调度
+
+2026-12-19 UTC。代码提交 `33bdb39e3f98513648b63cd7bc54e65ff27ed896`，
+`git diff --name-only e585ba9 33bdb39` 列出 38 个文件，含 [ADR-0042](../../adr/0042-resource-capacity.md)、
+协议、工作台和共存说明。代码提交后 `git status --short --branch --untracked-files=all`
+仅有 `## main...origin/main [ahead 1]`。本次范围是 P05 研究作业准入。
+
+| 需求 | 证据 |
+|---|---|
+| R04、R07、R13、R14、R23 | `test_research_gpu_choices.py` 在一台合成节点上用三个独立声明各选一张卡，时限均为 1800 秒。首项模拟提交超时，另两项取得运行回执。终态仅释放对应卡，原卡仍受保护。另测同卡竞争、过期预览不能改投和未决调用去重。没有实际 GPU 计算 |
+| R13、R19、R23 | `test_research_limits.py`、`test_research_budget.py`、`test_research_multicore.py` 复核跨别名、旧队列、CPU 与内存预留和存储额度。硬件观测 64 核、进程可见 4 核时，已有 3 核预留会使后续 2 核申请在发送前停止。收到原终态后可重新申请 |
+| R05、R13、R20、R31 | WSL 非 root 用户以本地管道运行两份真实归档。`test_research_worker.py` 验证 3.1 预检拒绝四核，3.2 子进程成功退出，四项线程环境变量均为 4。未测负载吞吐、强制配额或真实远端 |
+| R04、R08、R20、R21、R29 | 合成升级覆盖身份漂移、在途和歧义预留、确认后调查变化、握手失败后只补握手、原部署恢复、旧计划重审、单版本报告原字节和两版混合报告恢复 |
+| R15、R16、R20 | Chromium 141 在合成控制端实际填入四核、查看确认、重开后查看预留，覆盖桌面和窄屏。MCP 可将四核草稿下调为三核，增加到五核被拒绝，原共享与撤销边界保留 |
+
+**失败与修正**　改动前，三卡并行与四核申请分别因试点预算和输入校验失败。
+加上亲和性用例时先纠正了测试对两次提交共用回执链的问题，继而复现预检只核对
+单项核数造成的超配。发送前增加合计复核。两端首轮广泛专项各一项失败，
+旧表单用例把 7 核列作非法。改测超过字段上界，同时验证 7 核声明有效、4 核节点
+拒绝放置。浏览器首轮选择器匹配两块网格，改为只检查预留区后两轮通过。
+首份 dev4 测试包在 dev4 到 dev1 的 3.1 详情读取失败。恢复旧读取器依赖的
+预算字段，已取消的额度使用 null。不要部署中间包。
+
+**最终专项**　Windows 3.13.7 使用 `python -I -B -m pytest -q --tb=short --maxfail=8`，
+临时根在仓库外。Ubuntu 24.04 WSL 3.12.3 在 Linux 文件系统的独立源码副本使用
+`/usr/bin/python3.12 -B -m pytest -q --maxfail=6 --tb=short`。两端均追加下列文件
+作为参数。Windows 380 通过、19 跳过，Linux 397 通过、2 跳过，各有 29 个子测试
+通过。跳过项有平台条件。本轮没有运行全量或托管 CI。
+
+```text
+tests/test_research_gpu_choices.py
+tests/test_research_limits.py
+tests/test_research_budget.py
+tests/test_research_inputs.py
+tests/test_capabilities.py
+tests/test_research_cli.py
+tests/test_research_reporting.py
+tests/test_research_protocol.py
+tests/test_research_verification.py
+tests/test_agent_operations.py
+tests/test_research_multicore.py
+tests/test_research_control.py
+tests/test_research_worker.py
+tests/test_research_capacity.py
+tests/test_research_drafts.py
+tests/test_research_composition.py
+tests/test_research_reservation_view.py
+tests/test_research_backup.py
+tests/test_research_monitor.py
+tests/test_research_configuration.py
+tests/test_research_reading.py
+tests/test_research_usage.py
+tests/test_research_recovery.py
+tests/test_research_tensorboard.py
+tests/test_research_views.py
+tests/test_research_onboarding.py
+tests/test_research_object_wire.py
+tests/test_local_installer.py
+tests/test_controller_compatibility.py
+tests/test_agent_live.py
+tests/test_agent_study.py
+tests/test_workbench_http.py
+tests/test_queue.py
+```
+
+`ruff check .`、`ruff format --check .`、`mypy src`、`npm run build`、`npm test`
+通过。格式覆盖 519 个文件，类型检查覆盖 167 个源文件，界面校验覆盖 18 个资源。
+
+**安装与共存**　从代码提交以 `git archive` 干净导出，按上文方式设置提交时间，
+用 `python -I -B -X utf8 -m build --no-isolation` 从 sdist 生成 dev4 wheel。
+
+| 文件 | SHA-256 |
+|---|---|
+| labmoor-0.1.0.dev4-py3-none-any.whl | `692cee924574eb2c441a4f86b35d0d9510f46cdde91de109f465539441ab48d4` |
+| research-3.1，122037 B | `98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547` |
+| research-3.2，122095 B | `528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e` |
+
+Windows 通过 `tools/install-local.py --initialize` 在独立新目录安装，
+`workbench.py --check`、`research capabilities --controller --json` 及
+`research verify --json` 通过。部署、Run、预留均为零。实际 Chromium 141
+配对、八个离线页面和 390 px 宽诊断页通过。关闭后启动器退出码为 0。
+
+在 Windows 和 WSL 使用上文 dev1（`f7cab0d`）及本节 dev4 的 wheel 与摘要，
+分别执行以下命令。两个系统均以 0 退出，两个方向各用独立临时控制根和真实安装包，
+远端交互用合成响应。
+
+```sh
+python -I -B -X utf8 tools/check-coexistence.py --baseline "$old" --baseline-sha256 "$oldHash" --candidate "$next" --candidate-sha256 "$nextHash"
+```
+
+- R04、R07、R09、R10、R15、R20。3.1 作业在两版之间校对同一条未确认提交，
+  只留一次发送记录。旧版可重开详情，日志在 512 KiB 处、对象在 32 MiB 处续读。
+  两版均拒绝未来台账版本，文件内容不变。
+- R13、R16、R20、R23。MCP 共享预算去重、只读范围与独立撤销通过。比对契约时
+  仅将 CPU 字段的新上界还原为 2。另以 dev4 创建 3.2 的四核预留，dev1 尝试为
+  另一项单核作业做规划时拒绝，台账逐字节未变，dev4 仍看到原预留。
+
+这些结果限于上述路径。启用 dev4 要重审旧计划。存在 3.2 部署或多核记录后，
+不要用旧应用接管。dev4 未和 dev2、dev3 直接配对测试。
+没有接入生产台账、替换稳定安装、连接共享主机或发起真实任务。旧版历史报告
+在补同步后可能无法重开的问题仍存。实际部署与新版本现场启用另行审查。
