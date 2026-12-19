@@ -155,3 +155,44 @@ Windows 用 `python -I -B -m pytest -q` 跑 `test_research_` 下列八组
 或补齐第二个 Run 的指标后，原 JSON 和 CSV 未改，旧报告派生事件却被
 `REPORT_CHANGED` 拒绝。另一个 8192 字节检查点分段取回并完整核验后，旧版报告
 文件行仍显示零字节。后续需在保留原报告核验的前提下支持历史状态并区分对象来源。
+
+## 项目视图与预留 · dev3
+
+2026-12-19 UTC。dev2 交付记录已推送并核对远端 main 为 `93e749b`。
+本次代码为 `124c0f043d69360cc7915c98df1f7160223114a0`，提交后工作树只有
+`## main...origin/main [ahead 1]`。用 `git diff --name-only 93e749b 124c0f0`
+列出全部 26 个文件。涉及研究投影、只读 CLI、配对工作台、测试、[ADR-0041](../../adr/0041-project-registration.md)
+及安装说明。未变更 SQLite 格式、预留计算、执行权限或远端协议。
+
+| 需求 | 证据 |
+|---|---|
+| R02、R15、R19–R21 | `test_research_project_scope.py` 六项修复前均失败。修复后同名异根、相同内容、同根别名、清单变化、工作树对照、审计缺失、项目与 Run 交集、范围内分页、空根只读均通过 |
+| R13、R15、R16、R19 | `test_research_reservation_view.py` 检查两项目共用节点、别名去重、旧队列来源隐藏、操作者不符、无效引用及 MCP 不透传。只展示原预算已计入的预留 |
+| R09、R10、R15 | Chromium 141 配对工作台，三个登记共用同一快照。核对当前与历史卡片、文件计数、选项清除、跨页保持和窄屏。移除合成登记审计后停止显示该范围的文件，显式清除后才恢复全局。此场景禁止任何传输 |
+
+Windows 3.13.7 和 WSL Ubuntu 24.04 的 Linux 文件系统分别运行以下专项。
+Windows 78 通过、1 项 POSIX 条件跳过。Linux 用 `/usr/bin/python3.12 -B`
+代替 `python -I -B`，79 通过。Windows 另跑第二组，63 通过、1 项 POSIX 条件跳过。
+
+```sh
+python -I -B -m pytest -q --tb=short tests/test_research_project_scope.py tests/test_research_reservation_view.py tests/test_agent_project_scope.py tests/test_research_sync_tasks.py tests/test_research_working.py tests/test_research_provenance.py tests/test_research_source_review.py tests/test_research_cli.py tests/test_research_queue_counts.py tests/test_research_onboarding.py tests/test_research_sync_recovery.py
+python -I -B -m pytest -q --tb=short tests/test_capabilities.py tests/test_workbench_http.py tests/test_research_limits.py tests/test_research_download.py tests/test_local_installer.py
+```
+
+`ruff check .`、`ruff format --check .`、`mypy src`、`npm run build`、`npm test`
+通过。初次格式检查指出新测试一处换行，整理后 517 个文件通过。类型检查覆盖
+167 个源文件，前端校验覆盖 18 个本地资源。两轮真实 Chromium 操作均通过。
+前一版的全量测试不计入此次专项。未调用托管 CI 或进行现场验证。
+
+从 `124c0f0` 的 Git 归档按上文命令先构建 sdist 再生成 wheel。
+`labmoor-0.1.0.dev3-py3-none-any.whl` 的本次 SHA-256 为
+`5fc555ea0dd4f86597662073abbe9911e04edcbaf9cccd8344bac0c0de3e2e8d`。
+Windows 与 WSL 均对 dev1 原包和此包执行 `tools/check-coexistence.py`，
+两个方向均以 0 退出。R04、R07、R09、R10、R16、R23 的同一发送围栏、原 Attempt、
+日志和大对象续传、跨版 MCP 共享额度、撤销和未来版本拒绝通过。未经 dev2 与 dev3
+直接混用验证。Windows 另用 `tools/install-local.py --initialize` 在独立空目录安装，
+启动器检查、能力查询、`research verify` 和 `research files --filter pending` 通过。
+部署、预留和 Run 均为零。安装版 Chromium 141 配对、8 个离线页面和窄屏诊断通过。
+
+人工队列项目筛选仍按名称。历史比较、模板与复用配置仍须人工核对输入来源。
+原报告恢复限制尚存。同 UID 下不能用筛选隔离访问，开发控制器不能代替原控制器调度。
