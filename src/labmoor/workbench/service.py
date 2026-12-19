@@ -82,8 +82,16 @@ class Service:
                 )
                 return dict(declined=True)
             if action == "sync-list":
-                codec.fields(args, "mode page run")
-                return sync_tasks.listing(self.home, args["mode"], args["page"], args["run"])
+                codec.fields(
+                    args, "mode page run" + (" project_scope" if "project_scope" in args else "")
+                )
+                return sync_tasks.listing(
+                    self.home,
+                    args["mode"],
+                    args["page"],
+                    args["run"],
+                    project_scope=args.get("project_scope"),
+                )
             if action == "sync-intent":
                 codec.fields(args, "run key stamp saved")
                 return sync_tasks.change(

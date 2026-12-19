@@ -20,7 +20,12 @@ def directory(home: Path, kind: str) -> Path:
 
 
 def stored(home: Path, kind: str, name: str) -> Record:
-    path = directory(home, kind) / (token(name) + ".json")
+    require(kind in ("hosts", "projects", "snapshots", "results"), "INVALID_SCOPE")
+    path = home.absolute() / "research" / kind / (token(name) + ".json")
+    try:
+        policy.tree(path.parent)
+    except FileNotFoundError as exc:
+        raise Problem("ASSOCIATION_MISSING", 3) from exc
     require(path.exists(), "ASSOCIATION_MISSING", 3)
     row = decode(policy.stable(path, 262144))
     codec.fields(row, "operator name digest data")
@@ -78,10 +83,12 @@ def host_profile(home: Path, name: str) -> Record:
 
 
 def projects(home: Path) -> dict[str, Record]:
-    return {
-        p.stem: stored(home, "projects", p.stem)
-        for p in sorted(directory(home, "projects").glob("*.json"))
-    }
+    root = home.absolute() / "research" / "projects"
+    try:
+        policy.tree(root)
+    except FileNotFoundError:
+        return {}
+    return {p.stem: stored(home, "projects", p.stem) for p in sorted(root.glob("*.json"))}
 
 
 def register(home: Path, name: str, root: Path, files: list[str]) -> Record:

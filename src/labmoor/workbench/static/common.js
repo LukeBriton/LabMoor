@@ -455,6 +455,24 @@ export function option(key,value,selected) {
   return html`<option value="${key}" ${key===selected?"selected":""}>${value}</option>`;
 }
 
+/** @param {Dashboard} data @param {string} selected */
+export function projectOptions(data,selected) {
+  const groups=data.project_groups.filter(p=>p.runs>0);
+  return html`${option("","全部项目",selected)}
+    ${selected && !groups.some(g=>g.project_scope===selected) &&
+      option(selected,"原登记待核对",selected)}
+    ${groups.map(g=>option(g.project_scope,
+      g.name+" · "+(g.current?"当前":"历史")+" "+short(g.project_scope,7)+" ("+g.runs+")",selected))}`;
+}
+
+/** @param {Dashboard} data @param {string|null} key */
+export function registrationTag(data,key) {
+  if (!key) return html`<span class="sub">登记待核对</span>`;
+  const group=data.project_groups.find(g=>g.project_scope===key);
+  if (group?.current) return null;
+  return html`<span class="sub">${group?"历史登记":"登记待核对"} · ${short(key,7)}</span>`;
+}
+
 /** @param {string} label @param {unknown} value */
 export function pairRow(label,value) {
   return html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
@@ -472,6 +490,7 @@ export function runTable(data,rows,compare=false,selected=[]) {
         aria-label="对比 ${short(r.run)}" ${selected.includes(r.run)?"checked":""}></td>`}
       <td><a class="run-link" href="#detail/${r.run}"><strong>${r.project}</strong>
         <code>${short(r.run,12)}</code></a>
+        ${registrationTag(data,r.project_scope)}
         ${r.organization.archived && status("ARCHIVED")}
         ${r.organization.tags.length>0 && html`<span class="sub tag-text">${r.organization.tags.join(" · ")}</span>`}</td>
       <td data-name="执行状态">${runState(r)}${r.needs_check ?
@@ -479,7 +498,7 @@ export function runTable(data,rows,compare=false,selected=[]) {
       <td data-name="原始放置">${nodeName(data,r.placement.host)}
         <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>
       <td data-name="环境">${r.environment || "系统 Python"}</td><td class="num" data-name="核验副本">
-        <a class="text-link" href="#detail/${r.run}/outputs">${r.verified} / ${r.sync.total}</a>
+        <a class="text-link" href="#detail/${r.run}/outputs">${r.sync.verified} / ${r.sync.total}</a>
         ${r.sync.indexed>0 && html`<span class="sub">另 ${r.sync.indexed} 份索引</span>`}</td>
       <td data-name="创建时间">${time(r.created_at)}</td><td data-name="入口时长">${elapsed(r.entry_seconds,r.clock_reversed)}</td>
       <td><a class="icon-link" href="#detail/${r.run}" aria-label="打开 ${short(r.run)}">${icon("right")}</a></td>

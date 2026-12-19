@@ -1,5 +1,5 @@
 /** Bounded projections of the same Run outputs, with reversible local-only intents. */
-import {button,bytes,empty,explain,hash,html,icon,link,nodeName,option,short,stamp,status,time} from "./common.js";
+import {button,bytes,empty,explain,hash,html,icon,link,nodeName,option,projectOptions,registrationTag,short,stamp,status,time} from "./common.js";
 
 const kinds={log:"日志",artifact:"结果",checkpoint:"检查点"};
 const resultTabs={all:"全部文件",artifact:"结果文件",checkpoint:"检查点",log:"日志",verified:"已核验"};
@@ -47,6 +47,7 @@ function row(data,item,sync,picking) {
       <strong>${item.name}</strong><span class="sub">${kinds[item.kind]} · ${nodeName(data,item.host)}</span>
     </a></td>
     <td data-name="来源"><a class="text-link" href="#detail/${item.run}">${item.project}</a>
+      ${registrationTag(data,item.project_scope)}
       <span class="sub">${item.group} · <code title="${item.run}">${short(item.run,8)}</code></span></td>
     <td data-name="状态"><span class="state ${tone}" title="${item.state}">${label}</span>
       ${item.truncated && html`<span class="sub danger-text">已截断</span>`}
@@ -84,6 +85,7 @@ export function library(data,model,sync) {
   const mode=scope(root,model.mode);
   const picking=sync && Boolean(model.run) && model.items.some(f=>f.can_collect);
   const selected=model.run || "";
+  const runs=data.runs.filter(r=>!model.project_scope || model.project_scope===r.project_scope);
   return html`<div class="library">
     <div class="sync-intro">
       <div><strong>${sync?"原尝试 → 本机副本":"本机结果索引"}</strong>
@@ -93,15 +95,17 @@ export function library(data,model,sync) {
         ${link(other,sync?"结果与检查点":"同步中心","right")}</div>
     </div>
     <div class="file-scope">
-      <label for="file-run">实验范围</label>
-      <select id="file-run">
-        ${option("","全部实验 ("+data.runs.length+")",selected)}
-        ${data.runs.map(r=>option(r.run,
+      <label>项目登记<select id="file-project">
+        ${projectOptions(data,model.project_scope || "")}
+      </select></label>
+      <label>实验范围<select id="file-run">
+        ${option("","全部实验 ("+runs.length+")",selected)}
+        ${runs.map(r=>option(r.run,
           r.project+" · "+r.group+" · "+short(r.run,8)+" · "+stamp(r.created_at),selected))}
-      </select>
-      ${model.run?html`<div class="actions">
-        ${link("detail/"+model.run+"/outputs","查看实验输出","right")}
-        ${button("task-clear","全部实验","","small")}
+      </select></label>
+      ${model.run || model.project_scope?html`<div class="actions">
+        ${model.run && link("detail/"+model.run+"/outputs","查看实验输出","right")}
+        ${button("task-clear","清除筛选","","small")}
       </div>`:sync && html`<span class="micro">选取单次实验可批量补齐日志和结果</span>`}
     </div>
     <dl class="summary-strip panel">

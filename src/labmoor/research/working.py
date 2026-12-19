@@ -11,7 +11,7 @@ from ..execution import codec
 from ..inventory import token
 from ..private import Record, digest, require
 from ..snapshot import source
-from . import offline, records, source_review, workspace
+from . import offline, project_scope, records, source_review, workspace
 from . import protocol as wire
 from .exposure import Catalog
 
@@ -99,7 +99,12 @@ def inspect(home: Path, args: Record) -> Record:
         codec.uuid(args["against"])
         with offline.view(home) as db:
             previous = records.load(db, args["against"])[0]
-        require(previous["settings"]["project"] == name, "PROJECT_CHANGED", 3)
+            require(
+                previous["settings"]["project"] == name
+                and project_scope.associated(db, home, previous) == args["key"],
+                "PROJECT_CHANGED",
+                3,
+            )
         before = source_review.files(cat, previous)
     info, raw = workspace.select(home, project, selected)
     manifest = info["manifest"]

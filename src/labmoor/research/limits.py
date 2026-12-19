@@ -5,7 +5,8 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from ..private import Record, require
+from ..execution import codec
+from ..private import Problem, Record, require
 from ..scheduling import planner, spec
 from . import access, deployment, records
 from . import protocol as wire
@@ -112,6 +113,33 @@ def budget(host: str, group: str, boot: str, past: list[Allocation]) -> Record:
     )
 
 
+def _reservation(host: str, group: str, boot: str, row: Record) -> Record:
+    """Explain the first matching condition for a hold already selected by local_holds."""
+    if row["host"].lower() == host.lower():
+        match = "host"
+    elif group and row.get("capacity_group") == group:
+        match = "group"
+    elif boot and row.get("boot") == boot:
+        match = "boot"
+    else:
+        match = "legacy"
+
+    # Queue IDs can also be UUIDs. Only v3 holds carry a boot identity.
+    run = row.get("run_id") if row.get("boot") and "legacy_address" not in row else None
+    if run is not None:
+        try:
+            codec.uuid(run)
+        except Problem:
+            run = None
+    return dict(
+        run=run,
+        match=match,
+        cpu=row["cpu"],
+        memory_mib=row["memory_mib"],
+        gpu_count=len(row["devices"]),
+    )
+
+
 def overview(
     host: str, group: str, boot: str, past: list[Allocation], holds: list[Record]
 ) -> Record:
@@ -122,6 +150,7 @@ def overview(
         cpu=sum(row["cpu"] for row in local),
         memory_mib=sum(row["memory_mib"] for row in local),
         legacy=sum("boot" not in row for row in local),
+        reservations=[_reservation(host, group, boot, row) for row in local],
     )
 
 

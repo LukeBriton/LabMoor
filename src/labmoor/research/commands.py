@@ -41,6 +41,7 @@ from . import (
     route_registry,
     selection,
     source_review,
+    sync_tasks,
     templates,
     variants,
     verification,
@@ -76,6 +77,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "study",
         "revoke-study",
         "dashboard",
+        "files",
         "connections",
         "register-route",
         "retire-route",
@@ -278,6 +280,13 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--page", type=int, default=1, help="1-based queue page")
             sub.add_argument("--priority", type=int, choices=(-1, 0, 1))
             sub.add_argument("--project", help="filter plans by visible project")
+        if name == "files":
+            target = sub.add_mutually_exclusive_group()
+            target.add_argument("--project", help="current audited project registration")
+            target.add_argument("--project-scope", help="full registration key from dashboard")
+            sub.add_argument("--run", help="restrict to one recorded Run")
+            sub.add_argument("--filter", choices=sync_tasks.FILTERS, default="all")
+            sub.add_argument("--page", type=int, default=1, help="1-based file page")
         if name == "drafts":
             sub.add_argument("--before", help="cursor from the preceding page of local plans")
         if name in ("launch", "replan", "withdraw"):
@@ -552,6 +561,17 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         if op == "brief":
             return dict(sharing=sharing.review(home, args.run, args.scores, args.confirm))
         return dict(sharing=sharing.revoke(home, args.brief))
+    if op == "files":
+        return dict(
+            files=sync_tasks.listing(
+                home,
+                args.filter,
+                args.page - 1,
+                args.run,
+                project=args.project,
+                project_scope=args.project_scope,
+            )
+        )
     if op == "dashboard":
         return dict(
             dashboard=views.index(

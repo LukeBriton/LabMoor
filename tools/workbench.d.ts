@@ -53,14 +53,19 @@ type NodeRow = {
   observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   storage: StorageRoot | null;
-  budget: (Budget & {held: number; cpu: number; memory_mib: number; legacy: number}) | null;
+  budget: (Budget & {held:number; cpu:number; memory_mib:number; legacy:number;
+    reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
   runner: { version: string; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
   retention: {at: string; error: string | null; totals: Retained | null} | null;
   environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
   survey_fresh: boolean; survey_at: TimeValue; survey_error: string | null;
 };
-type ProjectRow = { key: RefKey; name: string; files: string[] };
+type ProjectRow = { key: RefKey; name: string; files: string[]; project_scope: string|null };
+type ProjectGroup = {
+  project_scope:string; name:string; current:boolean; latest:string|null;
+  runs:number; held:number; needs_check:number; sync:SyncTotals;
+};
 type Settings = {
   project: string; group: string; files: string[]; entry: string; argv: string[];
   hosts: RefKey[]; preferred_host: RefKey | null;
@@ -104,6 +109,7 @@ type Plan = {
   references: (Reference & {identity: string})[];
 };
 type RunRow = {
+  project_scope:string|null;
   organization:LocalInfo;accepted_at:TimeValue;attempt_stage:string;sync:SyncTotals & {complete:boolean};
   automatic_retries:number;can_retry:boolean;retry_of:string|null;
   run: string; attempt: string; project: string; group: string; phase: string; observation: string;
@@ -117,12 +123,14 @@ type RunRow = {
 };
 type SyncTotals = Record<"total"|"verified"|"partial"|"unavailable"|"indexed"|"pending"|"saved"|"pending_bytes"|"unknown_sizes"|"verified_bytes",number>;
 type SyncItem = Output & {
+  project_scope:string|null;
   run:string;attempt:string;host:string;project:string;group:string;indexed:boolean;
   state:"INDEXED"|"PARTIAL"|"AWAITING_VERIFICATION"|"VERIFIED"|"PENDING"|"UNAVAILABLE"|"UNSEALED";
   key:string;pending:MaybeNumber;verified_bytes:number;saved:boolean;saved_at:TimeValue;stamp:string|null;
   can_save:boolean;last_error:string|null;recovery_error:string|null;
 };
 type SyncPage = {
+  project_scope:string|null;
   items:SyncItem[]; available:boolean; mode:string; count:number; page:number; last:number;
   run:string|null; totals:SyncTotals; counts:Record<string,number>;
 };
@@ -237,6 +245,7 @@ type Dashboard = {
   next_change: TimeValue;
   templates: Recipe[];
   at: string; nodes: NodeRow[]; projects: ProjectRow[]; runs: RunRow[]; plans: Plan[];
+  project_groups:ProjectGroup[];
   counts: Record<"running"|"starting"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
 };
@@ -347,7 +356,7 @@ type ApiMap = {
   "download-finalize":[ObjectArgs,ObjectLocal];
   "describe-resource":[{key:string;confirm:string;stamp:string|null;role:string;version:string;
     note:string;comparison:string},{saved:boolean;stamp:string}];
-  "sync-list":[{mode:string;page:number;run:string|null},SyncPage];
+  "sync-list":[{mode:string;page:number;run:string|null;project_scope?:string|null},SyncPage];
   "sync-intent":[{run:string;key:string;stamp:string|null;saved:boolean},{saved:boolean;stamp:string}];
   organize:[{kind:"plan"|"run";item:string;confirm:string;stamp:string|null;
     values:{priority:number}|{tags:string[];note:string;archived:boolean}},LocalInfo];

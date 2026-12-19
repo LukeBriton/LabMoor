@@ -8,12 +8,20 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 ## Research Pilot · 本机研究工作台
 
 The [coexistence guide](docs/26-version-coexistence.md) separates the operational
-0.1.0.dev1 installation from 0.1.0.dev2 candidates. Use `research capabilities --json`
+0.1.0.dev1 installation from the dev2 and dev3 candidates. Use `research capabilities --json`
 on the new package to inspect supported versions and limits without opening a ledger.
 Use a separate empty controller for development. Keep the original launcher for active work.
 
 现有实验请继续使用原安装及原控制根。开发和试用使用全新的隔离目录。
 [版本兼容表和切换步骤](docs/26-version-coexistence.md)区分软件能力、实际授权和现场证据。
+
+In dev3, open a current or historical project registration to see its Runs and files.
+Use `research files --project NAME --filter pending --json` for an offline inventory.
+Node reservations still account for every project on the same controller.
+
+dev3 的「项目与源码」按登记区分同名来源，可直接打开实验记录、同步中心和结果。
+[文件清单](docs/23-research-workbench.md#结果和同步中心)支持按历史登记查询。
+节点预留按控制器汇总，不随项目筛选改变。
 
 Use the [workbench guide](docs/23-research-workbench.md) to install an offline wheel,
 register selected project files, bind an existing Python or Conda environment and compare

@@ -26,10 +26,10 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 ### Windows
 
 ```powershell
-$App = Join-Path $HOME 'LabMoor-app-dev2'
-$Store = Join-Path $HOME '.labmoor-evaluation-dev2'
+$App = Join-Path $HOME 'LabMoor-app-dev3'
+$Store = Join-Path $HOME '.labmoor-evaluation-dev3'
 $Kit = Join-Path $HOME 'LabMoor-examples'
-$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev2-py3-none-any.whl').Path
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev3-py3-none-any.whl').Path
 $Digest = 'REVIEWED_SHA256'
 python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store --initialize
 if ($LASTEXITCODE) { throw 'Installation stopped' }
@@ -53,10 +53,10 @@ Invoke-LabMoor research examples --directory $Kit
 ### Linux
 
 ```sh
-app="$HOME/LabMoor-app-dev2"
-store="$HOME/.labmoor-evaluation-dev2"
+app="$HOME/LabMoor-app-dev3"
+store="$HOME/.labmoor-evaluation-dev3"
 kit="$HOME/LabMoor-examples"
-wheel=dist/labmoor-0.1.0.dev2-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev3-py3-none-any.whl
 digest=REVIEWED_SHA256
 python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store" --initialize
 # 确认安装成功后再继续
@@ -231,6 +231,12 @@ $NodeFile = Join-Path $Store $Copy.configuration.file
 
 ## 项目和输入
 
+「项目与源码」按项目名、源码目录与文件允许清单区分登记。普通文件编辑沿用原登记。
+更换目录或改变允许清单后，原实验列在「历史登记」。进入对应卡片可查看该登记的
+实验、同步和结果。点击登记标识可复制完整值。名称受保护或审计无法核对时，
+请从全部实验按 Run 查询。筛选只整理本机视图，不隔离同账号权限。人工队列的
+项目条件仍按名称匹配，跨登记比较、复用配置或提交前须另核对来源和快照。
+
 ### 从已有项目生成待审核清单
 
 在可信本机项目中使用 `research select`。下例将 `train.py`、`config.yaml` 和
@@ -319,6 +325,9 @@ def report(record: dict) -> None:
 数据和已有模型。显存、CPU、内存和磁盘预算按协作模型执行。
 
 在「节点与环境」查看协作预留、声明额度和另行批准核算的实际目录占用。
+「预留来源」覆盖本控制器的所有项目，列出各项 CPU、内存、GPU 数量和匹配依据。
+点击实验可核对原 Attempt。旧队列不显示内部标识。一个预留可能同时约束多个节点
+别名，不能把各节点的计数相加来估算独立实验数。
 CPU 和内存从节点总量扣除本机已知的预留，不能反映其他用户当前消耗。GPU 同时
 最多两项，每节点一项。控制器会保守合并已识别的同一容量组或启动身份。试点账本
 允许最多一份超过 900 秒的执行声明，单次最长 7,200 秒。仍须独立审核每个任务。
@@ -491,8 +500,8 @@ Invoke-LabMoor research snapshot --run RUN_ID --against BASELINE_RUN_ID
 参数、环境和数据一致。用「本机自检」另行核实保存的源码内容和执行证据。
 
 如需重读已登记工作文件，项目页用「核对当前文件」，配置实验时用「核对已选文件」。
-有历史时自动对照该项目最近的实验。选择冻结来源时不读取当前文件。
-CLI 默认核对整个登记清单。可重复指定 `--file`，并用 `--against` 选定同项目的一次实验。
+有历史时自动对照同一登记最近的实验。选择冻结来源时不读取当前文件。
+CLI 默认核对整个登记清单。可重复指定 `--file`，并用 `--against` 选定同一登记的一次实验。
 
 ```powershell
 Invoke-LabMoor research working --project audio --file train.py --file config.yaml --against RUN_ID --json
@@ -584,9 +593,24 @@ LabMoor 不启动查看器。禁止将整个控制器根作为日志目录，禁
 
 在「结果与检查点」按类型查看每次实验声明的文件。在「同步中心」切换待取回、
 本机待办、部分取回、异常与截断、已核验或全部。两页使用同一份台账，每页 24 项。
-从「实验详情 → 结果与检查点」选择「在同步中心查看」，或用两页上方的「实验范围」
-选择一个 Run。筛选在当前标签页内共用。顶部数字覆盖所选实验的所有文件，范围
-页签各自计数，待取回也含纯索引。点「全部实验」恢复全局范围。
+可先限定「项目登记」，再选「实验范围」，也可从实验详情选择「在同步中心查看」。
+筛选在当前标签页内共用。顶部数字覆盖所选范围的所有文件，页签各自计数，
+待取回也含纯索引。切换登记停止后续读取并清空勾选。点「清除筛选」恢复全局范围。
+
+本机只读命令无需 SSH。第二条的 `SCOPE` 使用项目卡片或 `dashboard.project_groups`
+中的完整 `project_scope`，第三条用实际 Run 标识替换 `RUN_ID`。
+
+```powershell
+Invoke-LabMoor research files --project audio --filter pending --page 1 --json
+Invoke-LabMoor research files --project-scope SCOPE --filter checkpoint --json
+Invoke-LabMoor research files --run RUN_ID --filter partial --json
+```
+
+`--project` 限当前已核对登记，与 `--project-scope` 二选一或都省略。
+两者均可和 `--run` 合用。登记不明或范围冲突返回 `PROJECT_CHANGED`。
+`files.totals` 和 `files.counts` 先按范围统计，`files.items` 再按类型或状态分页。
+命令行页码从 1 开始，`files.page` 和 `files.last` 从 0 开始。
+仅查看已记录的文件进度，不发起下载或复核磁盘内容。
 
 选取一次实验后，在同步中心的本页勾选 1 到 3 项封存日志或小产物，点「核对补齐」。
 确认同一个原 Attempt 的文件名、偏移和预算，批准后才开始。切换实验、页签或翻页

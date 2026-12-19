@@ -10,6 +10,50 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def project_session() -> bool:
+    """Three registrations sharing one snapshot. Allow no transport from the browser."""
+    from test_research_control import SAMPLE, Local
+    from test_research_reading import begin, finish
+    from test_workbench_http import live
+
+    from labmoor import transport
+    from labmoor.research import control, records, workspace
+
+    with tempfile.TemporaryDirectory() as folder:
+        peer = Local(Path(folder))
+        source = Path(folder) / "第二个来源"
+        source.mkdir()
+        (source / "run.py").write_bytes(SAMPLE)
+        with patch.object(transport, "_run", side_effect=peer.receive):
+            peer.setup()
+            for index, name in enumerate(("example", "example", "vision")):
+                if index:
+                    workspace.register(peer.home, name, source, ["run.py"])
+                peer.events = []
+                peer.live = True
+                peer.pending = False
+                peer.update()
+                peer.input.update(project=name, group=f"sample-{index}")
+                run = begin(peer)
+                finish(peer, run)
+                if not index:
+                    control.recover(peer.home, run, "read", peer.recovery(run), names=["stdout"])
+        with patch.object(transport, "_run", side_effect=AssertionError) as network:
+            with live(peer.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "lose-registration":
+                    return False
+                with records.transaction(peer.home) as db:
+                    db.execute(
+                        "DELETE FROM audit WHERE operation='research-projects' AND subject='vision'"
+                    )
+                print("registration-lost", flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return False
+            network.assert_not_called()
+        return True
+
+
 def main() -> None:
     here = Path(__file__).resolve().parent
     sys.path[:0] = [str(here.parent / "src"), str(here)]
@@ -38,6 +82,8 @@ def main() -> None:
         workspace,
     )
 
+    if not project_session():
+        return
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder), root_observation=observed_root(), cooperative=True)
         fixture.raw = b'{"step":1,"loss":1.2}\n<script>prompt(1)</script>\n{"step":2,"loss":0.3}\n'

@@ -74,6 +74,8 @@ const resourceFilter={query:"",kind:"",node:""};
 let files=null;
 /** @type {string|null} */
 let fileRun=null;
+/** @type {string|null} */
+let fileProject=null;
 /** @type {Inbox|null} */
 let messages=null;
 let busy=false;
@@ -88,7 +90,8 @@ const transfers=new Transfers({
     const page=currentRoute();
     return connected && ((page.page==="detail" && page.key===run) ||
       (["sync","results"].includes(page.page) && page.page===route.page && page.key===route.key &&
-        (!fileRun || fileRun===run)));
+        (!fileRun || fileRun===run) && (!fileProject ||
+          data.runs.some(row=>row.run===run && row.project_scope===fileProject))));
   },
   reload:refreshTransfer
 });
@@ -120,7 +123,9 @@ function content() {
     case "queue":return queue(data,archive,cursors.length);
     case "resources":return resources(data,resourceFilter);
     case "sync":
-    case "results":return files?library(data,files,route.page==="sync"):html``;
+    case "results":return files?library(data,files,route.page==="sync"):html`<section class="panel pad" role="alert">
+      <h2>原实验范围无法核对</h2><p>登记或实验记录已变化，已停止后续读取。请核对项目或重新选择范围。</p>
+      <div class="actions">${link("projects","查看项目","source")}${button("task-clear","清除筛选")}</div></section>`;
     case "agent":return messages?agent(data,messages):html``;
     case "diagnostics":return diagnostics(data);
     case "nodes":return nodes(data,route.key);
@@ -300,16 +305,44 @@ function updateBatch() {
   }
 }
 
-/** @param {string|null} run */
-function scopeFiles(run) {
-  if (run && !data.runs.some(r=>r.run===run)) return;
+/** @param {Dashboard} index @param {string|null} project @param {string|null} run */
+function fileScopeExists(index,project,run) {
+  return (!project || index.project_groups.some(g=>g.project_scope===project)) &&
+    (!run || index.runs.some(r=>r.run===run && (!project || r.project_scope===project)));
+}
+
+/** @param {string|null} project @param {string|null} run @param {string} focus */
+function scopeFiles(project,run,focus) {
   transfers.stop();
+  if (!fileScopeExists(data,project,run)) { render(); return; }
+  fileProject=project;
   fileRun=run;
   if (busy) deferred=true;
   else void task(async()=>{
-    await load(true);
-    document.getElementById("file-run")?.focus({preventScroll:true});
+    try { await load(true); }
+    catch (err) {
+      files=null;
+      render();
+      throw err;
+    }
+    document.getElementById(focus)?.focus({preventScroll:true});
   });
+}
+
+/** @param {Dashboard} index @param {NavState} next @param {number} page */
+async function readFiles(index,next,page) {
+  if (!["sync","results"].includes(next.page)) return null;
+  const project_scope=fileProject,run=fileRun;
+  if (fileScopeExists(index,project_scope,run)) {
+    try {
+      const result=await call("sync-list",{mode:scope(next.page,next.key),page,run,project_scope});
+      if (result.run===fileRun && result.project_scope===fileProject) return result;
+    } catch (err) {
+      if (!(err instanceof LocalError && err.code==="PROJECT_CHANGED")) throw err;
+    }
+  }
+  transfers.stop();
+  return null;
 }
 
 /** @param {boolean} [navigate] */
@@ -320,9 +353,7 @@ async function load(navigate=false) {
   const index=await readIndex();
   if (next.page==="queue" && next.key!=="drafts") queueQuery.page=index.queue_page.page;
   const browse=["runs","queue"].includes(next.page) && next.key==="drafts";
-  files=next.page==="sync" || next.page==="results" ? await call("sync-list",{
-    mode:scope(next.page,next.key),page:navigate?0:(files?.page || 0),run:fileRun
-  }):null;
+  files=await readFiles(index,next,navigate?0:(files?.page || 0));
   messages=next.page==="agent"?await call("agent-inbox",{page:navigate?0:(messages?.page || 0)}):null;
   if (messages?.next_change && (!index.next_change || messages.next_change<index.next_change)) {
     index.next_change=messages.next_change;
@@ -345,7 +376,7 @@ async function load(navigate=false) {
   applyIndex(index);
   route=next;
   render();
-  if (picks.length && files && previous && files.run===previous.run &&
+  if (picks.length && files && previous && files.run===previous.run && files.project_scope===previous.project_scope &&
       files.mode===previous.mode && files.page===previous.page) {
     for (const field of shell.querySelectorAll('input[name="task-file"]')) {
       if (field instanceof HTMLInputElement && picks.includes(field.value)) field.checked=true;
@@ -691,6 +722,9 @@ async function agentAction(action,value) {
 /** @param {string} action @param {string} value */
 async function press(action,value) {
   if (action.startsWith("agent-")) return agentAction(action,value);
+  if (files && (action.startsWith("task-") || action.startsWith("download")) &&
+      action!=="task-clear" && (files.run!==fileRun || files.project_scope!==fileProject))
+    throw new LocalError("SYNC_CHANGED");
   if (action==="theme") {
     const root=document.documentElement;
     root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";
@@ -717,13 +751,28 @@ async function press(action,value) {
     const form=byId("experiment");
     if (form instanceof HTMLFormElement && form.reportValidity()) await prepare(form,true);
   } else if (action==="help") await help(value);
+  else if (["project-runs","project-sync","project-results"].includes(action)) {
+    if (!value || !data.project_groups.some(g=>g.project_scope===value && g.runs))
+      throw new LocalError("PROJECT_CHANGED");
+    if (action==="project-runs") {
+      filter={...filters(),project:value};
+      go("runs");
+    } else {
+      transfers.stop();
+      fileProject=value;
+      fileRun=null;
+      go(action==="project-sync"?"sync":"results");
+    }
+  }
   else if (action==="task-run" && detail && detail.run===value) {
     transfers.stop();
+    fileProject=detail.project_scope;
     fileRun=detail.run;
     go("sync/all");
   }
   else if (action==="task-clear") {
     transfers.stop();
+    fileProject=null;
     fileRun=null;
     await load(true);
     document.getElementById("file-run")?.focus({preventScroll:true});
@@ -737,7 +786,7 @@ async function press(action,value) {
   }
   else if (action==="task-page" && files) {
     transfers.stop();
-    files=await call("sync-list",{mode:files.mode,page:Number(value),run:files.run});
+    files=await readFiles(data,route,Number(value));
     render();
     shell.querySelector(".library")?.scrollIntoView({block:"start"});
   }
@@ -892,7 +941,7 @@ async function press(action,value) {
       ? Array.from(shell.querySelectorAll('input[name="files"]:checked'),el=>/** @type {HTMLInputElement} */ (el).value)
       : project.files;
     if (!selected.length) throw new LocalError("EMPTY_SELECTION");
-    const against=data.runs.find(r=>r.project===project.name)?.run;
+    const against=data.project_groups.find(g=>g.project_scope===project.project_scope && g.current)?.latest || undefined;
     await snapshotDialog(await call("working",{project:value,key:project.key,files:selected,against}));
   } else if (action==="plan-files") {
     await snapshotDialog(await call("snapshot",{plan:value}));
@@ -1090,7 +1139,11 @@ document.addEventListener("change",event=>{
     return;
   }
   if (target instanceof HTMLSelectElement && target.id==="file-run") {
-    scopeFiles(target.value || null);
+    scopeFiles(fileProject,target.value || null,target.id);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id==="file-project") {
+    scopeFiles(target.value || null,null,target.id);
     return;
   }
   if (target instanceof HTMLInputElement && target.name==="task-file") {

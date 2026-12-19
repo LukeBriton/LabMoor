@@ -26,6 +26,7 @@ from . import (
     offline,
     organization,
     planning,
+    project_scope,
     provenance,
     records,
     registration,
@@ -294,6 +295,7 @@ def summary(
     row["placement"] = cat.placement(row["placement"])
     row["group"] = cat.title(row["group"])
     row["project"] = cat.title(row["project"])
+    row["project_scope"] = project_scope.historical(db, cat, plan)
     settings = plan["settings"]
     status = entry["status"] or {}
     events = status.get("events", [])
@@ -550,6 +552,46 @@ def plan_counts(
     )
 
 
+def sync_totals(rows: list[Record]) -> Record:
+    return {
+        key: sum(row["sync"][key] for row in rows)
+        for key in (
+            "total",
+            "verified",
+            "indexed",
+            "unavailable",
+            "partial",
+            "pending",
+            "saved",
+            "verified_bytes",
+            "pending_bytes",
+            "unknown_sizes",
+        )
+    }
+
+
+def project_groups(projects: list[Record], rows: list[Record]) -> list[Record]:
+    """Current registrations first, then previously used sources, newest Run first."""
+    active = {p["project_scope"]: p["name"] for p in projects if p["project_scope"]}
+    grouped: dict[str, list[Record]] = {key: [] for key in active}
+    for row in rows:
+        if key := row["project_scope"]:
+            grouped.setdefault(key, []).append(row)
+    return [
+        dict(
+            project_scope=key,
+            name=active[key] if key in active else runs[0]["project"],
+            current=key in active,
+            latest=runs[0]["run"] if runs else None,
+            runs=len(runs),
+            held=sum(r["held"] for r in runs),
+            needs_check=sum(r["needs_check"] for r in runs),
+            sync=sync_totals(runs),
+        )
+        for key, runs in grouped.items()
+    ]
+
+
 def index(home: Path, *, queue: Record | None = None, focus: str | None = None) -> Record:
     cat = Catalog(home)
     checked: dict[str, str | None] = {}
@@ -632,6 +674,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         resources = resource_book.listing(db, cat, uses)
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
+        projects = project_scope.visible(db, cat)
         window = plan_counts(db, cat, at, queue, focus, notes)
         plans, totals, next_draft = window["plans"], window["counts"], window["next_at"]
     counts = dict(
@@ -674,21 +717,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         organization_available=notes is not None,
         fleet=monitor.totals(nodes),
         sync_available=tasks is not None,
-        sync={
-            key: sum(row["sync"][key] for row in rows)
-            for key in (
-                "total",
-                "verified",
-                "indexed",
-                "unavailable",
-                "partial",
-                "pending",
-                "saved",
-                "verified_bytes",
-                "pending_bytes",
-                "unknown_sizes",
-            )
-        },
+        sync=sync_totals(rows),
         next_change=change,
         queue=totals,
         queue_page=window["page"],
@@ -698,7 +727,8 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         resources=resources,
         nodes=nodes,
         runs=rows,
-        projects=cat.projects(),
+        projects=projects,
+        project_groups=project_groups(projects, rows),
         templates=saved_templates,
         counts=counts,
         plans=plans,

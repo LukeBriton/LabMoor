@@ -1,6 +1,6 @@
 import {
   button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
-  note, observationError, pairRow, runTable, short, status, time, zone
+  note, observationError, pairRow, registrationTag, runState, runTable, short, status, time, zone
 } from "./common.js";
 import {recipes} from "./templates.js";
 
@@ -364,19 +364,33 @@ function storage(n) {
   </section>`;
 }
 
-/** @param {NodeRow} n */
-function budget(n) {
+/** @param {Dashboard} data @param {NodeRow} n */
+function budget(data,n) {
   if (!n.runner) return null;
   const b=n.budget;
   if (!b) return note("本机预算记录不可用。请先核对本机部署与队列。","warn");
+  const reasons={host:"同节点",group:"同一资源组",boot:"同一启动身份",legacy:"旧地址待核对"};
+  const runs=new Map(data.runs.map(r=>[r.run,r]));
   return html`<section class="panel pad budget" aria-label="本机资源预留">
     <div class="spread"><h3>协作预留与声明额度</h3><span class="micro">已计入 ${b.held} 项预留${b.legacy?"，含原队列 "+b.legacy+" 项":""}</span></div>
     <div class="budget-grid">
       <div><span>本节点 CPU 与内存</span><strong>${b.cpu} 核 · ${mib(b.memory_mib)}</strong></div>
-      <div><span>本节点 GPU</span><strong>${b.gpu_held?"已有预留":"无本机预留"}</strong></div>
+      <div><span>本节点 GPU</span><strong>${b.gpu_held || b.reservations.some(r=>r.gpu_count>0)?"已有预留":"无本机预留"}</strong></div>
       <div><span>全部节点 GPU 实验</span><strong>${b.gpu_total} / ${b.gpu_limit} 项</strong></div>
       <div><span>超过 ${b.short_seconds} 秒的声明</span><strong>${b.extended?"已有记录":"暂无记录"}</strong></div>
     </div>
+    ${b.reservations.length>0 && html`<details class="reservations" open>
+      <summary>预留来源 · 跨项目合计</summary>
+      <ul>${b.reservations.map(row=>{
+        const run=row.run && runs.get(row.run);
+        return html`<li><div>${run?html`
+          ${link("detail/"+run.run,run.project+" · "+short(run.run,8),"flask")}
+          ${registrationTag(data,run.project_scope)}${runState(run)}`:"旧队列或来源待核对"}
+          <span class="micro">${reasons[row.match]}</span></div>
+          <span>${row.cpu} 核 · ${mib(row.memory_mib)} · GPU × ${row.gpu_count}</span></li>`;
+      })}</ul>
+      <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。</p>
+    </details>`}
     <div class="spread allowance"><label for="declarations">累计声明 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${bytes(b.remaining)}</strong></div>
     <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
@@ -487,11 +501,11 @@ export function nodes(data,key) {
     <header class="section-heading"><div><h2>原节点的实验</h2>
       <span class="micro">仅显示本机留存记录</span></div>${link("runs","全部实验","list")}</header>
     <div class="panel">${runTable(data,data.runs.filter(row=>row.placement.host===n.key).slice(0,6))}</div>
-  </section>`:hardware(n)}`;
+  </section>`:hardware(data,n)}`;
 }
 
-/** @param {NodeRow} n */
-function hardware(n) {
+/** @param {Dashboard} data @param {NodeRow} n */
+function hardware(data,n) {
   return html`<div class="hardware-grid">
     <section class="panel pad"><h3>硬件与 Runner</h3>
       <dl class="facts">
@@ -511,7 +525,7 @@ function hardware(n) {
     </section>
   </div>
   ${storage(n)}
-  ${budget(n)}
+  ${budget(data,n)}
   <section class="section"><header class="section-heading"><div><h2>既有环境</h2>
     <span class="micro">元数据 ${time(n.survey_at,true)}</span></div>
     ${button("help","关联环境","help","subtle","environment")}</header>
@@ -550,27 +564,62 @@ function pending(data,host="") {
     </article>`)}</div></section>`;
 }
 
+/** @param {ProjectGroup} group */
+function projectLinks(group) {
+  const scope=group.project_scope;
+  const s=group.sync;
+  return html`<div class="project-activity">
+    <div class="spread">
+      <strong>${group.runs} 次实验 · ${group.held} 项预留</strong>
+      ${group.needs_check>0 && status("UNCERTAIN",group.needs_check+" 项待核对")}
+    </div>
+    <span class="micro">文件核验 ${s.verified} / ${s.total} · 待取回 ${s.pending+s.indexed}
+      ${s.unavailable>0 && " · 不可用 "+s.unavailable}${s.saved>0 && " · 本机待办 "+s.saved}</span>
+    <div class="actions">
+      ${button("project-runs","实验记录","list","small",scope)}
+      ${button("project-sync","同步中心","down","small",scope)}
+      ${button("project-results","结果与检查点","box","small",scope)}
+    </div>
+  </div>`;
+}
+
 /** @param {Dashboard} data */
 export function projects(data) {
+  const groups=new Map(data.project_groups.map(g=>[g.project_scope,g]));
+  const past=data.project_groups.filter(g=>!g.current);
+  const unknown=data.runs.filter(r=>!r.project_scope).length;
+  const runs=new Map(data.runs.map(r=>[r.run,r]));
   return html`${pending(data)}<header class="section-heading"><div><h2>本地项目</h2>
-    <span class="micro">${data.projects.length} 个已登记的来源</span></div>
+    <span class="micro">${data.projects.length} 个当前来源 · ${past.length} 份历史登记</span></div>
     ${button("help","登记项目","plus","","project")}</header>
     <div class="project-grid">${data.projects.map(p=>{
-      const runs=data.runs.filter(r=>r.project===p.name);
-      const last=runs[0];
-      return html`<article class="panel pad">
+      const group=p.project_scope?groups.get(p.project_scope):null;
+      const last=group?.latest?runs.get(group.latest):null;
+      return html`<article class="panel pad project-card">
         <div class="spread"><h3>${icon("source",20)}${p.name}</h3>
           ${button("new-project","新建实验","plus","small",p.name)}</div>
-        <p>${p.files.length} 个文件 · ${runs.length} 次实验</p>
-        <dl class="facts">${pairRow("本地关联指纹",hash(p.key))}
+        <dl class="facts">${pairRow("登记标识",hash(p.project_scope))}
         ${pairRow("最近实验",last?link("detail/"+last.run,short(last.run)):"—")}
         ${pairRow("上次快照",hash(last?.snapshot))}</dl>
-        <details><summary>已登记文件</summary><ul class="files">${p.files.map(f=>html`<li><code>${f}</code></li>`)}</ul></details>
+        ${!group?note("登记审计与当前来源不一致，暂不归入历史实验。请核对本机登记。","warn"):
+          group.runs?projectLinks(group):html`<p class="micro">此登记尚无实验</p>`}
+        <details><summary>已登记文件 · ${p.files.length} 个</summary>
+          <dl class="facts">${pairRow("本地关联指纹",hash(p.key))}</dl>
+          <ul class="files">${p.files.map(f=>html`<li><code>${f}</code></li>`)}</ul></details>
         <div class="actions">${button("working","核对当前文件","source","small",p.name)}
           <span class="micro">${last?"与最近实验对照":"读取本机登记清单"}</span></div>
       </article>`;
     })}</div>
     ${!data.projects.length && empty("没有已登记的项目","请在本地 CLI 登记明确选择的文件。","source")}
+    ${past.length>0 && html`<section class="section past-projects">
+      <header class="section-heading"><div><h2>历史登记</h2>
+        <span class="micro">项目位置或允许文件已变更。以下实验仍对应当时的来源。</span></div></header>
+      <div class="project-grid">${past.map(g=>html`<article class="panel pad project-card">
+        <div class="spread"><h3>${icon("clock",18)}${g.name}</h3>${hash(g.project_scope)}</div>
+        ${projectLinks(g)}
+      </article>`)}</div>
+    </section>`}
+    ${unknown>0 && note("另有 "+unknown+" 次实验无法确认登记归属，请在全部实验记录中按 Run 核对。","warn")}
     ${recipes(data)}
     <section class="section">
       ${note("项目位置仅保存在控制端。预览会重新读取所选文件，提交时核对并冻结快照，运行中的源码不会随本地修改而变化。")}

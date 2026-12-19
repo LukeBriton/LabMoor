@@ -8,6 +8,7 @@ from pathlib import Path
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, encode, require
 from . import access, object_ledger, object_reader, offline, records, segments
+from . import project_scope as registrations
 from . import protocol as wire
 from .exposure import Catalog, code, ref
 
@@ -255,7 +256,15 @@ def matches(item: Record, mode: str) -> bool:
     return mode in ("all", item["kind"])
 
 
-def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
+def listing(
+    home: Path,
+    mode: str,
+    page: int,
+    run: str | None = None,
+    *,
+    project_scope: str | None = None,
+    project: str | None = None,
+) -> Record:
     """Return bounded index facts only. Verified means recorded at last complete read."""
     from .views import recovery_error
 
@@ -263,13 +272,32 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
     codec.integer(page, 0, 2**31 - 1)
     if run is not None:
         codec.uuid(run)
-    cat = Catalog(home)
+    if project_scope is not None:
+        codec.sha(project_scope)
+        require(project is None, "INVALID_REQUEST")
     scoped = []
     checked: dict[str, str | None] = {}
-    with records.browse(home) as db:
+    with offline.view(home) as db:
+        cat = Catalog(home)
+        if project is not None:
+            project_scope = next(
+                (
+                    p["project_scope"]
+                    for p in registrations.visible(db, cat)
+                    if p["name"] == project
+                ),
+                None,
+            )
+            require(project_scope is not None, "PROJECT_CHANGED", 3)
+        known = project_scope is None or project is not None
         tasks = inventory(db)
         for key in [run] if run else records.keys(db):
             plan, entry = records.load(db, key)
+            identity = registrations.historical(db, cat, plan)
+            if project_scope is not None and identity != project_scope:
+                require(run is None, "PROJECT_CHANGED", 3)
+                continue
+            known = True
             error = recovery_error(db, home, plan, checked)
             for item in objects(cat, entry, tasks):
                 item.update(
@@ -277,6 +305,7 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
                     attempt=plan["attempt"],
                     host=ref("node", plan["placement"]["host"]),
                     project=cat.title(plan["settings"]["project"]),
+                    project_scope=identity,
                     group=cat.title(plan["settings"]["group"]),
                     last_error=code((item["download"] or {}).get("error") or entry["error"])
                     if not item["verified"]
@@ -292,6 +321,12 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
                     and item["can_collect"],
                 )
                 scoped.append(item)
+        if not known:
+            require(
+                any(p["project_scope"] == project_scope for p in registrations.visible(db, cat)),
+                "PROJECT_CHANGED",
+                3,
+            )
     rows = [item for item in scoped if matches(item, mode)]
     counts = {name: sum(matches(item, name) for item in scoped) for name in FILTERS}
     limit = max(0, (len(rows) - 1) // PAGE)
@@ -305,5 +340,6 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
         counts=counts,
         totals=progress(scoped),
         run=run,
+        project_scope=project_scope,
         available=tasks is not None,
     )

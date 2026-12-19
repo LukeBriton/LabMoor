@@ -6,9 +6,11 @@ import re
 import sqlite3
 from pathlib import Path
 
+from ..execution import ledger
 from ..private import Problem, Record, digest
 from ..snapshot import policy
 from . import workspace
+from .exposure import Catalog
 
 _REGISTRATION = "SELECT actor,outcome FROM audit WHERE subject=? AND operation='research-projects' "
 _LATEST = "ORDER BY rowid DESC LIMIT 1"
@@ -33,6 +35,29 @@ def original(db: sqlite3.Connection, plan: Record) -> str | None:
 def current(db: sqlite3.Connection, name: str, operator: str, binding: str) -> bool:
     row = db.execute(_REGISTRATION + _LATEST, (name,)).fetchone()
     return bool(row == (operator, binding))
+
+
+def _identity(name: str, binding: str) -> str:
+    return digest(["project-scope-v1", name, binding])
+
+
+def historical(db: sqlite3.Connection, cat: Catalog, plan: Record) -> str | None:
+    """Do not link a hidden name to any other Run, even under a pseudonym."""
+    name = plan["settings"]["project"]
+    binding = original(db, plan) if cat.clean(name) else None
+    return _identity(name, binding) if binding else None
+
+
+def visible(db: sqlite3.Connection, cat: Catalog) -> list[Record]:
+    """Display current files even when the audit cannot prove their historical scope."""
+    projects = cat.projects()
+    actor = ledger.actor()
+    for project in projects:
+        name, binding = project["name"], project["key"]
+        project["project_scope"] = (
+            _identity(name, binding) if current(db, name, actor, binding) else None
+        )
+    return projects
 
 
 def associated(db: sqlite3.Connection, home: Path, plan: Record) -> str | None:

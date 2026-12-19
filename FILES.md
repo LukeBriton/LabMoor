@@ -517,6 +517,7 @@ Project files, relative to the repository root.
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
 - `tests/test_research_organization.py`
+- `tests/test_research_project_scope.py`
 - `tests/test_research_protocol.py`
 - `tests/test_research_provenance.py`
 - `tests/test_research_queue_counts.py`
@@ -525,6 +526,7 @@ Project files, relative to the repository root.
 - `tests/test_research_registration.py`
 - `tests/test_research_reporting.py`
 - `tests/test_research_requalification.py`
+- `tests/test_research_reservation_view.py`
 - `tests/test_research_routes.py`
 - `tests/test_research_segments.py`
 - `tests/test_research_selection.py`

@@ -1,6 +1,6 @@
 import {
   button, bytes, elapsed, explain, gpuName, hash, html, icon, link, mib, nodeName,
-  note, option, pairRow, placement, runState, runTable, short, stamp, status, time, zone
+  note, option, pairRow, placement, projectOptions, registrationTag, runState, runTable, short, stamp, status, time, zone
 } from "./common.js";
 import {charts} from "./charts.js";
 import {tray} from "./compare.js";
@@ -36,7 +36,7 @@ export function filtered(data,filter,selected) {
   const rows=data.runs.filter(r=>matches(r,filter.status)
     && (!filter.host || r.placement.host===filter.host)
     && (!filter.group || r.group===filter.group)
-    && (!filter.project || r.project===filter.project)
+    && (!filter.project || r.project_scope===filter.project)
     && (!filter.environment || (r.environment || "系统 Python")===filter.environment)
     && (!filter.tag || r.organization.tags.includes(filter.tag))
     && (!filter.archive || r.organization.archived===(filter.archive==="archived"))
@@ -168,7 +168,7 @@ export function experiments(data,filter,selected,expand,archive,page) {
   <section class="panel"><form id="filters" class="filterbar">
     <label class="search">${icon("search")}<input type="search" name="query" aria-label="搜索实验"
       placeholder="项目、Run、快照、标签或备注" value="${filter.query}"></label>
-    ${choose("project","项目",data.runs.map(r=>r.project))}
+    <select name="project" aria-label="筛选项目">${projectOptions(data,filter.project)}</select>
     <select name="status" aria-label="筛选状态">${[
       ["","全部状态"],["running","运行中"],["starting","启动中"],["uncertain","待核对"],["completed","已完成"],
       ["failed","失败"],["cancelled","已取消"],["unsent","未发出"]
@@ -485,7 +485,7 @@ export function experiment(data,d,pane,stream,query,log) {
   return html`<section class="run-header panel pad">
     <div class="spread">
       <div class="run-heading"><h2>${d.project}</h2>${runState(d)}
-        <span class="micro">${d.group}</span></div>
+        <span class="micro">${d.group}</span>${registrationTag(data,d.project_scope)}</div>
       <div class="actions">
         ${button("organize","整理实验","settings","small",d.run,!d.organization.available)}
         ${d.can_retry && button("retry-draft","准备重试","refresh","small",d.run)}
