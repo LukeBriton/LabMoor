@@ -76,6 +76,7 @@ Project files, relative to the repository root.
 - `docs/adr/0035-sync-selection.md`
 - `docs/adr/0036-known-deployment-drift.md`
 - `docs/adr/0037-reviewed-study.md`
+- `docs/adr/0038-process-context.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -218,6 +219,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/qualification.md`
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
+- `docs/evidence/P05/study-field.md`
 - `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
@@ -355,6 +357,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/organization.py`
 - `src/labmoor/research/physical.py`
 - `src/labmoor/research/planning.py`
+- `src/labmoor/research/process_context.py`
 - `src/labmoor/research/protocol.py`
 - `src/labmoor/research/provenance.py`
 - `src/labmoor/research/reading.py`
@@ -456,6 +459,7 @@ Project files, relative to the repository root.
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
 - `tests/test_placement.py`
+- `tests/test_process_context.py`
 - `tests/test_production.py`
 - `tests/test_provider.py`
 - `tests/test_queue.py`

@@ -98,3 +98,23 @@ ProgramData = 'C:\ProgramData'
 
 撤销后客户端也应停止并移除私有配置。已发出的动作可能完成，正在执行的任务不会
 因撤销或关机被取消。只通过原 Run 核对执行，不要因网络中断换机器再交。
+
+
+## 其他方式启动的进程
+
+可以在目标 Linux 本机用下列命令核对已知 PID 与指定目录。需获得进程和目录的授权。
+共享账号先征得实际任务负责人的同意。无需安装依赖或后台服务。仅在现场已批准
+提供此模块的机器上使用，工作台不会自动部署或枚举进程。示例中的 PID 与路径须替换。
+
+```sh
+python3 -I -B -m labmoor.research.process_context --authorized --pid 12345 --root /approved/project
+```
+
+也可以由现场操作员直接运行已审阅的 `process_context.py` 副本。使用普通账号和
+Python 3.11 以上版本。返回 `ROOT` 表示指定目录本身，`DESCENDANT` 带相对深度，
+`OUTSIDE` 表示当前目录不在范围内。只显示关系和观测时间。权限不足、不同 UID、
+已删除目录、进程已退出、PID 身份在采集期间变化均可能得到 `UNAVAILABLE`。非 Linux
+返回 `UNSUPPORTED`。不读取命令行、环境变量或文件内容，不发送信号。Linux
+[当前工作目录](https://man7.org/linux/man-pages/man5/proc_pid_cwd.5.html)可能随时改变。
+进程在接收 PID 前可能已经被替换。此检查不能证明归属、启动目录、完整配置或历史行为，
+也不能追溯已退出且未留证据的任务。
