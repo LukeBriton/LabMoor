@@ -11,6 +11,7 @@ from secrets import token_hex
 from ..execution import codec, controller, ledger
 from ..inventory import Host
 from ..private import Problem, Record, decode, digest, encode, require
+from ..scheduling import spec
 from ..snapshot import policy
 from . import access, bootstrap, physical, survey, worker
 from . import protocol as wire
@@ -202,6 +203,7 @@ def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:
     )
     return dict(
         host=host.id,
+        capacity_group=spec.capacity_group(host.address),
         binding=binding,
         bootstrap=digest(command()),
         target=target,
@@ -214,6 +216,8 @@ def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:
 
 def deploy(home: Path, host: Host, plan: Record, grant: str) -> Record:
     """One shot only. Missing installation acknowledgements remain recorded, never retried."""
+    from . import limits
+
     package = archive()
     key = plan["target"]["folder"]
     scope = wire.h("install", plan)
@@ -229,6 +233,7 @@ def deploy(home: Path, host: Host, plan: Record, grant: str) -> Record:
             "INSTALL_ALREADY_ATTEMPTED",
             3,
         )
+        limits.admit_install(db, plan)
         db.execute(
             "INSERT INTO research_deployments VALUES(?,?,?,?,?)",
             (key, host.id, "IN_FLIGHT", digest(plan), encode(plan)),

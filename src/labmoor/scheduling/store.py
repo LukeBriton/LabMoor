@@ -200,6 +200,12 @@ def reservations(db: sqlite3.Connection, source: str, exclude: str | None = None
         from ..research import records
 
         result.extend(records.reservations(db, exclude))
+    result.extend(queue_holds(db, source, exclude))
+    return result
+
+
+def queue_holds(db: sqlite3.Connection, source: str, exclude: str | None = None) -> list[Record]:
+    result = []
     for key in keys(db):
         if key == exclude:
             continue

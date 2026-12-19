@@ -218,6 +218,14 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .trust-guide { margin-bottom: 18px; }
 .trust-guide ol { list-style: decimal; padding-left: 22px; margin: 12px 0; }
 .trust-guide li { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.budget { margin-top: 17px; }
+.budget-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 16px 0; }
+.budget-grid span, .budget-grid strong { display: block; }
+.budget-grid span { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.allowance { border-top: 1px solid var(--fine); padding-top: 13px; font-size: 13px; }
+.budget .capacity { margin: 8px 0; }
+@media (max-width: 960px) { .budget-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 380px) { .budget-grid { grid-template-columns: auto; } }
 .attention-bar a { flex: none; margin-left: auto; }
 .device-details { margin-top: 4px; }
 .resource-list { display: flex; flex-wrap: wrap; gap: 16px 40px; padding: 18px 21px; }

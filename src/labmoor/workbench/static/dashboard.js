@@ -65,7 +65,8 @@ function summary(data,n) {
       ${n.cards.length ? n.cards.map(c=>deviceRow(c,n.state==="FRESH")):noDevices(n)}
     </div>
     <div class="spread node-runtime">${runner(n)}
-      <a href="#nodes/${n.key}" class="text-link small">${n.environments.length} 个环境 ${icon("right",14)}</a>
+      <a href="#nodes/${n.key}" class="text-link small">${!n.configured?"核对节点":
+        n.budget?.held?n.budget.held+" 项预留":n.environments.length+" 个环境"} ${icon("right",14)}</a>
     </div>
     <div class="node-foot"><span>${n.observed_at?html`观测于 ${time(n.observed_at)}`:"尚未观测"}</span>
       ${refresh(n)}</div>
@@ -126,6 +127,26 @@ function environment(env,current) {
       ${env.shared!=null && html`<span class="sub">${env.shared} 级共享可写</span>`}</td>
     <td>${hash(env.fingerprint)}</td>
   </tr>`;
+}
+
+/** @param {NodeRow} n */
+function budget(n) {
+  if (!n.runner) return null;
+  const b=n.budget;
+  if (!b) return note("本机预算记录不可用。请先核对本机部署与队列。","warn");
+  return html`<section class="panel pad budget" aria-label="本机资源预留">
+    <div class="spread"><h3>协作预留与声明额度</h3><span class="micro">已计入 ${b.held} 项预留${b.legacy?"，含原队列 "+b.legacy+" 项":""}</span></div>
+    <div class="budget-grid">
+      <div><span>本节点 CPU 与内存</span><strong>${b.cpu} 核 · ${mib(b.memory_mib)}</strong></div>
+      <div><span>本节点 GPU</span><strong>${b.gpu_held?"已有预留":"无本机预留"}</strong></div>
+      <div><span>全部节点 GPU 实验</span><strong>${b.gpu_total} / ${b.gpu_limit} 项</strong></div>
+      <div><span>超过 ${b.short_seconds} 秒的声明</span><strong>${b.extended?"已有记录":"暂无记录"}</strong></div>
+    </div>
+    <div class="spread allowance"><label for="declarations">累计声明 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
+      <strong>剩余 ${bytes(b.remaining)}</strong></div>
+    <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
+    <p class="micro">本机预留不代表系统空闲量。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
+  </section>`;
 }
 
 /** @param {NodeRow} n */
@@ -208,6 +229,7 @@ function hardware(n) {
       <p class="micro">驱动能力和显存余量为观测值。放行前会再次核对设备占用和真实 CUDA 上下文。</p>
     </section>
   </div>
+  ${budget(n)}
   <section class="section"><header class="section-heading"><div><h2>既有环境</h2>
     <span class="micro">元数据 ${time(n.survey_at,true)}</span></div>
     ${button("help","关联环境","help","subtle","environment")}</header>

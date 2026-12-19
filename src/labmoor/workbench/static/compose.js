@@ -165,6 +165,8 @@ export function choices(data,rows) {
     <div class="spread"><strong>${nodeName(data,c.host)}</strong>${status(c.status)}</div>
     <div class="micro">剩余 ${c.available.cpu ?? "—"} 核 · ${mib(c.available.memory_mib)}
       ${c.held ? " · "+c.held+" 项预留":""}</div>
+    ${c.budget && html`<div class="micro">拟声明 ${bytes(c.budget.requested)} ·
+      剩余额度 ${bytes(c.budget.remaining)}</div>`}
     ${c.devices.map(g=>html`<div class="spread micro"><code>${gpuName(g)}</code>
       <span>${mib(g.free_mib)} 空闲</span></div>`)}
     ${[...c.blocked,...c.waiting].map(v=>html`<span class="reason" title="${v}">${explain(v)}</span>`)}

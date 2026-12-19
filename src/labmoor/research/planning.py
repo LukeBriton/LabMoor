@@ -130,6 +130,7 @@ def readiness(
     if settings["gpu_count"] and not report["node"]["pidfd"]:
         return dict(row, issue="GPU_CONTROL_UNAVAILABLE"), detail
     detail["install"] = install
+    row["boot"] = install["node"]["boot"]
     row["binding"] = digest([bound, profile, detail, system["id"], survey["id"]])
     return row, detail
 

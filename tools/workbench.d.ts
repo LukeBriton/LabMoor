@@ -19,11 +19,17 @@ type EnvironmentRow = {
   runtime: (Runtime & { at: string; fingerprint: string }) | null;
 };
 type StorageCounts = {files: number; directories: number; logical: number; allocated: number};
+type Budget = {
+  storage: number; remaining: number; limit: number;
+  gpu_held: boolean; gpu_total: number; gpu_limit: number;
+  extended: boolean; short_seconds: number;
+};
 type Retained = StorageCounts & {attempts: number; groups: Record<string,StorageCounts>};
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
   observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
+  budget: (Budget & {held: number; cpu: number; memory_mib: number; legacy: number}) | null;
   runner: { version: string; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
   retention: {at: string; error: string | null; totals: Retained | null} | null;
@@ -54,6 +60,7 @@ type Recipe = RecipeKey & {
   seconds: number; gpu_count: number; files: number; available: boolean;
 };
 type Candidate = {
+  budget: (Budget & {requested: number})|null;
   host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
   held: number; target: Placement; devices: (Device & {free_mib: MaybeNumber;total_mib: MaybeNumber})[];

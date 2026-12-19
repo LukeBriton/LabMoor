@@ -85,6 +85,20 @@ def devices(
     return chosen, min((v or 0 for v in values), default=0)
 
 
+def local_holds(
+    holds: list[Record], host: str, group: str | None, boot: str | None = None
+) -> list[Record]:
+    """Reuse a reservation once even when several identifiers match."""
+    return [
+        r
+        for r in holds
+        if r["host"].lower() == host.lower()
+        or (group and r.get("capacity_group") == group)
+        or (boot and r.get("boot") == boot)
+        or r.get("legacy_address")
+    ]
+
+
 def candidate(
     job: Record,
     host: str,
@@ -125,13 +139,7 @@ def candidate(
             if now >= until:
                 wait.append("STALE")
     group = obs.get("capacity_group") or obs.get("profile")
-    local = [
-        r
-        for r in holds
-        if r["host"].lower() == host.lower()
-        or (group and r.get("capacity_group") == group)
-        or r.get("legacy_address")
-    ]
+    local = local_holds(holds, host, group, obs.get("boot"))
     remaining = {}
     for key, label in (("cpu", "CPU"), ("memory_mib", "MEMORY")):
         available = obs.get(key)

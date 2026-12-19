@@ -118,6 +118,20 @@ def save(db: sqlite3.Connection, entry: Record, action: str) -> None:
     ledger.audit(db, run, "research-" + action, entry["phase"])
 
 
+def reservation(preview: Record) -> Record:
+    inputs = preview["contract"]["inputs"]
+    target = preview["placement"]
+    return dict(
+        host=target["host"],
+        capacity_group=preview["capacity_group"],
+        boot=preview["node"]["boot"],
+        devices=target["devices"],
+        run_id=preview["run"],
+        cpu=inputs["cpu"],
+        memory_mib=inputs["memory_mib"],
+    )
+
+
 def reservations(db: sqlite3.Connection, exclude: str | None = None) -> list[Record]:
     if not db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_runs'"
@@ -130,18 +144,7 @@ def reservations(db: sqlite3.Connection, exclude: str | None = None) -> list[Rec
         preview, entry = load(db, run)
         if entry["phase"] not in HELD:
             continue
-        inputs = preview["contract"]["inputs"]
-        target = preview["placement"]
-        holds.append(
-            dict(
-                host=target["host"],
-                capacity_group=preview["capacity_group"],
-                devices=target["devices"],
-                run_id=run,
-                cpu=inputs["cpu"],
-                memory_mib=inputs["memory_mib"],
-            )
-        )
+        holds.append(reservation(preview))
     return holds
 
 

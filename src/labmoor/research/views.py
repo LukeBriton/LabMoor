@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
-from ..scheduling import spec
+from ..scheduling import spec, store
 from . import (
     access,
     control,
@@ -92,6 +92,8 @@ def node(
     idx: int,
     name: str,
     previous: dict[tuple[str, str], Record],
+    past: list[limits.Allocation] | None,
+    holds: list[Record],
 ) -> Record:
     row: Record = dict(
         key=ref("node", name),
@@ -107,6 +109,7 @@ def node(
         driver_cuda=None,
         runner=None,
         retention=None,
+        budget=None,
         environments=[],
         resources=[],
         survey_at=None,
@@ -127,6 +130,9 @@ def node(
                 sha256=install["target"]["runner"],
                 cooperative=install["target"]["cooperative"],
             )
+            if past is not None:
+                group = spec.capacity_group(cat.nodes[idx - 1].address)
+                row["budget"] = limits.overview(name, group, install["node"]["boot"], past, holds)
             stored = access.latest(db, name, "retained")
             if (
                 stored
@@ -282,6 +288,7 @@ def preview(cat: Catalog, plan: Record) -> Record:
     choices = []
     for row in plan["choice"]["candidates"]:
         obs = row["observed"]
+        room = row.get("budget")
         choices.append(
             dict(
                 host=ref("node", row["host"]),
@@ -292,6 +299,19 @@ def preview(cat: Catalog, plan: Record) -> Record:
                 observed_at=row["observed_at"],
                 fresh_until=row["fresh_until"],
                 held=len(row["reservations"]),
+                budget=dict(
+                    storage=room["storage"],
+                    remaining=room["remaining"],
+                    limit=room["limit"],
+                    requested=room["requested"],
+                    gpu_held=room["gpu_held"],
+                    gpu_total=room["gpu_total"],
+                    gpu_limit=room["gpu_limit"],
+                    extended=room["extended"],
+                    short_seconds=room["short_seconds"],
+                )
+                if room
+                else None,
                 target=cat.placement(row["target"]),
                 devices=[
                     dict(**device(g["uuid"]), free_mib=g["free_mib"], total_mib=g["total_mib"])
@@ -373,8 +393,20 @@ def index(home: Path) -> Record:
     plans = []
     at = codec.now()
     with records.transaction(home) as db:
+        past: list[limits.Allocation] | None
+        try:
+            past = limits.installed(db)
+            holds = store.queue_holds(db, "p01-cache")
+        except (Problem, OSError, ValueError, KeyError, TypeError, AttributeError):
+            # Never substitute zero historical usage when part of the ledger cannot be checked.
+            past = None
+            holds = []
         for run in records.keys(db):
             plan, entry = records.load(db, run)
+            if past is not None and entry["phase"] != "NOT_SENT":
+                past.append(limits.charge(plan, entry))
+                if entry["phase"] in records.HELD:
+                    holds.append(records.reservation(plan))
             rows.append(summary(db, cat, plan, entry, checked))
             env = plan["contract"]["env"]
             ready = (entry["status"] or {}).get("ready")
@@ -386,7 +418,7 @@ def index(home: Path) -> Record:
                         **runtime(ready), fingerprint=env["fingerprint"], at=rows[-1]["created_at"]
                     ),
                 )
-        nodes = [node(db, cat, i, h.id, previous) for i, h in enumerate(cat.nodes, 1)]
+        nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
         for (key,) in db.execute(

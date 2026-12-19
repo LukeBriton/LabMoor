@@ -110,6 +110,8 @@ try {
   assert.equal(await page.locator('#preview [data-action="launch"]').count(),0);
   await page.locator('#preview button[type="submit"]').click();
   await page.locator('#preview [data-action="launch"]:enabled').waitFor();
+  const allowance=await page.locator("#preview .candidates").innerText();
+  assert.match(allowance.replace(/\s+/g," "),/拟声明 74 MiB · 剩余额度 5 GiB/);
   await click(page,"launch");
   await page.locator("#dialog-close").click();
   await page.locator("dialog").waitFor({state:"hidden"});
@@ -126,6 +128,16 @@ try {
   controller.stdin.write("continue\n");
   stage("reopen");
   page=await paired();
+  await page.locator(".node-runtime a").filter({hasText:"1 项预留"}).click();
+  await page.locator(".budget").getByText("已计入 1 项预留").waitFor();
+  assert.equal(await page.locator("#declarations").getAttribute("max"),"5368709120");
+  assert(Number(await page.locator("#declarations").getAttribute("value"))>64*1024*1024);
+  await inspect(page,"budget");
+  await page.setViewportSize({width:390,height:844});
+  await width(page);
+  await page.setViewportSize({width:1440,height:960});
+  await page.locator('.nav-item[href="#runs"]').click();
+  await title(page,"实验记录");
   await page.locator("a.run-link").first().click();
   await title(page,"实验详情");
   assert.equal(page.url().split("#")[1],old);
