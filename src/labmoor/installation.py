@@ -21,6 +21,7 @@ RUNNERS = (
     (34612, "8380607b71680ca31bb9e78b7923054c2336dfec85f1ec49ad789fc0e7103bad"),
     (57461, "aa97ea674d6d898e044fb789c057af5ea2e72a1e680a3b431fdf416abfc82604"),
     (122037, "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"),
+    (122095, "528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e"),
     (9030, "1f4eeb58bdb26811675efb91c22948cea2e259d8c680a15905fce434ac201f1b"),
 )
 
@@ -29,6 +30,7 @@ def frozen() -> None:
     outputs = (
         bundle.archive(),
         bundle.archive(snapshot=True),
+        deployment.archive(deployment.LEGACY),
         deployment.archive(),
         deployment.command().encode(),
     )

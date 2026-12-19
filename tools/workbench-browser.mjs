@@ -242,7 +242,7 @@ try {
   await page.getByText("本机控制端 · 开发版",{exact:true}).waitFor();
   await page.getByText("SQLite v1 · 不自动迁移",{exact:true}).waitFor();
   await page.getByText("本机支持的协议与传输上限",{exact:true}).click();
-  await page.getByText("p02.1 · p03.1 · research-3.1",{exact:true}).waitFor();
+  await page.getByText("p02.1 · p03.1 · research-3.1 · research-3.2",{exact:true}).waitFor();
   await page.getByText(/object-1 · 16/).waitFor();
   await page.locator(".facts dd").filter({hasText:/^[a-f0-9]{16}$/}).first().waitFor();
   await inspect(page,"diagnostics-dark");
@@ -325,6 +325,8 @@ try {
   assert(await page.locator("#input-check").isHidden());
   await page.locator(".compose-jump button[data-value=gpu_count]").click();
   assert.equal(await page.locator("select[name=gpu_count]:focus").count(),1);
+  await page.locator("[name=cpu]").fill("4");
+  assert(await page.locator("[name=cpu]").evaluate(input=>input.checkValidity()));
   await click(page,"inspect-form");
   await page.locator("#input-check").getByText("本机输入核对通过").waitFor();
   await page.locator("#input-check").getByText("输入登记齐全").waitFor();
@@ -352,6 +354,7 @@ try {
   stage("launch");
   await click(page,"launch");
   await page.locator("dialog[open]").waitFor();
+  await page.locator("dialog[open]").getByText(/4 核 · .* · 70 秒/).waitFor();
   assert.equal(await manifest.locator(".manifest-list .hash").getAttribute("title"),originalSha);
   await inspect(page,"decision");
   await approve(page,true);
@@ -365,6 +368,8 @@ try {
   page=await paired();
   await page.locator(".node-runtime a").filter({hasText:"1 项预留"}).click();
   await page.locator(".budget").getByText("已计入 1 项预留").waitFor();
+  await page.locator(".budget").getByText("按可用核数").waitFor();
+  assert.match(await page.locator(".budget .budget-grid").innerText(),/全部节点 GPU 实验\s*0 项/);
   const held=page.locator(".reservations li");
   assert.equal(await held.count(),1);
   assert.match(await held.innerText(),/同节点/);

@@ -26,10 +26,10 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 ### Windows
 
 ```powershell
-$App = Join-Path $HOME 'LabMoor-app-dev3'
-$Store = Join-Path $HOME '.labmoor-evaluation-dev3'
+$App = Join-Path $HOME 'LabMoor-app-dev4'
+$Store = Join-Path $HOME '.labmoor-evaluation-dev4'
 $Kit = Join-Path $HOME 'LabMoor-examples'
-$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev3-py3-none-any.whl').Path
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev4-py3-none-any.whl').Path
 $Digest = 'REVIEWED_SHA256'
 python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store --initialize
 if ($LASTEXITCODE) { throw 'Installation stopped' }
@@ -53,10 +53,10 @@ Invoke-LabMoor research examples --directory $Kit
 ### Linux
 
 ```sh
-app="$HOME/LabMoor-app-dev3"
-store="$HOME/.labmoor-evaluation-dev3"
+app="$HOME/LabMoor-app-dev4"
+store="$HOME/.labmoor-evaluation-dev4"
 kit="$HOME/LabMoor-examples"
-wheel=dist/labmoor-0.1.0.dev3-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev4-py3-none-any.whl
 digest=REVIEWED_SHA256
 python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store" --initialize
 # 确认安装成功后再继续
@@ -75,7 +75,7 @@ labmoor_local research examples --directory "$kit"
 1. 独立试用不需要关闭原工作台。若要在**同一根**切换，先安排维护窗口，等操作结束后
    关闭原工作台。核对构建摘要，指定原 `--home`，将 `--initialize` 换为
    `--expect-controller` 和原控制根的 16 位指纹。不要把试用控制器拷回原处。
-2. 运行 `workbench.py --check` 核对绑定、wheel 与包文件、启动文件、示例、三版
+2. 运行 `workbench.py --check` 核对绑定、wheel 与包文件、启动文件、示例、四版
    Runner、引导命令、SQLite 结构及审计归属。成功输出只含短标识、版本、摘要、计数与
    兼容性结论。它不检查服务器。再用 `research verify --json` 单独核验历史证据。
 3. 若需区分多个已知的可信根，使用 `--home PRIVATE_CONTROLLER research check-controller --json`
@@ -324,20 +324,49 @@ def report(record: dict) -> None:
 后台服务。PyTorch DataLoader 必须使用 `num_workers=0`。训练脚本自行保证不写共享
 数据和已有模型。显存、CPU、内存和磁盘预算按协作模型执行。
 
+### 多核与多项单卡实验
+
+dev4 允许同一节点上的多项实验各用一张不同的物理卡。控制器不再限制 GPU 作业总数，
+也不再因台账中有过超过 900 秒的实验而拒绝后续长任务。单项时限仍为 1–7200 秒，
+主机内存为 64–8192 MiB。每项均独立审核。仍不支持一个进程同时用多张卡或 DDP。
+
+例如节点有 4 张空闲卡和 32 个可用逻辑核，可为各项分别填写 `gpu_count = 1`、
+`cpu = 8`，满足内存、显存、时限和存储条件后依次预览与批准，让已放行的任务
+并行运行。未指定 UUID 时会在合格卡中避开已有预留。预览不占卡，若两个预览
+选中了同一张卡，第一项预留后，另一项须重新评估并确认。指定卡繁忙时保持等待。
+
+控制端会同时核对同一主机、地址组和启动身份，跨项目合并 CPU、内存占用，按完整
+GPU UUID 核对预留。逻辑核数来自硬件观测，扣除本机预留后用于初筛。Runner 在
+预检和创建进程时复核可见核数。发送前控制器还会从预检值扣除已有预留，避免
+进程亲和性比硬件总量小时超配。Runner 用申请值设置 OpenMP、OpenBLAS、MKL 和 NumExpr
+线程变量。不能据此推断其他用户的负载或系统配额。提交不明或取消未确认先核对原
+Attempt。不能用新控制根绕过预留。
+
 在「节点与环境」查看协作预留、声明额度和另行批准核算的实际目录占用。
 「预留来源」覆盖本控制器的所有项目，列出各项 CPU、内存、GPU 数量和匹配依据。
 点击实验可核对原 Attempt。旧队列不显示内部标识。一个预留可能同时约束多个节点
 别名，不能把各节点的计数相加来估算独立实验数。
-CPU 和内存从节点总量扣除本机已知的预留，不能反映其他用户当前消耗。GPU 同时
-最多两项，每节点一项。控制器会保守合并已识别的同一容量组或启动身份。试点账本
-允许最多一份超过 900 秒的执行声明，单次最长 7,200 秒。仍须独立审核每个任务。
-这些数字不会授予运行权限。不要新建控制根绕过原预留或重复提交。
 
 每节点累计声明上限 5 GiB。每次部署计入归档及 64 KiB，每次实验计入源码、两路
 日志限额、声明的产物限额和 65 MiB 工作区与元数据余量。保留已完成、提交未决及
 取消待核实的声明，只排除明确未发送的实验。预览会展示该计划和剩余额度。保留
 文件、检查点或缓存可能比声明多或少。控制器不会按磁盘实测值重置额度，也不强制
 系统级限额。必须事先确认训练代码、缓存与检查点符合授权的实际存储预算。
+
+**已有 research-3.1 部署**可以配合 dev4 按卡并行，每项仍限 2 核。超过时该候选
+返回 `RUNNER_CPU_LIMIT`。新安装使用 3.2。若已有部署需要更多核数，先按
+[维护窗口清单](26-version-coexistence.md#操作员切换清单)切换控制端，确认旧客户端
+已停用、节点没有在途预留、原部署自检通过、调查有效且有权安装。在交互终端
+单独审阅下列命令。原安装使用协作存储时，须再次检查风险并加 `--cooperative`。
+
+```powershell
+Invoke-LabMoor research install --host worker --upgrade-cpu --json
+```
+
+它只在原根新建独立部署，握手通过才关联未来作业。历史实验继续使用原目录和
+原 Runner 恢复，两个部署都计入存储。核算实际目录占用只针对当前关联。若安装
+回执已落盘但握手失败，再次审阅同一操作只补握手。安装本身结果不明时停止，
+保留原记录。身份、挂载变化或仍有预留时先核对原因。不要重置配置、删除旧目录。
 
 ### 验证现有语音项目的分类头
 
@@ -547,6 +576,8 @@ Invoke-LabMoor research report --run RUN_ID --metric metrics.json --confirm REVI
 - `report.json` 的 SHA-256 与目录名相同。包含 Run、Attempt、时刻、申请量和来源
   摘要。`files` 按序号列出远端回执和本机核验标记。`metrics.file_index` 从 1
   开始指向实际指标文件。远端检查点不提供内容摘要，不能据此推断已经下载或核验。
+  同一版本用报告 v1 的顶层 `runner_version` 和 `runner_sha256`。同时对比 3.1 和
+  3.2 时使用 `labmoor-research-report-v2`，这两项在每个实验中分别给出。
 - `measurements.csv` 按实验序号、区段和行序号列出指标。`history` 是历史样本，
   `summary` 是单独的结果汇总。只有末行的 CSV 不会重复写成独立汇总。每份来源
   保留最近 1,024 个历史样本，超出后 `limited=true`。空值表示缺失，分数使用原值。

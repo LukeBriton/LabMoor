@@ -27,6 +27,7 @@ from . import protocol as wire
 from .exposure import Catalog
 
 SCHEMA = "labmoor-research-report-v1"
+MIXED_SCHEMA = "labmoor-research-report-v2"
 MAX_REPORT = 12 * 1024**2
 CSV_NAME = "measurements.csv"
 JSON_NAME = "report.json"
@@ -152,6 +153,7 @@ def series(reports: list[Record]) -> tuple[bytes, int]:
 def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
     select(items)
     experiments = []
+    runners = []
     context = []
     with offline.view(home) as db:
         require(db.execute("PRAGMA quick_check(1)").fetchone() == ("ok",), "LEDGER_CONFLICT", 5)
@@ -166,6 +168,8 @@ def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
                 installs[key] = verification.runner(home, db, key, current, bootstrap)
             checked = verification.attempt(home, db, item["run"], installs, codec.now())
             require(not checked["issues"], "LOCAL_CHECK_FAILED", 5)
+            runner = installs[key][1]
+            runners.append(dict(runner_version=runner["version"], runner_sha256=runner["sha256"]))
             data, row = experiment(db, catalog, item, i)
             experiments.append(data)
             context.append(row)
@@ -173,12 +177,16 @@ def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
     aligned = len(context) > 1 and all(row["metrics"] for row in context)
     report = dict(
         schema=SCHEMA,
-        runner_version=wire.VERSION,
-        runner_sha256=current,
         experiments=experiments,
         comparison=comparison.summary(context) if aligned else None,
         csv=dict(file=CSV_NAME, sha256=policy.hash_bytes(table), rows=count, bytes=len(table)),
     )
+    if all(runner == runners[0] for runner in runners):
+        report.update(runners[0])
+    else:
+        report["schema"] = MIXED_SCHEMA
+        for experiment_row, identity in zip(experiments, runners, strict=True):
+            experiment_row.update(identity)
     document = encode(report) + b"\n"
     require(len(document) + len(table) <= MAX_REPORT, "REPORT_LIMIT", 3)
     return report, document, table
@@ -193,7 +201,7 @@ def restore(home: Path, key: str) -> tuple[Record, bytes]:
         document = policy.stable(root / JSON_NAME, MAX_REPORT)
         require(policy.hash_bytes(document) == key, failure, 3)
         saved = decode(document, failure)
-        require(saved["schema"] == SCHEMA, failure, 3)
+        require(saved["schema"] in (SCHEMA, MIXED_SCHEMA), failure, 3)
         values = saved["experiments"]
         require(type(values) is list and 1 <= len(values) <= 4, failure, 3)
         selected = []

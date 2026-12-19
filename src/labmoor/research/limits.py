@@ -1,4 +1,4 @@
-"""Controller-side pilot constraints applied before ranking and again at both send gates."""
+"""Capacity accounting before ranking and again at both send gates."""
 
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ from ..scheduling import planner, spec
 from . import access, deployment, records
 from . import protocol as wire
 
-MAX_GPU = 2
-SHORT_SECONDS = 900
 INSTALL_OVERHEAD = 65536
 
 
@@ -23,7 +21,6 @@ class Allocation:
     group: str | None
     storage: int
     active_gpu: bool = False
-    extended: bool = False
 
 
 def invocation(inputs: Record) -> str:
@@ -56,7 +53,6 @@ def charge(plan: Record, entry: Record) -> Allocation:
         plan["capacity_group"],
         records.cost(plan),
         active_gpu=contract["gpu"] is not None and entry["phase"] in records.HELD,
-        extended=contract["inputs"]["seconds"] > SHORT_SECONDS,
     )
 
 
@@ -107,9 +103,7 @@ def budget(host: str, group: str, boot: str, past: list[Allocation]) -> Record:
         limit=access.MAX_STORAGE,
         gpu_held=any(item.active_gpu for item in nearby),
         gpu_total=sum(item.active_gpu for item in past),
-        gpu_limit=MAX_GPU,
-        extended=any(item.extended for item in past),
-        short_seconds=SHORT_SECONDS,
+        gpu_limit=None,
     )
 
 
@@ -168,19 +162,35 @@ def admit_install(db: sqlite3.Connection, plan: Record) -> None:
     require(plan["bytes"] + INSTALL_OVERHEAD <= room["remaining"], "STORAGE_BUDGET", 3)
 
 
-def apply(row: Record, install: Record, inputs: Record, gpu: bool, past: list[Allocation]) -> None:
+def check_cpu(plan: Record, observed: Record) -> None:
+    """Worker affinity can be smaller than os.cpu_count() in the hardware probe."""
+    selected = plan["choice"]["candidates"][0]
+    held = selected["observed"]["cpu"] - selected["available"]["cpu"]
+    require(held + plan["contract"]["inputs"]["cpu"] <= observed["cpu"], "CPU_RESERVED", 3)
+
+
+def apply(row: Record, install: Record, inputs: Record, past: list[Allocation]) -> None:
     """Add explicit per-node reasons without promoting a blocked or stale candidate."""
     room = budget(row["host"], row["observed"]["capacity_group"], install["node"]["boot"], past)
-    row["budget"] = dict(room, requested=records.allowance(inputs))
+    # UUID holds and remaining CPU/memory are checked by planner.candidate. A GPU
+    # count on an unrelated host must not invalidate another reviewed decision.
+    row["budget"] = dict(
+        storage=room["storage"],
+        remaining=room["remaining"],
+        limit=room["limit"],
+        requested=records.allowance(inputs),
+        # 3.1-era detail readers index these keys. The obsolete policy fields
+        # and the controller-wide count are deliberately absent from admission.
+        gpu_held=room["gpu_held"],
+        gpu_total=None,
+        gpu_limit=None,
+        extended=None,
+        short_seconds=None,
+    )
+    if inputs["cpu"] > deployment.CPU_LIMITS[install["version"]]:
+        row["blocked"].append("RUNNER_CPU_LIMIT")
     if row["budget"]["requested"] > room["remaining"]:
         row["blocked"].append("STORAGE_BUDGET")
-    if inputs["seconds"] > room["short_seconds"] and room["extended"]:
-        row["blocked"].append("LONG_JOB_BUDGET")
-    if gpu:
-        if room["gpu_held"]:
-            row["waiting"].append("HOST_GPU_HELD")
-        if room["gpu_total"] >= room["gpu_limit"]:
-            row["waiting"].append("GPU_BUDGET")
     if row["blocked"]:
         row["status"] = "BLOCKED"
     elif row["waiting"]:

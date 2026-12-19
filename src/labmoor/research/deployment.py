@@ -16,6 +16,10 @@ from ..snapshot import policy
 from . import access, bootstrap, physical, requalification, survey, worker
 from . import protocol as wire
 
+LEGACY = "research-3.1"
+LEGACY_SHA = "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"
+CPU_LIMITS = {LEGACY: 2, wire.VERSION: wire.CPU_MAX}
+
 MODULES = (
     "private",
     "_probe",
@@ -33,7 +37,8 @@ MODULES = (
 )
 
 
-def archive() -> bytes:
+def archive(version: str = wire.VERSION) -> bytes:
+    require(version in CPU_LIMITS, "RUNNER_CHANGED", 3)
     root = Path(__file__).parent.parent
     files = {
         "__main__.py": "from labmoor.research.supervision import main\nmain()\n",
@@ -45,6 +50,15 @@ def archive() -> bytes:
     }
     for module in MODULES:
         files["labmoor/" + module + ".py"] = (root / (module + ".py")).read_text(encoding="utf-8")
+    if version == LEGACY:
+        # The complete 3.1 archive must reproduce its frozen digest, including whitespace.
+        name = "labmoor/research/protocol.py"
+        files[name] = (
+            files[name]
+            .replace('VERSION = "research-3.2"\nCPU_MAX = 2**20', 'VERSION = "research-3.1"')
+            .replace('CAPABILITIES.append("cpu-capacity")\n', "")
+            .replace('integer(spec["cpu"], 1, CPU_MAX)', 'integer(spec["cpu"], 1, 2)')
+        )
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as bundle:
         for name, source in files.items():
@@ -53,7 +67,28 @@ def archive() -> bytes:
             entry.external_attr = 0o600 << 16
             bundle.writestr(entry, source.encode())
     require(data.tell() <= 524288, "BUNDLE_LIMIT", 5)
+    if version == LEGACY:
+        require(policy.hash_bytes(data.getvalue()) == LEGACY_SHA, "RECOVERY_FILES_CHANGED", 5)
     return data.getvalue()
+
+
+def supported(install: Record, current: str | None = None) -> bool:
+    version = install["version"]
+    if version == LEGACY:
+        return bool(install["target"]["runner"] == LEGACY_SHA)
+    return bool(
+        version == wire.VERSION
+        and install["target"]["runner"] == (current or policy.hash_bytes(archive()))
+    )
+
+
+def hello(install: Record) -> Record:
+    expected = worker.hello(install["target"], install["proof"], install["node"])
+    if install["version"] == LEGACY:
+        expected.update(
+            version=LEGACY, capabilities=[c for c in wire.CAPABILITIES if c != "cpu-capacity"]
+        )
+    return expected
 
 
 def command() -> str:
@@ -88,6 +123,7 @@ def rpc(
     attempt: str | None = None,
 ) -> Record:
     target = install["target"]
+    require(supported(install), "RUNNER_CHANGED", 3)
     require(
         install["host"] == host.id
         and install["binding"] == access.endpoint(home, host)
@@ -113,7 +149,7 @@ def rpc(
     verified(raw)
     result = wire.response(msg, raw)
     if op == "hello":
-        expected = worker.hello(target, install["proof"], install["node"])
+        expected = hello(install)
         require(encode(result) == encode(expected), "HANDSHAKE_MISMATCH", 5)
     return result
 
@@ -136,7 +172,8 @@ def load(db: sqlite3.Connection, key: str) -> Record:
 def association(plan: Record, item: Record) -> None:
     contract = plan["contract"]
     require(
-        plan["node"] == item["node"]
+        contract["inputs"]["cpu"] <= CPU_LIMITS.get(item["version"], 0)
+        and plan["node"] == item["node"]
         and plan["placement"]["host"] == item["host"]
         and plan["deployment"] == item["target"]["folder"]
         and contract["placement"] == wire.h("placement", plan["placement"])
@@ -153,7 +190,7 @@ def original(home: Path, item: Record) -> Host:
     require(item["state"] == "VERIFIED", "DEPLOYMENT_CHANGED", 3)
     require(item["binding"] == access.endpoint(home, host), "IDENTITY_INVALIDATED", 3)
     require(
-        item["version"] == wire.VERSION and item["bootstrap"] == digest(command()),
+        supported(item) and item["bootstrap"] == digest(command()),
         "RUNNER_CHANGED",
         3,
     )
@@ -166,7 +203,9 @@ def recovery_target(home: Path, db: sqlite3.Connection, item: Record) -> Host:
     return host
 
 
-def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:
+def preview(
+    home: Path, host: Host, *, cooperative: bool = False, version: str = wire.VERSION
+) -> Record:
     binding = access.endpoint(home, host)
     with access.transaction(home) as db:
         observation = access.latest(db, host.id, "survey")
@@ -194,7 +233,7 @@ def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:
         physical.assessed(root, cooperative, owner=node["uid"])
     except physical.Refused as exc:
         raise Problem(exc.code, 3) from exc
-    package = archive()
+    package = archive(version)
     target = dict(
         account=host.user,
         node=digest(node),
@@ -213,7 +252,7 @@ def preview(home: Path, host: Host, *, cooperative: bool = False) -> Record:
         node=node,
         bytes=len(package),
         survey=observation["id"],
-        version=wire.VERSION,
+        version=version,
     )
 
 
@@ -221,10 +260,12 @@ def deploy(home: Path, host: Host, plan: Record, grant: str) -> Record:
     """One shot only. Missing installation acknowledgements remain recorded, never retried."""
     from . import limits
 
-    package = archive()
+    package = archive(plan["version"])
     key = plan["target"]["folder"]
     scope = wire.h("install", plan)
-    expected = preview(home, host, cooperative=plan["target"]["cooperative"])
+    expected = preview(
+        home, host, cooperative=plan["target"]["cooperative"], version=plan["version"]
+    )
     expected["target"]["folder"] = key
     require(encode(expected) == encode(plan), "DEPLOYMENT_CHANGED", 3)
     payload = header("install", plan["target"], None) + package

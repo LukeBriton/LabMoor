@@ -9,7 +9,15 @@ from pathlib import Path
 from . import __version__
 from .execution import codec, layout, ledger
 from .private import Problem, Record, digest, require
-from .research import compatibility, object_reader, object_transfer, offline, protocol, records
+from .research import (
+    compatibility,
+    deployment,
+    object_reader,
+    object_transfer,
+    offline,
+    protocol,
+    records,
+)
 from .snapshot import policy
 
 
@@ -57,10 +65,15 @@ def local() -> Record:
         cli_schema=1,
         ledger_schema=layout.VERSION,
         automatic_migration=False,
-        runners=[codec.RUNNER, policy.VERSION, protocol.VERSION],
+        runners=[codec.RUNNER, policy.VERSION, *deployment.CPU_LIMITS],
         research=dict(
             protocol=3,
             capabilities=list(protocol.CAPABILITIES),
+            cpu_by_runner=dict(deployment.CPU_LIMITS),
+            max_cpu=protocol.CPU_MAX,
+            gpu_per_run=1,
+            gpu_jobs_per_host=None,
+            gpu_jobs_total=None,
             max_seconds=protocol.RUN_LIMIT,
             source_bytes=protocol.SOURCE,
             log_stream_bytes=protocol.STREAM,

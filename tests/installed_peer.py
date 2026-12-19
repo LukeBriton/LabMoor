@@ -35,8 +35,16 @@ def main():
         with pytest.raises(Problem, match="LEDGER_VERSION"), records.transaction(home):
             raise AssertionError("future ledger accepted downstream")
         return {"refused": True}
-    if step == "launch":
-        peer = Local(root)
+    if step == "legacy-writer":
+        before = (home / "execution" / "ledger.sqlite3").read_bytes()
+        with patch.object(transport, "_run", side_effect=AssertionError):
+            with pytest.raises(Problem, match="INVALID_MESSAGE"):
+                control.prepare(home, state["input"])
+        assert (home / "execution" / "ledger.sqlite3").read_bytes() == before
+        return {"refused": True}
+    if step in ("launch", "multicore"):
+        # Old installations can recover only the original research-3.1 ABI.
+        peer = Local(root, legacy=step == "launch")
     else:
         peer = object.__new__(Local)
         peer.home = home
@@ -55,7 +63,16 @@ def main():
         "metrics.json": b'{"loss":0.125}',
     }
     with patch.object(transport, "_run", side_effect=peer.receive):
+        if step == "multicore":
+            peer.setup()
+            peer.input["cpu"] = 4
+            plan, confirm, grant = peer.prepare()
+            assert peer.plan["version"] == "research-3.2"
+            assert control.apply(home, plan["id"], confirm, grant)["held"]
+            assert verification.verify(home)["ok"]
+            return dict(input=dict(peer.input, cpu=1, argv=["other"]))
         if step == "launch":
+            assert peer.plan["version"] == "research-3.1"
             peer.setup()
             plan, confirm, grant = peer.prepare()
             peer.mode = "lose-submit"
@@ -135,9 +152,9 @@ def main():
         hosts=True, projects=True, runs=True, logs=True, metrics=True, prepare=True, request=True
     )
     active = tools.definitions(True) + menus.definitions(full) + study_tools.menu(study.MAX_TRIALS)
-    state["catalog"] = digest(
-        {item["name"]: [item["inputSchema"], item["outputSchema"]] for item in active}
-    )
+    schemas = {item["name"]: [item["inputSchema"], item["outputSchema"]] for item in active}
+    state["catalog"] = digest(schemas)
+    state["schemas"] = schemas
     return state
 
 

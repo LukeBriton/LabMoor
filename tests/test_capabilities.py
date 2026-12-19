@@ -28,7 +28,10 @@ def test_package_catalog_needs_no_controller_or_grant(tmp_path, capsys):
     assert info["package"] == info["controller"] == info["workbench"] == __version__
     assert not info["network"] and not info["automatic_migration"] and info["ledger"] is None
     assert info["ledger_schema"] == info["cli_schema"] == 1
-    assert info["runners"] == ["p02.1", "p03.1", "research-3.1"]
+    assert info["runners"] == ["p02.1", "p03.1", "research-3.1", "research-3.2"]
+    assert info["research"]["cpu_by_runner"] == {"research-3.1": 2, "research-3.2": 2**20}
+    assert info["research"]["gpu_per_run"] == 1
+    assert info["research"]["gpu_jobs_total"] is info["research"]["gpu_jobs_per_host"] is None
     assert info["research"]["range_bytes"] == 32 * 1024**2
     assert info["mcp"]["protocols"] == [stdio.MODERN, *stdio.LEGACY]
     tools = info["mcp"]["tools"]

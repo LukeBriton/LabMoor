@@ -130,7 +130,7 @@ function resources(data,s) {
   const paused=data.nodes.some(n=>n.error==="IDENTITY_UNVERIFIED");
   const cards=data.nodes.flatMap(n=>n.cards.map(g=>g.key));
   return html`<section class="form-block">
-    ${heading("03","资源与候选节点","单进程 · 最多一张物理卡")}
+    ${heading("03","资源与候选节点","每项单进程 · 不同物理卡可并行")}
     <div class="fields">
       <label>计算设备<select name="gpu_count">
         ${option("0","CPU",String(s.gpu_count))}${option("1","单卡 GPU / CUDA",String(s.gpu_count))}
@@ -152,7 +152,7 @@ function resources(data,s) {
       ${amount("最低空闲显存","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
     </div>
     <div class="fields triple">
-      ${amount("CPU 核数","cpu",s.cpu,1,2,"核")}
+      ${amount("CPU 核数","cpu",s.cpu,1,data.compatibility.research.max_cpu,"核")}
       ${amount("主机内存","memory_mib",s.memory_mib,64,8192,"MiB")}
       ${amount("时限","seconds",s.seconds,1,7200,"秒")}
     </div>
@@ -165,7 +165,8 @@ function resources(data,s) {
         ${n.error==="IDENTITY_UNVERIFIED"?html`${status("UNCERTAIN","身份待核实")}
           ${link("nodes/"+n.key,"核对连接","right","text-link small")}`:html`
           <span data-state="${n.key}">${status(n.state)}</span>
-          <span class="micro">${n.cards.length?n.cards.length+" 张卡":"无显卡观测"}</span>
+          <span class="micro">${n.cpu==null?"核数未知":n.cpu+" 逻辑核"} · ${n.cards.length?n.cards.length+" 张卡":"无显卡观测"}
+            ${n.runner?.max_cpu && n.runner.max_cpu<data.compatibility.research.max_cpu?" · 每项最多 "+n.runner.max_cpu+" 核":""}</span>
           ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}`}
       </div>`)}
       ${s.hosts.filter(key=>!hosts.includes(key)).map(key=>html`<div>
@@ -176,7 +177,7 @@ function resources(data,s) {
         ${button("observe-set","刷新候选节点","refresh","small","candidates")}
         <span class="micro">单次最多 3 台。刷新后请重新预览。</span></div>`}
     </fieldset>
-    <p class="micro form-foot">资源为协作式准入声明。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
+    <p class="micro form-foot">预览会扣除本控制端的 CPU、内存和显卡预留。每项最多一张卡。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
   </section>
   <section class="form-block">
     ${heading("04","输出策略","每行一个文件名")}

@@ -134,6 +134,18 @@ async def client(app, key, version):
             raise
 
 
+def original_cpu_schema(schema):
+    """Compare every other field exactly across the preparation budget extension."""
+    if isinstance(schema, list):
+        return [original_cpu_schema(item) for item in schema]
+    if isinstance(schema, dict):
+        result = {k: original_cpu_schema(v) for k, v in schema.items()}
+        if result.get("cpu") == dict(type="integer", minimum=1, maximum=2**20):
+            result["cpu"]["maximum"] = 2
+        return result
+    return schema
+
+
 async def shared(root, versions, state):
     key = state["share"]
     async with (
@@ -141,7 +153,7 @@ async def shared(root, versions, state):
         client(root / "new", key, versions["new"]) as (new, b),
         client(root / "new", state["monitor"], versions["new"]) as (reader, c),
     ):
-        assert a == b and len(a) > len(c)
+        assert original_cpu_schema(a) == original_cpu_schema(b) and len(a) > len(c)
         assert all(row["annotations"]["readOnlyHint"] for row in c)
         assert (await reader("create_draft", run=1))["isError"]
         first, reading = await asyncio.gather(
@@ -182,9 +194,11 @@ def exercise(root, args, first, second):
     snapshot = cli(root / "new", home, "capabilities", "--controller")["capabilities"]
     assert snapshot["ledger"]["held"] == snapshot["ledger"]["uncertain_submissions"] == 1
     state = simulate(root / second, "recover", state)
-    assert state["catalog"] == info["mcp"]["typed_contract"]
+    other_schema = state.pop("schemas")
+    other_hash = state.pop("catalog")
     state = simulate(root / first, "resume", state)
-    assert state["catalog"] == info["mcp"]["typed_contract"]
+    assert (state["catalog"] if first == "new" else other_hash) == info["mcp"]["typed_contract"]
+    assert original_cpu_schema(other_schema) == original_cpu_schema(state["schemas"])
     print("One send fence, original Attempt, 512 KiB log and 32 MiB object boundaries", flush=True)
     asyncio.run(shared(root, versions, state))
     for name in versions:
@@ -198,6 +212,21 @@ def exercise(root, args, first, second):
         assert simulate(root / name, "future") == {"refused": True}
         assert path.read_bytes() == before
     print("Shared MCP budget, read-only scope, revocation and refusal of future format passed")
+    prior = initial if first == "old" else other
+    return "research-3.2" in info["runners"] and "research-3.2" not in prior.get("runners", [])
+
+
+def multicore(root, args):
+    initial = install(root, "new", args.candidate, args.candidate_sha256)
+    install(root, "old", args.baseline, args.baseline_sha256, initial["controller_tag"])
+    state = simulate(root / "new", "multicore")
+    assert simulate(root / "old", "legacy-writer", state) == {"refused": True}
+    home = root / "控制器"
+    assert (
+        cli(root / "new", home, "capabilities", "--controller")["capabilities"]["ledger"]["held"]
+        == 1
+    )
+    print("Legacy planning refused a multicore reservation without ledger changes")
 
 
 def main():
@@ -210,7 +239,10 @@ def main():
     args = parser.parse_args()
     for first, second in (("old", "new"), ("new", "old")):
         with tempfile.TemporaryDirectory(prefix="labmoor-") as folder:
-            exercise(Path(folder).resolve(), args, first, second)
+            legacy_baseline = exercise(Path(folder).resolve(), args, first, second)
+    if legacy_baseline:
+        with tempfile.TemporaryDirectory(prefix="labmoor-") as folder:
+            multicore(Path(folder).resolve(), args)
 
 
 if __name__ == "__main__":

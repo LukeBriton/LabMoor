@@ -10,7 +10,6 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import planner, spec, store
-from ..snapshot import policy
 from . import access, bindings, deployment, limits, provenance, records, workspace
 from . import protocol as wire
 
@@ -164,7 +163,7 @@ def readiness(
         or install["target"]["node"] != digest(report["node"])
         or install["target"]["storage"] != digest(storage["path"])
         or install["bootstrap"] != digest(deployment.command())
-        or install["target"]["runner"] != policy.hash_bytes(deployment.archive())
+        or not deployment.supported(install)
     ):
         return dict(row, issue="RUNNER_CHANGED"), detail
     if settings["gpu_count"] and not report["node"]["pidfd"]:
@@ -212,6 +211,8 @@ class Review:
         signature = digest(inputs)
         reason = None
         for candidate in plan["choice"]["candidates"]:
+            if candidate.get("budget", {}).get("gpu_limit") is not None:
+                return "RESOURCE_POLICY_CHANGED"
             name = candidate["host"]
             key = (name, signature)
             if key not in self.seen:
@@ -269,7 +270,7 @@ def evaluate(
         explain_devices(row, request, holds)
         install = details.get(name, {}).get("install")
         if install:
-            limits.apply(row, install, inputs, bool(settings["gpu_count"]), past)
+            limits.apply(row, install, inputs, past)
         rows.append(row)
     return planner.ranked(request, rows), details
 

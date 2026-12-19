@@ -63,7 +63,7 @@ def test_grouped_validation_never_echoes_rejected_field_values(peer):
         argv=["long" * 150],
         outputs=["plot.exe"],
         checkpoints=["bad.csv"],
-        cpu=7,
+        cpu=2**20 + 1,
         memory_mib=0,
         seconds=-1,
         log_bytes=0,
@@ -91,6 +91,14 @@ def test_grouped_validation_never_echoes_rejected_field_values(peer):
     for value in (None, True, "untrusted"):
         with pytest.raises(Problem):
             app.handle("save-draft", dict(args, checked=value))
+
+
+def test_multicore_declaration_valid_even_when_this_host_is_too_small(peer):
+    app, args = form(peer, cpu=7)
+    check = app.handle("check-settings", args)
+    assert check["valid"] and not check["issues"]
+    preview = app.handle("plan", dict(args, checked=check["checked"]))
+    assert not preview["ready"] and preview["choices"][0]["blocked"] == ["CPU_CAPACITY"]
 
 
 def test_require_environment_and_data_on_one_registered_candidate(peer):

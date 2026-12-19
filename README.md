@@ -8,12 +8,20 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 ## Research Pilot · 本机研究工作台
 
 The [coexistence guide](docs/26-version-coexistence.md) separates the operational
-0.1.0.dev1 installation from the dev2 and dev3 candidates. Use `research capabilities --json`
+0.1.0.dev1 installation from the dev2–dev4 candidates. Use `research capabilities --json`
 on the new package to inspect supported versions and limits without opening a ledger.
 Use a separate empty controller for development. Keep the original launcher for active work.
 
 现有实验请继续使用原安装及原控制根。开发和试用使用全新的隔离目录。
 [版本兼容表和切换步骤](docs/26-version-coexistence.md)区分软件能力、实际授权和现场证据。
+
+In dev4, separate jobs can run on different physical GPUs on the same host. There is no
+fixed controller-wide GPU job count. Each job still uses at most one GPU. CPU requests
+above two logical cores require the separately reviewed research-3.2 Runner.
+
+dev4 按物理卡预留，允许同机多项单卡作业并行，取消控制端 GPU 作业总数上限。
+申请超过 2 个逻辑核需使用 [research-3.2](docs/23-research-workbench.md#多核与多项单卡实验)。
+既有部署不会随仓库更新而改变。
 
 In dev3, open a current or historical project registration to see its Runs and files.
 Use `research files --project NAME --filter pending --json` for an offline inventory.

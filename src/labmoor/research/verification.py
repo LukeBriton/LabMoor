@@ -105,12 +105,10 @@ def runner(
             problems.append("RUNNER_UNCONFIRMED")
         if item["state"] != "IN_FLIGHT":
             check(problems, "RUNNER_ARCHIVE", lambda: archive(home, item))
-        if (
-            item["version"] != wire.VERSION
-            or item["bootstrap"] != bootstrap
-            or item["target"]["runner"] != current
-        ):
+        if item["bootstrap"] != bootstrap or not deployment.supported(item, current):
             problems.append("RUNNER_CHANGED")
+        else:
+            row.update(version=item["version"], sha256=item["target"]["runner"])
         return item, row
     except DAMAGED:
         problems.append("DEPLOYMENT_CHANGED")

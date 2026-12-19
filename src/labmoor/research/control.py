@@ -13,6 +13,7 @@ from . import (
     access,
     deployment,
     evidence,
+    limits,
     offline,
     planning,
     provenance,
@@ -176,6 +177,7 @@ def apply(home: Path, plan_id: str, confirm: str, grant: str) -> Record:
                     3,
                 )
                 planning.verify(home, db, plan, confirm, source, exclude=run)
+                limits.check_cpu(plan, capacity["observed"])
                 authority = access.check(db, home, host, grant, "submit", confirm, attempt, 90)
                 require(
                     state.now() + timedelta(seconds=contract["inputs"]["seconds"] + 30)

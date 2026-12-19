@@ -13,6 +13,7 @@ from typing import TypeVar
 from .. import capabilities, operation, state
 from ..execution import codec, controller
 from ..private import Problem, Record, digest, local_file, require
+from ..scheduling import planner, spec, store
 from . import (
     access,
     actions,
@@ -322,6 +323,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         if name == "install":
             sub.add_argument("--cooperative", action="store_true", help="review shared root risk")
+            sub.add_argument(
+                "--upgrade-cpu",
+                action="store_true",
+                help="review a separate research-3.2 deployment for an idle research-3.1 node",
+            )
         if name in (
             "status",
             "sync",
@@ -373,27 +379,60 @@ def setup(home: Path, args: argparse.Namespace) -> Record:
     )
 
 
-def install(home: Path, name: str, cooperative: bool) -> Record:
+def upgrade_source(home: Path, name: str, profile: Record, cooperative: bool) -> Record:
+    """Keep the original installation intact and available for historical recovery."""
+    key = profile["install"]
+    require(key, "RUNNER_MISSING", 3)
+    require(workspace.host_profile(home, name) == profile, "REVIEW_REQUIRED", 3)
+    with records.transaction(home) as db:
+        old = deployment.load(db, key)
+        require(old["version"] == deployment.LEGACY, "ALREADY_ASSOCIATED", 3)
+        require(
+            old["host"] == name
+            and old["binding"] == profile["binding"]
+            and old["target"]["root"] == profile["target"]["root"]
+            and old["target"]["cooperative"] == cooperative,
+            "DEPLOYMENT_CHANGED",
+            3,
+        )
+        host = deployment.recovery_target(home, db, old)
+        verification.archive(home, old)
+        holds = store.reservations(db, "p01-cache")
+        require(
+            not planner.local_holds(
+                holds, name, spec.capacity_group(host.address), old["node"]["boot"]
+            ),
+            "DEPLOYMENT_BUSY",
+            3,
+        )
+        return old
+
+
+def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = False) -> Record:
     """Install once or complete an existing handshake. Never repair by overwriting."""
     with access.writer(home):
         host = controller.target(home, name)
         profile = workspace.host_profile(home, name)
-        require(not profile["install"], "ALREADY_ASSOCIATED", 3)
+        previous = upgrade_source(home, name, profile, cooperative) if upgrade_cpu else None
+        require(previous or not profile["install"], "ALREADY_ASSOCIATED", 3)
         with records.transaction(home) as db:
             observed = access.latest(db, name, "survey")
             require(
                 observed
                 and not observed["error"]
+                and observed["binding"] == profile["binding"]
                 and views.fresh(observed["at"], 3600)
                 and observed["body"]["scope"] == digest(profile["target"]),
                 "SURVEY_REQUIRED",
                 3,
             )
+            assert observed
             saved = [
                 deployment.load(db, key)
                 for (key,) in db.execute(
                     "SELECT id FROM research_deployments WHERE host=?", (name,)
                 )
+                if key != profile["install"]
             ]
         require(len(saved) <= 1, "DEPLOYMENT_REVIEW_REQUIRED", 3)
         if saved:
@@ -401,6 +440,13 @@ def install(home: Path, name: str, cooperative: bool) -> Record:
             require(item["state"] in ("INSTALLED", "VERIFIED"), "INSTALL_UNCONFIRMED", 3)
             require(
                 item["binding"] == profile["binding"]
+                and item["host"] == name
+                and item["bootstrap"] == digest(deployment.command())
+                and deployment.supported(item)
+                and item["node"] == observed["body"]["report"]["node"]
+                and observed["body"]["report"]["storage"]["ok"]
+                and item["target"]["storage"]
+                == digest(observed["body"]["report"]["storage"]["result"]["path"])
                 and item["target"]["cooperative"] == cooperative
                 and item["target"]["root"] == profile["target"]["root"],
                 "DEPLOYMENT_CHANGED",
@@ -413,9 +459,22 @@ def install(home: Path, name: str, cooperative: bool) -> Record:
             require(item["target"]["root"] == profile["target"]["root"], "ROOT_CHANGED", 3)
             scope = wire.h("install", item)
             ops = ["install", "hello"]
+        if previous:
+            require(
+                item["version"] == wire.VERSION
+                and previous["node"] == item["node"]
+                and previous["target"]["storage"] == item["target"]["storage"],
+                "DEPLOYMENT_CHANGED",
+                3,
+            )
+            if saved:
+                verification.archive(home, item)
         review = dict(
             node=ref("node", name),
             operations=ops,
+            version=item["version"],
+            previous=previous["target"]["runner"] if previous else None,
+            upgrade_cpu=upgrade_cpu,
             cooperative=cooperative,
             archive=item["target"]["runner"],
             bytes=item["bytes"],
@@ -424,7 +483,22 @@ def install(home: Path, name: str, cooperative: bool) -> Record:
             if cooperative
             else "Strict existing storage checks.",
         )
+        if previous:
+            review["change"] = (
+                "Keep the original deployment for recovery. Use a separate 3.2 Runner for "
+                "future jobs. Older controllers cannot manage multicore jobs."
+            )
         operation.confirm(json.dumps(review, indent=2), "install " + scope[:12])
+        if previous:
+            require(
+                upgrade_source(home, name, profile, cooperative) == previous, "REVIEW_REQUIRED", 3
+            )
+        with records.transaction(home) as db:
+            require(
+                access.latest(db, name, "survey") == observed and views.fresh(observed["at"], 3600),
+                "SURVEY_REQUIRED",
+                3,
+            )
         now = state.now()
         key = access.record(
             home,
@@ -444,10 +518,18 @@ def install(home: Path, name: str, cooperative: bool) -> Record:
                 if saved
                 else deployment.deploy(home, host, item, key)
             )
+            if previous:
+                require(
+                    upgrade_source(home, name, profile, cooperative) == previous,
+                    "REVIEW_REQUIRED",
+                    3,
+                )
             workspace.associate(home, name, profile["target"], install=result["target"]["folder"])
         finally:
             access.revoke(home, key)
-        return dict(state=result["state"], runner=result["target"]["runner"])
+        return dict(
+            state=result["state"], runner=result["target"]["runner"], version=result["version"]
+        )
 
 
 def execute(args: argparse.Namespace) -> tuple[Record, int]:
@@ -591,7 +673,9 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op in ("configure", "register"):
         return dict(registration=setup(home, args))
     if op == "install":
-        return dict(deployment=install(home, args.host, args.cooperative))
+        return dict(
+            deployment=install(home, args.host, args.cooperative, upgrade_cpu=args.upgrade_cpu)
+        )
     if op == "save-template":
         old, entry = control.existing(home, args.run)
         mode = "current" if args.current or not provenance.sealed(old, entry) else "frozen"

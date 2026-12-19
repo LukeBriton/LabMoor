@@ -135,13 +135,12 @@ def test_old_queues_are_counted_conservatively_and_not_public(peer):
     assert planner.local_holds([dict(legacy, legacy_address=False)], "other", None, None) == []
 
 
-def test_gpu_extended_and_saturating_storage_budget():
+def test_gpu_count_and_saturating_storage_budget():
     past = [
-        limits.Allocation("net1", "boot1", "group", access.MAX_STORAGE + 1, True, True),
+        limits.Allocation("net1", "boot1", "group", access.MAX_STORAGE + 1, True),
         limits.Allocation("net2", "boot2", "other", 16384, True),
     ]
     summary = limits.budget("NET1", "group", "boot1", past)
     assert summary["remaining"] == 0 and summary["storage"] == access.MAX_STORAGE + 1
-    assert summary["gpu_held"] and summary["gpu_total"] == summary["gpu_limit"] == 2
-    assert summary["extended"] and summary["short_seconds"] == 900
+    assert summary["gpu_held"] and summary["gpu_total"] == 2 and summary["gpu_limit"] is None
     assert not limits.budget("third", "unknown", "boot3", past)["gpu_held"]

@@ -72,7 +72,7 @@ def capacity():
 class Local:
     """Deterministic protocol peer. Use separate real Linux process tests for execution."""
 
-    def __init__(self, tmp_path, *, root_observation=None, cooperative=False):
+    def __init__(self, tmp_path, *, root_observation=None, cooperative=False, legacy=False):
         self.home = tmp_path.resolve() / "控制器"
         self.host = target(self.home)
         self.binding = access.endpoint(self.home, self.host)
@@ -95,7 +95,12 @@ class Local:
             node=self.node, storage=dict(ok=True, result=self.data), resources={}, environments={}
         )
         self.update()
-        self.plan = deployment.preview(self.home, self.host, cooperative=cooperative)
+        self.plan = deployment.preview(
+            self.home,
+            self.host,
+            cooperative=cooperative,
+            **({"version": "research-3.1"} if legacy and wire.VERSION != "research-3.1" else {}),
+        )
         self.proof = dict(
             binding=digest(self.plan["target"]),
             directory=[1, 2, 101, 1, 0o40700],
@@ -110,6 +115,8 @@ class Local:
         self.raw = b"hello\n"
         self.pending = False
         self.environment = None
+        self.device = None
+        self.cuda = None
         self.payloads = {}
         self.live = True
 
@@ -151,7 +158,11 @@ class Local:
         assert argv[-1] == deployment.command()
         header, data = payload.split(b"\n", 1)
         if json.loads(header)["op"] == "install":
-            assert data == deployment.archive()
+            assert data == (
+                deployment.archive()
+                if self.plan["version"] == wire.VERSION
+                else deployment.archive(self.plan["version"])
+            )
             self.commands.append("install")
             return None, transport.Capture(
                 wire.frame(dict(installed=self.proof)), b"", 0, "OK", sent=True
@@ -162,13 +173,28 @@ class Local:
         body = msg.get("body")
         if op == "hello":
             answer = worker.hello(self.plan["target"], self.proof, self.node)
+            if self.plan["version"] == "research-3.1":
+                answer.update(
+                    version="research-3.1",
+                    capabilities=[
+                        "direct-python",
+                        "prefix",
+                        "cuda-uuid",
+                        "indexed-output",
+                        "incremental-read",
+                    ],
+                )
             if self.mode == "incompatible":
                 answer["version"] = "p03.1"
         elif op == "preflight":
             answer = dict(
                 contract=wire.h("contract", body["contract"]),
                 observed=dict(
-                    cpu=4, memory_mib=8192, environment=self.environment, gpu=None, references=[]
+                    cpu=4,
+                    memory_mib=8192,
+                    environment=self.environment,
+                    gpu=self.device,
+                    references=[],
                 ),
             )
             if self.mode == "drift":
@@ -191,7 +217,7 @@ class Local:
                             capacity=dict(
                                 cpu=4,
                                 memory_mib=8192,
-                                gpu=None,
+                                gpu=self.device,
                                 environment=self.environment,
                                 references=[],
                             ),
@@ -199,7 +225,13 @@ class Local:
                     ),
                     (
                         "ready",
-                        dict(pid=235, executable=[2, 3], python=[3, 11, 1], packages=[], gpu=None),
+                        dict(
+                            pid=235,
+                            executable=[2, 3],
+                            python=[3, 11, 1],
+                            packages=[],
+                            gpu=self.cuda,
+                        ),
                     ),
                     ("started", {}),
                 ]:

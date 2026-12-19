@@ -1,0 +1,192 @@
+"""Exercise both Runner generations. No real SSH or shared resources."""
+
+from copy import copy
+from unittest.mock import patch
+
+import pytest
+from test_research_cli import call
+from test_research_control import Local
+from test_research_gpu_choices import GPU2, gpu, hardware
+from test_research_reading import begin, finish
+
+from labmoor import transport
+from labmoor.private import Problem, digest
+from labmoor.research import (
+    access,
+    commands,
+    control,
+    deployment,
+    planning,
+    records,
+    reporting,
+    verification,
+    views,
+    workspace,
+)
+from labmoor.research import protocol as wire
+from labmoor.snapshot import policy
+
+
+@pytest.fixture
+def old(tmp_path):
+    fixture = Local(tmp_path, legacy=True)
+    with patch.object(transport, "_run", side_effect=fixture.receive):
+        yield fixture.setup()
+
+
+def next_peer(old):
+    peer = copy(old)
+    peer.plan = deployment.preview(old.home, old.host)
+    peer.proof = dict(old.proof, binding=digest(peer.plan["target"]), bytes=peer.plan["bytes"])
+    peer.events = []
+    peer.commands = []
+    peer.live = True
+    peer.input = dict(peer.input, cpu=4)
+    return peer
+
+
+def test_legacy_honors_cpu_limit_but_allows_parallel_distinct_cards(old):
+    settings = hardware(old, [gpu(), gpu(GPU2)])
+    blocked = control.prepare(old.home, dict(settings, cpu=3))
+    assert not blocked["ready"] and not blocked["contract"]
+    assert blocked["choice"]["candidates"][0]["blocked"] == ["RUNNER_CPU_LIMIT"]
+    assert views.index(old.home)["nodes"][0]["runner"]["max_cpu"] == 2
+    old.input = dict(settings, cpu=2)
+    first, confirm, grant = old.prepare()
+    control.reservation(old.home, first["id"], confirm, grant)
+    second = control.prepare(old.home, dict(old.input, argv=["new"]))
+    assert second["ready"] and second["placement"]["devices"] == [GPU2]
+    assert old.commands == ["install", "hello"]
+
+
+@pytest.mark.parametrize("ambiguous", [True, False])
+def test_upgrade_cannot_race_an_active_or_uncertain_job(old, ambiguous):
+    plan, confirm, grant = old.prepare()
+    if ambiguous:
+        old.mode = "lose-submit"
+        with pytest.raises(Problem, match="SSH_TIMEOUT"):
+            control.apply(old.home, plan["id"], confirm, grant)
+    else:
+        control.apply(old.home, plan["id"], confirm, grant)
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        with pytest.raises(Problem, match="DEPLOYMENT_BUSY"):
+            commands.install(old.home, old.host.id, False, upgrade_cpu=True)
+    assert workspace.host_profile(old.home, old.host.id)["install"] == old.plan["target"]["folder"]
+
+
+def test_upgrade_checks_identity_and_version_before_connecting(old):
+    peer = next_peer(old)
+    assert not deployment.supported(dict(old.plan, version=wire.VERSION))
+    assert not deployment.supported(dict(peer.plan, version=deployment.LEGACY))
+    old.report["node"] = dict(old.node, boot="changed")
+    old.update()
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        with pytest.raises(Problem, match="DEPLOYMENT_DRIFT"):
+            commands.install(old.home, old.host.id, False, upgrade_cpu=True)
+
+
+def test_old_pilot_approval_requires_new_review(old):
+    plan = control.prepare(old.home, old.input)
+    plan["choice"]["candidates"][0]["budget"].update(
+        gpu_limit=2, gpu_total=0, gpu_held=False, extended=False, short_seconds=900
+    )
+    with records.transaction(old.home) as db:
+        review = planning.Review(old.home, db, plan["created"])
+        assert review.issue(plan) == "RESOURCE_POLICY_CHANGED"
+    assert "submit" not in old.commands
+
+
+def test_approved_separate_install_recovers_original_and_mixed_reports(old, capsys):
+    home = old.home
+    run = begin(old)
+    finish(old, run)
+    items = [dict(run=run, metric=None)]
+    legacy, document, _ = reporting.capture(home, items)
+    assert legacy["runner_version"] == "research-3.1"
+    assert legacy["runner_sha256"] == deployment.LEGACY_SHA
+    first = old.plan["target"]["folder"]
+    stale, confirm, grant = old.prepare()
+    peer = next_peer(old)
+    args = ["install", "--host", old.host.id, "--upgrade-cpu"]
+    with (
+        patch.object(transport, "_run", side_effect=peer.receive),
+        patch.object(deployment, "token_hex", return_value=peer.plan["target"]["folder"][4:]),
+    ):
+        assert call(capsys, home, *args, status=3)["error"]["code"] == "OPERATOR_REQUIRED"
+        assert not peer.commands
+        with patch("labmoor.operation.confirm"):
+            peer.mode = "incompatible"
+            assert call(capsys, home, *args, status=5)["error"]["code"] == "HANDSHAKE_MISMATCH"
+            assert workspace.host_profile(home, old.host.id)["install"] == first
+            peer.mode = None
+            assert call(capsys, home, *args)["deployment"]["version"] == "research-3.2"
+            assert peer.commands == ["install", "hello", "hello"]
+            assert call(capsys, home, *args, status=3)["error"]["code"] == "ALREADY_ASSOCIATED"
+        assert workspace.host_profile(home, old.host.id)["install"] != first
+        with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+            control.apply(home, stale["id"], confirm, grant)
+        second = begin(peer)
+        finish(peer, second)
+    assert control.recover(home, run, "status", old.recovery(run))["execution"] == "SUCCEEDED"
+    assert old.commands[-2:] == ["hello", "status"]
+    assert verification.verify(home)["ok"]
+    assert reporting.capture(home, items)[1] == document
+    items.append(dict(run=second, metric=None))
+    report, raw, table = reporting.capture(home, items)
+    assert report["schema"] == reporting.MIXED_SCHEMA and "runner_version" not in report
+    assert [r["runner_version"] for r in report["experiments"]] == ["research-3.1", "research-3.2"]
+    key = policy.hash_bytes(raw)
+    reporting.publish(home, key, raw, table)
+    assert reporting.restore(home, key) == (report, table)
+    with records.transaction(home) as db:
+        assert records.load(db, run)[0]["deployment"] == first
+        assert records.load(db, second)[0]["deployment"] == peer.plan["target"]["folder"]
+
+
+def test_upgrade_rechecks_survey_after_prompt(old):
+    assert deployment.CPU_LIMITS[old.plan["version"]] == 2
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        # Rechecking the survey must also happen after the operator prompt.
+        with patch("labmoor.operation.confirm", side_effect=lambda *_: old.update()):
+            with pytest.raises(Problem, match="SURVEY_REQUIRED"):
+                commands.install(old.home, old.host.id, False, upgrade_cpu=True)
+
+
+def test_preflight_rechecks_actual_capacity(tmp_path):
+    peer = Local(tmp_path)
+    with patch.object(transport, "_run", side_effect=peer.receive):
+        peer.setup()
+        access.keep(
+            peer.home, peer.host, "system", peer.binding, dict(cpu=64, memory_mib=16384, gpus=None)
+        )
+        peer.input["cpu"] = 32
+        plan, confirm, grant = peer.prepare()
+        with pytest.raises(Problem, match="INVALID_MESSAGE"):
+            control.apply(peer.home, plan["id"], confirm, grant)
+        assert peer.commands[-1] == "preflight" and "submit" not in peer.commands
+        assert control.existing(peer.home, plan["run"])[1]["phase"] == "NOT_SENT"
+
+
+def test_preflight_accounts_for_other_reservations_under_smaller_affinity(tmp_path):
+    peer = Local(tmp_path)
+    with patch.object(transport, "_run", side_effect=peer.receive):
+        peer.setup()
+        access.keep(
+            peer.home, peer.host, "system", peer.binding, dict(cpu=64, memory_mib=16384, gpus=None)
+        )
+        peer.input["cpu"] = 3
+        first = begin(peer)
+        # The hardware observation sees 64 logical CPUs but the actual worker reports four.
+        another = copy(peer)
+        another.input = dict(peer.input, cpu=2, argv=["second"])
+        another.events = []
+        plan, confirm, grant = another.prepare()
+        with patch.object(transport, "_run", side_effect=another.receive):
+            with pytest.raises(Problem, match="CPU_RESERVED"):
+                control.apply(peer.home, plan["id"], confirm, grant)
+        assert peer.commands.count("submit") == 1
+        assert control.existing(peer.home, plan["run"])[1]["phase"] == "NOT_SENT"
+        finish(peer, first)
+        with patch.object(transport, "_run", side_effect=another.receive):
+            assert begin(another) != first
+        assert peer.commands.count("submit") == 2

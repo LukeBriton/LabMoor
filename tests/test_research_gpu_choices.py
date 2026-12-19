@@ -3,12 +3,13 @@
 from unittest.mock import patch
 
 import pytest
-from test_research_control import capacity
+from test_research_control import authorize, capacity
 from test_research_control import peer as peer
+from test_research_reading import finish
 
 from labmoor import transport
-from labmoor.private import digest, encode
-from labmoor.research import access, control, planning, views, workspace
+from labmoor.private import Problem, digest, encode
+from labmoor.research import access, control, planning, records, verification, views, workspace
 from labmoor.research.exposure import Catalog
 from labmoor.scheduling import store
 
@@ -125,3 +126,83 @@ def test_reserved_gpu_and_no_cpu_side_effect(peer):
     ]
     assert control.prepare(peer.home, peer.input)["ready"]
     assert planning.device_issues(gpu()) == []
+
+
+def test_three_independent_jobs_on_one_host_keep_physical_reservations(peer):
+    cards = [GPU1, GPU2, "gpu-11111111-2222-3333-4444-777777777777"]
+    settings = hardware(peer, [gpu(key) for key in cards])
+    settings.update(seconds=1800)
+    held = []
+    for i, key in enumerate(cards):
+        request = dict(settings, argv=[str(i)])
+        plan = control.prepare(peer.home, request)
+        assert plan["ready"] and plan["placement"]["devices"] == [key]
+        # Stop at the real reservation fence. No device or transport is used.
+        scope = records.plan_digest(plan)
+        grant = authorize(peer.home, peer.host, ["hello", "preflight", "submit"], scope)
+        control.reservation(peer.home, plan["id"], scope, grant)
+        held.append(plan["run"])
+        pinned = control.prepare(peer.home, dict(settings, argv=["pinned"], gpu_uuid=key))
+        assert (
+            not pinned["ready"] and "GPU_RESERVED" in pinned["choice"]["candidates"][0]["waiting"]
+        )
+        with pytest.raises(Problem, match="RECONCILE_FIRST"):
+            control.prepare(peer.home, request)
+    final = control.prepare(peer.home, dict(settings, argv=["fourth"]))
+    assert not final["ready"] and final["choice"]["candidates"][0]["waiting"] == ["GPU_RESERVED"]
+    node = views.index(peer.home)["nodes"][0]
+    assert node["budget"]["gpu_total"] == 3 and node["budget"]["gpu_limit"] is None
+    assert node["budget"]["cpu"] == 3
+    assert {r["run"] for r in node["budget"]["reservations"]} == set(held)
+    assert all(c["reserved"] for c in node["cards"])
+    assert "submit" not in peer.commands
+
+
+def test_two_previews_cannot_double_book_a_card(peer):
+    request = hardware(peer, [gpu(), gpu(GPU2)])
+    peer.input = request
+    first = peer.prepare()
+    peer.input = dict(request, argv=["different"])
+    second = peer.prepare()
+    control.reservation(peer.home, first[0]["id"], *first[1:])
+    with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+        control.reservation(peer.home, second[0]["id"], *second[1:])
+    assert "submit" not in peer.commands
+
+
+def test_parallel_send_fences_and_per_device_release(peer):
+    cards = [GPU1, GPU2, "gpu-11111111-2222-3333-4444-777777777777"]
+    settings = hardware(peer, [gpu(key) for key in cards])
+    peer.environment = peer.report["environments"]["Tensor"]["result"]["fingerprint"]
+    for i, key in enumerate(cards):
+        peer.events = []
+        peer.input = dict(settings, argv=[str(i)], seconds=1800)
+        plan, confirm, grant = peer.prepare()
+        assert plan["contract"]["gpu"]["uuid"] == key
+        peer.device = dict(
+            uuid=key, driver="560.1", total_mib=8192, free_mib=7168, used_mib=1024, utilization=5
+        )
+        peer.cuda = dict(
+            uuid=key,
+            count=1,
+            integer_result=[4, 6],
+            torch="2.6.0",
+            cuda="12.4",
+            driver_api=12040,
+            total_mib=8192,
+        )
+        if i == 0:
+            peer.mode = "lose-submit"
+            with pytest.raises(Problem, match="SSH_TIMEOUT"):
+                control.apply(peer.home, plan["id"], confirm, grant)
+            peer.mode = None
+        else:
+            result = control.apply(peer.home, plan["id"], confirm, grant)
+            assert result["held"] and result["execution"] == "RUNNING"
+    assert verification.verify(peer.home)["ok"]
+    assert views.index(peer.home)["nodes"][0]["budget"]["gpu_total"] == 3
+    finish(peer, plan["run"])
+    next_plan = control.prepare(peer.home, dict(settings, argv=["another"], seconds=1800))
+    assert next_plan["ready"] and next_plan["placement"]["devices"] == [cards[-1]]
+    assert views.index(peer.home)["nodes"][0]["budget"]["gpu_total"] == 2
+    assert peer.commands.count("submit") == 3

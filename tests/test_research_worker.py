@@ -85,7 +85,7 @@ def local_boot(fs):
 
 
 class Worker:
-    def __init__(self, root):
+    def __init__(self, root, *, version=wire.VERSION):
         import pwd
 
         self.root = root
@@ -104,7 +104,7 @@ class Worker:
             check=True,
         )
         self.node = survey.verify(output.stdout, query)["node"]
-        self.package = deployment.archive()
+        self.package = deployment.archive(version)
         self.runner = policy.hash_bytes(self.package)
         storage = physical.storage(str(root), {})
         self.cmd = local_boot(storage["path"]["chain"][-1]["mount"]["fs"])
@@ -165,6 +165,36 @@ class Worker:
 
 def read_item(name):
     return dict(name=name, offset=0, identity=None, prior=policy.hash_bytes(b""))
+
+
+@linux
+@pytest.mark.parametrize("version", ["research-3.1", "research-3.2"])
+def test_multicore_worker_contract(tmp_path, version):
+    worker = Worker(tmp_path, version=version)
+    worker.install()
+    hello = worker.rpc("hello", {})
+    assert hello["version"] == version
+    source = (
+        b"import os\n"
+        b"for k in ('OMP', 'OPENBLAS', 'MKL', 'NUMEXPR'):\n"
+        b"    assert os.environ[k + '_NUM_THREADS'] == '4'\n"
+    )
+    sub = make_sub(worker.target, source)
+    sub["contract"]["inputs"]["cpu"] = 4
+    if version == "research-3.1":
+        assert "cpu-capacity" not in hello["capabilities"]
+        with pytest.raises(Problem, match="RUNNER_INVALID_MESSAGE"):
+            worker.rpc("preflight", dict(contract=sub["contract"]))
+        return
+    assert "cpu-capacity" in hello["capabilities"]
+    if len(os.sched_getaffinity(0)) < 4:
+        with pytest.raises(Problem, match="RUNNER_CPU_LOW"):
+            worker.rpc("preflight", dict(contract=sub["contract"]))
+        return
+    result = worker.rpc("preflight", dict(contract=sub["contract"]))
+    evidence.admission(sub["contract"], result["observed"])
+    worker.submit(sub, source)
+    assert worker.until(sub, evidence.TERMINAL)["execution"] == "SUCCEEDED"
 
 
 @linux

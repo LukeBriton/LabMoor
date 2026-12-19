@@ -23,8 +23,6 @@ type EnvironmentRow = {
 type StorageCounts = {files: number; directories: number; logical: number; allocated: number};
 type Budget = {
   storage: number; remaining: number; limit: number;
-  gpu_held: boolean; gpu_total: number; gpu_limit: number;
-  extended: boolean; short_seconds: number;
 };
 type Retained = StorageCounts & {attempts: number; groups: Record<string,StorageCounts>};
 type StorageRoot = {error: string} | {
@@ -54,8 +52,9 @@ type NodeRow = {
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   storage: StorageRoot | null;
   budget: (Budget & {held:number; cpu:number; memory_mib:number; legacy:number;
+    gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
-  runner: { version: string; state: string; verified_at: string; sha256: string;
+  runner: { version: string; max_cpu:MaybeNumber; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
   retention: {at: string; error: string | null; totals: Retained | null} | null;
   environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
@@ -89,7 +88,8 @@ type Recipe = RecipeKey & {
   seconds: number; gpu_count: number; files: number; available: boolean;
 };
 type Candidate = {
-  budget: (Budget & {requested: number})|null;
+  budget: (Budget & {requested:number; gpu_held:boolean; gpu_total:MaybeNumber;
+    gpu_limit:MaybeNumber; extended:boolean|null; short_seconds:MaybeNumber})|null;
   host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
   held: number; target: Placement;
@@ -232,6 +232,8 @@ type Dashboard = {
     package:string; edition:"candidate"|"development"; controller:string; workbench:string;
     cli_schema:number; ledger_schema:number; automatic_migration:boolean; runners:string[];
     research:{protocol:number;capabilities:string[];max_seconds:number;source_bytes:number;
+      max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
+      gpu_jobs_per_host:null;gpu_jobs_total:null;
       log_stream_bytes:number;artifact_bytes:number;read_bytes:number;object_protocol:string;
       object_bytes:number;range_bytes:number;ranges_per_review:number};
   };

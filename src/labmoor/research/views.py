@@ -152,6 +152,7 @@ def node(
             require(install["binding"] == profile["binding"], "DEPLOYMENT_CHANGED", 3)
             row["runner"] = dict(
                 version=install["version"],
+                max_cpu=deployment.CPU_LIMITS.get(install["version"]),
                 state=install["state"],
                 verified_at=install["installed_at"],
                 sha256=install["target"]["runner"],

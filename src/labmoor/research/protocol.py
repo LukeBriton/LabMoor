@@ -14,9 +14,11 @@ from ..private import Problem, Record, decode, encode, require
 from ..snapshot import policy
 from . import physical
 
-VERSION = "research-3.1"
+VERSION = "research-3.2"
+CPU_MAX = 2**20
 OPS = ("hello", "preflight", "submit", "status", "read", "cancel")
 CAPABILITIES = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
+CAPABILITIES.append("cpu-capacity")
 CONTROL = 65536
 REQUEST = 12 * 1024**2
 RESPONSE = 3 * 1024**2
@@ -235,7 +237,7 @@ def inputs(spec: Record) -> None:
         text(name, CHECKPOINT)
         check(not policy.SENSITIVE.search(name.rsplit(".", 1)[0].replace("checkpoint", "step")))
     check(len({name.casefold() for name in ckpt}) == len(ckpt))
-    integer(spec["cpu"], 1, 2)
+    integer(spec["cpu"], 1, CPU_MAX)
     integer(spec["memory_mib"], 64, 8192)
     integer(spec["seconds"], 1, RUN_LIMIT)
     integer(spec["log_bytes"], 1, STREAM)

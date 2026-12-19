@@ -81,6 +81,7 @@ Project files, relative to the repository root.
 - `docs/adr/0039-resource-book.md`
 - `docs/adr/0040-controller-coexistence.md`
 - `docs/adr/0041-project-registration.md`
+- `docs/adr/0042-resource-capacity.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -513,6 +514,7 @@ Project files, relative to the repository root.
 - `tests/test_research_logbook.py`
 - `tests/test_research_measurements.py`
 - `tests/test_research_monitor.py`
+- `tests/test_research_multicore.py`
 - `tests/test_research_object_wire.py`
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`

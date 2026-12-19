@@ -375,9 +375,10 @@ function budget(data,n) {
     <div class="spread"><h3>协作预留与声明额度</h3><span class="micro">已计入 ${b.held} 项预留${b.legacy?"，含原队列 "+b.legacy+" 项":""}</span></div>
     <div class="budget-grid">
       <div><span>本节点 CPU 与内存</span><strong>${b.cpu} 核 · ${mib(b.memory_mib)}</strong></div>
-      <div><span>本节点 GPU</span><strong>${b.gpu_held || b.reservations.some(r=>r.gpu_count>0)?"已有预留":"无本机预留"}</strong></div>
-      <div><span>全部节点 GPU 实验</span><strong>${b.gpu_total} / ${b.gpu_limit} 项</strong></div>
-      <div><span>超过 ${b.short_seconds} 秒的声明</span><strong>${b.extended?"已有记录":"暂无记录"}</strong></div>
+      <div><span>本节点 GPU 预留</span><strong>${b.reservations.reduce((sum,r)=>sum+r.gpu_count,0)} 张</strong></div>
+      <div><span>全部节点 GPU 实验</span><strong>${b.gpu_total} 项</strong></div>
+      <div><span>单项 CPU 申请</span><strong>${n.runner.max_cpu==null?"待核对":n.runner.max_cpu<data.compatibility.research.max_cpu?
+        "最多 "+n.runner.max_cpu+" 核":"按可用核数"}</strong></div>
     </div>
     ${b.reservations.length>0 && html`<details class="reservations" open>
       <summary>预留来源 · 跨项目合计</summary>
@@ -394,7 +395,7 @@ function budget(data,n) {
     <div class="spread allowance"><label for="declarations">累计声明 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${bytes(b.remaining)}</strong></div>
     <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
-    <p class="micro">本机预留不代表系统空闲量。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
+    <p class="micro">不同物理卡可并行，单卡只允许一项预留。本机预留不代表系统空闲量。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
   </section>`;
 }
 

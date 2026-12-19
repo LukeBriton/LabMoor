@@ -29,6 +29,17 @@ def decision(row):
     return {k: row[k] for k in ("id", "digest")}
 
 
+def test_multicore_drafts_keep_original_ceiling(peer):
+    peer.input["cpu"] = 4
+    run = sample(peer)
+    key = share(peer.home, [run], prepare=True)
+    assert ask(peer, key, "validate", run=1)["budget"]["cpu"] == 4
+    draft = ask(peer, key, "create_draft", run=1, budget=dict(cpu=3))
+    assert draft["items"][0]["budget"]["cpu"] == 3
+    denied(peer.home, key, "create_draft", "BUDGET_EXCEEDED", run=1, budget=dict(cpu=5))
+    assert peer.commands.count("submit") == 1
+
+
 def test_grant_choice_and_discovery_do_not_upgrade_a_read_only_key(peer, capsys):
     run = sample(peer)
     old = share(peer.home, [run])

@@ -1,4 +1,4 @@
-"""The pilot adds constraints before ranking. A new review cannot bypass a send fence."""
+"""Apply capacity checks before ranking. A new review cannot bypass a send fence."""
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -9,7 +9,8 @@ from test_research_control import peer as peer
 from labmoor import state
 from labmoor.execution import codec
 from labmoor.private import Problem
-from labmoor.research import access, control, limits, records
+from labmoor.research import access, control, limits, records, verification
+from labmoor.research import protocol as wire
 from labmoor.scheduling import planner
 
 
@@ -72,7 +73,7 @@ def candidate(host, group):
 @pytest.mark.parametrize("reason", ["boot", "endpoint", "name", "storage"])
 def test_candidate_budget_applied_before_ranking(reason):
     requested = dict(gpu_count=1)
-    inputs = dict(manifest=dict(bytes=1000), log_bytes=512, artifact_bytes=1024, seconds=900)
+    inputs = dict(manifest=dict(bytes=1000), log_bytes=512, artifact_bytes=1024, seconds=900, cpu=4)
     first = candidate("first", "group-a")
     second = candidate("second", "group-b")
     previous = limits.Allocation(
@@ -81,32 +82,31 @@ def test_candidate_budget_applied_before_ranking(reason):
         "group-a" if reason == "endpoint" else "old-group",
         access.MAX_STORAGE if reason == "storage" else 10240,
         active_gpu=reason != "storage",
-        extended=True,
     )
-    limits.apply(first, dict(node=dict(boot="boot-a")), inputs, True, [previous])
-    limits.apply(second, dict(node=dict(boot="boot-b")), inputs, True, [previous])
+    limits.apply(first, dict(node=dict(boot="boot-a"), version=wire.VERSION), inputs, [previous])
+    limits.apply(second, dict(node=dict(boot="boot-b"), version=wire.VERSION), inputs, [previous])
     decision = planner.ranked(requested, [first, second])
-    assert decision["selected"] == second["target"]
+    assert decision["selected"] == (second if reason == "storage" else first)["target"]
     if reason == "storage":
         assert first["blocked"] == ["STORAGE_BUDGET"] and first["status"] == "BLOCKED"
     else:
-        assert first["waiting"] == ["HOST_GPU_HELD"] and first["status"] == "WAITING"
+        assert not first["waiting"] and first["status"] == "ELIGIBLE"
+        assert first["budget"]["storage"] == 10240
     assert second["status"] == "ELIGIBLE"
-    limits.apply(
-        second, dict(node=dict(boot="boot-b")), dict(inputs, seconds=901), False, [previous]
-    )
-    assert second["blocked"] == ["LONG_JOB_BUDGET"]
 
 
-def test_two_gpu_budget_does_not_block_cpu():
+def test_two_unrelated_gpu_jobs_do_not_change_approval():
     active = [
         limits.Allocation(str(k), codec.identifier(), None, 20, active_gpu=True) for k in range(2)
     ]
-    inputs = dict(manifest=dict(bytes=1000), log_bytes=1024, artifact_bytes=1024, seconds=10)
-    for gpu in (False, True):
-        row = candidate("free", "unused")
-        limits.apply(row, dict(node=dict(boot=codec.identifier())), inputs, gpu, active)
-        assert row["waiting"] == (["GPU_BUDGET"] if gpu else [])
+    inputs = dict(
+        manifest=dict(bytes=1000), log_bytes=1024, artifact_bytes=1024, seconds=901, cpu=1
+    )
+    install = dict(node=dict(boot=codec.identifier()), version=wire.VERSION)
+    before, after = candidate("free", "unused"), candidate("free", "unused")
+    limits.apply(before, install, inputs, [])
+    limits.apply(after, install, inputs, active)
+    assert before == after and after["status"] == "ELIGIBLE"
 
 
 def test_storage_change_blocks_before_any_submit(peer):
@@ -121,3 +121,17 @@ def test_storage_change_blocks_before_any_submit(peer):
     assert peer.commands == calls
     with records.transaction(peer.home) as db:
         assert not records.keys(db)
+
+
+def test_cpu_request_uses_available_capacity_and_holds(peer):
+    peer.input.update(cpu=4)
+    plan, confirm, grant = peer.prepare()
+    assert plan["contract"]["inputs"]["cpu"] == 4
+    control.apply(peer.home, plan["id"], confirm, grant)
+    for cpu, reason in [(1, "CPU_RESERVED"), (5, "CPU_CAPACITY")]:
+        another = control.prepare(peer.home, dict(peer.input, cpu=cpu, argv=["another"]))
+        choice = another["choice"]["candidates"][0]
+        assert not another["ready"] and choice["available"]["cpu"] == 0
+        assert reason in choice["waiting"] + choice["blocked"]
+    assert verification.verify(peer.home)["ok"]
+    assert peer.commands.count("submit") == 1
