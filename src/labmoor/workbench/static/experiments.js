@@ -255,6 +255,7 @@ function outputs(d) {
   return html`<section class="panel">
     <div class="panel-heading"><h2>结果与检查点</h2>
       <div class="actions">
+        ${button("task-run","在同步中心查看","list","",d.run)}
         ${button("sync-selected","同步已选文件","down","",d.run,!d.can_recover)}
         ${button("collect","补齐已选文件","box","",d.run,!d.files.some(f=>f.can_collect),
           "仅取回已封存的日志和小产物，最多 16 轮")}

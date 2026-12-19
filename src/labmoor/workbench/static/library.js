@@ -1,5 +1,5 @@
 /** Bounded projections of the same Run outputs, with reversible local-only intents. */
-import {button,bytes,empty,explain,hash,html,icon,link,nodeName,short,status,time} from "./common.js";
+import {button,bytes,empty,explain,hash,html,icon,link,nodeName,option,short,stamp,status,time} from "./common.js";
 
 const kinds={log:"日志",artifact:"结果",checkpoint:"检查点"};
 const resultTabs={all:"全部文件",artifact:"结果文件",checkpoint:"检查点",log:"日志",verified:"已核验"};
@@ -30,8 +30,8 @@ export function objectButtons(file) {
   `;
 }
 
-/** @param {Dashboard} data @param {SyncItem} item @param {boolean} sync */
-function row(data,item,sync) {
+/** @param {Dashboard} data @param {SyncItem} item @param {boolean} sync @param {boolean} picking */
+function row(data,item,sync,picking) {
   const [label,tone]=stages[item.state];
   const pane=item.kind==="log"?"logs":"outputs";
   const amount=item.bytes ?? item.available;
@@ -39,7 +39,11 @@ function row(data,item,sync) {
   const key=item.key;
   const hint=item.recovery_error || item.last_error;
   return html`<tr class="sync-row" data-kind="${item.kind}">
-    <td data-name="文件"><a class="run-link" href="#detail/${item.run}/${pane}">
+    <td data-name="文件">
+      ${picking && item.can_collect && html`<label class="batch-pick">
+        <input type="checkbox" name="task-file" value="${key}" aria-label="补齐 ${item.name}">批量选择
+      </label>`}
+      <a class="run-link" href="#detail/${item.run}/${pane}">
       <strong>${item.name}</strong><span class="sub">${kinds[item.kind]} · ${nodeName(data,item.host)}</span>
     </a></td>
     <td data-name="来源"><a class="text-link" href="#detail/${item.run}">${item.project}</a>
@@ -76,8 +80,10 @@ function row(data,item,sync) {
 export function library(data,model,sync) {
   const root=sync?"sync":"results";
   const other=sync?"results":"sync";
-  const totals=data.sync;
+  const totals=model.totals;
   const mode=scope(root,model.mode);
+  const picking=sync && Boolean(model.run) && model.items.some(f=>f.can_collect);
+  const selected=model.run || "";
   return html`<div class="library">
     <div class="sync-intro">
       <div><strong>${sync?"原尝试 → 本机副本":"本机结果索引"}</strong>
@@ -85,6 +91,18 @@ export function library(data,model,sync) {
           "核验来自末次完整读取。远端索引只证明当时的文件身份和大小。"}</p></div>
       <div class="actions">${button("verify","本机自检","shield","small")}
         ${link(other,sync?"结果与检查点":"同步中心","right")}</div>
+    </div>
+    <div class="file-scope">
+      <label for="file-run">实验范围</label>
+      <select id="file-run">
+        ${option("","全部实验 ("+data.runs.length+")",selected)}
+        ${data.runs.map(r=>option(r.run,
+          r.project+" · "+r.group+" · "+short(r.run,8)+" · "+stamp(r.created_at),selected))}
+      </select>
+      ${model.run?html`<div class="actions">
+        ${link("detail/"+model.run+"/outputs","查看实验输出","right")}
+        ${button("task-clear","全部实验","","small")}
+      </div>`:sync && html`<span class="micro">选取单次实验可批量补齐日志和结果</span>`}
     </div>
     <dl class="summary-strip panel">
       <div><dt>已核验副本</dt><dd>${totals.verified} <small>/ ${totals.total}</small></dd></div>
@@ -97,7 +115,15 @@ export function library(data,model,sync) {
     ${!model.available && html`<p role="alert">本机待办历史无法核对，请先自检。原文件记录仍可查阅。</p>`}
     <div id="transfer" hidden></div>
     <nav class="tabs" aria-label="文件范围">${Object.entries(sync?syncTabs:resultTabs).map(([k,v])=>html`
-      <a href="#${root}/${k}" class="${mode===k?"active":""}" aria-current="${mode===k?"page":"false"}">${v}</a>`)}</nav>
+      <a href="#${root}/${k}" class="${mode===k?"active":""}" aria-current="${mode===k?"page":"false"}">${v}
+        <span class="file-count">${model.counts[k]}</span></a>`)}</nav>
+    ${picking && html`<div class="batch-controls panel">
+      <span>本页选择最多 3 项日志或小产物，检查点逐件取回。</span>
+      <div class="actions">
+        <span aria-live="polite" id="task-count">已选 0 / 3</span>
+        ${button("task-batch","核对补齐","down","small",selected,true,"核对原 Attempt 与选择的文件，确认后联网")}
+      </div>
+    </div>`}
     <div class="panel">
       <div class="spread library-count"><span>${model.count} 项 · 第 ${model.page+1} / ${model.last+1} 页</span>
         <div class="actions">
@@ -111,7 +137,7 @@ export function library(data,model,sync) {
         mode==="saved"?"在未取回的文件旁选择「加入待办」。恢复连接后仍需明确批准。":"选择其他范围，或在实验详情核对输出策略。","box"):
         html`<div class="table-wrap"><table class="task-table"><thead><tr>
           <th>文件</th><th>实验 / 组</th><th>状态</th><th>本机 / 远端</th><th>最近操作</th><th>操作</th>
-        </tr></thead><tbody>${model.items.map(item=>row(data,item,sync))}</tbody></table></div>`}
+        </tr></thead><tbody>${model.items.map(item=>row(data,item,sync,picking))}</tbody></table></div>`}
     </div>
     <p class="micro sync-foot">${icon("shield",14)} 来源限原 Attempt 输出。各项本机进度包含已记录的部分文件，
       完整副本另计。截断日志只覆盖封存范围。分段取回需另行批准，每次限一份已封存文件，文件上限 16 GiB。</p>

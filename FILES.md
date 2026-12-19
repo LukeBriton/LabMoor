@@ -72,6 +72,7 @@ Project files, relative to the repository root.
 - `docs/adr/0032-input-review.md`
 - `docs/adr/0033-queue-window.md`
 - `docs/adr/0034-checkpoint-source-digest.md`
+- `docs/adr/0035-sync-selection.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`

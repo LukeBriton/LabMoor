@@ -70,6 +70,8 @@ const pendingSources=new Map();
 let filter=filters();
 /** @type {SyncPage|null} */
 let files=null;
+/** @type {string|null} */
+let fileRun=null;
 /** @type {Inbox|null} */
 let messages=null;
 let busy=false;
@@ -83,7 +85,8 @@ const transfers=new Transfers({
   viewing:run=>{
     const page=currentRoute();
     return connected && ((page.page==="detail" && page.key===run) ||
-      (["sync","results"].includes(page.page) && page.page===route.page && page.key===route.key));
+      (["sync","results"].includes(page.page) && page.page===route.page && page.key===route.key &&
+        (!fileRun || fileRun===run)));
   },
   reload:refreshTransfer
 });
@@ -280,14 +283,43 @@ function updateTray() {
   }
 }
 
+function checkedTasks() {
+  return [...shell.querySelectorAll('input[name="task-file"]:checked')].map(el=>el.getAttribute("value"));
+}
+
+function updateBatch() {
+  const size=checkedTasks().length;
+  const count=document.getElementById("task-count");
+  if (count) count.textContent="已选 "+size+" / 3";
+  const submit=shell.querySelector('[data-action="task-batch"]');
+  if (submit instanceof HTMLButtonElement) submit.disabled=size<1 || size>3;
+  for (const box of shell.querySelectorAll('input[name="task-file"]')) {
+    if (box instanceof HTMLInputElement) box.disabled=!box.checked && size>=3;
+  }
+}
+
+/** @param {string|null} run */
+function scopeFiles(run) {
+  if (run && !data.runs.some(r=>r.run===run)) return;
+  transfers.stop();
+  fileRun=run;
+  if (busy) deferred=true;
+  else void task(async()=>{
+    await load(true);
+    document.getElementById("file-run")?.focus({preventScroll:true});
+  });
+}
+
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   const next=currentRoute();
+  const previous=files;
+  const picks=!navigate && next.page==="sync" ? checkedTasks() : [];
   const index=await readIndex();
   if (next.page==="queue" && next.key!=="drafts") queueQuery.page=index.queue_page.page;
   const browse=["runs","queue"].includes(next.page) && next.key==="drafts";
   files=next.page==="sync" || next.page==="results" ? await call("sync-list",{
-    mode:scope(next.page,next.key),page:navigate?0:(files?.page || 0),run:null
+    mode:scope(next.page,next.key),page:navigate?0:(files?.page || 0),run:fileRun
   }):null;
   messages=next.page==="agent"?await call("agent-inbox",{page:navigate?0:(messages?.page || 0)}):null;
   if (messages?.next_change && (!index.next_change || messages.next_change<index.next_change)) {
@@ -311,6 +343,13 @@ async function load(navigate=false) {
   applyIndex(index);
   route=next;
   render();
+  if (picks.length && files && previous && files.run===previous.run &&
+      files.mode===previous.mode && files.page===previous.page) {
+    for (const field of shell.querySelectorAll('input[name="task-file"]')) {
+      if (field instanceof HTMLInputElement && picks.includes(field.value)) field.checked=true;
+    }
+    updateBatch();
+  }
   if (navigate) {
     window.scrollTo(0,0);
     byId("main").focus({preventScroll:true});
@@ -659,8 +698,27 @@ async function press(action,value) {
     const form=byId("experiment");
     if (form instanceof HTMLFormElement && form.reportValidity()) await prepare(form,true);
   } else if (action==="help") await help(value);
+  else if (action==="task-run" && detail && detail.run===value) {
+    transfers.stop();
+    fileRun=detail.run;
+    go("sync/all");
+  }
+  else if (action==="task-clear") {
+    transfers.stop();
+    fileRun=null;
+    await load(true);
+    document.getElementById("file-run")?.focus({preventScroll:true});
+  }
+  else if (action==="task-batch" && files) {
+    const keys=checkedTasks();
+    const chosen=files.items.filter(f=>f.run===value && f.can_collect && keys.includes(f.key));
+    if (route.page!=="sync" || !value || fileRun!==value || files.run!==value ||
+        !keys.length || keys.length>3 || chosen.length!==keys.length) throw new LocalError("SYNC_CHANGED");
+    await remote("collect",{run:value,names:chosen.map(f=>f.name)});
+  }
   else if (action==="task-page" && files) {
-    files=await call("sync-list",{mode:files.mode,page:Number(value),run:null});
+    transfers.stop();
+    files=await call("sync-list",{mode:files.mode,page:Number(value),run:files.run});
     render();
     shell.querySelector(".library")?.scrollIntoView({block:"start"});
   }
@@ -979,6 +1037,14 @@ document.addEventListener("change",event=>{
   const target=event.target;
   if (route.page==="agent" && target instanceof HTMLElement && target.closest("#share-options")) {
     shareOptions(data);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id==="file-run") {
+    scopeFiles(target.value || null);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.name==="task-file") {
+    updateBatch();
     return;
   }
   if (target instanceof HTMLSelectElement && target.closest("#queue-filters")) {

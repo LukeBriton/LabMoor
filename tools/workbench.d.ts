@@ -122,7 +122,10 @@ type SyncItem = Output & {
   key:string;pending:MaybeNumber;verified_bytes:number;saved:boolean;saved_at:TimeValue;stamp:string|null;
   can_save:boolean;last_error:string|null;recovery_error:string|null;
 };
-type SyncPage = {items:SyncItem[];available:boolean;mode:string;count:number;page:number;last:number};
+type SyncPage = {
+  items:SyncItem[]; available:boolean; mode:string; count:number; page:number; last:number;
+  run:string|null; totals:SyncTotals; counts:Record<string,number>;
+};
 type Output = {
   can_locate: boolean; key:string; saved_copy:boolean;
   can_download:boolean; can_finalize:boolean; can_check:boolean;

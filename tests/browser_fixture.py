@@ -196,6 +196,15 @@ def main() -> None:
                 assert series["axis"] == "epoch" and series["tags"] == ["epoch/accuracy"]
                 data = (events / series["file"]).read_bytes()
                 assert hashlib.sha256(data).hexdigest() == series["sha256"]
+            with live(fixture.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+            assert fixture.commands[count:] == ["hello", "read"]
+            count = len(fixture.commands)
+            _, synced = control.existing(fixture.home, second)
+            assert set(synced["copies"]) == {"stdout", "stderr", "metrics.json"}
+            assert all(item["verified"] for item in synced["copies"].values())
             profile = workspace.host_profile(fixture.home, fixture.host.id)
             assert not profile["target"]["environments"] and profile["install"]
             # Independent local placement preview. The larger synthetic device is busy.

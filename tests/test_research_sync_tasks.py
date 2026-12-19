@@ -71,3 +71,46 @@ def test_damaged_intents_leave_other_evidence_and_no_implicit_authority(peer):
     assert verification.verify(peer.home)["issues"] == ["SYNC_HISTORY"]
     with pytest.raises(Problem, match="SYNC_HISTORY"):
         sync_tasks.change(peer.home, run, item["key"], None, True)
+
+
+def test_file_counts_and_pages_belong_to_one_attempt_even_with_duplicate_names(peer, monkeypatch):
+    first = begin(peer)
+    finish(peer, first)
+    control.recover(peer.home, first, "read", peer.recovery(first), names=["stdout"])
+    peer.update()
+    peer.events = []
+    peer.pending = False
+    peer.live = True
+    peer.input.update(group="later")
+    second = begin(peer)
+    finish(peer, second)
+    monkeypatch.setattr(sync_tasks, "PAGE", 2)
+    app = Service(peer.home)
+
+    def select(run, mode="all", page=0):
+        return app.handle("sync-list", dict(mode=mode, run=run, page=page))
+
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        original = select(first)
+        assert original["run"] == first and original["totals"]["verified"] == 1
+        assert original["counts"]["pending"] == original["totals"]["pending"] + 1 == 3
+        page = select(second, "pending", 99)
+        assert page["count"] == page["counts"]["pending"] == 4
+        assert page["counts"]["all"] == 4 and page["page"] == page["last"] == 1
+        assert page["totals"]["verified"] == 0 and page["totals"]["indexed"] == 1
+        assert len(page["items"]) == 2
+        rows = select(second)["items"] + page["items"]
+        assert {row["run"] for row in rows} == {second}
+        assert len({row["key"] for row in rows}) == 4
+        assert {r["name"] for r in rows if r["can_collect"]} == {"stdout", "stderr", "metrics.json"}
+        assert not any(r["key"] == original["items"][0]["key"] for r in rows)
+        assert select(second, "verified")["totals"] == page["totals"]
+        both = select(None, "checkpoint")
+        assert both["run"] is None and both["totals"]["total"] == 8
+        assert both["counts"]["checkpoint"] == both["count"] == 2
+        assert both["counts"]["pending"] == 7
+        with pytest.raises(Problem):
+            select("not-a-run")
+        with pytest.raises(Problem):
+            select(first, "all", True)
+        app.reader.close()

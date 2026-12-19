@@ -262,7 +262,7 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
     if run is not None:
         codec.uuid(run)
     cat = Catalog(home)
-    rows = []
+    scoped = []
     checked: dict[str, str | None] = {}
     with records.browse(home) as db:
         tasks = inventory(db)
@@ -289,8 +289,9 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
                     and not error
                     and item["can_collect"],
                 )
-                if matches(item, mode):
-                    rows.append(item)
+                scoped.append(item)
+    rows = [item for item in scoped if matches(item, mode)]
+    counts = {name: sum(matches(item, name) for item in scoped) for name in FILTERS}
     limit = max(0, (len(rows) - 1) // PAGE)
     current = min(page, limit)
     return dict(
@@ -299,6 +300,8 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
         page=current,
         last=limit,
         count=len(rows),
+        counts=counts,
+        totals=progress(scoped),
         run=run,
         available=tasks is not None,
     )
