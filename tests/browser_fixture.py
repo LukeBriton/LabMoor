@@ -18,7 +18,7 @@ def main() -> None:
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
     from test_research_routes import register as add_route
-    from test_research_storage import observed_root
+    from test_research_storage import component, observed_root
     from test_workbench_http import live
     from test_workbench_observations import inventory_set, receive
     from test_workbench_reopen import rotate
@@ -63,6 +63,24 @@ def main() -> None:
 
         with patch.object(transport, "_run", side_effect=channel):
             fixture.setup()
+            fixture.profile["resources"]["Samples"] = "/fixture/set"
+            fixture.report["resources"]["Samples"] = dict(
+                ok=True,
+                result=dict(
+                    path=dict(
+                        physical="/fixture/set",
+                        aliases={},
+                        chain=[*fixture.data["path"]["chain"], component(3, 0o700, 101)],
+                    )
+                ),
+            )
+            workspace.associate(
+                fixture.home,
+                fixture.host.id,
+                fixture.profile,
+                install=fixture.plan["target"]["folder"],
+            )
+            fixture.update()
             for _ in range(2):
                 with live(fixture.home) as app:
                     print(app.session.launcher.as_uri(), flush=True)

@@ -144,30 +144,103 @@ export function library(data,model,sync) {
   </div>`;
 }
 
-/** @param {Dashboard} data */
-export function resources(data) {
+const labels={environment:"环境",model:"模型",dataset:"数据集",directory:"待分类目录"};
+
+/** @param {Dashboard} data @param {ResourceEntry} r */
+function resourceRow(data,r) {
+  const node=data.nodes.find(n=>n.key===r.host);
+  const env=r.category==="environment";
+  const runtime=env?node?.environments.find(e=>e.name===r.name):null;
+  const evidence=runtime?.runtime;
+  const history={SAME:"身份一致",CHANGED:"身份或声明已变",UNKNOWN:"待比对",MISSING:"已移除"};
+  const changes=r.uses.filter(u=>u.comparison==="CHANGED").length;
+  return html`<tr>
+    <td data-name="资源"><strong>${r.name}</strong>
+      <div class="micro">${labels[r.role]}${r.inferred?" · 据历史用途":""}</div>
+      ${link("nodes/"+r.host,nodeName(data,r.host),"nodes")}
+    </td>
+    <td data-name="版本与说明">
+      ${r.version?html`<b class="asset-version">${r.version}</b>`:html`<span class="micro">未标记版本</span>`}
+      ${runtime && html`<div>${runtime.kind || "解释器"} ${runtime.python?" · Python "+runtime.python:""}</div>
+        ${runtime.torch && html`<div>Torch ${runtime.torch}</div>`}
+        ${runtime.cooperative && html`<span class="micro">协作环境</span>`}`}
+      ${r.note && html`<p class="asset-note">${r.note}</p>`}
+      <details><summary>登记与基线</summary>
+        <div>登记于 ${time(r.registered,true)}</div>
+        <div>基线 ${r.baseline?hash(r.baseline):"未设置"}</div>
+      </details>
+    </td>
+    <td data-name="最近核验">
+      <div class="inline">${r.identity?status(r.fresh?"FRESH":"STALE",r.fresh?"近期核验":"历史调查"):
+        status("UNKNOWN",node?.error==="IDENTITY_UNVERIFIED"?"身份待核对":"缺少可用调查")}
+        ${r.comparison==="CHANGED"?status("FAILED","偏离基线"):r.comparison==="SAME"?
+          status("SUCCEEDED","符合基线"):r.comparison==="UNKNOWN"?status("UNKNOWN","基线待比对"):""}</div>
+      <div class="micro">${time(r.observed,true)}</div>
+      ${r.identity && html`<div>${hash(r.identity)}</div>`}
+      ${runtime?.drift && status("FAILED","与运行时不同")}
+      ${evidence && html`<div>${link("detail/"+evidence.run,"启动回执 · "+evidence.python,"right")}</div>`}
+    </td>
+    <td data-name="关联实验">
+      ${r.uses.length?html`<details class="asset-uses"><summary>${r.uses.length} 次使用</summary>
+        ${r.uses.map(u=>{
+          const run=data.runs.find(item=>item.run===u.run);
+          return html`<div>${link("detail/"+u.run,(run?.group || "实验")+" · "+short(u.run,6))}
+            <div class="micro">${labels[u.kind]} · ${history[u.comparison]} · ${time(run?.started_at || null)}</div></div>`;
+        })}
+      </details>`:html`<span class="micro">暂无使用记录</span>`}
+      ${changes>0 && status("STALE",changes+" 次与当前不同")}
+    </td>
+    <td data-name="操作"><div class="asset-buttons">
+      ${button("describe-resource","编辑标注","","small",r.key,!r.available)}
+      ${r.role!=="directory" && button("resource-draft","用于草稿","plus","small subtle",r.key,
+        !data.projects.length || !node?.configured || r.comparison==="CHANGED",
+        "复制节点和资源选择到新建实验，不会提交")}
+    </div>${!r.available && status("UNKNOWN","标注不可用")}</td>
+  </tr>`;
+}
+
+/** @param {Dashboard} data @param {ResourceFilter} filters */
+export function resourceRows(data,filters) {
+  const q=filters.query.trim().toLowerCase();
+  const rows=data.resources.filter(row=>(!filters.node || row.host===filters.node) &&
+    (!filters.kind || row.role===filters.kind || (filters.kind==="changed" &&
+    (row.comparison==="CHANGED" || row.uses.some(u=>u.comparison==="CHANGED")))) &&
+    [row.name,row.version,row.note,labels[row.role]].some(v=>v.toLowerCase().includes(q)));
+  return html`<div class="asset-result"><span class="micro" role="status">显示 ${rows.length} / ${data.resources.length} 项</span>
+    ${link("nodes","核对节点与调查","refresh")}</div>
+    <div class="table-wrap"><table class="resource-table">
+    <thead><tr><th>资源与节点</th><th>版本与说明</th><th>最近核验</th><th>关联实验</th><th>操作</th></tr></thead>
+    <tbody>${rows.map(row=>resourceRow(data,row))}</tbody></table></div>
+    ${!rows.length && (data.resources.length?empty("没有匹配项","可更改类型、节点或搜索词。","source"):
+      empty("暂无可用资源","在节点页核对本机登记，或按下方流程添加目录和环境。","nodes"))}`;
+}
+
+/** @param {Dashboard} data @param {ResourceFilter} filters */
+export function resources(data,filters) {
+  const total=data.resources.filter(r=>r.category==="environment").length;
   return html`<section class="resource-directory">
-    <div class="section-heading"><div><h2>节点登记与调查</h2><span class="micro">选择节点查看指纹和运行时证据</span></div>
+    <div class="section-heading"><div><h2>数据集、模型与环境</h2>
+      <span class="micro">${total} 个环境　${data.resources.length-total} 个目录　·　按节点区分同名资源</span></div>
       ${link("projects","项目与源码","source")}</div>
-    <div class="panel"><div class="table-wrap"><table class="resource-table">
-      <thead><tr><th>节点</th><th>已有环境</th><th>数据与模型目录</th><th>证据</th><th>最近时间</th></tr></thead>
-      <tbody>${data.nodes.map(n=>{
-        const local=n.registration;
-        const envs=local?local.environments.map(e=>e.name+" · "+e.python):
-          n.environments.map(e=>e.name+(e.python?" · Python "+e.python:"")+(e.torch?" · Torch "+e.torch:""));
-        const refs=local?local.resources:n.resources.map(r=>r.name);
-        return html`<tr>
-          <td data-name="节点">${link("nodes/"+n.key,nodeName(data,n.key),"nodes")}</td>
-          <td data-name="环境">${envs.length?envs.map(v=>html`<div>${v}</div>`):"暂无可见登记"}</td>
-          <td data-name="资源">${refs.length?refs.join(" · "):"暂无可见登记"}</td>
-          <td data-name="证据">${local?status("DRAFT","仅本机登记"):n.survey_error?status("UNKNOWN","调查失败"):
-            !n.survey_at?status("NEVER_OBSERVED"):status(n.survey_fresh?"FRESH":"STALE")}</td>
-          <td data-name="时间">${time(local?.at || n.survey_at,true)}</td>
-        </tr>`;
-      })}</tbody>
-    </table></div>
-    ${!data.nodes.length && empty("没有登记节点","先在本机核对已有 SSH 库存，再登记逻辑目录和环境。","nodes")}</div>
-    <p class="micro sync-foot">登记只说明本机关联。选择环境前检查所属节点、调查新鲜度和原实验的启动回执。
-      目录核验不检查数据集每一个文件。配置更新请先在本机暂存并审阅。</p>
+    <div class="panel">
+      <form id="asset-filter" class="asset-filter">
+        <label>搜索资源<input type="search" name="query" maxlength="80" value="${filters.query}"
+          autocomplete="off" placeholder="别名、版本或本机备注"></label>
+        <label>资源类型<select name="kind">${option("","全部类型",filters.kind)}
+          ${Object.entries(labels).map(([key,name])=>option(key,name,filters.kind))}
+          ${option("changed","存在身份差异",filters.kind)}</select></label>
+        <label>所属节点<select name="node">${option("","全部节点",filters.node)}
+          ${data.nodes.map(n=>option(n.key,nodeName(data,n.key),filters.node))}</select></label>
+        ${button("clear-resources","清空筛选","","small")}
+      </form>
+      <div id="asset-list">${resourceRows(data,filters)}</div>
+    </div>
+    <details class="asset-help panel"><summary>如何登记、换版和复核</summary>
+      <p>通过本机 <code>research config-copy --host</code> 导出节点声明副本，填写目录别名或解释器前缀。
+        通过 <code>research configure --stage</code> 暂存修改，回到项目页核对差异后确认。路径只在本机文件里填写。</p>
+      <p>在节点页单独批准刷新，再检查目录身份、环境指纹和关联实验。编辑标注可设置本机版本、备注和比对基线。
+        改指其他位置会生成新的登记项。用于草稿只填入本机表单，仍需规划和提交审批。</p>
+    </details>
+    <p class="micro sync-foot">目录身份不证明文件内容或数据划分相同。版本由你填写。环境指纹来自静态调查，实际解释器以启动回执为准。</p>
   </section>`;
 }

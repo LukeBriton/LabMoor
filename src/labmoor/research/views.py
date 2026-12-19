@@ -30,6 +30,7 @@ from . import (
     records,
     registration,
     requalification,
+    resource_book,
     results,
     route_recovery,
     storage,
@@ -556,6 +557,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
     previous: dict[tuple[str, str], Record] = {}
     history: dict[str, dict[tuple[str, str | None, bool], Record]] = {}
     past_runs: dict[str, Record] = {}
+    uses: resource_book.Uses = {}
     receipts: dict[str, Record] = {}
     at = codec.now()
     with records.browse(home) as db:
@@ -576,6 +578,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
                 if entry["phase"] in records.HELD:
                     holds.append(records.reservation(plan))
             rows.append(summary(db, cat, plan, entry, checked))
+            resource_book.remember(uses, plan, rows[-1])
             observed = rows[-1]["observed_at"]
             if observed and observed > receipts.get(plan["deployment"], {}).get("at", ""):
                 receipts[plan["deployment"]] = dict(at=observed, run=run)
@@ -626,6 +629,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
                 item["history"] = list(history.get(item["key"], {}).values())
                 item["failed_at"] = path["last_failed"]
                 item["registration"] = input_review.registration(db, cat, cat.host(item["key"]))
+        resources = resource_book.listing(db, cat, uses)
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
         window = plan_counts(db, cat, at, queue, focus, notes)
@@ -690,6 +694,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         focused_plan=window["focused"],
         connections=paths,
         imports=imports,
+        resources=resources,
         nodes=nodes,
         runs=rows,
         projects=cat.projects(),

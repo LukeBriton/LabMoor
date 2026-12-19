@@ -77,6 +77,7 @@ Project files, relative to the repository root.
 - `docs/adr/0036-known-deployment-drift.md`
 - `docs/adr/0037-reviewed-study.md`
 - `docs/adr/0038-process-context.md`
+- `docs/adr/0039-resource-book.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -366,6 +367,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/registration.py`
 - `src/labmoor/research/reporting.py`
 - `src/labmoor/research/requalification.py`
+- `src/labmoor/research/resource_book.py`
 - `src/labmoor/research/results.py`
 - `src/labmoor/research/retained.py`
 - `src/labmoor/research/route_recovery.py`
@@ -526,6 +528,7 @@ Project files, relative to the repository root.
 - `tests/test_research_worker.py`
 - `tests/test_research_working.py`
 - `tests/test_residual.py`
+- `tests/test_resource_book.py`
 - `tests/test_runner_linux.py`
 - `tests/test_snapshot.py`
 - `tests/test_snapshot_budget.py`

@@ -5,11 +5,12 @@ import {
 } from "./common.js";
 import {checkedInputs,compose,fileSelection,goToField,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects,diagnostics} from "./dashboard.js";
-import {library,scope,resources} from "./library.js";
+import {library,scope,resources,resourceRows} from "./library.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
-  priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing,editArguments
+  priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing,editArguments,
+  resourceDialog,useResourceDialog
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -68,6 +69,7 @@ const sources=new Map();
 /** @type {Map<string,string>} */
 const pendingSources=new Map();
 let filter=filters();
+const resourceFilter={query:"",kind:"",node:""};
 /** @type {SyncPage|null} */
 let files=null;
 /** @type {string|null} */
@@ -116,7 +118,7 @@ function content() {
   switch(route.page) {
     case "home":return dashboard(data);
     case "queue":return queue(data,archive,cursors.length);
-    case "resources":return resources(data);
+    case "resources":return resources(data,resourceFilter);
     case "sync":
     case "results":return files?library(data,files,route.page==="sync"):html``;
     case "agent":return messages?agent(data,messages):html``;
@@ -749,6 +751,31 @@ async function press(action,value) {
       notice(item.saved?"已移出本机待办":"已加入本机待办，未授权网络操作");
     }
   }
+  else if (action==="clear-resources") {
+    Object.assign(resourceFilter,{query:"",kind:"",node:""});
+    render();
+  }
+  else if (action==="describe-resource" || action==="resource-draft") {
+    const item=data.resources.find(row=>row.key===value);
+    if (!item) throw new LocalError("REVIEW_REQUIRED");
+    if (action==="describe-resource") {
+      const values=await resourceDialog(item);
+      if (!values) return;
+      await call(action,{key:item.key,stamp:item.stamp,confirm:item.confirm,...values});
+      await load();
+      notice("已保存本机标注，远端未变更");
+    } else {
+      if (item.role==="directory" || !data.projects.length || item.comparison==="CHANGED")
+        throw new LocalError("REVIEW_REQUIRED");
+      if (draft && !await useResourceDialog(item)) return;
+      const settings=initial(data);
+      settings.hosts=[item.host];
+      if (item.role==="environment") settings.environment=item.name;
+      else settings.references=[{name:item.name,kind:item.role}];
+      useDraft(settings,null);
+      notice("已预填本机表单，请核对项目、节点与依赖");
+    }
+  }
   else if (action==="organize" && detail) {
     const d=detail;
     const values=await organizeDialog(d);
@@ -1016,6 +1043,12 @@ document.addEventListener("input",event=>{
     }
     if (control.name==="files" || control.name==="entry") fileSelection(control.form);
     try { capture(); } catch { /* Keep incomplete argv in place until form validation. */ }
+  } else if (control.form?.id==="asset-filter") {
+    const values=new FormData(control.form);
+    for (const key of /** @type {(keyof ResourceFilter)[]} */(["node","kind","query"])) {
+      resourceFilter[key]=String(values.get(key) || "");
+    }
+    mount(byId("asset-list"),resourceRows(data,resourceFilter));
   } else if (control.form?.id==="filters") {
     const values=new FormData(control.form);
     for (const key of /** @type {(keyof Filters)[]} */(Object.keys(filter))) {

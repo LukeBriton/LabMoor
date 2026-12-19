@@ -25,6 +25,7 @@ from ..research import (
     records,
     registration,
     reporting,
+    resource_book,
     results,
     route_recovery,
     source_review,
@@ -85,6 +86,8 @@ class Service:
                 return sync_tasks.change(
                     self.home, args["run"], args["key"], args["stamp"], args["saved"]
                 )
+            if action == "describe-resource":
+                return resource_book.update(self.home, args)
             if action == "organize":
                 return organization.update(self.home, args)
             if action == "retry-draft":

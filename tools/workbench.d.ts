@@ -207,7 +207,17 @@ type ConnectionRow = {
   last_failed:TimeValue; failures:number; limited:boolean;
 };
 type QueueFilter = {scope:string; page:number; priority:number|null; project:string|null};
+type ResourceRole="environment"|"model"|"dataset"|"directory";
+type ResourceEntry={
+  key:string; confirm:string; host:RefKey; name:string; category:"environment"|"directory";
+  role:ResourceRole; inferred:boolean; version:string; note:string; stamp:string|null;
+  baseline:string|null; comparison:"SAME"|"CHANGED"|"NONE"|"UNKNOWN";
+  registered:string; observed:TimeValue; identity:string|null; fresh:boolean; available:boolean;
+  uses:{run:string;kind:ResourceRole;comparison:"UNKNOWN"|"SAME"|"CHANGED"|"MISSING"}[];
+};
+type ResourceFilter={query:string; kind:string; node:string};
 type Dashboard = {
+  resources:ResourceEntry[];
   controller_version:string;
   controller_tag:string;
   organization_available:boolean;sync_available:boolean;sync:SyncTotals;
@@ -321,6 +331,8 @@ type ApiMap = {
   "agent-draft":[AgentAction,Plan];
   "download-check":[ObjectArgs,ObjectLocal];
   "download-finalize":[ObjectArgs,ObjectLocal];
+  "describe-resource":[{key:string;confirm:string;stamp:string|null;role:string;version:string;
+    note:string;comparison:string},{saved:boolean;stamp:string}];
   "sync-list":[{mode:string;page:number;run:string|null},SyncPage];
   "sync-intent":[{run:string;key:string;stamp:string|null;saved:boolean},{saved:boolean;stamp:string}];
   organize:[{kind:"plan"|"run";item:string;confirm:string;stamp:string|null;

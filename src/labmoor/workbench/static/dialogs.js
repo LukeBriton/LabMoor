@@ -146,6 +146,37 @@ export async function priorityDialog(p) {
   return Number(/** @type {HTMLSelectElement} */ (byId("manual-priority")).value);
 }
 
+/** @param {ResourceEntry} r */
+export async function resourceDialog(r) {
+  if (!await open("编辑资源标注",html`<div class="dialog-fields">
+    <p>${r.name} · 仅保存到本机。请勿填写身份、路径、凭据或受限数据。</p>
+    ${r.category==="directory" && html`<label>目录用途<select id="asset-role">
+      ${option("directory","待分类目录",r.role)}${option("dataset","数据集",r.role)}
+      ${option("model","模型",r.role)}</select></label>`}
+    <label>版本标签 <span class="hint">最多 24 字，首字符用文字、数字或下划线</span>
+      <input id="asset-version" maxlength="24" value="${r.version}" autocomplete="off" placeholder="例如 v2.1"></label>
+    <label>本机备注 <span class="hint">单行，最多 320 字</span>
+      <input id="asset-note" maxlength="320" value="${r.note}" autocomplete="off"></label>
+    <label>身份比对基线<select id="asset-comparison">
+      ${option("keep",r.baseline?"保留原基线":"暂不设置","keep")}
+      ${r.fresh && r.identity && option("adopt","使用近期核验 · "+short(r.identity,12),"keep")}
+      ${r.baseline && option("clear","移除比对基线","keep")}
+    </select></label>
+    <p class="micro">${r.fresh?"选择后，后续调查会与此身份比对。":"仅近期有效调查可设为新基线。"}
+      仅影响本机显示，不会变更数据文件、安装环境或改变准入条件。</p>
+  </div>`,"保存标注")) return null;
+  /** @param {string} id */
+  const value=id=>/** @type {HTMLInputElement|HTMLSelectElement} */(byId(id)).value.trim();
+  return {role:r.category==="environment"?"environment":value("asset-role"),version:value("asset-version"),
+    note:value("asset-note"),comparison:value("asset-comparison")};
+}
+
+/** @param {ResourceEntry} r */
+export function useResourceDialog(r) {
+  return open("预填新实验",html`<p>使用 ${r.name} 和所属节点打开新建实验。
+    当前未保存的表单内容会被替换，已保存草稿保留。</p>`,"预填表单");
+}
+
 /** @param {Detail} d */
 export async function organizeDialog(d) {
   const v=d.organization;
