@@ -27,6 +27,10 @@ python -I -B -m labmoor --home $Store workbench
 单独的 v3 候选保留既有 v1/v2 的入口与身份。当前范围和未验证项见
 [项目台账](docs/status.md)及 [ADR-0020](docs/adr/0020-research-pilot.md)。
 
+The optional [read-only Agent interface](docs/24-local-agent.md) serves one reviewed,
+expiring summary over local stdio. It does not expose logs, paths or execution controls.
+如需让本机 Codex 读取少量实验摘要，请先核对[分享边界和撤销步骤](docs/24-local-agent.md)。
+
 ### Earlier workflows / 历史工作流
 
 > **P01 · Host onboarding and inspection / 主机接入与巡检**

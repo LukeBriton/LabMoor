@@ -16,6 +16,7 @@ include package-lock.json
 include tsconfig.json
 include tools/workbench.d.ts
 include tools/check-ui.mjs
+include tools/check-codex.py
 include tools/workbench-browser.mjs
 include tests/browser_fixture.py
 include examples/experiment.target.toml.example
