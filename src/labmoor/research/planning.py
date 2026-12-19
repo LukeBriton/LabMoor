@@ -18,6 +18,56 @@ SYSTEM_AGE = 120
 SURVEY_AGE = 3600
 
 
+def device_issues(card: Record) -> list[str]:
+    """Only screen observations. A clean sample has not passed live admission."""
+    issues = []
+    if not card.get("driver"):
+        issues.append("GPU_DRIVER_UNKNOWN")
+    if not card.get("total_mib"):
+        issues.append("GPU_CAPACITY_UNKNOWN")
+    if card.get("free_mib") is None:
+        issues.append("VRAM_UNKNOWN")
+    elif card.get("total_mib") and card["total_mib"] - card["free_mib"] > 1024:
+        issues.append("GPU_FOOTPRINT")
+    if card.get("utilization") is None:
+        issues.append("GPU_LOAD_UNKNOWN")
+    elif card["utilization"] > 5:
+        issues.append("GPU_UTILIZATION")
+    return issues
+
+
+def screen(card: Record) -> Record:
+    issues = device_issues(card)
+    return dict(
+        card,
+        reported_free_mib=card["free_mib"],
+        issues=issues,
+        free_mib=None if issues else card["free_mib"],
+    )
+
+
+def explain_devices(row: Record, request: Record, holds: list[Record]) -> None:
+    if not request["gpu_count"]:
+        return
+    selected = row["target"]["devices"]
+    held = {uuid.lower() for h in holds for uuid in h["devices"]}
+    reasons = []
+    for card in row["observed"].get("gpus") or []:
+        key = card["uuid"].lower()
+        issues = list(card["issues"])
+        if key in held:
+            issues.append("GPU_RESERVED")
+        free = card["reported_free_mib"]
+        if free is not None and free < request["min_free_mib"]:
+            issues.append("VRAM_LOW")
+        card["issues"] = issues
+        if key in selected:
+            reasons.extend(issues)
+    if reasons and "VRAM_UNKNOWN" in row["waiting"]:
+        keep = [r for r in row["waiting"] if r != "VRAM_UNKNOWN"]
+        row["waiting"] = list(dict.fromkeys([*keep, *reasons]))
+
+
 def readiness(
     home: Path, db: sqlite3.Connection, name: str, settings: Record, now: str
 ) -> tuple[Record, Record]:
@@ -43,17 +93,7 @@ def readiness(
     data = system["body"]
     cards = data.get("gpus")
     if cards and settings["gpu_count"]:
-        cards = [dict(card) for card in cards]
-        for card in cards:
-            if (
-                card.get("driver") is None
-                or card.get("free_mib") is None
-                or card.get("total_mib") is None
-                or card["total_mib"] - card["free_mib"] > 1024
-                or card.get("utilization") is None
-                or card["utilization"] > 5
-            ):
-                card["free_mib"] = None
+        cards = [screen(card) for card in cards]
     row.update(
         reachable=not system["error"],
         observed_at=system["at"],
@@ -174,6 +214,7 @@ def evaluate(
     rows = []
     for name in request["hosts"]:
         row = planner.candidate(request, name, nodes[name], now, holds, conflict=name in conflicts)
+        explain_devices(row, request, holds)
         install = details.get(name, {}).get("install")
         if install:
             limits.apply(row, install, inputs, bool(settings["gpu_count"]), past)

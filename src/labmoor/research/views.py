@@ -169,6 +169,7 @@ def node(
                         total_mib=g["total_mib"],
                         utilization=g["utilization"],
                         driver=version(g["driver"]),
+                        issues=planning.device_issues(g),
                     )
                     for g in info.get("gpus") or []
                 ],
@@ -314,7 +315,14 @@ def preview(cat: Catalog, plan: Record) -> Record:
                 else None,
                 target=cat.placement(row["target"]),
                 devices=[
-                    dict(**device(g["uuid"]), free_mib=g["free_mib"], total_mib=g["total_mib"])
+                    dict(
+                        **device(g["uuid"]),
+                        free_mib=g.get("reported_free_mib", g["free_mib"]),
+                        total_mib=g["total_mib"],
+                        utilization=g.get("utilization"),
+                        issues=[code(v) for v in g.get("issues", [])],
+                        selected=g["uuid"].lower() in row["target"]["devices"],
+                    )
                     for g in obs.get("gpus") or []
                 ],
             )

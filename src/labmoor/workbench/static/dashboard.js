@@ -30,6 +30,8 @@ function deviceRow(card,fresh,detail=false) {
     ${detail && html`<div class="micro device-details">
       ${mib(free)} 空闲 · 驱动 ${card.driver || "未知"} · 物理 UUID 指纹 ${hash(card.key,12)}
     </div>`}
+    ${card.issues.length>0 && html`<div class="micro card-issues">
+      ${fresh?"暂不可选":"上次初筛"} · ${card.issues.map(explain).join("，")}</div>`}
   </div>`;
 }
 

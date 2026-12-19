@@ -6,7 +6,7 @@ type Reference = { kind: "dataset" | "model"; name: string };
 type Device = { key: RefKey; suffix: string };
 type Card = Device & {
   model: string; driver: string | null; total_mib: MaybeNumber; free_mib: MaybeNumber;
-  utilization: MaybeNumber;
+  utilization: MaybeNumber; issues: string[];
 };
 type Runtime = {
   python: string; torch: string | null; cuda: string | null; checked: Device | null;
@@ -63,7 +63,9 @@ type Candidate = {
   budget: (Budget & {requested: number})|null;
   host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
-  held: number; target: Placement; devices: (Device & {free_mib: MaybeNumber;total_mib: MaybeNumber})[];
+  held: number; target: Placement;
+  devices: (Device & {free_mib: MaybeNumber; total_mib: MaybeNumber; utilization: MaybeNumber;
+    issues: string[]; selected: boolean})[];
 };
 type Plan = {
   baseline: Baseline | null; variant: Variant | null;

@@ -167,9 +167,14 @@ export function choices(data,rows) {
       ${c.held ? " · "+c.held+" 项预留":""}</div>
     ${c.budget && html`<div class="micro">拟声明 ${bytes(c.budget.requested)} ·
       剩余额度 ${bytes(c.budget.remaining)}</div>`}
-    ${c.devices.map(g=>html`<div class="spread micro"><code>${gpuName(g)}</code>
-      <span>${mib(g.free_mib)} 空闲</span></div>`)}
-    ${[...c.blocked,...c.waiting].map(v=>html`<span class="reason" title="${v}">${explain(v)}</span>`)}
+    ${c.devices.map(g=>html`<div class="candidate-device">
+      <div class="spread micro"><code>${gpuName(g)}</code>
+        <span>${g.selected?"目标卡 · ":""}${mib(g.free_mib)} 空闲</span></div>
+      ${g.issues.length>0 && html`<div class="micro card-issues">
+        ${g.utilization!=null?"利用率 "+g.utilization+"% · ":""}${g.issues.map(explain).join("，")}</div>`}
+    </div>`)}
+    ${[...c.blocked,...c.waiting].filter(v=>!c.devices.some(g=>g.selected && g.issues.includes(v)))
+      .map(v=>html`<span class="reason" title="${v}">${explain(v)}</span>`)}
     <div class="micro">观测于 ${time(c.observed_at)}</div>
   </li>`)}</ul>`;
 }

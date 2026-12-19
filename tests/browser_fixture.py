@@ -12,6 +12,7 @@ def main() -> None:
     here = Path(__file__).resolve().parent
     sys.path[:0] = [str(here.parent / "src"), str(here)]
     from test_research_control import SAMPLE, Local, capacity
+    from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
     from test_workbench_http import live
 
@@ -113,6 +114,13 @@ def main() -> None:
             assert "visual" in workspace.projects(fixture.home)
             profile = workspace.host_profile(fixture.home, fixture.host.id)
             assert not profile["target"]["environments"] and profile["install"]
+            # Independent local placement preview. The larger synthetic device is busy.
+            hardware(fixture, [gpu(total_mib=24576, free_mib=24000, utilization=7), gpu(GPU2)])
+            with live(fixture.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+            assert len(fixture.commands) == count
             # Remove the shared source in this disposable controller only.
             plan, _ = control.existing(fixture.home, second)
             (fixture.home / "research" / "snapshots" / plan["snapshot"]).unlink()

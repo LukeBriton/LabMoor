@@ -215,6 +215,8 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .hardware-grid, .project-grid, .detail-grid, .chart-grid { display: grid; gap: 17px; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .hardware-grid h3, .project-grid h3 { display: flex; align-items: center; gap: 10px; }
 .hardware-grid .device, .hardware-grid .no-devices { margin: 17px 0; }
+.candidate-device { margin: 5px 0; }
+.card-issues.micro { color: var(--warn); margin: 4px 0 0; }
 .trust-guide { margin-bottom: 18px; }
 .trust-guide ol { list-style: decimal; padding-left: 22px; margin: 12px 0; }
 .trust-guide li { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
