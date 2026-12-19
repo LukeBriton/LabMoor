@@ -166,18 +166,27 @@ export function experiments(data,filter,selected,expand,archive,page) {
   <div id="filtered">${filtered(data,filter,selected)}</div></section>`;
 }
 
-/** @param {LogView} log @param {string} query */
+/** @param {HistoryPage} log @param {string} query */
 export function logText(log,query) {
   const search=query.trim().toLowerCase();
-  const lines=log.text.split("\n");
-  return search ? lines.filter(line=>line.toLowerCase().includes(search)).join("\n") || "没有匹配的可展示行。" :
-    log.text || "尚无可展示的日志行。";
+  const lines=log.text?log.text.split("\n"):[];
+  if (!search) return {summary:`本页 ${lines.length} 行`,content:html`${log.text || "尚无可展示的日志行。"}`};
+  const hits=[];
+  for (const line of lines) {
+    const i=line.toLowerCase().indexOf(search);
+    if (i===-1) continue;
+    const end=i+search.length;
+    hits.push(html`${hits.length?"\n":""}${line.slice(0,i)}<mark>${line.slice(i,end)}</mark>${line.slice(end)}`);
+  }
+  return {summary:`本页匹配 ${hits.length} / ${lines.length} 行`,
+    content:html`${hits.length?hits:"没有匹配的可展示行。"}`};
 }
 
-/** @param {Detail} d @param {"stdout"|"stderr"} stream @param {string} query @param {LogView} log */
+/** @param {Detail} d @param {"stdout"|"stderr"} stream @param {string} query @param {HistoryPage} log */
 function logs(d,stream,query,log) {
   const current=d.files.find(f=>f.name===stream);
   const older=log.end<d.logs[stream].end;
+  const result=logText(log,query);
   return html`<section class="panel pad"><div class="section-heading"><div>
       <h2>增量日志</h2><span class="micro">按字节续读 · 每路每次最多 512 KiB</span></div>
       <div class="actions">
@@ -188,7 +197,8 @@ function logs(d,stream,query,log) {
     <div class="spread log-controls">
       <div class="segments">${["stdout","stderr"].map(k=>html`<button type="button" data-action="stream"
         data-value="${k}" aria-pressed="${k===stream?"true":"false"}">${k}</button>`)}</div>
-      <label class="search">${icon("search")}<input type="search" id="log-query" value="${query}"
+      <span class="micro" id="log-count" role="status">${result.summary}</span>
+      <label class="search">${icon("search")}<input type="search" id="log-query" value="${query}" maxlength="128"
          placeholder="搜索本机日志" aria-label="搜索本机日志"></label>
     </div>
     <div class="spread log-steps">
@@ -201,14 +211,15 @@ function logs(d,stream,query,log) {
       </div>
       <span class="micro">${older?"历史片段":"最新片段"} · 截至第 ${log.end.toLocaleString()} 字节</span>
     </div>
+    ${current?.truncated && note("日志已截断。完整性核验仅覆盖封存的部分。","warn")}
     <div class="console">
       <div class="spread"><span>${stream} · ${bytes(current?.offset)} / ${bytes(current?.bytes ?? current?.available)}</span>
-        <span>${current?.verified?"完整哈希已核验":"本地片段"} · ${time(current?.synced_at || null,true)}</span></div>
-      <pre id="log-text" tabindex="0" aria-label="训练日志">${logText(log,query)}</pre>
+        <span>${current?.verified?"完整哈希已核验":"本地片段"} · 上次同步 ${time(current?.synced_at || null,true)}</span></div>
+      <pre id="log-text" tabindex="0" aria-label="训练日志">${result.content}</pre>
     </div>
     <p class="micro">仅展示可识别的训练字段与进度行。隐藏 ${log.hidden} 行。
       ${log.pending?"最后一行尚未写完。":""}每段最多 64 KiB、500 行。翻页和查找仅使用本机副本。
-      完整内容可在终态核验后导出到私有目录。</p>
+      行首方括号内为程序提供的时间，已换算至 UTC。完整内容可在终态核验后导出到私有目录。</p>
   </section>`;
 }
 
@@ -416,7 +427,7 @@ function overview(data,d) {
 }
 
 /** @param {Dashboard} data @param {Detail} d @param {PaneName} pane
- * @param {"stdout"|"stderr"} stream @param {string} query @param {LogView} log */
+ * @param {"stdout"|"stderr"} stream @param {string} query @param {HistoryPage} log */
 export function experiment(data,d,pane,stream,query,log) {
   return html`<section class="run-header panel pad">
     <div class="spread">

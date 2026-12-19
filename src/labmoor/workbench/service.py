@@ -95,6 +95,11 @@ class Service:
             if action == "tensorboard":
                 codec.fields(args, "report confirm")
                 return eventfiles.prepare(self.home, args["report"], args["confirm"])
+            if action == "log-window":
+                codec.fields(args, "run stream before anchor")
+                return logbook.earlier(
+                    self.home, args["run"], args["stream"], args["before"], args["anchor"]
+                )
             if action == "log-page":
                 codec.fields(args, "run stream before anchor")
                 return logbook.browse(

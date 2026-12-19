@@ -157,6 +157,7 @@ type LogView = {
   end: number; before: number|null; anchor: string|null;
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
+type HistoryPage = Omit<LogView,"samples">;
 type InputMatch = "SAME"|"MISSING"|"CHANGED"|"UNKNOWN";
 type Detail = RunRow & {
   packages:{name:string;version:string|null}[];
@@ -292,6 +293,7 @@ type ApiMap = {
   report: [{items:{run:string;metric:string|null}[]; confirm:string|null},ReportReview];
   tensorboard: [{report:string;confirm:string|null},EventExport];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
+  "log-window": [{run:string;stream:"stdout"|"stderr";before:number;anchor:string},{pages:HistoryPage[]}];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
   "save-draft": [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];

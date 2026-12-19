@@ -67,7 +67,11 @@ def main() -> None:
                         return
             # The job exits normally before the cancellation request is confirmed.
             fixture.payloads["stdout"] = (
-                fixture.raw + b"step 3\n" * 79000 + b"step 7042\n" + b"step 4\n" * 1000
+                fixture.raw
+                + b"step 3\n" * 79000
+                + b"step 7042\n"
+                + b"step 4\n" * 999
+                + b"2026-12-19T15:00:00+08:00 step 4\n"
             )
             fixture.payloads["metrics.json"] = json.dumps(
                 dict(

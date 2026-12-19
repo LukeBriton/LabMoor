@@ -388,12 +388,27 @@ try {
   stage("offline log history");
   await page.locator('.tabs a[href$="/logs"]').click();
   await page.locator("#log-text").waitFor();
+  assert((await page.locator("#log-text").innerText()).includes("[2026-12-19T07:00:00Z] step 4"));
+  await page.locator("#log-query").fill("<img src=x onerror=alert(1)>");
+  assert.equal(await page.locator("#log-text img").count(),0);
+  await page.locator("#log-query").fill("");
   await click(page,"log-older");
   await page.getByText(/历史片段 · 截至/).waitFor();
   await page.locator("#log-query").fill("7042");
   assert(!(await page.locator("#log-text").innerText()).includes("7042"));
+  const historyRequests=[];
+  const watchLog=request=>{
+    if (!request.url().endsWith("/v1/action")) return;
+    const {action,args}=request.postDataJSON();
+    if (action.startsWith("log-")) historyRequests.push([action,Object.keys(args).sort()]);
+  };
+  page.on("request",watchLog);
   await click(page,"log-find");
   await page.getByText("step 7042",{exact:true}).waitFor();
+  page.off("request",watchLog);
+  assert.deepEqual(historyRequests,[["log-window",["anchor","before","run","stream"]]]);
+  assert.equal(await page.locator("#log-text mark").innerText(),"7042");
+  assert.match(await page.locator("#log-count").innerText(),/本页匹配 1 \/ 500 行/);
   await inspect(page,"log-page");
   await click(page,"log-newer");
   await page.getByText("没有匹配的可展示行。",{exact:true}).waitFor();

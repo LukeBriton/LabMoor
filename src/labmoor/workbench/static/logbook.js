@@ -6,7 +6,7 @@ export class LogPages {
   constructor() {
     /** @type {{before:number;anchor:string}[]} */
     this.path=[];
-    /** @type {LogView|null} */
+    /** @type {HistoryPage|null} */
     this.page=null;
   }
 
@@ -37,13 +37,13 @@ export class LogPages {
     } else {
       // Match locally against displayed text only. Never send the search term to the controller.
       const needle=action==="log-find"?query.trim().toLowerCase():"";
-      const limit=needle?8:1;
-      let count=0;
-      while (log.before && log.anchor && count<limit) {
-        const key={before:log.before,anchor:log.anchor};
-        log=await call("log-page",{run,stream,...key});
-        path.push(key);
-        count++;
+      if (!log.before || !log.anchor) return;
+      const start={run,stream,before:log.before,anchor:log.anchor};
+      const batch=needle?(await call("log-window",start)).pages:[await call("log-page",start)];
+      for (const item of batch) {
+        if (!log.before || !log.anchor || log.before!==item.end) break;
+        path.push({before:log.before,anchor:log.anchor});
+        log=item;
         if (!needle || log.text.toLowerCase().includes(needle)) break;
       }
       if (needle && !log.text.toLowerCase().includes(needle)) {

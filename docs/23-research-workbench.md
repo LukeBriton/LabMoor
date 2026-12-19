@@ -583,6 +583,20 @@ Invoke-LabMoor research export --run RUN_ID --name metrics.json
 Invoke-LabMoor research locate --run RUN_ID
 ```
 
+可以在「日志」切换 stdout、stderr，直接筛选当前页，按「向前查找」从上一页开始
+一次查找最多 8 页。每次从同一份本机副本完整核验分片链，一页最多取 64 KiB、
+500 行，命中首项高亮。搜索词不离开当前标签页。翻到历史页会停止后续跟踪。
+书签绑定 Run、流和已同步位置。若更新后出现 `LOG_PAGE_CHANGED`，重新读取台账并
+从最新页开始。行首形如 `[2026-01-01T00:00:00Z]` 的时间来自训练程序自报的
+带时区时间或 JSON 的 `timestamp`，显示为 UTC。上次同步时间来自控制端。
+截断、缺行和未完成的尾行可能影响查找。查不到不能证明程序没有输出。
+
+```powershell
+Invoke-LabMoor research log-page --run RUN_ID --stream stderr --json
+# 仅在上一页的 before 和 anchor 均非空时续读
+Invoke-LabMoor research log-page --run RUN_ID --stream stderr --before BYTE_OFFSET --anchor PAGE_ANCHOR --json
+```
+
 只对尚未完整核验的封存项使用 `collect`，多个文件分别提供 `--name`。导出写入
 `research/results/RUN_ID/ATTEMPT_ID/`。原始 `collect` 流程不读取检查点内容。
 检查点封存回执只记录文件身份及观测大小，取回操作见上方「单文件分段取回」。

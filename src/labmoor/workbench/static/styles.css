@@ -453,7 +453,9 @@ input:disabled { cursor: not-allowed; }
 .segments { padding: 3px; background: var(--subtle); border-radius: 7px; gap: 2px; }
 .segments button { padding: 6px 13px; border-radius: 5px; color: var(--muted); font: 13px var(--mono); }
 .segments button[aria-pressed="true"] { background: var(--panel); box-shadow: 0 1px 3px #2647591c; color: var(--accent); }
-.log-controls { margin-bottom: 14px; }
+.log-controls { margin-bottom: 14px; gap: 8px; flex-wrap: wrap; }
+.console mark { background: #f9da85; color: #132732; border-radius: 2px; }
+.console .spread { flex-wrap: wrap; gap: 6px; }
 .console { border-radius: 9px; color: #e0eeef; background: #132732; padding: 0; margin: 10px 0 14px; }
 .console .spread { padding: 12px 16px; font-size: 12px; color: #b9d1dc; border-bottom: 1px solid #2d424b; }
 .console pre { white-space: pre-wrap; font-size: 12.5px; padding: 14px 17px; min-height: 245px; max-height: 49vh; overflow: auto; line-height: 1.85; tab-size: 3; }

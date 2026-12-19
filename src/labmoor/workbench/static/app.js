@@ -838,7 +838,9 @@ document.addEventListener("input",event=>{
   } else if (control.id==="log-query" && detail) {
     query=control.value;
     const log=pages.view(detail.logs[stream]);
-    byId("log-text").textContent=logText(log,query);
+    const result=logText(log,query);
+    mount(byId("log-text"),result.content);
+    byId("log-count").textContent=result.summary;
     const find=shell.querySelector('[data-action="log-find"]');
     if (find instanceof HTMLButtonElement) find.disabled=!query.trim() || !log.before;
   }

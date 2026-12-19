@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 
 from ..private import Problem, Record, decode, encode
 from . import measurement
@@ -40,6 +41,26 @@ PAIR = re.compile(
     r"(-?\d{1,12}(?:\.\d{1,22})?(?:[eE][+-]?\d{1,3})?%?)"
 )
 MAX_TAIL = 65536
+_TIMESTAMP = (
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))"
+)
+_PREFIX = re.compile(r"^(\[)?(" + _TIMESTAMP + r")(?(1)\])[ \t]+")
+_DATE = re.compile(r"^\[?[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]")
+
+
+def _clock(value: object) -> str | None:
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(_TIMESTAMP, value)
+        or value.endswith("-00:00")
+    ):
+        return None
+    try:
+        at = datetime.fromisoformat(value).astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
+    return "[" + at.isoformat().replace("+00:00", "Z") + "] "
 
 
 def values(data: Record) -> Record:
@@ -117,13 +138,20 @@ def line(raw: bytes) -> tuple[str | None, Record | None]:
         return None, None
     if raw.lstrip().startswith(b"{"):
         try:
-            fields = values(decode(raw))
+            event = decode(raw)
+            fields = values(event)
         except Problem:
             return None, None
         if fields:
-            return encode(fields).decode(), fields
+            return (_clock(event.get("timestamp")) or "") + encode(fields).decode(), fields
         return None, None
     text = raw.decode(errors="replace").strip()
+    stamp = ""
+    if _DATE.match(text):
+        match = _PREFIX.match(text)
+        if match is None or not (stamp := _clock(match[2]) or ""):
+            return None, None
+        text = text[match.end() :]
     if not TEXT.fullmatch(text) or ".." in text or re.search(r"\d+\.\d+\.\d+", text):
         return None, None
     if "/" in re.sub(r"(?<=\d)/(?=\d)", "", text):
@@ -133,7 +161,7 @@ def line(raw: bytes) -> tuple[str | None, Record | None]:
         return None, None
     if any(not measurement.NUMBER.fullmatch(t) and t.lower() not in WORDS for t in tokens):
         return None, None
-    return text, conventional(text)
+    return stamp + text, conventional(text)
 
 
 def tail(
