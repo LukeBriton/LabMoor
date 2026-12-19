@@ -247,6 +247,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 help="review once in the local workbench within one hour",
             )
             mode.add_argument("--confirm", help="exact preview digest")
+        if name == "dashboard":
+            sub.add_argument("--queue", choices=views.QUEUE_SCOPES, default="active")
+            sub.add_argument("--page", type=int, default=1, help="1-based queue page")
+            sub.add_argument("--priority", type=int, choices=(-1, 0, 1))
+            sub.add_argument("--project", help="filter plans by visible project")
         if name == "drafts":
             sub.add_argument("--before", help="cursor from the preceding page of local plans")
         if name in ("launch", "replan", "withdraw"):
@@ -510,7 +515,17 @@ def route(home: Path, args: argparse.Namespace) -> Record:
             return dict(sharing=sharing.review(home, args.run, args.scores, args.confirm))
         return dict(sharing=sharing.revoke(home, args.brief))
     if op == "dashboard":
-        return dict(dashboard=views.index(home))
+        return dict(
+            dashboard=views.index(
+                home,
+                queue=dict(
+                    scope=args.queue,
+                    page=args.page - 1,
+                    project=args.project,
+                    priority=args.priority,
+                ),
+            )
+        )
     if op == "drafts":
         return dict(drafts=drafts.listing(home, args.before))
     if op in ("replan", "withdraw"):

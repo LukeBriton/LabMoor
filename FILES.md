@@ -70,6 +70,7 @@ Project files, relative to the repository root.
 - `docs/adr/0030-recovery-routes.md`
 - `docs/adr/0031-local-upgrade.md`
 - `docs/adr/0032-input-review.md`
+- `docs/adr/0033-queue-window.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`

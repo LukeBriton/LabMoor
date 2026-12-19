@@ -203,13 +203,16 @@ type ConnectionRow = {
   last_ok:TimeValue; first_requested:TimeValue; first_failed:TimeValue;
   last_failed:TimeValue; failures:number; limited:boolean;
 };
+type QueueFilter = {scope:string; page:number; priority:number|null; project:string|null};
 type Dashboard = {
   controller_version:string;
   controller_tag:string;
   organization_available:boolean;sync_available:boolean;sync:SyncTotals;
   fleet:Record<"registered"|"observed"|"isolated"|"unreachable"|"stale"|"unknown",number>;
   connections:{external:number; native:number; external_only:boolean; window:number; nodes:ConnectionRow[]};
-  queue:Record<"active"|"ready"|"waiting"|"blocked"|"expired"|"recheck",number>;
+  queue:Record<"active"|"ready"|"waiting"|"blocked"|"expired"|"recheck"|"local",number>;
+  queue_page:QueueFilter & {count:number;last:number};
+  focused_plan:Plan|null;
   imports: ImportReview[];
   next_change: TimeValue;
   templates: Recipe[];
@@ -325,7 +328,7 @@ type ApiMap = {
   withdraw:[PlanIdentity,{closed:string;plan:null}];
   verify: [{run?:string},Verification];
   registration: [{id: string; stamp: string; decision: "save"|"dismiss"},{saved: boolean}];
-  index: [Record<string,never>,Dashboard];
+  index: [{queue?:QueueFilter;focus?:string},Dashboard];
   detail: [{run: string; metric?:string},Detail];
   snapshot: [({plan:string}|{run:string}) & {against?:string},SnapshotReview];
   working: [{project:string;key:string;files:string[];against?:string},WorkingReview];

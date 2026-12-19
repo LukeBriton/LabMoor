@@ -254,7 +254,7 @@ export function dashboard(data) {
     </section>
     <div class="summary-links"><a href="#queue">${icon("list")}待确认 <b>${data.queue.ready}</b> · 未提交 <b>${data.queue.active}</b></a>
       <a href="#results/verified">${icon("check")}核验副本 <b>${data.sync.verified} / ${data.sync.total}</b></a>
-      <a href="#sync/pending">${icon("down")}待取回 <b>${data.sync.pending+data.sync.indexed}</b> · 部分取回 <b>${data.sync.partial}</b></a>
+      <a href="#sync/pending">${icon("down")}未完整取回 <b>${data.sync.pending+data.sync.indexed}</b> · 其中部分取回 <b>${data.sync.partial}</b></a>
       <a href="#results/checkpoint">仅检查点索引 <b>${data.sync.indexed}</b></a>
       <a href="#sync/issue">不可用 <b>${data.sync.unavailable}</b> ${icon("right",14)}</a></div>
     ${(!data.organization_available || !data.sync_available) && note("部分本机整理记录无法核验。请运行本机自检，原实验仍可查看。","warn")}
@@ -263,7 +263,7 @@ export function dashboard(data) {
     ${data.imports.length>0 && html`<a class="attention-bar" href="#projects">${icon("source")}
         ${data.imports.length} 份本机配置待核对 <span>查看申请 ${icon("right",15)}</span></a>`}
     ${data.queue.active>0 && html`<a class="attention-bar" href="#runs/plans">${icon("flask")}
-        ${data.queue.active} 份未提交计划 · ${data.queue.ready} 就绪 · ${data.queue.waiting} 等待 · ${data.queue.blocked} 阻塞
+        ${data.queue.local} 草稿 · ${data.queue.ready} 就绪 · ${data.queue.waiting} 等待 · ${data.queue.blocked} 阻塞
         <span>核对计划 ${icon("right",15)}</span></a>`}
     <section class="section">
       <header class="section-heading"><div><h2>节点资源</h2>

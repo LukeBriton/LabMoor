@@ -5,12 +5,15 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from test_research_cli import call
 from test_research_control import peer as peer
+from test_research_local_drafts import freeze
 
 from labmoor import inventory, state
 from labmoor.execution import codec
 from labmoor.private import Problem, write
 from labmoor.research import access, actions, control, drafts, planning, records, views, workspace
+from labmoor.workbench.service import Service
 
 
 def alternative(peer, old):
@@ -48,14 +51,14 @@ def test_hidden_candidate_can_age_before_every_visible_review(peer):
     ):
         aged = views.index(home)
         assert aged["queue"] == dict(
-            active=27, ready=26, waiting=1, recheck=1, blocked=0, expired=0
+            active=27, ready=26, waiting=1, recheck=1, blocked=0, local=0, expired=0
         )
         assert aged["counts"]["waiting"] == 1
         assert all(p["can_launch"] for p in aged["plans"])
         assert aged["next_change"] > data["next_change"]
         drafts.change(home, "withdraw", older["id"], records.plan_digest(older))
         assert views.index(home)["queue"] == dict(
-            active=26, ready=26, waiting=0, recheck=0, blocked=0, expired=0
+            active=26, ready=26, waiting=0, recheck=0, blocked=0, local=0, expired=0
         )
     assert peer.commands == commands
 
@@ -83,7 +86,9 @@ def test_new_observation_or_quarantine_pauses_queue_and_outstanding_launch(peer,
         access.keep(home, target, kind, original["binding"], original["body"], at=original["at"])
     current = views.index(home)
     assert current["counts"]["ready"] == 0
-    assert current["queue"] == dict(active=1, ready=0, waiting=1, recheck=1, blocked=0, expired=0)
+    assert current["queue"] == dict(
+        active=1, ready=0, waiting=1, recheck=1, blocked=0, local=0, expired=0
+    )
     for item in (current["plans"][0], drafts.listing(home)["plans"][0]):
         assert item["ready"] and not item["can_launch"] and item["review_error"] == expected
         assert item["confirm"] == args["confirm"] and item["id"] == args["plan"]
@@ -142,3 +147,83 @@ def test_submitted_and_closed_do_not_appear_in_totals(peer):
     with records.transaction(home) as db:
         assert not list(records.open_plans(db))
         assert not records.pending(db, 5)
+
+
+def window(scope="active", page=0, priority=None, project=None):
+    return dict(scope=scope, page=page, priority=priority, project=project)
+
+
+def test_drafts_are_not_resource_blocks_and_never_expire_as_previews(peer, capsys):
+    frozen = freeze(peer)
+    plan = control.prepare(peer.home, peer.input)
+    before = list(peer.commands)
+    api = Service(peer.home)
+    result = api.handle("index", dict(queue=window("local"), focus=plan["id"]))
+    assert result["queue"] == dict(
+        active=2, local=1, ready=1, blocked=0, waiting=0, expired=0, recheck=0
+    )
+    assert result["plans"] == [frozen] and result["focused_plan"]["can_launch"]
+    assert result["queue_page"] == dict(window("local"), count=1, last=0)
+    future = state.now() + timedelta(minutes=12)
+    with (
+        patch.object(codec, "now", return_value=future.isoformat()),
+        patch.object(state, "now", return_value=future),
+    ):
+        past = api.handle("index", dict(queue=window("expired"), focus=plan["id"]))
+        assert past["queue"]["local"] == past["queue"]["expired"] == 1
+        assert not past["focused_plan"] and not past["plans"][0]["can_launch"]
+        assert past["plans"][0]["id"] == plan["id"]
+        data = call(capsys, peer.home, "dashboard", "--queue", "local", "--page", "2")["dashboard"]
+        assert data["queue_page"]["page"] == 0 and [p["id"] for p in data["plans"]] == [
+            frozen["id"]
+        ]
+    drafts.change(peer.home, "withdraw", frozen["id"], frozen["confirm"])
+    assert api.handle("index", dict(focus=frozen["id"]))["focused_plan"] is None
+    assert peer.commands == before
+
+
+def test_queue_filter_before_paging_and_editor_outside_top_priority_page(peer):
+    app = Service(peer.home)
+    old, *newer = [
+        control.prepare(peer.home, dict(peer.input, group=f"trial-{n}")) for n in range(28)
+    ]
+    before = list(peer.commands)
+    first = app.handle("index", dict(focus=old["id"]))
+    assert len(first["plans"]) == 25 and first["queue_page"]["last"] == 1
+    assert first["focused_plan"]["id"] == old["id"] and first["focused_plan"]["can_launch"]
+    page = app.handle("index", dict(queue=window("ready", 1, 0, "example")))
+    assert [p["id"] for p in page["plans"]] == [newer[1]["id"], newer[0]["id"], old["id"]]
+    assert not ({p["id"] for p in page["plans"]} & {p["id"] for p in first["plans"]})
+    app.handle(
+        "organize",
+        dict(
+            kind="plan",
+            item=old["id"],
+            stamp=None,
+            confirm=records.plan_digest(old),
+            values=dict(priority=1),
+        ),
+    )
+    high = app.handle("index", dict(queue=window("ready", 20, 1, "example"), focus=old["id"]))
+    assert high["queue_page"] == dict(window("ready", 0, 1, "example"), count=1, last=0)
+    assert not high["focused_plan"] and [p["id"] for p in high["plans"]] == [old["id"]]
+    assert app.handle("index", dict(queue=window(project="absent")))["plans"] == []
+    assert peer.commands == before
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        dict(queue=window(page=-1)),
+        dict(queue=window(priority=True)),
+        dict(queue=window(scope="submit")),
+        dict(queue=window(project="/home/secret")),
+        dict(queue=None),
+        dict(focus=None),
+        dict(focus="not-an-id"),
+        dict(queue=dict(window(), argv=["x"])),
+    ],
+)
+def test_strict_queue_query(peer, payload):
+    with pytest.raises(Problem):
+        Service(peer.home).handle("index", payload)

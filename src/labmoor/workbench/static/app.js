@@ -47,6 +47,8 @@ let inputReview=null;
 let plan=null;
 /** @type {DraftPage|null} */
 let archive=null;
+/** @type {QueueFilter} */
+let queueQuery={scope:"active",page:0,priority:null,project:null};
 /** @type {(string|null)[]} */
 let cursors=[null];
 /** @type {Detail|null} */
@@ -191,7 +193,8 @@ function applyIndex(index) {
   due=false;
   if (plan) {
     const current=plan.id;
-    plan=index.plans.find(p=>p.id===current) || null;
+    plan=index.plans.find(p=>p.id===current) ||
+      (index.focused_plan?.id===current?index.focused_plan:null);
   }
   if (index.next_change) {
     clock=window.setTimeout(()=>{
@@ -281,6 +284,7 @@ function updateTray() {
 async function load(navigate=false) {
   const next=currentRoute();
   const index=await readIndex();
+  if (next.page==="queue" && next.key!=="drafts") queueQuery.page=index.queue_page.page;
   const browse=["runs","queue"].includes(next.page) && next.key==="drafts";
   files=next.page==="sync" || next.page==="results" ? await call("sync-list",{
     mode:scope(next.page,next.key),page:navigate?0:(files?.page || 0),run:null
@@ -364,8 +368,11 @@ function sessionExpired(code) {
   return ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(code);
 }
 
-async function readIndex() {
-  try { return await call("index",{}); }
+/** @param {string|undefined} [focus] */
+async function readIndex(focus=plan?.id) {
+  const nav=currentRoute();
+  const queue=nav.page==="queue" && nav.key!=="drafts"?queueQuery:undefined;
+  try { return await call("index",{queue,focus}); }
   catch (err) {
     const code=err instanceof LocalError?err.code:"LOCAL_ERROR";
     if (sessionExpired(code)) locked(code);
@@ -746,6 +753,11 @@ async function press(action,value) {
     const group=await call("variants",{plan:value,confirm:plan.confirm,...values});
     go("runs/plans");
     notice("已生成 "+group.plans.length+" 份独立预览，尚未提交");
+  } else if (action==="queue-reset" || action==="queue-next" || action==="queue-prev") {
+    if (action==="queue-reset") queueQuery={scope:"active",page:0,priority:null,project:null};
+    else queueQuery.page=Math.min(data.queue_page.last,Math.max(0,queueQuery.page+(action==="queue-next"?1:-1)));
+    await load();
+    shell.querySelector("#queue-scope")?.closest("select")?.focus();
   } else if (action==="draft-next" || action==="draft-prev") {
     if (action==="draft-next" && archive?.before) cursors.push(archive.before);
     if (action==="draft-prev" && cursors.length>1) cursors.pop();
@@ -909,7 +921,7 @@ async function prepare(form,offline) {
     const result=await call(offline?"save-draft":"plan",{
       settings:draft,baseline,checked:inputReview?.checked || undefined
     });
-    const index=await readIndex();
+    const index=await readIndex(result.id);
     if (revision!==request || !form.isConnected || currentRoute().page!=="new") {
       notice("表单已更改，请重新预览");
       return;
@@ -967,6 +979,18 @@ document.addEventListener("change",event=>{
   const target=event.target;
   if (route.page==="agent" && target instanceof HTMLElement && target.closest("#share-options")) {
     shareOptions(data);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.closest("#queue-filters")) {
+    if (target.id==="queue-scope") queueQuery.scope=target.value;
+    if (target.id==="queue-project") queueQuery.project=target.value || null;
+    if (target.id==="queue-priority") queueQuery.priority=target.value===""?null:Number(target.value);
+    queueQuery.page=0;
+    if (busy) deferred=true;
+    else void task(async()=>{
+      await load();
+      document.getElementById(target.id)?.focus({preventScroll:true});
+    });
     return;
   }
   if (target instanceof HTMLSelectElement && target.id==="recipe") {

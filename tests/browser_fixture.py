@@ -199,7 +199,7 @@ def main() -> None:
                 patch.object(state, "now", return_value=past),
                 patch.object(codec, "now", return_value=past.isoformat()),
             ):
-                for i in range(13):
+                for i in range(28):
                     control.prepare(fixture.home, dict(fixture.input, group=f"draft-{i}"))
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)

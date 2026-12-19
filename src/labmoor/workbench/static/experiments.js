@@ -56,7 +56,7 @@ function queueItem(data,p) {
     <div class="spread"><div class="inline">
       ${p.local_source?status("DRAFT","离线草稿"):status(p.expired?"EXPIRED":p.review_error?"RECHECK":aged?"STALE":p.ready?"READY":p.choices[0].status)}
       <strong>${p.settings?.project || "受保护项目"}</strong><code>${short(p.id)}</code>
-      <span>${p.placement?placement(data,p.placement):"暂无可用放置"}</span>
+      <span>${p.placement?placement(data,p.placement):p.local_source?"未评估放置":"暂无可用放置"}</span>
     </div><div class="actions">
       ${button("priority",["低","普通","高"][p.organization.priority+1]+"优先级","",
         p.organization.priority===1?"small priority-high":"small subtle",p.id,!p.organization.available)}
@@ -75,28 +75,53 @@ function queueItem(data,p) {
         p.review_error?html`<span>${explain(p.review_error)}</span>`:
         aged?html`<span>请刷新候选节点并重新预览</span>`:
         html`<span>${p.ready?"核对截止":"计划失效"} ${time(p.ready?p.review_until:p.expires,true)}</span>`}
-      ${p.choices.filter(r=>r.status!=="ELIGIBLE").map(row=>html`
+      ${!p.local_source && p.choices.filter(r=>r.status!=="ELIGIBLE").map(row=>html`
         <span>${nodeName(data,row.host)} · ${[...row.blocked,...row.waiting].map(explain).join("，")}</span>`)}
     </div>
   </li>`;
 }
 
-/** @param {Dashboard} data @param {boolean} expand @param {DraftPage|null} archive @param {number} page */
-function plansPanel(data,expand,archive,page) {
+/** @param {Dashboard} data */
+function queueFilters(data) {
+  const q=data.queue_page;
+  const names=["active","local","ready","waiting","recheck","blocked","expired"];
+  const labels=["未过期","离线草稿","待确认","等待中","需复检","阻塞","过期计划"];
+  return html`<div id="queue-filters">
+    <label>状态<select id="queue-scope">
+      ${names.map((name,i)=>option(name,labels[i],q.scope))}
+    </select></label>
+    <label>项目<select id="queue-project">${option("","全部项目",q.project || "")}
+      ${q.project && !data.projects.some(p=>p.name===q.project) && option(q.project,"原项目已移出",q.project)}
+      ${data.projects.map(p=>option(p.name,p.name,q.project || ""))}
+    </select></label>
+    <label>优先级<select id="queue-priority">
+      ${["","1","0","-1"].map((v,i)=>option(v,["全部","高","普通","低"][i],String(q.priority??"")))}
+    </select></label>
+    ${button("queue-reset","重置","","subtle small")}
+  </div>`;
+}
+
+/** @param {Dashboard} data @param {boolean} expand @param {DraftPage|null} archive @param {number} page @param {boolean} [inQueue] */
+function plansPanel(data,expand,archive,page,inQueue=false) {
   const held=data.runs.filter(r=>r.held);
   const plans=archive?.plans || data.plans;
+  const q=data.queue_page;
   return html`<details class="panel queue" ${expand || archive || data.counts.waiting?"open":""}>
-    <summary>${archive?"未提交草稿":"放置计划"} <span class="count">${data.queue.active+(archive?data.queue.expired:0)}</span>
+    <summary>${archive?"未提交草稿":inQueue?"匹配记录":"计划与草稿"} <span class="count">${archive?data.queue.active+data.queue.expired:q.count}</span>
       <span class="micro">已预留 ${held.length} 项 · 不自动提交</span></summary>
     <div class="spread queue-switch">
       <span class="micro">${archive?
         `已过期 ${data.queue.expired} 项 · 本页 ${plans.length} 项。重新评估不自动刷新节点。`:
-        `就绪 ${data.queue.ready} 项 · 等待 ${data.queue.waiting} 项（其中 ${data.queue.recheck} 项需复检）· 阻塞 ${data.queue.blocked} 项。`}
-        ${!archive && `按优先级和创建时间排序，显示前 ${plans.length} 项。`}</span>
-      ${archive?link("runs/plans","返回近期计划","back"):link("runs/drafts","全部草稿与过期计划","list")}
+        inQueue?`按优先级和创建时间排序 · 第 ${q.page+1} / ${q.last+1} 页 · 本页 ${plans.length} 项`:
+        `草稿 ${data.queue.local} 项 · 就绪 ${data.queue.ready} 项 · 等待 ${data.queue.waiting} 项（其中 ${data.queue.recheck} 项需复检）· 阻塞 ${data.queue.blocked} 项。`}
+        ${!archive && !inQueue && `按优先级和创建时间排序，显示前 ${plans.length} 项。`}</span>
+      ${archive?link("runs/plans","返回近期计划","back"):inQueue?
+        q.last>0 && html`<div class="actions">${button("queue-prev","上一页","back","small","",q.page===0)}
+          ${button("queue-next","下一页","right","small","",q.page>=q.last)}</div>`:
+        link("runs/drafts","全部草稿与过期计划","list")}
     </div>
     ${plans.length?html`<ul>${plans.map(item=>queueItem(data,item))}</ul>`:
-      html`<p>没有待处理的计划。</p>`}
+      html`<p>${inQueue&&!archive?"没有符合当前条件的记录。":"没有待处理的计划。"}</p>`}
     ${archive && (archive.before || page>1) && html`<div class="actions queue-switch">
       ${button("draft-prev","上一页","back","small","",page===1)}<span>第 ${page} 页</span>
       ${button("draft-next","下一页","right","small","",!archive.before)}</div>`}
@@ -111,10 +136,11 @@ function plansPanel(data,expand,archive,page) {
 export function queue(data,archive,page) {
   const active=data.runs.filter(r=>r.held);
   const c=data.queue;
-  return html`<dl class="summary-strip panel">
+  return html`<dl class="summary-strip queue-totals panel">
+    <div><dt>离线草稿</dt><dd>${c.local}</dd></div>
     <div><dt>待确认</dt><dd>${c.ready}</dd></div>
     <div><dt>等待</dt><dd>${c.waiting}</dd></div>
-    <div><dt>阻塞与草稿</dt><dd>${c.blocked}</dd></div>
+    <div><dt>阻塞</dt><dd>${c.blocked}</dd></div>
     <div><dt>已过期</dt><dd>${c.expired}</dd></div>
     <div><dt>资源预留</dt><dd>${active.length}</dd></div>
   </dl>
@@ -122,7 +148,8 @@ export function queue(data,archive,page) {
     <span class="micro">即使暂不可达也保留原节点和占用</span></header>
     <div class="panel">${runTable(data,active)}</div></section>`}
   <div class="section-heading"><h2>人工调度</h2><span class="micro">逐项核对并批准 · 自动提交和自动重试已关闭</span></div>
-  ${plansPanel(data,true,archive,page)}`;
+  ${!archive && queueFilters(data)}
+  ${plansPanel(data,true,archive,page,true)}`;
 }
 
 /** @param {Dashboard} data @param {Filters} filter @param {string[]} selected @param {boolean} expand

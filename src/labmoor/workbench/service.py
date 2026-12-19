@@ -53,8 +53,12 @@ class Service:
         require(type(action) is str and type(args) is dict, "INVALID_REQUEST")
         try:
             if action == "index":
-                codec.fields(args, "")
-                return views.index(self.home)
+                require(set(args) <= {"queue", "focus"}, "INVALID_REQUEST")
+                if "queue" in args:
+                    require(type(args["queue"]) is dict, "INVALID_REQUEST")
+                if "focus" in args:
+                    codec.uuid(args["focus"])
+                return views.index(self.home, queue=args.get("queue"), focus=args.get("focus"))
             if action == "agent-inbox":
                 codec.fields(args, "page")
                 return inbox.listing(self.home, args["page"])

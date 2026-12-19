@@ -419,7 +419,7 @@ def next_change(
     at: str, nodes: list[Record], runs: list[Record], plans: list[Record], imports: list[Record]
 ) -> str | None:
     """Next time-based change in local projections. Never requests a remote update."""
-    limits = [p[k] for p in plans for k in ("expires", "review_until")]
+    limits = [p[k] for p in plans if not p["local_source"] for k in ("expires", "review_until")]
     limits.extend(p["expires"] for p in imports)
 
     def add(stamp: str, age: int) -> None:
@@ -436,46 +436,113 @@ def next_change(
     return min((str(t) for t in limits if t > at), default=None)
 
 
+QUEUE_SCOPES = ("active", "local", "ready", "waiting", "recheck", "blocked", "expired")
+QUEUE_SIZE = 25
+
+
 def plan_counts(
-    db: sqlite3.Connection, cat: Catalog, at: str
-) -> tuple[list[Record], dict[str, int], str | None]:
-    counts = dict(ready=0, waiting=0, blocked=0, expired=0, recheck=0, active=0)
-    ranked: list[tuple[int, Record, str | None]] = []
-    notes = organization.read(db, cat)
+    db: sqlite3.Connection,
+    cat: Catalog,
+    at: str,
+    query: Record | None,
+    focus: str | None,
+    notes: organization.Index | None,
+) -> Record:
+    if focus is not None:
+        codec.uuid(focus)
+    if query is None:
+        query = dict(scope="active", page=0, project=None, priority=None)
+    codec.fields(query, "scope page project priority")
+    codec.integer(query["page"], 0, 1000000)
+    if query["priority"] is not None:
+        codec.integer(query["priority"], -1, 1)
+    project = query["project"]
+    if project is not None:
+        require(
+            isinstance(project, str) and 1 <= len(project) <= 48 and cat.clean(project),
+            "INVALID_PROJECT",
+            3,
+        )
+    scope = query["scope"]
+    require(scope in QUEUE_SCOPES, "INVALID_QUEUE_SCOPE", 3)
+    counts = dict.fromkeys(QUEUE_SCOPES, 0)
+    # open_plans is newest first. Sort compact references, not full plan bodies.
+    ranked: list[tuple[int, str, str | None]] = []
+    pinned = None
     next_at = None
     review = planning.Review(cat.home, db, at)
     for plan in records.open_plans(db):
-        if plan["expires"] <= at and not provenance.local(plan):
-            counts["expired"] += 1
-            continue
-        counts["active"] += 1
-        deadline = planning.review_until(plan)
-        for limit in (plan["created"], deadline, plan["expires"]):
-            if limit > at and (next_at is None or limit < next_at):
-                next_at = limit
-        issue = review.issue(plan)
-        if issue or (plan["ready"] and not plan["created"] <= at < deadline):
-            counts["waiting"] += 1
-            counts["recheck"] += 1
+        issue = None
+        recheck = False
+        if provenance.local(plan):
+            state_name = "local"
+        elif plan["expires"] <= at:
+            state_name = "expired"
         else:
-            status = plan["choice"]["candidates"][0]["status"]
-            counts[{"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[status]] += 1
-        priority = organization.lookup(notes, "plan", plan["id"])["priority"]
-        if len(ranked) < 25 or priority > ranked[-1][0]:
-            ranked.append((priority, plan, issue))
-            ranked.sort(key=lambda row: -row[0])
-            del ranked[25:]
-    plans = [
-        dict(
-            preview(cat, plan, at=at, review_error=issue),
-            organization=organization.lookup(notes, "plan", plan["id"]),
+            deadline = planning.review_until(plan)
+            for limit in (plan["created"], deadline, plan["expires"]):
+                if limit > at and (next_at is None or limit < next_at):
+                    next_at = limit
+            issue = review.issue(plan)
+            if issue or (plan["ready"] and not plan["created"] <= at < deadline):
+                state_name = "waiting"
+                recheck = True
+                counts["recheck"] += 1
+            else:
+                status = plan["choice"]["candidates"][0]["status"]
+                state_name = {"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[
+                    status
+                ]
+        key = plan["id"]
+        counts[state_name] += 1
+        if state_name != "expired":
+            counts["active"] += 1
+            if key == focus:
+                pinned = (key, issue)
+        if not (
+            scope == state_name
+            or (scope == "active" and state_name != "expired")
+            or (scope == "recheck" and recheck)
+        ):
+            continue
+        priority = organization.lookup(notes, "plan", key)["priority"]
+        if query["priority"] is not None and priority != query["priority"]:
+            continue
+        if project is not None and (
+            plan["settings"]["project"] != project or cat.settings(plan["settings"]) is None
+        ):
+            continue
+        ranked.append((priority, key, issue))
+    ranked.sort(key=lambda row: -row[0])
+    last = max(0, (len(ranked) - 1) // QUEUE_SIZE)
+    page = min(query["page"], last)
+    start = page * QUEUE_SIZE
+
+    def show(key: str, problem: str | None) -> Record:
+        return dict(
+            preview(cat, records.plan(db, key), at=at, review_error=problem),
+            organization=organization.lookup(notes, "plan", key),
         )
-        for _, plan, issue in ranked
-    ]
-    return plans, counts, next_at
+
+    plans = [show(key, problem) for _, key, problem in ranked[start : start + QUEUE_SIZE]]
+    focused = show(*pinned) if pinned and all(p["id"] != focus for p in plans) else None
+    return dict(
+        plans=plans,
+        counts=counts,
+        next_at=next_at,
+        focused=focused,
+        page=dict(
+            page=page,
+            count=len(ranked),
+            last=last,
+            scope=scope,
+            priority=query["priority"],
+            project=project,
+        ),
+    )
 
 
-def index(home: Path) -> Record:
+def index(home: Path, *, queue: Record | None = None, focus: str | None = None) -> Record:
     cat = Catalog(home)
     checked: dict[str, str | None] = {}
     rows = []
@@ -554,7 +621,8 @@ def index(home: Path) -> Record:
                 item["registration"] = input_review.registration(db, cat, cat.host(item["key"]))
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
-        plans, queue, next_draft = plan_counts(db, cat, at)
+        window = plan_counts(db, cat, at, queue, focus, notes)
+        plans, totals, next_draft = window["plans"], window["counts"], window["next_at"]
     counts = dict(
         running=0,
         starting=0,
@@ -567,7 +635,7 @@ def index(home: Path) -> Record:
         ready=0,
     )
     for name in ("ready", "waiting", "blocked"):
-        counts[name] = queue[name]
+        counts[name] = totals[name]
     for item in rows:
         status = item["execution"]
         if item["needs_check"]:
@@ -610,7 +678,9 @@ def index(home: Path) -> Record:
             )
         },
         next_change=change,
-        queue=queue,
+        queue=totals,
+        queue_page=window["page"],
+        focused_plan=window["focused"],
         connections=paths,
         imports=imports,
         nodes=nodes,
@@ -744,7 +814,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         return dict(
             **view,
             source=provenance.reference(plan, provenance.sealed(plan, entry)),
-            routes=route_recovery.projection(home,db,plan),
+            routes=route_recovery.projection(home, db, plan),
             baseline=preview_data["baseline"],
             variant=preview_data["variant"],
             can_follow=view["can_recover"]
