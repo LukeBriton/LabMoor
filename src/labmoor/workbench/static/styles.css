@@ -665,3 +665,11 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .registration .hash { margin-right: 6px; }
 .confirm-digest { overflow-wrap: anywhere; }
 .verify-foot { margin-top: 16px; line-height: 1.7; }
+
+#main.local-review { width: min(570px, calc(100% - 32px)); margin: 11vh auto; padding: clamp(20px,4vw,36px); outline: none; }
+.local-review h1 { margin-top: 16px; font-size: 23px; }
+.local-review p { margin: 12px 0; line-height: 1.75; }
+.local-review [role="alert"] { color: var(--red); overflow-wrap: anywhere; }
+.local-review .actions { margin: 22px 0; flex-wrap: wrap; }
+.local-review details { padding-top: 16px; border-top: 1px solid var(--line); }
+.local-review .code-block { display: block; overflow-wrap: anywhere; }

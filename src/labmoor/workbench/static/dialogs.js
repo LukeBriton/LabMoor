@@ -232,7 +232,7 @@ export function help(topic="",d=null) {
   </div>`);
 }
 
-/** @param {Dashboard} data @param {Verification} report */
+/** @param {Dashboard|null} data @param {Verification} report */
 export function verification(data,report) {
   const sums=report.totals;
   const uncertain=report.runs.filter(r=>r.reconcile);
@@ -241,7 +241,11 @@ export function verification(data,report) {
     ${icon(ok?"shield":"warning",21)}<div><strong>${ok?"未发现本机证据冲突":"有记录需要人工核对"}</strong>
     <span>${time(report.at,true)} · 未连接远端</span></div></div>
     <dl class="facts">
-      ${pairRow("检查范围",report.runs.length+" 次实验 · "+report.runners.length+" 份部署")}
+      ${pairRow(report.issues.length?"可读取记录":"检查范围",report.runs.length+" 次实验 · "+report.runners.length+" 份部署")}
+      ${report.plans && [
+        pairRow("计划交叉核对",report.plans.total+" 份 · "+report.plans.linked+" 份关联实验"),
+        pairRow("其他计划",report.plans.closed+" 份关闭 · "+report.plans.open+" 份未关闭（含过期）")
+      ]}
       ${pairRow("Runner 归档",hash(report.runner_sha256))}
       ${pairRow("本机已存",bytes(sums.local_bytes)+" · "+sums.verified+" 项完整核验")}
       ${pairRow("部分取回",sums.partial+" 项")}
@@ -252,7 +256,7 @@ export function verification(data,report) {
     ${!ok && note("请保留原件并核对下列差异。不要重新部署、覆盖文件或换机提交。","bad")}
     ${report.issues.map(item=>note(explain(item),"bad"))}
     ${report.runners.filter(r=>r.issues.length).map(r=>
-      note((r.host?nodeName(data,r.host):"原部署")+" · "+r.issues.map(explain).join(" "),"bad"))}
+      note((data && r.host?nodeName(data,r.host):"原部署")+" · "+r.issues.map(explain).join(" "),"bad"))}
     ${report.runs.filter(r=>r.issues.length).map(r=>
       note("Run "+short(r.run)+" · "+r.issues.map(explain).join(" "),"bad"))}
     ${uncertain.length>0 && note("需要单独核对原状态 · "+uncertain.map(r=>short(r.run)).join("、"),"warn")}

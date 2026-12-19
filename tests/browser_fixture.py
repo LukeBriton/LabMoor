@@ -21,7 +21,7 @@ def main() -> None:
 
     from labmoor import state, transport
     from labmoor.execution import codec
-    from labmoor.research import access, control, registration, selection, workspace
+    from labmoor.research import access, control, records, registration, selection, workspace
 
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder))
@@ -192,6 +192,23 @@ def main() -> None:
                 assert failed.commands.count("submit") == count == 1
                 assert failed.commands.count("read") == 1
                 assert "cancel" not in failed.commands
+                # Remove a run only from this synthetic database. Restore the exact row from
+                # the fixture after the browser has verified the failure, never via the API.
+                with records.transaction(failed.home) as db:
+                    row = db.execute("SELECT * FROM research_runs").fetchone()
+                    db.execute("DELETE FROM research_runs")
+                count = len(failed.commands)
+                with live(failed.home) as app:
+                    print(app.session.launcher.as_uri(), flush=True)
+                    if sys.stdin.readline().strip() != "restore-fixture":
+                        return
+                    with records.transaction(failed.home) as db:
+                        assert db.execute("SELECT count(*) FROM research_runs").fetchone() == (0,)
+                        db.execute("INSERT INTO research_runs VALUES(?,?,?,?,?)", row)
+                    print("fixture-ready", flush=True)
+                    if sys.stdin.readline().strip() != "continue":
+                        return
+                assert len(failed.commands) == count
             home = Path(folder) / "cluster"
             inventory_set(home)
             project = Path(folder) / "local"

@@ -59,6 +59,7 @@ const pendingSources=new Map();
 let filter=filters();
 let busy=false;
 let connected=false;
+let diagnosing=false;
 let deferred=false;
 let due=false;
 let clock=0;
@@ -188,7 +189,7 @@ async function age() {
   if (route.page==="new") {
     // Preserve incomplete arguments, checkbox selections, focus and in-progress edits.
     const previous=plan;
-    applyIndex(await call("index",{}));
+    applyIndex(await readIndex());
     updatePreview();
     if (previous && !plan) notice("计划有效期已结束，请重新预览");
     return;
@@ -247,7 +248,7 @@ function updateTray() {
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   const next=currentRoute();
-  const index=await call("index",{});
+  const index=await readIndex();
   const browse=next.page==="runs" && next.key==="drafts";
   if (!browse || navigate) cursors=[null];
   archive=browse?await call("drafts",{before:cursors.at(-1) || null}):null;
@@ -282,6 +283,7 @@ function go(fragment) {
 /** @param {string} code */
 function locked(code) {
   connected=false;
+  diagnosing=false;
   clearTimeout(clock);
   transfers.stop();
   mount(shell,html`<div class="welcome">
@@ -290,6 +292,54 @@ function locked(code) {
     <code>labmoor --home PRIVATE_CONTROLLER workbench</code>
     <p class="micro">工作台仍在运行时，可在原终端按 R 再回车重新配对。已关闭时使用原控制端根重启。远端实验仍按原时限运行。</p>
   </div>`);
+}
+
+/** @param {string} code */
+function localOnly(code) {
+  connected=false;
+  diagnosing=true;
+  deferred=false;
+  pendingSources.clear();
+  plan=null;
+  clearTimeout(clock);
+  transfers.stop();
+  document.body.classList.remove("menu-open");
+  mount(shell,html`<main id="main" class="local-review panel" tabindex="-1">
+    <img src="/mark.svg" width="36" height="36" alt="LabMoor">
+    <h1>无法读取工作台记录</h1>
+    <p role="alert">${explain(code)} <code>${code}</code></p>
+    <p>当前页面已暂停远端操作。请先核验本机记录，不要重新初始化或重复提交。</p>
+    <div class="actions">${button("diagnose","本机自检","shield","primary")}
+      ${button("retry-local","重新读取总览","refresh")}</div>
+    <details><summary>如何保留原实验</summary>
+      <p>保留原控制端目录、台账和存档。短暂占用解除后可重新读取。
+        发现证据冲突时，先离线核查。没有显示的作业仍可能运行。</p>
+      <code class="code-block">labmoor --home PRIVATE_CONTROLLER research verify --json</code>
+      <p>已知原 Run 时，可加上 <code>--run RUN_ID</code> 单独核验该记录。</p>
+    </details></main>`);
+  byId("main").focus();
+}
+
+/** @param {string} code */
+function sessionExpired(code) {
+  return ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(code);
+}
+
+async function readIndex() {
+  try { return await call("index",{}); }
+  catch (err) {
+    const code=err instanceof LocalError?err.code:"LOCAL_ERROR";
+    if (sessionExpired(code)) locked(code);
+    else localOnly(code);
+    throw err;
+  }
+}
+
+async function reopenIndex() {
+  history.replaceState(null,"","#home");
+  await load(true);
+  diagnosing=false;
+  connected=true;
 }
 
 /** @param {()=>Promise<void>} fn */
@@ -301,7 +351,9 @@ async function task(fn) {
   try { await fn(); }
   catch (err) {
     const code=err instanceof LocalError?err.code:"LOCAL_ERROR";
-    if (["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(code) || !connected) locked(code);
+    if (sessionExpired(code) || (!connected && !diagnosing)) locked(code);
+    else if (diagnosing || !data || ["PLAN_CORRUPT","PLAN_HISTORY","RESERVATION_HISTORY","STATE_HISTORY",
+      "CLOSURE_HISTORY","LEDGER_CONFLICT"].includes(code)) localOnly(code);
     else await failure(code);
   } finally {
     busy=false;
@@ -587,6 +639,11 @@ document.addEventListener("click",event=>{
   const target=event.target.closest("[data-action]");
   if (!(target instanceof HTMLButtonElement)) return;
   const {action="",value=""}=target.dataset;
+  if (diagnosing && !busy) {
+    if (action==="diagnose") void task(async()=>{ await verification(null,await call("verify",{})); });
+    if (action==="retry-local") void task(reopenIndex);
+    return;
+  }
   if (action==="stop-transfer") {
     transfers.stop();
     notice("已停止后续读取，未请求取消实验");
@@ -613,7 +670,7 @@ document.addEventListener("submit",event=>{
     const request=revision;
     const baseline=base?{...base.source,mode:base.mode}:undefined;
     const result=await call("plan",{settings:draft,baseline});
-    const index=await call("index",{});
+    const index=await readIndex();
     if (revision!==request || !form.isConnected || currentRoute().page!=="new") {
       notice("表单已更改，请重新预览");
       return;

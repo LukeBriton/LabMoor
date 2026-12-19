@@ -173,6 +173,7 @@ type VerificationCounts = {
 type VerificationRow = {host:string|null; issues:string[]};
 type Verification = {
   ok:boolean; at:string; issues:string[]; runner_sha256:string; totals:VerificationCounts;
+  plans:{total:number; linked:number; closed:number; open:number}|null;
   runners:(VerificationRow & {state:string|null})[];
   runs:(VerificationCounts & VerificationRow & {
     run:string|null; phase:string|null; reconcile:boolean;

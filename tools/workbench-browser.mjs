@@ -27,7 +27,7 @@ async function inspect(page,key) {
 }
 controller.stderr.on("data",()=>errors.push("fixture"));
 const exit=new Promise(resolve=>controller.on("exit",resolve));
-async function paired() {
+async function paired(ledgerDamage=false) {
   stage("read local test page");
   const {value}=await lines.next();
   assert(value?.startsWith("file:"));
@@ -37,6 +37,7 @@ async function paired() {
   page.on("pageerror",()=>errors.push("page"));
   page.on("dialog",async d=>{ errors.push("unexpected dialog"); await d.dismiss(); });
   page.on("console",message=>{
+    if (ledgerDamage && message.text().includes("400") && message.type()==="error") return;
     if(message.type()==="error" && !(step==="retired tab" && message.text().includes("401"))) errors.push("console");
   });
   stage("pair");
@@ -587,6 +588,30 @@ try {
   stage("re-paired tab");
   await page.locator("a.run-link").first().click();
   await page.getByRole("region",{name:"失败排查"}).getByText(/程序却报告 CUDA 异常/).waitFor();
+  await page.close();
+  controller.stdin.write("continue\n");
+  page=await paired(true);
+  stage("preserve a damaged history");
+  await title(page,"无法读取工作台记录");
+  await page.locator("[role=alert]").getByText("RESERVATION_HISTORY",{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-action="launch"],[data-action="refresh"],[href="#new"]').count(),0);
+  await page.locator("main summary").click();
+  await page.getByText(/--run RUN_ID/).waitFor();
+  await inspect(page,"unreadable");
+  await page.setViewportSize({width:390,height:844});
+  await width(page);
+  await click(page,"diagnose");
+  await page.getByText("有记录需要人工核对",{exact:true}).waitFor();
+  await page.locator("dialog").getByText(/实验记录与预留历史不一致/).waitFor();
+  await page.locator("#dialog-close").click();
+  controller.stdin.write("restore-fixture\n");
+  assert.equal((await lines.next()).value,"fixture-ready");
+  await click(page,"retry-local");
+  await title(page,"工作台总览");
+  await click(page,"verify");
+  await page.getByText("未发现本机证据冲突",{exact:true}).waitFor();
+  await page.getByText("1 份 · 1 份关联实验",{exact:true}).waitFor();
+  await page.locator("#dialog-close").click();
   await page.close();
   controller.stdin.write("continue\n");
   stage("multi-node read-only observation");
