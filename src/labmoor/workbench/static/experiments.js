@@ -6,6 +6,7 @@ import {charts} from "./charts.js";
 import {tray} from "./compare.js";
 import {matrix,overviewMetrics,progress,samples} from "./metrics.js";
 import {choices} from "./compose.js";
+import {objectButtons} from "./library.js";
 import {ancestry,variantTag} from "./templates.js";
 
 /** @param {string} value */
@@ -228,19 +229,24 @@ function outputs(d) {
           ${!f.can_read || !d.can_recover || f.verified ? "disabled":""}></td>
         <td><strong class="mono">${f.name}</strong><span class="sub">${{log:"日志",artifact:"文本结果",checkpoint:"远端检查点"}[f.kind]}</span></td>
         <td>${bytes(f.bytes ?? f.available)}${f.truncated && html`<span class="sub">已截断</span>`}</td>
-        <td>${f.kind==="checkpoint"?"未取回":bytes(f.offset)}</td>
+        <td>${f.kind==="checkpoint" && !f.offset?"未取回":bytes(f.offset)}
+          ${f.download && html`<span class="sub">${f.download.ranges} 段已核验</span>`}
+          ${f.download?.error && html`<span class="sub danger-text">${explain(f.download.error)}</span>`}</td>
         <td>${f.error?html`<span class="danger-text">${f.error}</span>`:
-          f.verified?status("VERIFIED","完整核验"): f.kind==="checkpoint" && f.identity?"仅元数据":
+          f.verified?status("VERIFIED","完整核验"): f.can_finalize?"待本机发布":
+          f.download?.offset?"部分取回":f.kind==="checkpoint" && f.identity?"仅元数据":
           f.identity?"远端已封存":f.synced_at?"已校验片段":"尚待核实"}
-          ${f.sha256 && html`<span class="sub">SHA-256 ${hash(f.sha256,10)}</span>`}</td>
+          ${f.download?.checksum?html`<span class="sub">本机 SHA-256 ${hash(f.download.checksum,10)}</span>`:
+          f.sha256 && html`<span class="sub">SHA-256 ${hash(f.sha256,10)}</span>`}</td>
         <td>${hash(f.identity,10)}</td>
-        <td>${f.verified ? button("export","导出","down","small",f.name):
+        <td><div class="task-actions">${f.saved_copy ? button("export","导出","down","small",f.name):
           f.kind==="checkpoint" ? button("location","定位","source","small",f.name,!f.can_locate):
-          button("sync-one","同步","down","small",f.name,!f.can_read || !d.can_recover)}</td>
+          !f.verified && button("sync-one","同步","down","small",f.name,!f.can_read || !d.can_recover)}
+          ${objectButtons(f)}</div></td>
       </tr>`)}</tbody>
     </table></div>
     <p class="panel-foot">每轮可读 1–3 项，每项最多 512 KiB。「补齐」会续读最多 16 轮，直到所选内容完整核验。
-      检查点只索引大小与文件身份，未取回或计算完整内容哈希。</p>
+      分段取回每次只选一个封存文件，暂停后保留已核验进度。检查点原回执只记录大小和文件身份。</p>
   </section>`;
 }
 

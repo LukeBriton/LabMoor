@@ -12,7 +12,8 @@ from .. import state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..scheduling import spec
-from . import access, actions, control, records, results
+from . import access, actions, control, records
+from .object_transfer import Download
 
 
 @dataclass
@@ -93,19 +94,23 @@ class Reader:
     def __init__(self, home: Path):
         self.home = home
         self.lock = threading.Lock()
-        self.current: Series | None = None
+        self.current: Series | Download | None = None
         self.closed = False
 
-    def _end(self) -> None:
+    def _end(self, outcome: str = "STOPPED", error: str | None = None) -> None:
         if self.current:
             old, self.current = self.current, None
             access.revoke(self.home, old.grant)
+            if isinstance(old, Download) and outcome != "VERIFIED":
+                action = "PAUSED" if outcome == "STOPPED" else outcome
+                old.note(self.home, action, error)
 
     def start(self, review: Record, approval: actions.Decision) -> Record:
         req = review["request"]
-        require(req["operation"] in results.SERIES, "INVALID_READ", 3)
+        require(req["operation"] in actions.SERIES, "INVALID_READ", 3)
         with self.lock:
             require(not self.closed, "SERIES_CLOSED", 3)
+            require(not isinstance(self.current, Download), "SERIES_ACTIVE", 3)
             detail = req["details"]
             budget = detail["window"]
             now = state.now()
@@ -117,6 +122,24 @@ class Reader:
             try:
                 # An explicit replacement retires any idle reader from this adapter.
                 self._end()
+                if req["operation"] == "download":
+                    self.current = Download(
+                        grant=grant,
+                        scope=req["scope"],
+                        expected=detail["state"],
+                        ticket=codec.identifier(),
+                        run=detail["run"],
+                        key=detail["key"],
+                        prior=detail["prior"],
+                        until=until,
+                        deadline=time.monotonic() + (until - now).total_seconds(),
+                        rounds=budget["rounds"],
+                        budget=budget["bytes"],
+                        offset=detail["offset"],
+                        size=detail["item"]["bytes"],
+                        command=detail["command"],
+                    )
+                    return self.current.view("CONTINUE")
                 self.current = Series(
                     grant=grant,
                     scope=req["scope"],
@@ -142,22 +165,29 @@ class Reader:
             if not item or ticket != item.ticket:
                 raise Problem("SERIES_CLOSED", 3)
             outcome = "STOPPED"
+            error = None
             try:
                 if not stop:
                     outcome = item.advance(self.home)
                 if outcome == "CONTINUE":
                     item.ticket = codec.identifier()
                 return item.view(outcome)
+            except BaseException as exc:
+                error = exc.code if isinstance(exc, Problem) else "LOCAL_ERROR"
+                outcome = "EXPIRED" if error == "SERIES_EXPIRED" else "FAILED"
+                if outcome == "EXPIRED":
+                    error = None
+                raise
             finally:
                 if outcome != "CONTINUE":
-                    self._end()
+                    self._end(outcome, error)
 
     def expire(self) -> None:
         # Never stall the HTTP accept loop behind a transport request.
         if self.lock.acquire(blocking=False):
             try:
                 if self.current and self.current.expired():
-                    self._end()
+                    self._end("EXPIRED")
             finally:
                 self.lock.release()
 

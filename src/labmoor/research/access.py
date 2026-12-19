@@ -19,7 +19,7 @@ from ..scheduling import spec, store
 from ..snapshot import policy
 
 INSPECT = frozenset({"observe", "survey", "measure"})
-RECOVER = frozenset({"hello", "status", "read", "cancel"})
+RECOVER = frozenset({"hello", "status", "read", "cancel", "download"})
 OPERATIONS = INSPECT | RECOVER | {"install", "submit", "preflight", "validate"}
 MAX_STORAGE = 5 * 1024**3
 
@@ -66,7 +66,10 @@ def declaration(
     codec.sha(source)
     start, end = spec.timestamp(issued), spec.timestamp(expires)
     require(start < end <= start + timedelta(hours=8), "INVALID_WINDOW", 3)
-    if recovery is not None:
+    if "download" in actions:
+        require(actions == ["download"] and recovery is not None, "RECOVERY_ONLY", 3)
+        codec.uuid(recovery)
+    elif recovery is not None:
         codec.uuid(recovery)
         require(set(actions) <= RECOVER and "hello" in actions, "RECOVERY_ONLY", 3)
     require(actions and set(actions) <= OPERATIONS, "INVALID_SCOPE", 3)
@@ -175,10 +178,23 @@ def exchange(
     *,
     attempt: str | None = None,
     timeout: int = 20,
+    object_limit: int = 0,
 ) -> bytes:
     """Transport primitive for fixed internal adapters. Never expose command to a client."""
     require(type(timeout) is int and 1 <= timeout <= 120, "INVALID_WINDOW", 3)
     argv = [*transport.client_args(host), command]
+    require(
+        type(object_limit) is int
+        and (
+            0 < object_limit <= transport.OBJECT_OUT and attempt is not None
+            if action == "download"
+            else object_limit == 0
+        ),
+        "INVALID_SCOPE",
+        3,
+    )
+    # Keep legacy read-only timeline semantics, with a distinct non-interchangeable grant.
+    operation = "read" if action == "download" else action
     bulk = action in ("install", "submit", "read")
     limit = transport.RESEARCH_IN if bulk else 65536
     require(len(payload) <= limit, "REQUEST_LIMIT")
@@ -188,7 +204,7 @@ def exchange(
         intent = dict(
             id=key,
             host=host.id,
-            operation=action,
+            operation=operation,
             grant=grant_id,
             at=codec.now(),
             binding=grant["binding"],
@@ -201,18 +217,29 @@ def exchange(
             response_limit=transport.RESEARCH_OUT if bulk else 65536,
             stderr_limit=8192,
         )
+        if object_limit:
+            intent.update(
+                protocol="object-1",
+                authorization="download",
+                response_limit=object_limit,
+                program=digest(command),
+            )
         db.execute(
             "INSERT INTO research_calls VALUES(?,?,?,?,NULL,NULL,NULL)",
             (key, host.id, grant_id, encode(intent)),
         )
-        ledger.audit(db, key, "research-" + action, digest(intent))
+        ledger.audit(db, key, "research-" + operation, digest(intent))
     result = "UNKNOWN"
     size: int | None = None
     try:
         with transport.recording(home, intent):
             with transaction(home) as db:
                 check(db, home, host, grant_id, action, scope, attempt, timeout)
-            if bulk:
+            if object_limit:
+                raw = transport.bounded(
+                    argv, payload, timeout, request_limit=limit, object_limit=object_limit
+                )
+            elif bulk:
                 raw = transport.bounded(argv, payload, timeout, request_limit=limit, bulk=True)
             else:
                 raw = transport.bounded(argv, payload, timeout, request_limit=limit)

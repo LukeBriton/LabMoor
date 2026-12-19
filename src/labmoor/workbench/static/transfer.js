@@ -94,11 +94,12 @@ export class Transfers {
     const hint=this.reading ? "正在读取" : item.mode==="follow" ? "至少间隔 "+item.interval+" 秒" : "继续取回";
     mount(target,html`<div class="transfer-line">
       <div class="inline">${icon(item.mode==="follow"?"pulse":"down")}
-        <strong>${item.mode==="follow"?"限时跟踪中":"补齐文件中"}</strong>
+        <strong>${item.mode==="follow"?"限时跟踪中":item.mode==="download"?"分段取回中":"补齐文件中"}</strong>
+        ${item.mode==="download" && html`<span>${bytes(item.offset??0)} / ${bytes(item.size??0)}</span>`}
         <span role="status">已读 ${bytes(item.bytes)} · ${item.completed} / ${item.rounds} 轮</span>
         <span class="micro">${hint} · 截止 ${time(item.expires)}</span>
       </div>
-      ${button("stop-transfer","停止读取","stop","small")}
+      ${button("stop-transfer",item.mode==="download"?"暂停取回":"停止读取","stop","small")}
     </div>`);
   }
 }

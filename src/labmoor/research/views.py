@@ -616,6 +616,21 @@ def review(cat: Catalog, decision: Record) -> Record:
         )
     if req["operation"] == "measure":
         shown.update(attempts=len(detail["attempts"]), runner=detail["install"]["target"]["runner"])
+    if req["operation"] == "download":
+        item = detail["item"]
+        shown["names"] = [cat.title(item["name"])]
+        shown["download"] = dict(
+            key=detail["key"],
+            kind=item["kind"],
+            size=item["bytes"],
+            offset=detail["offset"],
+            sha256=item["sha256"],
+            identity=item["identity"],
+            pinned=detail["source"] is not None,
+            protocol=detail["version"],
+            command=detail["command"],
+            proof=detail["proof"],
+        )
     if "window" in detail:
         shown["window"] = detail["window"]
     return shown
@@ -672,7 +687,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         view["sync"] = sync_tasks.progress(files)
         if not view["can_recover"]:
             for item in files:
-                item.update(can_read=False, can_collect=False)
+                item.update(can_read=False, can_collect=False, can_download=False)
         logs = {}
         sources, metrics = reports(db, cat, entry, metric)
         for name in wire.LOGS:

@@ -7,7 +7,8 @@ import {ancestry} from "./templates.js";
 const dialog=/** @type {HTMLDialogElement} */ (byId("dialog"));
 const verbs={
   launch:"提交实验",observe:"刷新硬件",refresh:"刷新节点与环境",status:"核对原实验状态",
-  sync:"增量同步",cancel:"请求取消",measure:"核算留存占用",follow:"跟踪训练日志",collect:"补齐所选文件"
+  sync:"增量同步",cancel:"请求取消",measure:"核算留存占用",follow:"跟踪训练日志",collect:"补齐所选文件",
+  download:"分段取回文件"
 };
 
 /** @param {string} title @param {ReturnType<typeof html>} body @param {string} [positive]
@@ -238,7 +239,18 @@ export function authorize(data,review) {
       ${review.run && pairRow("原始 Run",hash(review.run,16))}
       ${review.attempt && pairRow("原始 Attempt",hash(review.attempt,16))}
       ${review.names.length>0 && pairRow("选中内容",review.names.join(" · "))}
-      ${review.window && [
+      ${review.download && review.window && [
+        pairRow("文件大小",bytes(review.download.size)+" · 已核验 "+bytes(review.download.offset)),
+        pairRow("本次最多",bytes(review.window.bytes??0)+" · 每段不超过 "+bytes(review.window.chunk)),
+        pairRow("SSH 连接",review.window.seconds+" 秒内最多 "+review.window.rounds+" 次"),
+        pairRow("文件身份",hash(review.download.identity)),
+        pairRow("来源",review.download.pinned?"续传时核对首次读取的文件属性":"首次读取时固定文件属性"),
+        pairRow("封存摘要",review.download.sha256?hash(review.download.sha256):"原回执未记录内容摘要"),
+        pairRow("部署证明",hash(review.download.proof)),
+        pairRow("读取协议",review.download.protocol+" · 仅限此文件"),
+        pairRow("本机目标","私有控制根 / research / downloads / "+short(review.download.key,12)),
+      ]}
+      ${review.window && !review.download && [
         pairRow("连续读取",review.window.seconds+" 秒内最多 "+review.window.rounds+" 轮"),
         pairRow("每轮上限","每项 "+bytes(review.window.chunk)+" · 合计 "+bytes(review.names.length*review.window.chunk)),
         pairRow("SSH 连接","最多 "+(review.window.rounds+1)+" 次，含首次握手"),
@@ -278,13 +290,29 @@ export function authorize(data,review) {
     ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}
     ${op==="sync" && note("仅向原 Attempt 请求所选文件的下一个片段。每项最多 512 KiB，终态封存后才能验证完整内容。")}
     ${review.window && note("仅从原 Attempt 续读。停止、离开实验、隐藏页面或连接中断时不再请求下一轮。已发出的读取可能完成，已校验的片段会保留。")}
+    ${review.download && note("分段证据与最终副本存放在本机，需预留约两倍文件空间。旧检查点缺少封存摘要，无法排除首次下载前发生过的同大小修改。取回后请保持私有，不要直接加载不可信模型。","warn")}
     ${op==="status" && note("只核对原节点留存的执行证据，不会重新提交。")}
     ${op==="measure" && note("只统计这个部署和已结束的实验。核对归档与回执，不读取日志、数据集或检查点内容。")}
     ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
   `;
   return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",
+    op==="download"?"我有权取回这个文件，已核对来源、大小和本机保存位置":
     op==="cancel"?"已核对原始 Attempt 和停止影响":op==="launch"?"已核对来源、参数、输入、放置、资源和输出策略":"",
     review.expires);
+}
+
+/** @param {ObjectLocal} item */
+export function localDownload(item) {
+  return open(item.verified?"本机副本已核验":"已核对本机分段",html`
+    <dl class="facts">${pairRow("已核验",bytes(item.bytes))}
+      ${item.sha256 && pairRow("完整 SHA-256",hash(item.sha256))}
+      ${pairRow("原始 Run",hash(item.run))}
+    </dl>
+    ${item.location?html`<p>文件位于私有控制根内，请按相对路径查找。</p>
+      <pre class="code-block">${item.location}</pre>
+      ${note("保留为二进制文件。请在确认内容来源与安全性后再使用。","warn")}`:
+      note("还没有完整的本机副本。继续取回需要重新批准。")}
+    ${note("本次检查未连接远端。")}`);
 }
 
 /** @param {Dashboard} data @param {Detail} d @param {Output} file */
@@ -364,7 +392,8 @@ export function verification(data,report) {
       ${pairRow("本机已存",bytes(sums.local_bytes)+" · "+sums.verified+" 项完整核验")}
       ${pairRow("部分取回",sums.partial+" 项")}
       ${pairRow("可补齐",sums.remaining+" 项封存文件")}
-      ${pairRow("远端检查点",sums.checkpoints+" 项 · 仅元数据")}
+      ${pairRow("检查点索引",sums.checkpoints+" 项 · 远端封存记录")}
+      ${pairRow("分段取回",report.downloads.verified+" 份已核验 · "+report.downloads.partial+" 份部分取回 · "+bytes(report.downloads.bytes))}
       ${pairRow("异常输出",sums.unavailable+" 项不可用 · "+sums.truncated+" 项截断")}
     </dl>
     ${!ok && note("请保留原件并核对下列差异。不要重新部署、覆盖文件或换机提交。","bad")}

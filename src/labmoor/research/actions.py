@@ -14,8 +14,21 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import spec
-from . import access, control, deployment, planning, records, results, survey, usage, workspace
+from . import (
+    access,
+    control,
+    deployment,
+    object_transfer,
+    planning,
+    records,
+    results,
+    survey,
+    usage,
+    workspace,
+)
 from . import protocol as wire
+
+SERIES = results.SERIES | {"download"}
 
 RECOVERY = {
     "status": "status",
@@ -74,6 +87,12 @@ def request(home: Path, op: str, args: Record) -> Record:
         seconds = plan["settings"]["seconds"]
         actions = ["hello", "preflight", "submit"]
         details = dict(plan=plan)
+    elif op == "download":
+        install, details = object_transfer.review(home, args)
+        name, original_binding = install["host"], install["binding"]
+        recovery = details["attempt"]
+        actions = ["download"]
+        scope = wire.h("download", details)
     elif op in RECOVERY:
         reading = RECOVERY[op] == "read"
         codec.fields(args, "run names" if reading else "run")
@@ -225,7 +244,7 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
 
 
 def perform(home: Path, review: Record, approval: Decision) -> Record:
-    require(review["request"]["operation"] not in results.SERIES, "SERIES_REQUIRED", 3)
+    require(review["request"]["operation"] not in SERIES, "SERIES_REQUIRED", 3)
     key = consume(home, review, approval)
     req = review["request"]
     args = req["args"]

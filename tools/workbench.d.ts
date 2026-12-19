@@ -121,7 +121,10 @@ type SyncItem = Output & {
 };
 type SyncPage = {items:SyncItem[];available:boolean;mode:string;count:number;page:number;last:number};
 type Output = {
-  can_locate: boolean;
+  can_locate: boolean; key:string; saved_copy:boolean;
+  can_download:boolean; can_finalize:boolean; can_check:boolean;
+  download:{offset:number;at:TimeValue;action:"RANGE"|"PAUSED"|"LIMIT"|"FAILED"|"VERIFIED"|"EXPIRED"|"SEALED";
+    error:string|null;checksum:string|null;ranges:number;stamp:string;run:string}|null;
   name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;
   bytes: MaybeNumber; sha256: string | null; truncated: boolean | null; verified: boolean;
   offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; can_collect: boolean; error: string | null;
@@ -203,7 +206,7 @@ type Dashboard = {
   counts: Record<"running"|"starting"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
 };
-type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect";
+type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect" | "download";
 type FileIdentity = {bytes:number;sha256:string};
 type SnapshotIdentity = {plan:string;confirm:string;snapshot:string;count:MaybeNumber;bytes:MaybeNumber};
 type SourceChanges = {added:number;modified:number;removed:number;unchanged:number};
@@ -211,17 +214,22 @@ type SnapshotReview = {
   current:SnapshotIdentity; baseline:SnapshotIdentity|null; changes:SourceChanges|null;
   files:{path:string;before:FileIdentity|null;after:FileIdentity|null;change:keyof SourceChanges|null}[];
 };
-type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]};
+type ObjectArgs = {run:string;key:string};
+type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null};
+type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]} | ObjectArgs;
 type Review = {
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
   run: string | null; attempt: string | null; names: string[]; scope: string;
   plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
   manifest?: SnapshotReview;
   attempts?: number; runner?: string;
-  window?: {rounds: number; interval: number; seconds: number; chunk: number};
+  window?: {rounds: number; interval: number; seconds: number; chunk: number; bytes?:number};
+  download?: {key:string;kind:"artifact"|"checkpoint";size:number;offset:number;identity:string;
+    sha256:string|null;pinned:boolean;protocol:string;command:string;proof:string};
 };
 type Transfer = {
-  run: string; mode: "follow" | "collect"; completed: number; rounds: number; bytes: number;
+  run: string; mode: "follow" | "collect" | "download"; completed: number; rounds: number; bytes: number;
+  key?:string;size?:number;offset?:number;
   ticket: string | null; interval: number; expires: string;
   outcome: "CONTINUE" | "STOPPED" | "VERIFIED" | "TERMINAL" | "LIMIT" | "EXPIRED" | "RECONCILE";
 };
@@ -236,6 +244,7 @@ type VerificationCounts = {
 type VerificationRow = {host:string|null; issues:string[]};
 type Verification = {
   ok:boolean; at:string; issues:string[]; runner_sha256:string; totals:VerificationCounts;
+  downloads:{verified:number;partial:number;bytes:number};
   plans:{total:number; linked:number; closed:number; open:number}|null;
   runners:(VerificationRow & {state:string|null})[];
   runs:(VerificationCounts & VerificationRow & {
@@ -257,6 +266,8 @@ type EventExport = {
 };
 
 type ApiMap = {
+  "download-check":[ObjectArgs,ObjectLocal];
+  "download-finalize":[ObjectArgs,ObjectLocal];
   "sync-list":[{mode:string;page:number;run:string|null},SyncPage];
   "sync-intent":[{run:string;key:string;stamp:string|null;saved:boolean},{saved:boolean;stamp:string}];
   organize:[{kind:"plan"|"run";item:string;confirm:string;stamp:string|null;

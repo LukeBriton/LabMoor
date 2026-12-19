@@ -6,6 +6,7 @@ import sys
 import tempfile
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -22,12 +23,42 @@ def main() -> None:
 
     from labmoor import state, transport
     from labmoor.execution import codec
-    from labmoor.research import access, control, records, registration, selection, workspace
+    from labmoor.private import decode, digest, encode
+    from labmoor.research import (
+        access,
+        control,
+        object_reader,
+        object_wire,
+        records,
+        registration,
+        selection,
+        workspace,
+    )
 
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder), root_observation=observed_root(), cooperative=True)
         fixture.raw = b'{"step":1,"loss":1.2}\n<script>prompt(1)</script>\n{"step":2,"loss":0.3}\n'
-        with patch.object(transport, "_run", side_effect=fixture.receive):
+
+        def channel(argv, payload, timeout, **options):
+            if "object_limit" not in options:
+                return fixture.receive(argv, payload, timeout, **options)
+            assert argv[-1] == object_wire.command()
+            req = decode(payload)
+            object_reader.validate(req)
+            assert req["object"]["name"] == "epoch.pt" and req["ref"] == fixture.ref
+            fixture.commands.append("download")
+            data = fixture.payloads["epoch.pt"]
+            header = dict(
+                version=object_reader.VERSION,
+                request=digest(req),
+                source=digest("fixture"),
+                sha256=hashlib.sha256(data).hexdigest(),
+            )
+            return SimpleNamespace(pid=7), transport.Capture(
+                encode(header) + b"\n" + data, b"", 0, "OK", sent=True
+            )
+
+        with patch.object(transport, "_run", side_effect=channel):
             fixture.setup()
             for _ in range(2):
                 with live(fixture.home) as app:
@@ -59,6 +90,7 @@ def main() -> None:
                 )
             ).encode()
             fixture.payloads["trend.csv"] = b"epoch,accuracy,extra\n1,31%,private\n2,62.5%,hidden\n"
+            fixture.payloads["epoch.pt"] = bytes(range(256)) * 4096
             finish(fixture, fixture.ref["run"], outputs=("metrics.json", "trend.csv"))
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)
@@ -73,6 +105,11 @@ def main() -> None:
             assert location["output"].endswith("/" + fixture.ref["attempt"] + "/output")
             assert location["files"][-1]["name"] == "epoch.pt"
             assert location["files"][-1]["sha256"] is None
+            assert fixture.commands.count("download") == 1
+            downloaded = list((fixture.home / "research" / "downloads").glob("*/verified.bin"))
+            assert (
+                len(downloaded) == 1 and downloaded[0].read_bytes() == fixture.payloads["epoch.pt"]
+            )
             count = len(fixture.commands)
             (Path(folder) / "项目" / "run.py").write_bytes(b"print('changed')\n")
             access.keep(

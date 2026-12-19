@@ -23,6 +23,7 @@ from .snapshot import policy
 KEEPALIVE_POLICY = ("TCPKeepAlive=yes", "ServerAliveInterval=0", "ServerAliveCountMax=3")
 RESEARCH_IN = 12 * 1024**2
 RESEARCH_OUT = 3 * 1024**2
+OBJECT_OUT = 32 * 1024**2 + 4096
 POLICY = (
     *KEEPALIVE_POLICY,
     "BatchMode=yes",
@@ -189,10 +190,17 @@ def capture(
 
 
 def _run(
-    argv: list[str], payload: bytes, timeout: float, *, request_limit: int, bulk: bool = False
+    argv: list[str],
+    payload: bytes,
+    timeout: float,
+    *,
+    request_limit: int,
+    bulk: bool = False,
+    object_limit: int = 0,
 ) -> tuple[subprocess.Popen[bytes] | None, Capture]:
     require(len(payload) <= request_limit <= (RESEARCH_IN if bulk else 65536), "REQUEST_LIMIT")
-    reply_limit = RESEARCH_OUT if bulk else 65536
+    require(type(object_limit) is int and 0 <= object_limit <= OBJECT_OUT, "OUTPUT_LIMIT")
+    reply_limit = object_limit or (RESEARCH_OUT if bulk else 65536)
     keys = ("SystemRoot", "WINDIR", "ProgramData") if os.name == "nt" else ()
     env = {k: os.environ[k] for k in keys if k in os.environ}
     env.update(LC_ALL="C", SSH_ASKPASS_REQUIRE="never")
@@ -316,19 +324,26 @@ def _save(
     result: Capture,
     pid: int | None,
 ) -> None:
-    def stream(raw: bytes | None, overflow: bool) -> Record | None:
+    selected = journal.context.get("protocol") == "object-1"
+    folder = policy.folder(journal.folder, "objects") if selected else journal.folder
+    key = digest(journal.context) if selected else str(uuid4())
+
+    def stream(raw: bytes | None, overflow: bool, sidecar: bool = False) -> Record | None:
         if raw is None:
             return None
-        return dict(
-            bytes=len(raw),
-            sha256=policy.hash_bytes(raw),
-            overflow=overflow,
-            base64=base64.b64encode(raw).decode("ascii"),
-        )
+        row: Record = dict(bytes=len(raw), sha256=policy.hash_bytes(raw), overflow=overflow)
+        if sidecar:
+            name = key + ".bin"
+            policy.publish(folder / name, raw)
+            require(policy.stable(folder / name, len(raw)) == raw, "TRANSPORT_EVIDENCE", 5)
+            row["body"] = name
+        else:
+            row["base64"] = base64.b64encode(raw).decode("ascii")
+        return row
 
     data = encode(
         dict(
-            version=1,
+            version=2 if selected else 1,
             context=journal.context,
             started_at=started,
             duration_ms=elapsed,
@@ -342,11 +357,11 @@ def _save(
             client_pid=pid,
             exit_status=result.returncode,
             outcome=result.outcome,
-            stdout=stream(result.stdout, result.stdout_overflow),
+            stdout=stream(result.stdout, result.stdout_overflow, selected),
             stderr=stream(result.stderr, result.stderr_overflow),
         )
     )
-    path = journal.folder / (str(uuid4()) + ".json")
+    path = folder / (key + ".json")
     policy.publish(path, data)
     require(policy.stable(path, len(data)) == data, "TRANSPORT_EVIDENCE", 5)
 
@@ -358,8 +373,22 @@ def bounded(
     *,
     request_limit: int = 4096,
     bulk: bool = False,
+    object_limit: int = 0,
 ) -> bytes:
     journal = _journal.get()
+    if object_limit or (journal and journal.context.get("protocol") == "object-1"):
+        require(
+            journal
+            and not bulk
+            and journal.context.get("operation") == "read"
+            and journal.context.get("protocol") == "object-1"
+            and journal.context.get("authorization") == "download"
+            and journal.context.get("response_limit") == object_limit
+            and type(object_limit) is int
+            and 0 < object_limit <= OBJECT_OUT,
+            "RESEARCH_EVIDENCE_REQUIRED",
+            3,
+        )
     if bulk:
         require(
             journal and journal.context.get("operation") in ("install", "submit", "read"),
@@ -372,7 +401,11 @@ def bounded(
     started = datetime.now(UTC).isoformat()
     start = time.monotonic_ns()
     # Retain the actual child for the original Gate E/F process audit.
-    if bulk:
+    if object_limit:
+        proc, result = _run(
+            argv, payload, timeout, request_limit=request_limit, object_limit=object_limit
+        )
+    elif bulk:
         proc, result = _run(argv, payload, timeout, request_limit=request_limit, bulk=True)
     else:
         proc, result = _run(argv, payload, timeout, request_limit=request_limit)

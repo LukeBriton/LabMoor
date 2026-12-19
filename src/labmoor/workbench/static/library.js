@@ -16,6 +16,20 @@ export function scope(page,key) {
   return Object.hasOwn(sync?syncTabs:resultTabs,key)?key:fallback;
 }
 
+const operations={RANGE:"已校验分段",SEALED:"待本机发布",PAUSED:"已暂停",LIMIT:"到达批准上限",EXPIRED:"批准已到期",
+  FAILED:"取回中断",VERIFIED:"已发布副本"};
+
+/** @param {Output} file */
+export function objectButtons(file) {
+  const activity=file.download;
+  return html`
+    ${file.can_download && button("download",activity?.offset?"续传":file.kind==="checkpoint"?"分段取回":"按区间取回",
+      "down","small",file.key,false,"仅取回此文件，需单独批准")}
+    ${file.can_finalize && button("download-finalize","本机核验发布","shield","small",file.key)}
+    ${file.can_check && button("download-check",activity?.checksum?"核对副本":"核对分段","shield","small",file.key)}
+  `;
+}
+
 /** @param {Dashboard} data @param {SyncItem} item @param {boolean} sync */
 function row(data,item,sync) {
   const [label,tone]=stages[item.state];
@@ -34,13 +48,16 @@ function row(data,item,sync) {
       ${item.truncated && html`<span class="sub danger-text">已截断</span>`}
       ${item.error && html`<span class="sub">${explain(item.error)}</span>`}
       ${sync && !item.verified && !item.error && html`<span class="sub">${hint?explain(hint):
-        source?"需独立传输许可":item.can_read?"需确认读取":"等待原尝试核对"}</span>`}</td>
+        item.can_finalize?"本机可发布":item.can_download?"需单独批准":source?"先核对索引与大小":
+          item.can_read?"需确认读取":"等待原尝试核对"}</span>`}</td>
     <td data-name="本机 / 远端"><span class="progress-size" title="${item.offset} B / ${amount??"未知"}">${bytes(item.offset)} / ${bytes(amount)}</span>
       ${amount!=null && amount>0 && html`<progress aria-label="${item.name} 本机进度" max="${amount}" value="${item.offset}"></progress>`}
       ${sync?html`<span class="sub">核验 ${bytes(item.verified_bytes)} · 余 ${bytes(item.pending)}</span>`:
+        item.download?.checksum?html`<span class="sub">本机 SHA-256 ${hash(item.download.checksum,10)}</span>`:
         item.sha256?html`<span class="sub">SHA-256 ${hash(item.sha256,10)}</span>`:
         item.identity?html`<span class="sub">身份 ${hash(item.identity,10)}</span>`:""}</td>
-    <td data-name="最近操作">${item.synced_at?html`取回 ${time(item.synced_at)}`:
+    <td data-name="最近操作">${item.download?html`${operations[item.download.action]}<span class="sub">${time(item.download.at)} · ${item.download.ranges} 段</span>`:
+      item.synced_at?html`取回 ${time(item.synced_at)}`:
         item.indexed?"已登记索引":"尚未取回"}
       ${item.saved_at && html`<span class="sub">${item.saved?"加入":"移除"}待办 ${time(item.saved_at)}</span>`}
     </td>
@@ -49,6 +66,7 @@ function row(data,item,sync) {
         "","small",key,!data.sync_available,"只更改本机待办，未授权联网")}
       ${item.can_read && button("task-read",item.can_collect?(item.offset?"继续取回":"核对取回"):"增量读取",
         "down","small",key,false,"先核对本次范围和连接预算")}
+      ${objectButtons(item)}
       ${link("detail/"+item.run+"/"+pane,item.verified?"查看":"核对","right","text-link small")}
     </div></td>
   </tr>`;
@@ -70,7 +88,7 @@ export function library(data,model,sync) {
     </div>
     <dl class="summary-strip panel">
       <div><dt>已核验副本</dt><dd>${totals.verified} <small>/ ${totals.total}</small></dd></div>
-      <div><dt>完整核验字节</dt><dd>${bytes(totals.verified_bytes)}</dd></div>
+      <div><dt>已核验字节</dt><dd>${bytes(totals.verified_bytes)}</dd></div>
       <div><dt>未取回字节</dt><dd>${bytes(totals.pending_bytes)}
         ${totals.unknown_sizes>0 && html`<small>另 ${totals.unknown_sizes} 项未知</small>`}</dd></div>
       <div><dt>仅检查点索引</dt><dd>${totals.indexed}</dd></div>
@@ -96,7 +114,7 @@ export function library(data,model,sync) {
         </tr></thead><tbody>${model.items.map(item=>row(data,item,sync))}</tbody></table></div>`}
     </div>
     <p class="micro sync-foot">${icon("shield",14)} 来源限原 Attempt 输出。各项本机进度包含已记录的部分文件，
-      完整核验另计。已核验的截断日志只覆盖封存范围。检查点内容需单独的传输能力和批准。</p>
+      完整副本另计。截断日志只覆盖封存范围。分段取回需另行批准，每次限一份已封存文件，文件上限 16 GiB。</p>
   </div>`;
 }
 

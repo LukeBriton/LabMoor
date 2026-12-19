@@ -14,6 +14,8 @@ from . import (
     evidence,
     fences,
     limits,
+    object_ledger,
+    object_transfer,
     offline,
     organization,
     physical,
@@ -252,6 +254,7 @@ def verify(home: Path, run: str | None = None) -> Record:
     at = codec.now()
     issues: list[str] = []
     plans = None
+    downloads = dict(verified=0, partial=0, bytes=0)
     with offline.view(home) as db:
         if db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
             raise Problem("LEDGER_CONFLICT", 5)
@@ -288,6 +291,19 @@ def verify(home: Path, run: str | None = None) -> Record:
                 installations = [plan["deployment"]]
             except DAMAGED:
                 installations = []
+        try:
+            for obj, trace in object_ledger.traces(db).items():
+                if run is not None and run != trace.run:
+                    continue
+                object_transfer.selected(db, trace.run, obj)
+                trace.verify(home)
+                if trace.checksum:
+                    downloads["verified"] += 1
+                elif trace.parts:
+                    downloads["partial"] += 1
+                downloads["bytes"] += trace.offset
+        except DAMAGED:
+            issues.append("OBJECT_EVIDENCE")
         installs = {k: runner(home, db, k, current, bootstrap) for k in installations}
         items = [attempt(home, db, k, installs, at) for k in keys]
         runners = [v for _, v in installs.values()]
@@ -305,6 +321,7 @@ def verify(home: Path, run: str | None = None) -> Record:
         at=at,
         issues=issues,
         plans=plans,
+        downloads=downloads,
         runner_sha256=current,
         runners=runners,
         runs=items,

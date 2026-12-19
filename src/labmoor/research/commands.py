@@ -25,6 +25,7 @@ from . import (
     eventfiles,
     locations,
     logbook,
+    object_transfer,
     onboarding,
     provenance,
     reading,
@@ -78,6 +79,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "sync",
         "follow",
         "collect",
+        "download",
+        "download-check",
+        "download-finalize",
         "detail",
         "snapshot",
         "compare",
@@ -175,6 +179,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "sync",
             "follow",
             "collect",
+            "download",
+            "download-check",
+            "download-finalize",
             "detail",
             "log-page",
             "cancel",
@@ -183,6 +190,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "release-unsent",
         ):
             sub.add_argument("--run", required=True)
+        if name in ("download", "download-check", "download-finalize"):
+            sub.add_argument("--key", required=True, help="object key from research detail")
         if name in ("sync", "collect"):
             sub.add_argument(
                 "--name",
@@ -410,6 +419,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         )
     if op == "log-page":
         return dict(page=logbook.browse(home, args.run, args.stream, args.before, args.anchor))
+    if op in ("download-check", "download-finalize"):
+        return object_transfer.local(home, args.run, args.key, finish=op == "download-finalize")
     if op == "locate":
         return locations.record(home, args.run)
     if op == "export":
@@ -427,6 +438,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         params = dict(host=args.host)
     elif op == "launch":
         params = dict(plan=args.plan, confirm=args.confirm)
+    elif op == "download":
+        params = dict(run=args.run, key=args.key)
     elif op in ("sync", "collect", "follow"):
         params = dict(run=args.run, names=getattr(args, "name", None) or list(wire.LOGS))
     else:
@@ -437,7 +450,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op == "launch":
         require(public["plan"]["settings"] is not None, "PRIVATE_INPUT", 3)
     operation.confirm(json.dumps(public, indent=2), op + " " + digest(review)[:12])
-    if op in results.SERIES:
+    if op in actions.SERIES:
         reader = reading.Reader(home)
         try:
             step = reader.start(review, actions.approved(review, "terminal"))

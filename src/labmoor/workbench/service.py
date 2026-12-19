@@ -17,6 +17,7 @@ from ..research import (
     eventfiles,
     locations,
     logbook,
+    object_transfer,
     organization,
     reading,
     records,
@@ -135,6 +136,11 @@ class Service:
             if action in ("pull", "stop"):
                 codec.fields(args, "ticket")
                 return self.reader.step(args["ticket"], stop=action == "stop")
+            if action in ("download-check", "download-finalize"):
+                codec.fields(args, "run key")
+                return object_transfer.local(
+                    self.home, args["run"], args["key"], finish=action == "download-finalize"
+                )
             if action == "export":
                 codec.fields(args, "run name")
                 codec.uuid(args["run"])
@@ -211,7 +217,7 @@ class Service:
     def approve(self, args: Record) -> Record:
         item = self.consume(args, group=False)
         decision = self.decide(item)
-        if item["request"]["operation"] in results.SERIES:
+        if item["request"]["operation"] in actions.SERIES:
             active = self.reader.start(item, decision)
             return dict(
                 applied=True, run=active["run"], attempt=item["request"]["recovery"], window=active

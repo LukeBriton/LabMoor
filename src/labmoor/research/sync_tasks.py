@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, encode, require
-from . import access, offline, records
+from . import access, object_ledger, object_reader, offline, records
 from . import protocol as wire
 from .exposure import Catalog, code, ref
 
@@ -60,8 +60,19 @@ def saved(db: sqlite3.Connection) -> dict[str, Record]:
 
 def inventory(db: sqlite3.Connection) -> dict[str, Record] | None:
     try:
-        return saved(db)
-    except (Problem, TypeError, ValueError, KeyError, sqlite3.DatabaseError):
+        inventory = saved(db)
+        for key, trace in object_ledger.traces(db).items():
+            inventory.setdefault(key, {})["download"] = trace.view()
+        return inventory
+    except (
+        Problem,
+        TypeError,
+        ValueError,
+        KeyError,
+        AttributeError,
+        OverflowError,
+        sqlite3.DatabaseError,
+    ):
         return None
 
 
@@ -97,6 +108,7 @@ def change(home: Path, run: str, key: str, previous: str | None, keep: bool) -> 
             require(
                 entry["phase"] not in ("NOT_SENT", "REJECTED")
                 and not entry["copies"].get(name, {}).get("verified")
+                and not object_ledger.load(db, run, key).checksum
                 and not any(item["name"] == name and item["error"] for item in remote),
                 "SYNC_UNAVAILABLE",
                 3,
@@ -132,12 +144,18 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
         size = src.get("bytes")
         offset = local.get("offset", 0)
         available = local.get("available")
-        verified = bool(local.get("verified"))
+        saved_copy = bool(local.get("verified"))
+        transfer = intent.get("download") or {}
+        stored = transfer.get("offset", 0)
+        verified = saved_copy or bool(transfer.get("checksum"))
+        offset = max(offset, stored)
         error = code(src.get("error"))
         if error or entry["phase"] in ("NOT_SENT", "REJECTED"):
             state = "UNAVAILABLE"
         elif verified:
             state = "VERIFIED"
+        elif stored:
+            state = "PARTIAL" if stored < size else "AWAITING_VERIFICATION"
         elif kind == "checkpoint" and src:
             state = "INDEXED"
         elif local:
@@ -167,12 +185,24 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
                 offset=offset,
                 available=available,
                 pending=pending,
-                verified_bytes=offset if verified else 0,
+                verified_bytes=offset if verified else stored,
                 verified=verified,
+                saved_copy=saved_copy,
+                download=transfer or None,
+                can_download=tasks is not None
+                and not verified
+                and not error
+                and cat.clean(name)
+                and kind in ("checkpoint", "artifact")
+                and size is not None
+                and stored < size <= object_reader.LIMIT
+                and entry["phase"] in records.DONE,
+                can_finalize=stored > 0 and stored == size and not transfer.get("checksum"),
+                can_check=stored > 0,
                 state=state,
                 truncated=src.get("truncated"),
                 error=error,
-                synced_at=local.get("synced_at"),
+                synced_at=transfer.get("at") or local.get("synced_at"),
                 saved=bool(intent.get("saved")),
                 saved_at=intent.get("at"),
                 stamp=intent.get("stamp"),
@@ -192,7 +222,7 @@ def progress(items: list[Record]) -> Record:
     verified = sum(int(r["verified"]) for r in items)
     partial = sum(r["state"] in ("PARTIAL", "AWAITING_VERIFICATION") for r in items)
     unavailable = sum(r["state"] == "UNAVAILABLE" for r in items)
-    indexed = sum(int(r["indexed"]) for r in items)
+    indexed = sum(int(r["state"] == "INDEXED") for r in items)
     pending = len(items) - verified - unavailable - indexed
     return dict(
         total=len(items),
@@ -246,8 +276,11 @@ def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
                     host=ref("node", plan["placement"]["host"]),
                     project=cat.title(plan["settings"]["project"]),
                     group=cat.title(plan["settings"]["group"]),
-                    last_error=code(entry["error"]) if not item["verified"] else None,
+                    last_error=code((item["download"] or {}).get("error") or entry["error"])
+                    if not item["verified"]
+                    else None,
                     recovery_error=error,
+                    can_download=item["can_download"] and not error,
                     can_read=item["can_read"]
                     and not item["verified"]
                     and not error

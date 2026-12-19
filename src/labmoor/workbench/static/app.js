@@ -8,7 +8,7 @@ import {library,scope,resources} from "./library.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
-  priorityDialog,organizeDialog,retryDialog
+  priorityDialog,organizeDialog,retryDialog,localDownload
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -450,7 +450,7 @@ async function remote(operation,params) {
   notice(({refresh:"节点与环境观测已更新",observe:"硬件观测已更新",
     measure:"已核对受管目录和历史回执，留存统计已更新",
     sync:"读取完成，可查看最新校验进度",status:"已核对原 Attempt",cancel:"已提交取消请求，请核对退出证据",
-    launch:"实验记录已更新",follow:"跟踪已结束",collect:"读取已结束"})[operation]);
+    launch:"实验记录已更新",follow:"跟踪已结束",collect:"读取已结束",download:"取回已结束"})[operation]);
 }
 
 /** @param {boolean} candidates */
@@ -545,6 +545,21 @@ async function press(action,value) {
     files=await call("sync-list",{mode:files.mode,page:Number(value),run:null});
     render();
     shell.querySelector(".library")?.scrollIntoView({block:"start"});
+  }
+  else if (action==="download" || action==="download-check" || action==="download-finalize") {
+    const item=files?.items.find(f=>f.key===value);
+    const row=item || detail?.files.find(f=>f.key===value);
+    const run=item?.run || detail?.run;
+    if (!run || !row) throw new LocalError("SYNC_CHANGED");
+    const params={run,key:row.key};
+    if (action==="download") {
+      if (!row.can_download) throw new LocalError("SYNC_UNAVAILABLE");
+      await remote("download",params);
+    } else {
+      const local=await call(action,params);
+      await load();
+      await localDownload(local);
+    }
   }
   else if ((action==="task-read" || action==="task-save") && files) {
     const item=files.items.find(f=>f.key===value);
