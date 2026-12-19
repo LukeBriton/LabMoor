@@ -25,10 +25,17 @@ type Budget = {
   extended: boolean; short_seconds: number;
 };
 type Retained = StorageCounts & {attempts: number; groups: Record<string,StorageCounts>};
+type StorageRoot = {error: string} | {
+  error: null; filesystem: string | null; free_bytes: number; owner: boolean;
+  writable: boolean; readonly: boolean | null; noexec: boolean | null;
+  group_write: boolean; other_write: boolean; sticky: boolean;
+  shared_ancestors: number; unrestricted: number; acl_levels: number; other_owners: number;
+};
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
   observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
+  storage: StorageRoot | null;
   budget: (Budget & {held: number; cpu: number; memory_mib: number; legacy: number}) | null;
   runner: { version: string; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;

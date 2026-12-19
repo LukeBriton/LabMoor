@@ -72,14 +72,14 @@ def capacity():
 class Local:
     """Deterministic protocol peer. Use separate real Linux process tests for execution."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, *, root_observation=None, cooperative=False):
         self.home = tmp_path.resolve() / "控制器"
         self.host = target(self.home)
         self.binding = access.endpoint(self.home, self.host)
         self.commands = []
         self.input = register(self.home, tmp_path.resolve() / "项目", self.host)
         self.node = dict(uid=101, boot=codec.identifier(), system=[3, 12, 3], pidfd=True)
-        self.data = dict(
+        self.data = root_observation or dict(
             path=dict(
                 chain=[dict(identity=[1, 42, 101, 1, 0o40700], writable=False, acl={})],
                 physical="/fixture",
@@ -95,7 +95,7 @@ class Local:
             node=self.node, storage=dict(ok=True, result=self.data), resources={}, environments={}
         )
         self.update()
-        self.plan = deployment.preview(self.home, self.host)
+        self.plan = deployment.preview(self.home, self.host, cooperative=cooperative)
         self.proof = dict(
             binding=digest(self.plan["target"]),
             directory=[1, 2, 101, 1, 0o40700],

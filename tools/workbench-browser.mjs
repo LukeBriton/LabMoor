@@ -125,6 +125,14 @@ try {
   await page.locator('.nav-item[href="#nodes"]').click();
   await title(page,"节点与环境");
   await page.getByText("部署记录",{exact:true}).waitFor();
+  const storage=page.getByRole("region",{name:"受管根目录"});
+  await storage.getByText("8 GiB · ext4",{exact:true}).waitFor();
+  await storage.getByText("1 级共享可写",{exact:true}).waitFor();
+  await storage.getByText(/未设置粘滞位/).waitFor();
+  assert(!(await storage.innerText()).includes("fixture"));
+  await page.setViewportSize({width:360,height:800});
+  await width(page);
+  await page.setViewportSize({width:1440,height:960});
   stage("project");
   await page.locator('.nav-item[href="#projects"]').click();
   await title(page,"项目");

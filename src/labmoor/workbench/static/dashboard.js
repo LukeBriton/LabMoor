@@ -138,6 +138,39 @@ function environment(env,current) {
 }
 
 /** @param {NodeRow} n */
+function storage(n) {
+  const s=n.storage;
+  if (!s || s.error!==null) return html`<section class="panel pad root-status" aria-label="受管根目录">
+    <div class="spread"><h3>受管根目录</h3><span class="micro">空间与权限未核实</span></div>
+    <p class="micro">${s?.error?explain(s.error):"可通过「刷新节点与环境」核对空间、所有权与共享权限。"}</p>
+  </section>`;
+  const issues=[];
+  if (!s.filesystem) issues.push("挂载类型不在本地文件系统允许列表");
+  if (!s.owner || !s.writable || s.readonly) issues.push("请复核所有权与写入权限");
+  if (s.other_owners) issues.push("目录链中有 "+s.other_owners+" 级属于其他账号");
+  if (s.acl_levels) issues.push("有 "+s.acl_levels+" 级存在扩展 ACL，需复核");
+  if (s.unrestricted) issues.push("含根目录在内有 "+s.unrestricted+" 级对其他用户开放写入且未设置粘滞位");
+  if (s.shared_ancestors || s.group_write || s.other_write)
+    issues.push("共享权限存在替换风险，须单独审核");
+  const mode=s.other_write?"其他用户可写":s.group_write?"同组可写":"无共享写位";
+  const mount=s.readonly===null?"挂载标志未知":s.readonly?"只读挂载":"读写挂载";
+  return html`<section class="panel pad root-status" aria-label="受管根目录">
+    <div class="spread"><h3>受管根目录</h3>
+      <span class="micro">${status(n.survey_fresh?"FRESH":"STALE", n.survey_fresh?"观测有效":"观测已过期")}
+        ${time(n.survey_at,true)}</span></div>
+    <div class="budget-grid">
+      <div><span>文件系统可用空间</span><strong>${bytes(s.free_bytes)} · ${s.filesystem || "未核实"}</strong></div>
+      <div><span>账号与访问</span><strong>${s.owner?"本人所有":"非本人所有"} · ${s.writable?"可写":"不可写"}</strong></div>
+      <div><span>根目录权限位</span><strong>${mode}${s.sticky?" · 粘滞位":""}</strong></div>
+      <div><span>祖先目录</span><strong>${s.shared_ancestors} 级共享可写</strong></div>
+    </div>
+    <p class="micro">${mount}${s.noexec?" · 禁止直接执行":""} · ${s.acl_levels?"检测到扩展 ACL":"未检测到扩展 ACL"}。
+      空间是观测时的文件系统余量，不保证账号配额或实验额度。</p>
+    ${issues.length>0 && note(issues.join("。")+"。","warn")}
+  </section>`;
+}
+
+/** @param {NodeRow} n */
 function budget(n) {
   if (!n.runner) return null;
   const b=n.budget;
@@ -237,6 +270,7 @@ function hardware(n) {
       <p class="micro">驱动能力和显存余量为观测值。放行前会再次核对设备占用和真实 CUDA 上下文。</p>
     </section>
   </div>
+  ${storage(n)}
   ${budget(n)}
   <section class="section"><header class="section-heading"><div><h2>既有环境</h2>
     <span class="micro">元数据 ${time(n.survey_at,true)}</span></div>

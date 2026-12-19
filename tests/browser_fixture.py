@@ -15,6 +15,7 @@ def main() -> None:
     from test_research_control import SAMPLE, Local, capacity
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
+    from test_research_storage import observed_root
     from test_workbench_http import live
     from test_workbench_observations import inventory_set, receive
     from test_workbench_reopen import rotate
@@ -24,7 +25,7 @@ def main() -> None:
     from labmoor.research import access, control, records, registration, selection, workspace
 
     with tempfile.TemporaryDirectory() as folder:
-        fixture = Local(Path(folder))
+        fixture = Local(Path(folder), root_observation=observed_root(), cooperative=True)
         fixture.raw = b'{"step":1,"loss":1.2}\n<script>prompt(1)</script>\n{"step":2,"loss":0.3}\n'
         with patch.object(transport, "_run", side_effect=fixture.receive):
             fixture.setup()

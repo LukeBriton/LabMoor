@@ -23,6 +23,7 @@ from . import (
     records,
     registration,
     results,
+    storage,
     telemetry,
     templates,
     workspace,
@@ -109,6 +110,7 @@ def node(
         driver_cuda=None,
         runner=None,
         retention=None,
+        storage=None,
         budget=None,
         environments=[],
         resources=[],
@@ -181,12 +183,13 @@ def node(
             if not survey["error"] and survey["body"]["scope"] == digest(target):
                 report = survey["body"]["report"]
                 row["survey_fresh"] = fresh(survey["at"], planning.SURVEY_AGE)
+                row["storage"] = storage.summary(target, report)
                 if row["runner"]:
-                    storage = report["storage"]
+                    root = report["storage"]
                     if (
                         install["node"] != report["node"]
-                        or not storage["ok"]
-                        or install["target"]["storage"] != digest(storage["result"]["path"])
+                        or not root["ok"]
+                        or install["target"]["storage"] != digest(root["result"]["path"])
                     ):
                         row["runner"]["state"] = "DRIFT"
         for k, env in target["environments"].items():
