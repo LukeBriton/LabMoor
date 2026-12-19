@@ -5,6 +5,7 @@ type MaybeNumber = number | null;
 type Reference = { kind: "dataset" | "model"; name: string };
 type Device = { key: RefKey; suffix: string };
 type Card = Device & {
+  reserved:boolean|null; reserved_mib:MaybeNumber; available_mib:MaybeNumber;
   model: string; driver: string | null; total_mib: MaybeNumber; free_mib: MaybeNumber;
   utilization: MaybeNumber; issues: string[];
 };
@@ -34,7 +35,11 @@ type StorageRoot = {error: string} | {
 };
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
-  failed_at: TimeValue;
+  failed_at: TimeValue; last_success_at: TimeValue; connection:ConnectionRow;
+  previous:{at:string;cpu:MaybeNumber;memory_mib:MaybeNumber;
+    devices:{model:string;total_mib:MaybeNumber;free_mib:MaybeNumber}[]}|null;
+  past_run:{run:string;at:string;cpu:MaybeNumber;memory_mib:MaybeNumber;
+    model:string|null;total_mib:MaybeNumber}|null;
   registration: {at:string;aliases:number;catalog:number;resources:string[];
     environments:{name:string;python:string;cooperative:boolean}[]} | null;
   history: {
@@ -96,7 +101,7 @@ type Plan = {
   references: (Reference & {identity: string})[];
 };
 type RunRow = {
-  organization:LocalInfo;accepted_at:TimeValue;attempt_stage:string;
+  organization:LocalInfo;accepted_at:TimeValue;attempt_stage:string;sync:SyncTotals & {complete:boolean};
   automatic_retries:number;can_retry:boolean;retry_of:string|null;
   run: string; attempt: string; project: string; group: string; phase: string; observation: string;
   execution: string; placement: Placement; held: boolean; error: string | null;
@@ -107,6 +112,14 @@ type RunRow = {
   control: string; code: MaybeNumber; verified: number; snapshot: string; submission: string;
   can_cancel: boolean; can_recover: boolean; recovery_error: string|null; needs_check: boolean;
 };
+type SyncTotals = Record<"total"|"verified"|"partial"|"unavailable"|"indexed"|"pending"|"saved"|"pending_bytes"|"unknown_sizes"|"verified_bytes",number>;
+type SyncItem = Output & {
+  run:string;attempt:string;host:string;project:string;group:string;indexed:boolean;
+  state:"INDEXED"|"PARTIAL"|"AWAITING_VERIFICATION"|"VERIFIED"|"PENDING"|"UNAVAILABLE"|"UNSEALED";
+  key:string;pending:MaybeNumber;verified_bytes:number;saved:boolean;saved_at:TimeValue;stamp:string|null;
+  can_save:boolean;last_error:string|null;recovery_error:string|null;
+};
+type SyncPage = {items:SyncItem[];available:boolean;mode:string;count:number;page:number;last:number};
 type Output = {
   can_locate: boolean;
   name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;
@@ -178,7 +191,9 @@ type ConnectionRow = {
   last_failed:TimeValue; failures:number; limited:boolean;
 };
 type Dashboard = {
-  organization_available:boolean;
+  controller_version:string;
+  organization_available:boolean;sync_available:boolean;sync:SyncTotals;
+  fleet:Record<"registered"|"observed"|"isolated"|"unreachable"|"stale"|"unknown",number>;
   connections:{external:number; native:number; external_only:boolean; window:number; nodes:ConnectionRow[]};
   queue:Record<"active"|"ready"|"waiting"|"blocked"|"expired"|"recheck",number>;
   imports: ImportReview[];
@@ -242,6 +257,8 @@ type EventExport = {
 };
 
 type ApiMap = {
+  "sync-list":[{mode:string;page:number;run:string|null},SyncPage];
+  "sync-intent":[{run:string;key:string;stamp:string|null;saved:boolean},{saved:boolean;stamp:string}];
   organize:[{kind:"plan"|"run";item:string;confirm:string;stamp:string|null;
     values:{priority:number}|{tags:string[];note:string;archived:boolean}},LocalInfo];
   "retry-draft":[{run:string;attempt:string;confirm:string},Plan];
@@ -275,7 +292,8 @@ type ApiMap = {
 };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "logs" | "outputs" | "history";
-type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare";
+type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare" |
+  "queue" | "resources" | "sync" | "results" | "diagnostics";
 type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query:string;status:string;group:string;host:string;project:string;
   environment:string;tag:string;after:string;before:string;archive:string};

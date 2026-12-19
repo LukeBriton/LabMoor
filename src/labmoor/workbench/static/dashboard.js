@@ -22,11 +22,14 @@ function deviceRow(card,fresh,detail=false) {
     <div class="spread">
       <strong title="${card.model}">${model}</strong><code title="UUID 指纹 ${card.key}">${gpuName(card)}</code>
     </div>
-    <progress class="capacity ${fill < 0.2 && fresh ? "low":""}" max="100" value="${100*fill}"
-      aria-label="已观测的空闲显存占比"></progress>
+    ${known && html`<progress class="capacity ${fill < 0.2 && fresh ? "low":""}" max="100" value="${100*fill}"
+      aria-label="已观测的空闲显存占比"></progress>`}
     <div class="spread micro nums"><span>${known ?
       html`<b>${(free/1024).toFixed(1)}</b> / ${(total/1024).toFixed(1)} GiB 空闲` : "显存未知"}</span>
       <span>利用率 ${card.utilization == null ? "—":card.utilization+"%"}</span></div>
+    <div class="micro device-policy">${card.reserved==null?"预留未知":card.reserved?
+      "整卡预留 · "+mib(card.reserved_mib):"本机预留 0 MiB"}
+      ${!fresh?" · 历史空闲量":card.available_mib!=null?" · 初筛可用 "+mib(card.available_mib):""}</div>
     ${detail && html`<div class="micro device-details">
       ${mib(free)} 空闲 · 驱动 ${card.driver || "未知"} · 物理 UUID 指纹 ${hash(card.key,12)}
     </div>`}
@@ -49,7 +52,43 @@ function runner(n) {
   if (!n.runner && n.error) return html`<span class="muted">部署未核实</span>`;
   if (!n.runner) return html`<span class="muted">未部署</span>`;
   return n.runner.state==="VERIFIED" ?
-    html`<span class="verified">${icon("shield",15)} v3 已核验</span>` : status(n.runner.state);
+    html`<span class="verified">${icon("shield",15)} ${n.runner.version} · 已登记</span>` : status(n.runner.state);
+}
+
+/** @param {TimeValue} value @param {string} asOf */
+function age(value,asOf) {
+  if (!value) return "时间未知";
+  const seconds=Math.floor((Date.parse(asOf)-Date.parse(value))/1000);
+  if (!Number.isFinite(seconds) || seconds<0) return "时间待核对";
+  return seconds<120?seconds+" 秒前":seconds<3600?Math.floor(seconds/60)+" 分钟前":
+    seconds<86400?Math.floor(seconds/3600)+" 小时前":Math.floor(seconds/86400)+" 天前";
+}
+
+/** @param {NodeRow} n */
+function source(n) {
+  return n.connection.mode==="native"?"原生 SSH":"外部覆盖网";
+}
+
+/** @param {NodeRow} n */
+function nodeState(n) {
+  return n.error==="IDENTITY_UNVERIFIED"?status("UNCERTAIN","身份待核实"):
+    n.error && n.state==="UNKNOWN"?status("UNKNOWN","不可用"):status(n.state);
+}
+
+/** @param {Dashboard} data @param {NodeRow} n */
+function historical(data,n) {
+  const old=n.previous;
+  const run=n.past_run;
+  if (old) return html`<div class="historical"><strong>历史观测 · ${age(old.at,data.at)}</strong>
+    <span>${old.cpu ?? "—"} 核 · ${mib(old.memory_mib)}</span>
+    ${old.devices.map(g=>html`<span>${g.model} · ${mib(g.total_mib)} · 当时空闲 ${mib(g.free_mib)}</span>`)}
+    <span>本次连接失败，不能据此放置。</span></div>`;
+  if (!run) return noDevices(n);
+  return html`<div class="historical"><div class="spread"><strong>历史配置</strong>
+    ${link("detail/"+run.run+"/history","原实验","right","text-link small")}</div>
+    <span>${run.model?run.model+" · "+mib(run.total_mib):"曾运行 CPU 任务"}</span>
+    <span>${run.cpu ?? "—"} 核 · ${mib(run.memory_mib)} · ${age(run.at,data.at)}</span>
+    <span>来自原放置记录，当前容量未知。</span></div>`;
 }
 
 /** @param {Dashboard} data @param {NodeRow} n */
@@ -61,7 +100,8 @@ function summary(data,n) {
         <a href="#nodes/${n.key}" class="node-title">${icon("nodes",19)}${nodeName(data,n.key)}</a>
         ${status("UNCERTAIN","身份待核实")}
       </div>
-      <div class="device-list">${noDevices(n)}</div>
+      <div class="micro node-access">${source(n)} · 上次传输成功 ${time(n.connection.last_ok)}</div>
+      <div class="device-list">${historical(data,n)}</div>
       <div class="spread node-runtime">
         <span>本机留存 ${count} 项实验</span>
         <a href="#nodes/${n.key}" class="text-link small">核对连接 ${icon("right",14)}</a>
@@ -73,20 +113,22 @@ function summary(data,n) {
   return html`<article class="panel node-card">
     <div class="node-heading">
       <a href="#nodes/${n.key}" class="node-title">${icon("nodes",19)}${nodeName(data,n.key)}</a>
-      ${status(n.state)}
+      ${nodeState(n)}
     </div>
+    <div class="micro node-access">${source(n)} · 最近成功观测 ${n.last_success_at?age(n.last_success_at,data.at):"未知"}</div>
     <div class="hardware">
       <span>CPU <b>${n.cpu ?? "—"}</b> 核</span><span>内存 <b>${n.memory_mib==null?
         "—":(n.memory_mib/1024).toFixed(1)}</b> GiB</span>
     </div>
     <div class="device-list">
-      ${n.cards.length ? n.cards.map(c=>deviceRow(c,n.state==="FRESH")):noDevices(n)}
+      ${n.cards.length ? n.cards.map(c=>deviceRow(c,n.state==="FRESH")):historical(data,n)}
     </div>
     <div class="spread node-runtime">${runner(n)}
       <a href="#nodes/${n.key}" class="text-link small">${!n.configured?"核对节点":
         n.budget?.held?n.budget.held+" 项预留":n.environments.length+" 个环境"} ${icon("right",14)}</a>
     </div>
-    <div class="node-foot"><span>${n.observed_at?html`观测于 ${time(n.observed_at)}`:"尚未观测"}</span>
+    <div class="node-foot"><span>${n.failed_at?html`最近失败 ${time(n.failed_at)}`:
+      n.observed_at?html`观测于 ${time(n.observed_at)}`:"尚未观测"}</span>
       ${refresh(n)}</div>
   </article>`;
 }
@@ -128,13 +170,45 @@ function connections(data,node) {
 }
 
 /** @param {Dashboard} data */
+export function diagnostics(data) {
+  return html`<div class="detail-grid">
+    <section class="panel pad"><h3>本机控制端</h3><dl class="facts">
+      ${pairRow("应用版本",data.controller_version)}
+      ${pairRow("台账读取",time(data.at,true))}
+      ${pairRow("实验与部署",data.runs.length+" 次实验 · "+data.fleet.registered+" 台登记节点")}
+      ${pairRow("自动提交","关闭")}
+      ${pairRow("本机整理",data.organization_available && data.sync_available?"可读取":"需自检")}
+    </dl><div class="actions">${button("verify","核验台账与本机副本","shield","small")}
+      ${button("help","恢复与配置指南","help","subtle small")}</div></section>
+    <section class="panel pad"><h3>连接与会话</h3>
+      <p>页面只访问本机回环服务。读取台账、查看记录和自检均不会发起 SSH。
+        远端操作需要逐项核对。重开配对后旧页签失效。</p>
+      <dl class="facts">${pairRow("当前时间显示",zone())}
+        ${pairRow("快捷键","G 总览 · N 新建 · / 搜索实验 · Esc 关闭")}
+        ${pairRow("工作台重开","在原终端按 R 并回车")}
+      </dl>
+      ${link("nodes","逐节点核对","nodes")}</section>
+    </div>
+    <section class="section"><header class="section-heading"><h2>连接证据</h2>
+      <span class="micro">连接成功只证明对应传输，不能替代当前身份与 Runner 核验</span></header>
+      ${connections(data)}
+      <div class="panel"><div class="table-wrap"><table class="resource-table">
+      <thead><tr><th>节点</th><th>通道依赖</th><th>信任与观测</th><th>最近传输成功</th><th>部署记录</th></tr></thead>
+      <tbody>${data.nodes.map(n=>html`<tr>
+        <td data-name="节点">${link("nodes/"+n.key,nodeName(data,n.key))}</td><td data-name="依赖">${source(n)}</td>
+        <td data-name="状态">${nodeState(n)}</td><td data-name="传输成功">${time(n.connection.last_ok,true)}</td>
+        <td data-name="部署">${runner(n)}</td></tr>`)}</tbody></table></div></div>
+    </section>`;
+}
+
+/** @param {Dashboard} data */
 export function dashboard(data) {
   const c=data.counts;
   /** @type {[string,number,string,string,string][]} */
   const stats=[
     ["运行中",c.running,"pulse","blue","running"],["等待中",c.waiting,"clock","muted","plans"],
     ["已完成",c.completed,"check","good","completed"],["失败",c.failed,"close","bad","failed"],
-    ["待核对",c.uncertain,"warning","warn","uncertain"]
+    ["待核对",c.uncertain,"warning","warn","uncertain"],["启动中",c.starting,"run","blue","starting"]
   ];
   return html`
     <section aria-label="实验状态" class="stats panel">
@@ -142,6 +216,12 @@ export function dashboard(data) {
         <span class="stat-label"><span class="stat-icon ${tone}">${icon(glyph,16)}</span>${label}</span>
         <strong>${count}</strong></a>`)}
     </section>
+    <div class="summary-links"><a href="#queue">${icon("list")}待确认 <b>${data.queue.ready}</b> · 未提交 <b>${data.queue.active}</b></a>
+      <a href="#results/verified">${icon("check")}核验副本 <b>${data.sync.verified} / ${data.sync.total}</b></a>
+      <a href="#sync/pending">${icon("down")}待取回 <b>${data.sync.pending+data.sync.indexed}</b> · 部分取回 <b>${data.sync.partial}</b></a>
+      <a href="#results/checkpoint">仅检查点索引 <b>${data.sync.indexed}</b></a>
+      <a href="#sync/issue">不可用 <b>${data.sync.unavailable}</b> ${icon("right",14)}</a></div>
+    ${(!data.organization_available || !data.sync_available) && note("部分本机整理记录无法核验。请运行本机自检，原实验仍可查看。","warn")}
     ${c.uncertain>0 && html`<a class="attention-bar" href="#runs/uncertain">${icon("warning")}
         ${c.uncertain} 项实验需要在原节点核对状态 <span>查看记录 ${icon("right",15)}</span></a>`}
     ${data.imports.length>0 && html`<a class="attention-bar" href="#projects">${icon("source")}
@@ -151,7 +231,8 @@ export function dashboard(data) {
         <span>核对计划 ${icon("right",15)}</span></a>`}
     <section class="section">
       <header class="section-heading"><div><h2>节点资源</h2>
-        <span class="micro">${data.nodes.filter(n=>n.state==="FRESH").length} / ${data.nodes.length} 份观测有效</span>
+        <span class="micro">已登记 ${data.fleet.registered} / ${data.nodes.length} · 近期可达 ${data.fleet.observed} ·
+          过期 ${data.fleet.stale} · 连接失败 ${data.fleet.unreachable} · 身份待核实 ${data.fleet.isolated} · 未知 ${data.fleet.unknown}</span>
       </div><div class="actions">
         ${data.nodes.filter(n=>n.configured).length>1 &&
           button("observe-set","多节点刷新","refresh","small")}
@@ -315,10 +396,10 @@ export function nodes(data,key) {
     ${button("help","查看步骤","help","center")}</section>`;
   return html`<nav class="switches" aria-label="节点选择">${data.nodes.map(row=>html`
     <a class="switch ${row.key===n.key?"active":""}" href="#nodes/${row.key}"
-       aria-current="${row.key===n.key?"page":"false"}">${nodeName(data,row.key)}${status(row.state)}</a>`)}
+       aria-current="${row.key===n.key?"page":"false"}">${nodeName(data,row.key)}${nodeState(row)}</a>`)}
   </nav>
   ${pending(data,n.key)}
-  <div class="section-heading node-page"><div><h2>${nodeName(data,n.key)}</h2>${status(n.state)}
+  <div class="section-heading node-page"><div><h2>${nodeName(data,n.key)}</h2>${nodeState(n)}
     <span class="micro">${n.error==="IDENTITY_UNVERIFIED"?
       n.failed_at?html`研究连接失败于 ${time(n.failed_at,true)}`:"当前观测已隐藏":
       html`系统观测 ${time(n.observed_at,true)}`}</span></div>
@@ -327,6 +408,7 @@ export function nodes(data,key) {
       ${refresh(n,true)}
     </div></div>
   ${n.error && note(observationError(n.error),"bad")}
+  ${(n.previous || n.past_run) && historical(data,n)}
   ${connections(data,n)}
   ${n.error==="IDENTITY_UNVERIFIED" && html`<section class="panel pad trust-guide">
     <h3>恢复原节点的连接</h3>

@@ -24,6 +24,7 @@ from ..research import (
     reporting,
     results,
     source_review,
+    sync_tasks,
     templates,
     variants,
     verification,
@@ -49,6 +50,14 @@ class Service:
             if action == "index":
                 codec.fields(args, "")
                 return views.index(self.home)
+            if action == "sync-list":
+                codec.fields(args, "mode page run")
+                return sync_tasks.listing(self.home, args["mode"], args["page"], args["run"])
+            if action == "sync-intent":
+                codec.fields(args, "run key stamp saved")
+                return sync_tasks.change(
+                    self.home, args["run"], args["key"], args["stamp"], args["saved"]
+                )
             if action == "organize":
                 return organization.update(self.home, args)
             if action == "retry-draft":

@@ -211,6 +211,10 @@ const errors = {
   PAUSED_SELECTION:"所选节点的身份待核实。请先核对原连接，或明确移除该候选并重新选择可用资源。",
   NO_CANDIDATES:"请至少选择一个已登记的候选节点。",
   LOCAL_DRAFT:"离线草稿 · 等待人工评估",
+  RESERVATIONS_UNKNOWN:"预留情况待核对",
+  SYNC_HISTORY:"本机同步待办无法通过核验，原文件记录仍然保留。",
+  SYNC_CHANGED:"同步待办已更新，请重新读取台账。",
+  SYNC_UNAVAILABLE:"请先核对原尝试和文件状态。",
   RETRY_UNSAFE:"只有已核实失败、被拒绝或已取消的原尝试可以准备重试。请先核对原状态。",
   ACTIVE_EXPERIMENT:"仍有资源预留的实验不能归档。",
   ANNOTATION_HISTORY:"整理记录无法通过核验。原实验记录仍可查阅。",
@@ -424,12 +428,14 @@ export function runTable(data,rows,compare=false,selected=[]) {
         <code>${short(r.run,12)}</code></a>
         ${r.organization.archived && status("ARCHIVED")}
         ${r.organization.tags.length>0 && html`<span class="sub tag-text">${r.organization.tags.join(" · ")}</span>`}</td>
-      <td>${runState(r)}${r.needs_check ?
+      <td data-name="执行状态">${runState(r)}${r.needs_check ?
           html`<span class="sub">上次 · ${r.execution}</span>` : ""}</td>
-      <td>${nodeName(data,r.placement.host)}
+      <td data-name="原始放置">${nodeName(data,r.placement.host)}
         <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>
-      <td>${r.environment || "系统 Python"}</td><td class="num">${r.verified}</td>
-      <td>${time(r.created_at)}</td><td>${elapsed(r.entry_seconds,r.clock_reversed)}</td>
+      <td data-name="环境">${r.environment || "系统 Python"}</td><td class="num" data-name="核验副本">
+        <a class="text-link" href="#detail/${r.run}/outputs">${r.verified} / ${r.sync.total}</a>
+        ${r.sync.indexed>0 && html`<span class="sub">另 ${r.sync.indexed} 份索引</span>`}</td>
+      <td data-name="创建时间">${time(r.created_at)}</td><td data-name="入口时长">${elapsed(r.entry_seconds,r.clock_reversed)}</td>
       <td><a class="icon-link" href="#detail/${r.run}" aria-label="打开 ${short(r.run)}">${icon("right")}</a></td>
     </tr>`)}</tbody></table></div>`;
 }

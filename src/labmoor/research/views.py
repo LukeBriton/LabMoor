@@ -7,7 +7,7 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
-from .. import state
+from .. import __version__, state
 from ..execution import codec
 from ..private import Problem, Record, digest, require
 from ..scheduling import spec, store
@@ -21,6 +21,7 @@ from . import (
     limits,
     logbook,
     measurement,
+    monitor,
     offline,
     organization,
     planning,
@@ -29,6 +30,7 @@ from . import (
     registration,
     results,
     storage,
+    sync_tasks,
     telemetry,
     templates,
     workspace,
@@ -109,6 +111,9 @@ def node(
         error=None,
         history=[],
         registration=None,
+        last_success_at=None,
+        previous=None,
+        past_run=None,
         failed_at=None,
         observed_at=None,
         gpu_error=None,
@@ -159,31 +164,30 @@ def node(
             info = system["body"]
             tools = info.get("tools") or []
             category = code(tools[0]["category"]) if tools else None
-            row.update(
-                state="UNREACHABLE"
-                if system["error"]
-                else "FRESH"
-                if fresh(system["at"], planning.SYSTEM_AGE)
-                else "STALE",
-                error=code(system["error"]),
-                observed_at=system["at"],
-                cpu=info.get("cpu"),
-                memory_mib=info.get("memory_mib"),
-                driver_cuda=version(info.get("driver_cuda")),
-                gpu_error=category if category != "OK" else None,
-                cards=[
-                    dict(
-                        **device(g["uuid"]),
-                        model=cat.title(g["model"]),
-                        free_mib=g["free_mib"],
-                        total_mib=g["total_mib"],
-                        utilization=g["utilization"],
-                        driver=version(g["driver"]),
-                        issues=planning.device_issues(g),
-                    )
-                    for g in info.get("gpus") or []
-                ],
-            )
+            if system["error"]:
+                prior = monitor.history(db, cat, name, profile["binding"])
+                row.update(
+                    state="UNREACHABLE",
+                    error=code(system["error"]),
+                    failed_at=system["at"],
+                    previous=prior,
+                    last_success_at=prior["at"] if prior else None,
+                )
+            else:
+                current = fresh(system["at"], planning.SYSTEM_AGE)
+                cards = monitor.screen(cat, info, holds if past is not None else None, current)
+                for card, raw in zip(cards, info.get("gpus") or [], strict=True):
+                    card["driver"] = version(raw["driver"])
+                row.update(
+                    state="FRESH" if current else "STALE",
+                    last_success_at=system["at"],
+                    observed_at=system["at"],
+                    cpu=info.get("cpu"),
+                    memory_mib=info.get("memory_mib"),
+                    driver_cuda=version(info.get("driver_cuda")),
+                    gpu_error=category if category != "OK" else None,
+                    cards=cards,
+                )
         survey = access.latest(db, name, "survey")
         report: Record = {}
         if survey and survey["binding"] == profile["binding"]:
@@ -467,6 +471,7 @@ def index(home: Path) -> Record:
     rows = []
     previous: dict[tuple[str, str], Record] = {}
     history: dict[str, dict[tuple[str, str | None, bool], Record]] = {}
+    past_runs: dict[str, Record] = {}
     at = codec.now()
     with records.browse(home) as db:
         past: list[limits.Allocation] | None
@@ -478,6 +483,7 @@ def index(home: Path) -> Record:
             past = None
             holds = []
         notes = organization.read(db, cat)
+        tasks = sync_tasks.inventory(db)
         for run in records.keys(db):
             plan, entry = records.load(db, run)
             if past is not None and entry["phase"] != "NOT_SENT":
@@ -486,10 +492,14 @@ def index(home: Path) -> Record:
                     holds.append(records.reservation(plan))
             rows.append(summary(db, cat, plan, entry, checked))
             rows[-1]["organization"] = organization.lookup(notes, "run", run)
+            rows[-1]["sync"] = sync_tasks.progress(sync_tasks.objects(cat, entry, tasks))
             env = plan["contract"]["env"]
             ready = (entry["status"] or {}).get("ready")
             if not ready:
                 continue
+            node_key = rows[-1]["placement"]["host"]
+            if node_key not in past_runs and (admitted := monitor.admitted(cat, plan)):
+                past_runs[node_key] = admitted
             observed = runtime(ready)
             launch_view.remember(history, rows[-1], plan["contract"], observed)
             if env:
@@ -507,7 +517,9 @@ def index(home: Path) -> Record:
         nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
         paths = connections.summary(db, cat.nodes)
         for path, item in zip(paths["nodes"], nodes, strict=True):
+            item["connection"] = path
             if item["error"] == "IDENTITY_UNVERIFIED":
+                item["past_run"] = past_runs.get(item["key"])
                 item["history"] = list(history.get(item["key"], {}).values())
                 item["failed_at"] = path["last_failed"]
                 item["registration"] = input_review.registration(db, cat, cat.host(item["key"]))
@@ -548,7 +560,25 @@ def index(home: Path) -> Record:
         change = next_draft
     return dict(
         at=at,
+        controller_version=__version__,
         organization_available=notes is not None,
+        fleet=monitor.totals(nodes),
+        sync_available=tasks is not None,
+        sync={
+            key: sum(row["sync"][key] for row in rows)
+            for key in (
+                "total",
+                "verified",
+                "indexed",
+                "unavailable",
+                "partial",
+                "pending",
+                "saved",
+                "verified_bytes",
+                "pending_bytes",
+                "unknown_sizes",
+            )
+        },
         next_change=change,
         queue=queue,
         connections=paths,
@@ -592,46 +622,7 @@ def review(cat: Catalog, decision: Record) -> Record:
 
 
 def outputs(cat: Catalog, entry: Record) -> list[Record]:
-    status = entry["status"] or {}
-    remote = {r["name"]: r for r in status.get("files", [])}
-    items = []
-    spec = entry["submission"]["contract"]["inputs"]
-    for kind, names in (
-        ("log", wire.LOGS),
-        ("artifact", spec["outputs"]),
-        ("checkpoint", spec["checkpoints"]),
-    ):
-        for name in names:
-            item = remote.get(name, {})
-            copy = entry["copies"].get(name, {})
-            items.append(
-                dict(
-                    name=cat.title(name),
-                    kind=kind,
-                    bytes=item.get("bytes"),
-                    identity=item.get("identity"),
-                    sha256=item.get("sha256"),
-                    truncated=item.get("truncated"),
-                    error=code(item.get("error")),
-                    offset=copy.get("offset", 0),
-                    available=copy.get("available"),
-                    synced_at=copy.get("synced_at"),
-                    verified=bool(copy.get("verified")),
-                    can_locate=kind == "checkpoint"
-                    and cat.clean(name)
-                    and bool(item.get("identity"))
-                    and not item.get("error"),
-                    can_read=cat.clean(name)
-                    and not item.get("error")
-                    and (kind == "log" or (kind == "artifact" and bool(item))),
-                    can_collect=cat.clean(name)
-                    and kind in ("log", "artifact")
-                    and bool(item)
-                    and not item["error"]
-                    and not copy.get("verified"),
-                )
-            )
-    return items
+    return sync_tasks.objects(cat, entry, None)
 
 
 def reports(
@@ -677,7 +668,8 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         ready = status.get("ready")
         view = summary(db, cat, plan, entry, {})
         view["organization"] = organization.lookup(organization.read(db, cat), "run", run)
-        files = outputs(cat, entry)
+        files = sync_tasks.objects(cat, entry, sync_tasks.inventory(db))
+        view["sync"] = sync_tasks.progress(files)
         if not view["can_recover"]:
             for item in files:
                 item.update(can_read=False, can_collect=False)

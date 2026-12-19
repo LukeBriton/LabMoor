@@ -19,6 +19,7 @@ from . import (
     physical,
     records,
     segments,
+    sync_tasks,
 )
 from . import protocol as wire
 from .exposure import ref
@@ -269,6 +270,8 @@ def verify(home: Path, run: str | None = None) -> Record:
                 )
             if organization.read(db, None) is None:
                 issues.append("ANNOTATION_HISTORY")
+            if sync_tasks.inventory(db) is None:
+                issues.append("SYNC_HISTORY")
             installations = [r[0] for r in db.execute("SELECT id FROM research_deployments")]
             if db.execute(
                 "SELECT 1 FROM research_segments s LEFT JOIN research_runs r ON s.run=r.id "

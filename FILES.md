@@ -301,6 +301,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/locations.py`
 - `src/labmoor/research/logbook.py`
 - `src/labmoor/research/measurement.py`
+- `src/labmoor/research/monitor.py`
 - `src/labmoor/research/offline.py`
 - `src/labmoor/research/onboarding.py`
 - `src/labmoor/research/organization.py`
@@ -322,6 +323,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/storage.py`
 - `src/labmoor/research/supervision.py`
 - `src/labmoor/research/survey.py`
+- `src/labmoor/research/sync_tasks.py`
 - `src/labmoor/research/telemetry.py`
 - `src/labmoor/research/templates.py`
 - `src/labmoor/research/usage.py`
@@ -368,6 +370,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/dialogs.js`
 - `src/labmoor/workbench/static/experiments.js`
 - `src/labmoor/workbench/static/index.html`
+- `src/labmoor/workbench/static/library.js`
 - `src/labmoor/workbench/static/logbook.js`
 - `src/labmoor/workbench/static/mark.svg`
 - `src/labmoor/workbench/static/metrics.js`
@@ -425,6 +428,7 @@ Project files, relative to the repository root.
 - `tests/test_research_locations.py`
 - `tests/test_research_logbook.py`
 - `tests/test_research_measurements.py`
+- `tests/test_research_monitor.py`
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
 - `tests/test_research_organization.py`
@@ -440,6 +444,7 @@ Project files, relative to the repository root.
 - `tests/test_research_source_review.py`
 - `tests/test_research_storage.py`
 - `tests/test_research_survey.py`
+- `tests/test_research_sync_tasks.py`
 - `tests/test_research_templates.py`
 - `tests/test_research_tensorboard.py`
 - `tests/test_research_trust.py`

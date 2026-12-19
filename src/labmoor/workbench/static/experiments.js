@@ -80,14 +80,8 @@ function queueItem(data,p) {
   </li>`;
 }
 
-/** @param {Dashboard} data @param {Filters} filter @param {string[]} selected @param {boolean} expand
- * @param {DraftPage|null} archive @param {number} page */
-export function experiments(data,filter,selected,expand,archive,page) {
-  const groups=Array.from(new Set(data.runs.map(r=>r.group)));
-  /** @param {keyof Filters} key @param {string} label @param {string[]} names */
-  const choose=(key,label,names)=>html`<select name="${key}" aria-label="筛选${label}">
-    ${option("","全部"+label,filter[key])}${Array.from(new Set(names)).sort().map(name=>option(name,name,filter[key]))}
-  </select>`;
+/** @param {Dashboard} data @param {boolean} expand @param {DraftPage|null} archive @param {number} page */
+function plansPanel(data,expand,archive,page) {
   const held=data.runs.filter(r=>r.held);
   const plans=archive?.plans || data.plans;
   return html`<details class="panel queue" ${expand || archive || data.counts.waiting?"open":""}>
@@ -109,8 +103,37 @@ export function experiments(data,filter,selected,expand,archive,page) {
       ${link("detail/"+r.run,short(r.run))} · ${placement(data,r.placement)}
       · ${r.cpu} 核 · ${mib(r.memory_mib)} ${runState(r)}
     </li>`)}</ul>`}
-  </details>
-  <div class="section-heading"><div><h2>实验记录</h2><span class="micro">共 ${data.runs.length} 项</span></div>
+  </details>`;
+}
+
+/** @param {Dashboard} data @param {DraftPage|null} archive @param {number} page */
+export function queue(data,archive,page) {
+  const active=data.runs.filter(r=>r.held);
+  const c=data.queue;
+  return html`<dl class="summary-strip panel">
+    <div><dt>待确认</dt><dd>${c.ready}</dd></div>
+    <div><dt>等待</dt><dd>${c.waiting}</dd></div>
+    <div><dt>阻塞与草稿</dt><dd>${c.blocked}</dd></div>
+    <div><dt>已过期</dt><dd>${c.expired}</dd></div>
+    <div><dt>资源预留</dt><dd>${active.length}</dd></div>
+  </dl>
+  ${active.length>0 && html`<section class="section"><header class="section-heading"><h2>持有资源的尝试</h2>
+    <span class="micro">即使暂不可达也保留原节点和占用</span></header>
+    <div class="panel">${runTable(data,active)}</div></section>`}
+  <div class="section-heading"><h2>人工调度</h2><span class="micro">逐项核对并批准 · 自动提交和自动重试已关闭</span></div>
+  ${plansPanel(data,true,archive,page)}`;
+}
+
+/** @param {Dashboard} data @param {Filters} filter @param {string[]} selected @param {boolean} expand
+ * @param {DraftPage|null} archive @param {number} page */
+export function experiments(data,filter,selected,expand,archive,page) {
+  const groups=Array.from(new Set(data.runs.map(r=>r.group)));
+  /** @param {keyof Filters} key @param {string} label @param {string[]} names */
+  const choose=(key,label,names)=>html`<select name="${key}" aria-label="筛选${label}">
+    ${option("","全部"+label,filter[key])}${Array.from(new Set(names)).sort().map(name=>option(name,name,filter[key]))}
+  </select>`;
+  return html`${plansPanel(data,expand,archive,page)}
+  <div class="section-heading"><div><h2>筛选与比较</h2><span class="micro">共 ${data.runs.length} 项</span></div>
     ${button("compare","对比已选 ("+selected.length+")","compare","small","",selected.length<2)}
   </div>
   <div id="selection">${tray(data,selected)}</div>

@@ -3,7 +3,8 @@ import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
 import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
-import {dashboard,nodes,projects} from "./dashboard.js";
+import {dashboard,nodes,projects,diagnostics} from "./dashboard.js";
+import {library,scope,resources} from "./library.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
@@ -13,16 +14,20 @@ import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
 import {LogPages} from "./logbook.js";
 import {inspectSample,rows as sampleRows} from "./metrics.js";
-import {experiment,experiments,filtered,filters,logText} from "./experiments.js";
+import {experiment,experiments,filtered,filters,logText,queue} from "./experiments.js";
 import {comparison,tray} from "./compare.js";
 
 /** @type {Record<Page,string>} */
 const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",
-  nodes:"节点与环境",projects:"项目",compare:"结果对比"};
+  nodes:"节点与环境",projects:"项目",compare:"结果对比",queue:"实验队列",resources:"环境与资源",
+  sync:"同步中心",results:"结果与检查点",diagnostics:"诊断与设置"};
 /** @type {[Page,string,string][]} */
 const routes=[
-  ["home","home","总览"],["new","plus","新建实验"],["runs","flask","实验记录"],
-  ["compare","compare","结果对比"],["nodes","nodes","节点与环境"],["projects","source","项目"]
+  ["home","home","总览"],["new","plus","新建实验"],["queue","list","实验队列"],
+  ["runs","flask","实验记录"],["compare","compare","结果对比"],
+  ["results","box","结果与检查点"],["sync","down","同步中心"],
+  ["nodes","nodes","计算节点"],["resources","chip","环境与资源"],["projects","source","项目与源码"],
+  ["diagnostics","settings","诊断与设置"]
 ];
 const shell=byId("shell");
 const modal=/** @type {HTMLDialogElement} */ (byId("dialog"));
@@ -58,6 +63,8 @@ const sources=new Map();
 /** @type {Map<string,string>} */
 const pendingSources=new Map();
 let filter=filters();
+/** @type {SyncPage|null} */
+let files=null;
 let busy=false;
 let connected=false;
 let diagnosing=false;
@@ -68,7 +75,8 @@ const transfers=new Transfers({
   task,occupied:()=>busy || modal.open,
   viewing:run=>{
     const page=currentRoute();
-    return connected && page.page==="detail" && page.key===run;
+    return connected && ((page.page==="detail" && page.key===run) ||
+      (["sync","results"].includes(page.page) && page.page===route.page && page.key===route.key));
   },
   reload:refreshTransfer
 });
@@ -79,14 +87,17 @@ function menu() {
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
     <nav aria-label="主导航">${routes.map(([key,glyph,name],i)=>html`
-      ${(i===0 || i===4) && html`<p>${i===0?"工作区":"资源管理"}</p>`}
+      ${(i===0 || i===5 || i===7 || i===10) && html`<p>${i===0?"实验":i===5?"文件":i===7?"资源":"工具"}</p>`}
       <a href="#${key}" class="nav-item" aria-current="${key===current?"page":"false"}">
         ${icon(glyph,19)}${name}
         ${key==="runs" && data.counts.running>0 && html`<span class="nav-count">${data.counts.running}</span>`}
+        ${key==="queue" && data.queue.active>0 && html`<span class="nav-count">${data.queue.active}</span>`}
+        ${key==="sync" && data.sync.saved>0 && html`<span class="nav-count">${data.sync.saved}</span>`}
       </a>`)}</nav>
     <div class="nav-foot">
+      ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","nav-item")}
       <button type="button" class="nav-item" data-action="help">${icon("help",19)}使用指南</button>
-      <div class="local"><span></span><div><b>本机控制端</b><small>私有会话 · Research Pilot</small></div></div>
+      <div class="local"><span></span><div><b>本机控制端</b><small>LabMoor ${data.controller_version}</small></div></div>
     </div></aside>
     <button class="scrim" data-action="menu" type="button" aria-label="收起导航" tabindex="-1"></button>`;
 }
@@ -94,6 +105,11 @@ function menu() {
 function content() {
   switch(route.page) {
     case "home":return dashboard(data);
+    case "queue":return queue(data,archive,cursors.length);
+    case "resources":return resources(data);
+    case "sync":
+    case "results":return files?library(data,files,route.page==="sync"):html``;
+    case "diagnostics":return diagnostics(data);
     case "nodes":return nodes(data,route.key);
     case "projects":return projects(data);
     case "new":return compose(data,draft ||= initial(data),plan,base);
@@ -115,6 +131,7 @@ function render() {
       ${icon("right",14)}<strong>${runs && detail ? short(detail.run):title}</strong></div>
     <div class="tools">
       <span class="micro" id="as-of">台账读取于 ${stamp(data.at,true).slice(11)}</span>
+      ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","subtle small")}
       ${button("zone",zone(),"","subtle small")}
       ${button("reload","读取台账","refresh","small","",false,"只重新读取本机记录，不连接远端")}
     </div>
@@ -250,7 +267,10 @@ function updateTray() {
 async function load(navigate=false) {
   const next=currentRoute();
   const index=await readIndex();
-  const browse=next.page==="runs" && next.key==="drafts";
+  const browse=["runs","queue"].includes(next.page) && next.key==="drafts";
+  files=next.page==="sync" || next.page==="results" ? await call("sync-list",{
+    mode:scope(next.page,next.key),page:navigate?0:(files?.page || 0),run:null
+  }):null;
   if (!browse || navigate) cursors=[null];
   archive=browse?await call("drafts",{before:cursors.at(-1) || null}):null;
   if (archive?.next_change && (!index.next_change || archive.next_change<index.next_change)) {
@@ -504,6 +524,14 @@ async function chooseRecipe(key,toggle) {
 
 /** @param {string} action @param {string} value */
 async function press(action,value) {
+  if (action==="theme") {
+    const root=document.documentElement;
+    root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";
+    for (const b of shell.querySelectorAll('[data-action="theme"]')) {
+      b.textContent=root.dataset.theme==="dark"?"浅色":"深色";
+    }
+    return;
+  }
   if (action==="reload" || action==="zone") {
     capture();
     if (action==="zone") toggleZone();
@@ -513,6 +541,23 @@ async function press(action,value) {
     const form=byId("experiment");
     if (form instanceof HTMLFormElement && form.reportValidity()) await prepare(form,true);
   } else if (action==="help") await help(value);
+  else if (action==="task-page" && files) {
+    files=await call("sync-list",{mode:files.mode,page:Number(value),run:null});
+    render();
+    shell.querySelector(".library")?.scrollIntoView({block:"start"});
+  }
+  else if ((action==="task-read" || action==="task-save") && files) {
+    const item=files.items.find(f=>f.key===value);
+    if (!item) throw new LocalError("SYNC_CHANGED");
+    if (action==="task-read") {
+      if (!item.can_read) throw new LocalError("SYNC_UNAVAILABLE");
+      await remote(item.can_collect?"collect":"sync",{run:item.run,names:[item.name]});
+    } else {
+      await call("sync-intent",{run:item.run,key:item.key,stamp:item.stamp,saved:!item.saved});
+      await load();
+      notice(item.saved?"已移出本机待办":"已加入本机待办，未授权网络操作");
+    }
+  }
   else if (action==="organize" && detail) {
     const d=detail;
     const values=await organizeDialog(d);

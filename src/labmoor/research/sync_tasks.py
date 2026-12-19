@@ -1,0 +1,271 @@
+"""Offline transfer inbox. Saving an exact intent never authorizes a connection."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from ..execution import codec, ledger
+from ..private import Problem, Record, decode, encode, require
+from . import access, offline, records
+from . import protocol as wire
+from .exposure import Catalog, code, ref
+
+TABLE = "research_sync_intents_v1"
+ACTION = "research-sync-intent-v1"
+PAGE = 24
+FILTERS = (
+    "all",
+    "pending",
+    "partial",
+    "saved",
+    "verified",
+    "issue",
+    "checkpoint",
+    "artifact",
+    "log",
+)
+
+
+def saved(db: sqlite3.Connection) -> dict[str, Record]:
+    if not offline.optional(db, TABLE, ACTION):
+        return {}
+    rows: dict[str, Record] = {}
+    actor = ledger.actor()
+    changes = db.execute(
+        "SELECT subject,actor,outcome FROM audit WHERE operation=? ORDER BY rowid", (ACTION,)
+    )
+    for key, stamp, body in db.execute(
+        "SELECT id,stamp,body FROM research_sync_intents_v1 ORDER BY rowid"
+    ):
+        value = decode(body)
+        codec.fields(value, "version id prior actor at saved")
+        codec.sha(key)
+        codec.timestamp(value["at"])
+        require(
+            value["id"] == key
+            and value["version"] == 1
+            and type(value["saved"]) is bool
+            and value["actor"] == actor
+            and stamp == wire.h("sync-intent", value)
+            and value["prior"] == rows.get(key, {}).get("stamp")
+            and changes.fetchone() == (key, actor, stamp),
+            "SYNC_HISTORY",
+            5,
+        )
+        rows[key] = dict(stamp=stamp, saved=value["saved"], at=value["at"])
+    require(changes.fetchone() is None, "SYNC_HISTORY", 5)
+    return rows
+
+
+def inventory(db: sqlite3.Connection) -> dict[str, Record] | None:
+    try:
+        return saved(db)
+    except (Problem, TypeError, ValueError, KeyError, sqlite3.DatabaseError):
+        return None
+
+
+def identities(entry: Record) -> dict[str, str]:
+    """Only declared logical objects can acquire an intent, even before their first byte."""
+    inputs = entry["submission"]["contract"]["inputs"]
+    return {
+        wire.h("object", [entry["submission_digest"], kind, name]): name
+        for kind, names in (
+            ("log", wire.LOGS),
+            ("artifact", inputs["outputs"]),
+            ("checkpoint", inputs["checkpoints"]),
+        )
+        for name in names
+    }
+
+
+def change(home: Path, run: str, key: str, previous: str | None, keep: bool) -> Record:
+    codec.uuid(run)
+    codec.sha(key)
+    if previous is not None:
+        codec.sha(previous)
+    require(type(keep) is bool, "INVALID_REQUEST")
+    cat = Catalog(home)
+    with access.writer(home), records.transaction(home) as db:
+        _, entry = records.load(db, run)
+        name = identities(entry).get(key)
+        require(name and cat.clean(name), "UNKNOWN_OBJECT", 3)
+        row = saved(db).get(key, {})
+        require(previous == row.get("stamp") and row.get("saved", False) != keep, "SYNC_CHANGED", 3)
+        if keep:
+            remote = (entry["status"] or {}).get("files", [])
+            require(
+                entry["phase"] not in ("NOT_SENT", "REJECTED")
+                and not entry["copies"].get(name, {}).get("verified")
+                and not any(item["name"] == name and item["error"] for item in remote),
+                "SYNC_UNAVAILABLE",
+                3,
+            )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS research_sync_intents_v1 "
+            "(id TEXT, stamp TEXT PRIMARY KEY, body BLOB NOT NULL)"
+        )
+        data = dict(
+            version=1, id=key, prior=previous, actor=ledger.actor(), at=codec.now(), saved=keep
+        )
+        stamp = wire.h("sync-intent", data)
+        db.execute("INSERT INTO research_sync_intents_v1 VALUES(?,?,?)", (key, stamp, encode(data)))
+        ledger.audit(db, key, ACTION, stamp)
+        return dict(saved=keep, stamp=stamp)
+
+
+def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> list[Record]:
+    remote = {r["name"]: r for r in (entry["status"] or {}).get("files", [])}
+    inputs = entry["submission"]["contract"]["inputs"]
+    rows = []
+    for key, name in identities(entry).items():
+        src = remote.get(name, {})
+        local = entry["copies"].get(name, {})
+        kind = (
+            "log"
+            if name in wire.LOGS
+            else "artifact"
+            if name in inputs["outputs"]
+            else "checkpoint"
+        )
+        intent = (tasks or {}).get(key, {})
+        size = src.get("bytes")
+        offset = local.get("offset", 0)
+        available = local.get("available")
+        verified = bool(local.get("verified"))
+        error = code(src.get("error"))
+        if error or entry["phase"] in ("NOT_SENT", "REJECTED"):
+            state = "UNAVAILABLE"
+        elif verified:
+            state = "VERIFIED"
+        elif kind == "checkpoint" and src:
+            state = "INDEXED"
+        elif local:
+            state = "PARTIAL" if size is None or offset < size else "AWAITING_VERIFICATION"
+        elif src:
+            state = "PENDING"
+        else:
+            state = "UNSEALED"
+        pending = max(0, size - offset) if size is not None and not error else None
+        rows.append(
+            dict(
+                key=key,
+                kind=kind,
+                name=cat.title(name),
+                bytes=size,
+                identity=src.get("identity"),
+                sha256=src.get("sha256"),
+                can_locate=kind == "checkpoint"
+                and cat.clean(name)
+                and bool(src.get("identity"))
+                and not error,
+                can_collect=cat.clean(name)
+                and kind in ("log", "artifact")
+                and bool(src)
+                and not error
+                and not verified,
+                offset=offset,
+                available=available,
+                pending=pending,
+                verified_bytes=offset if verified else 0,
+                verified=verified,
+                state=state,
+                truncated=src.get("truncated"),
+                error=error,
+                synced_at=local.get("synced_at"),
+                saved=bool(intent.get("saved")),
+                saved_at=intent.get("at"),
+                stamp=intent.get("stamp"),
+                can_save=tasks is not None
+                and cat.clean(name)
+                and state not in ("UNAVAILABLE", "VERIFIED"),
+                can_read=cat.clean(name)
+                and state != "UNAVAILABLE"
+                and (kind == "log" or (kind == "artifact" and bool(src))),
+                indexed=kind == "checkpoint" and bool(src.get("identity")) and not error,
+            )
+        )
+    return rows
+
+
+def progress(items: list[Record]) -> Record:
+    verified = sum(int(r["verified"]) for r in items)
+    partial = sum(r["state"] in ("PARTIAL", "AWAITING_VERIFICATION") for r in items)
+    unavailable = sum(r["state"] == "UNAVAILABLE" for r in items)
+    indexed = sum(int(r["indexed"]) for r in items)
+    pending = len(items) - verified - unavailable - indexed
+    return dict(
+        total=len(items),
+        verified=verified,
+        partial=partial,
+        indexed=indexed,
+        unavailable=unavailable,
+        pending=pending,
+        saved=sum(r["saved"] and not r["verified"] for r in items),
+        verified_bytes=sum(r["verified_bytes"] for r in items),
+        pending_bytes=sum(r["pending"] or 0 for r in items),
+        unknown_sizes=sum(r["pending"] is None and r["state"] != "UNAVAILABLE" for r in items),
+        complete=bool(items) and verified == len(items),
+    )
+
+
+def matches(item: Record, mode: str) -> bool:
+    if mode == "saved":
+        return bool(item["saved"] and not item["verified"])
+    if mode == "verified":
+        return bool(item["verified"])
+    if mode == "pending":
+        return not item["verified"] and item["state"] != "UNAVAILABLE"
+    if mode == "partial":
+        return item["state"] in ("PARTIAL", "AWAITING_VERIFICATION")
+    if mode == "issue":
+        return item["state"] == "UNAVAILABLE" or bool(item["truncated"] or item["last_error"])
+    return mode in ("all", item["kind"])
+
+
+def listing(home: Path, mode: str, page: int, run: str | None = None) -> Record:
+    """Return bounded index facts only. Verified means recorded at last complete read."""
+    from .views import recovery_error
+
+    require(mode in FILTERS, "INVALID_REQUEST")
+    codec.integer(page, 0, 2**31 - 1)
+    if run is not None:
+        codec.uuid(run)
+    cat = Catalog(home)
+    rows = []
+    checked: dict[str, str | None] = {}
+    with records.browse(home) as db:
+        tasks = inventory(db)
+        for key in [run] if run else records.keys(db):
+            plan, entry = records.load(db, key)
+            error = recovery_error(db, home, plan, checked)
+            for item in objects(cat, entry, tasks):
+                item.update(
+                    run=key,
+                    attempt=plan["attempt"],
+                    host=ref("node", plan["placement"]["host"]),
+                    project=cat.title(plan["settings"]["project"]),
+                    group=cat.title(plan["settings"]["group"]),
+                    last_error=code(entry["error"]) if not item["verified"] else None,
+                    recovery_error=error,
+                    can_read=item["can_read"]
+                    and not item["verified"]
+                    and not error
+                    and entry["phase"] not in ("PREPARING", "IN_FLIGHT", "AMBIGUOUS"),
+                    can_collect=entry["phase"] in records.DONE
+                    and not error
+                    and item["can_collect"],
+                )
+                if matches(item, mode):
+                    rows.append(item)
+    limit = max(0, (len(rows) - 1) // PAGE)
+    current = min(page, limit)
+    return dict(
+        items=rows[current * PAGE : (current + 1) * PAGE],
+        mode=mode,
+        page=current,
+        last=limit,
+        count=len(rows),
+        run=run,
+        available=tasks is not None,
+    )
