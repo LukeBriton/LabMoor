@@ -73,6 +73,7 @@ Project files, relative to the repository root.
 - `docs/adr/0033-queue-window.md`
 - `docs/adr/0034-checkpoint-source-digest.md`
 - `docs/adr/0035-sync-selection.md`
+- `docs/adr/0036-known-deployment-drift.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -477,6 +478,7 @@ Project files, relative to the repository root.
 - `tests/test_research_head_check.py`
 - `tests/test_research_input_review.py`
 - `tests/test_research_inputs.py`
+- `tests/test_research_known_drift.py`
 - `tests/test_research_launch_view.py`
 - `tests/test_research_limits.py`
 - `tests/test_research_local_drafts.py`

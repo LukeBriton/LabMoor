@@ -159,6 +159,7 @@ def node(
                 cat.home, cat.nodes[idx - 1], install, operator_check
             )
             row["last_receipt"] = (receipts or {}).get(profile["install"])
+            row["identity_changes"] = requalification.conflicts(db, install)
             if past is not None:
                 group = spec.capacity_group(cat.nodes[idx - 1].address)
                 row["budget"] = limits.overview(name, group, install["node"]["boot"], past, holds)
@@ -211,9 +212,15 @@ def node(
                 row["survey_fresh"] = fresh(survey["at"], planning.SURVEY_AGE)
                 row["storage"] = storage.summary(target, report)
                 if row["runner"]:
-                    row["identity_changes"] = requalification.changes(install, report)
-                    if row["identity_changes"]:
-                        row["runner"]["state"] = "DRIFT"
+                    current_changes = requalification.changes(install, report)
+                    row["identity_changes"] = list(
+                        dict.fromkeys(current_changes + row["identity_changes"])
+                    )
+        if row["identity_changes"]:
+            row["runner"]["state"] = "DRIFT"
+            for card in row["cards"]:
+                card["available_mib"] = None
+                card["issues"].append("DEPLOYMENT_DRIFT")
         for k, env in target["environments"].items():
             if cat.clean(k):
                 row["environments"].append(
@@ -263,7 +270,7 @@ def recovery_error(
         key = digest(item)
         if key not in checked:
             try:
-                deployment.original(home, item)
+                deployment.recovery_target(home, db, item)
                 checked[key] = None
             except Problem as exc:
                 checked[key] = code(exc.code)

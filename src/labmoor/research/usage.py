@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..execution import codec, controller
 from ..private import Problem, Record, decode, digest, encode, require
-from . import access, deployment, physical, records, retained, survey, workspace
+from . import access, deployment, physical, records, requalification, retained, survey, workspace
 from . import protocol as wire
 
 
@@ -34,6 +34,7 @@ def selection(home: Path, name: str) -> Record:
             "DEPLOYMENT_CHANGED",
             3,
         )
+        requalification.require_original(db, saved)
         for run in records.keys(db):
             plan, entry = records.load(db, run)
             if plan["deployment"] != key or entry["phase"] == "NOT_SENT":

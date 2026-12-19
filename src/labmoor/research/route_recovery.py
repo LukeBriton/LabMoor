@@ -15,6 +15,7 @@ from . import (
     deployment,
     offline,
     records,
+    requalification,
     route_registry,
     verification,
 )
@@ -238,6 +239,7 @@ def destination(
     plan, entry = records.load(db, via["run"])
     install = deployment.load(db, plan["deployment"])
     deployment.association(plan, install)
+    requalification.require_original(db, install)
     require(
         plan["attempt"] == via["attempt"]
         and digest(entry) == via["state"]
@@ -307,7 +309,7 @@ def recover(home: Path, request: Record, grant: str) -> Record:
             plan, entry = records.load(db, run)
             install = deployment.load(db, plan["deployment"])
             require(via == selection(home, db, key, plan, entry, install), "REVIEW_REQUIRED", 3)
-            host = deployment.original(home, install)
+            host = deployment.recovery_target(home, db, install)
             approval = access.check(db, home, host, grant, "hello", scope, attempt, 95)
             require(approval.get("via") == via, "APPROVAL_MISMATCH", 3)
             ledger.audit(db, key, START, grant)

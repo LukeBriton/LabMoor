@@ -65,8 +65,8 @@ def review(home: Path, args: Record) -> tuple[Record, Record]:
     codec.fields(args, "run key")
     with records.browse(home) as db:
         install, entry, item, trace = selected(db, args["run"], args["key"])
+        deployment.recovery_target(home, db, install)
         checkpoint_claim.expected(db, entry, item)
-    deployment.original(home, install)
     require(Catalog(home).clean(item["name"]), "PRIVATE_INPUT", 3)
     require(
         not trace.checksum and not entry["copies"].get(item["name"], {}).get("verified"),
@@ -209,7 +209,7 @@ class Download:
                     "REVIEW_REQUIRED",
                     3,
                 )
-                host = deployment.original(home, install)
+                host = deployment.recovery_target(home, db, install)
                 attempt = entry["submission"]["attempt"]
                 grant = access.check(
                     db, home, host, self.grant, "download", self.scope, attempt, 90

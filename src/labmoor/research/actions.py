@@ -103,7 +103,7 @@ def request(home: Path, op: str, args: Record) -> Record:
             require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
             install = deployment.load(db, plan["deployment"])
             deployment.association(plan, install)
-            deployment.original(home, install)
+            deployment.recovery_target(home, db, install)
             original_binding = install["binding"]
             if alternate:
                 from . import route_recovery

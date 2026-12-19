@@ -13,7 +13,7 @@ from ..inventory import Host
 from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
 from ..snapshot import policy
-from . import access, bootstrap, physical, survey, worker
+from . import access, bootstrap, physical, requalification, survey, worker
 from . import protocol as wire
 
 MODULES = (
@@ -160,6 +160,12 @@ def original(home: Path, item: Record) -> Host:
         "RUNNER_CHANGED",
         3,
     )
+    return host
+
+
+def recovery_target(home: Path, db: sqlite3.Connection, item: Record) -> Host:
+    host = original(home, item)
+    requalification.require_original(db, item)
     return host
 
 

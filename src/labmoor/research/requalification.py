@@ -146,3 +146,58 @@ def newer_success(row: Record, path: Record) -> bool:
         and path["last_ok"]
         and path["last_ok"] > row["failed_at"]
     )
+
+
+def conflicts(db: sqlite3.Connection, install: Record) -> list[str]:
+    """Look back to the installation survey. A failed refresh cannot clear known drift."""
+    host, binding = install["host"], install["binding"]
+    baseline = db.execute(
+        "SELECT rowid,digest,body FROM research_observations "
+        "WHERE host=? AND binding=? AND kind='survey' AND id=? AND error IS NULL",
+        (host, binding, install["survey"]),
+    ).fetchone()
+    require(baseline, "CORRUPT_OBSERVATION", 5)
+    assert baseline
+    before = decode(baseline[2], "CORRUPT_OBSERVATION")
+    require(baseline[1] == digest(before), "CORRUPT_OBSERVATION", 5)
+    rows = db.execute(
+        "SELECT id,digest,body FROM research_observations "
+        "WHERE host=? AND binding=? AND kind='survey' AND error IS NULL AND rowid>? "
+        "ORDER BY rowid DESC",
+        (host, binding, baseline[0]),
+    )
+    for key, stamp, raw in rows:
+        data = decode(raw, "CORRUPT_OBSERVATION")
+        checked = db.execute(
+            "SELECT outcome FROM audit WHERE subject=? AND operation='research-survey' LIMIT 2",
+            (key,),
+        ).fetchall()
+        require(
+            checked == [("VERIFIED",)] and digest(data) == stamp,
+            "CORRUPT_OBSERVATION",
+            5,
+        )
+        try:
+            report = data["report"]
+            storage = report["storage"]
+            complete = storage["ok"] is True
+            same_root = complete and (
+                data["scope"] == before["scope"]
+                or storage["result"]["path"]["physical"] == install["target"]["root"]
+            )
+            if same_root:
+                return changes(install, report)
+            if report["node"] != install["node"]:
+                # A separate root does not give evidence about the original mount.
+                return [
+                    "BOOT_CHANGED"
+                    if report["node"]["boot"] != install["node"]["boot"]
+                    else "NODE_CHANGED"
+                ]
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise Problem("CORRUPT_OBSERVATION", 5) from exc
+    return []
+
+
+def require_original(db: sqlite3.Connection, install: Record) -> None:
+    require(not conflicts(db, install), "DEPLOYMENT_DRIFT", 3)

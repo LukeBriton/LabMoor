@@ -282,7 +282,7 @@ def _recover(
         attempt = sub["attempt"]
         install = deployment.load(db, plan["deployment"])
         deployment.association(plan, install)
-        host = deployment.original(home, install)
+        host = deployment.recovery_target(home, db, install)
         scope = series_scope or recovery_scope(entry)
         auth = access.check(db, home, host, grant, op, scope, attempt, 95)
         require(auth["recovery"] == attempt, "RECOVERY_ONLY", 3)
