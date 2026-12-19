@@ -32,6 +32,7 @@ from . import (
     reporting,
     results,
     selection,
+    source_review,
     templates,
     variants,
     verification,
@@ -76,6 +77,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "follow",
         "collect",
         "detail",
+        "snapshot",
         "compare",
         "report",
         "tensorboard",
@@ -89,6 +91,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         sub.add_argument("--json", action="store_true")
         if name == "examples":
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
+        if name == "snapshot":
+            target = sub.add_mutually_exclusive_group(required=True)
+            target.add_argument("--plan", help="saved plan with its original manifest")
+            target.add_argument("--run", help="existing Run with its original manifest")
+            sub.add_argument("--against", help="override baseline with a Run from the same project")
         if name == "config-copy":
             source = sub.add_mutually_exclusive_group(required=True)
             source.add_argument("--host", help="registered host, excludes SSH settings")
@@ -400,6 +407,11 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run, metric=args.metric))
+    if op == "snapshot":
+        request = dict(plan=args.plan) if args.plan is not None else dict(run=args.run)
+        if args.against is not None:
+            request["against"] = args.against
+        return dict(snapshot=source_review.inspect(home, request))
     if op == "compare":
         result = comparison.select(home, [dict(run=key, metric=args.metric) for key in args.run])
         return dict(

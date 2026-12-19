@@ -214,6 +214,8 @@ export function preview(data,plan) {
     ${button("launch","核对并提交","run","primary wide",plan.id,!plan.can_launch)}
     <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>
     <div class="preview-actions">
+      ${button("plan-files","核对文件","list","small",plan.id,!plan.settings || plan.bytes==null,
+        plan.bytes==null?"旧记录缺少逐文件清单":"查看计划内的文件、大小与摘要")}
       ${button("save-template","保存模板","source","small",plan.id,!plan.settings)}
       ${button("variants","参数变体","settings","small",plan.id,!plan.settings?.argv.length,
         plan.settings?.argv.length?"替换单个参数并预览":"先添加一个启动参数")}

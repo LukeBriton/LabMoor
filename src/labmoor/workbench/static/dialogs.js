@@ -150,6 +150,40 @@ export async function variantValues(p) {
   return {position,values:lines.replace(/\n$/,"").split("\n")};
 }
 
+/** @param {SnapshotReview} value */
+function manifest(value) {
+  const {current,baseline,changes,files}=value;
+  const terms={added:"新增",removed:"移除",modified:"修改",unchanged:"未变"};
+  /** @param {SnapshotReview["files"]} items */
+  const list=items=>html`<ul class="manifest-list" tabindex="0" aria-label="文件大小及 SHA-256">
+    ${items.map(f=>html`<li>
+      <div class="file-line"><code>${f.path}</code>
+        ${f.change && html`<span class="file-flag ${f.change}">${terms[f.change]}</span>`}</div>
+      ${f.before && f.change!=="unchanged" && html`<div class="file-line micro">
+        <span>对照 · ${bytes(f.before.bytes)}</span>${hash(f.before.sha256,16)}</div>`}
+      ${f.after && html`<div class="file-line micro">
+        <span>本次 · ${bytes(f.after.bytes)}</span>${hash(f.after.sha256,16)}</div>`}
+    </li>`)}
+  </ul>`;
+  const focus=files.filter(f=>f.change!=="unchanged");
+  const rest=files.filter(f=>f.change==="unchanged");
+  return html`<section class="source-review" aria-label="快照清单">
+    <div class="spread"><h3>${current.count} 个文件 · ${bytes(current.bytes)}</h3>${hash(current.snapshot)}</div>
+    ${baseline && html`<div class="spread micro"><span>对照快照 · ${bytes(baseline.bytes)}</span>${hash(baseline.snapshot)}</div>`}
+    ${changes && html`<p class="file-changes">新增 ${changes.added} · 修改 ${changes.modified} · 移除 ${changes.removed} · 未变 ${changes.unchanged}</p>`}
+    ${baseline && !changes && note("对照只有快照摘要，无法逐项计算变更。","warn")}
+    ${focus.length>0 && list(focus)}
+    ${rest.length>0 && html`<details ${focus.length?"":"open"}>
+      <summary>${rest.length} 个文件内容未变</summary>${list(rest)}</details>`}
+    <p class="micro">按记录的相对路径核对大小和 SHA-256。点击可复制完整摘要。未重读当前工作目录或远端文件。</p>
+  </section>`;
+}
+
+/** @param {SnapshotReview} value */
+export function snapshotDialog(value) {
+  return open("核对快照文件",manifest(value));
+}
+
 /** @param {Dashboard} data @param {Review} review */
 export function authorize(data,review) {
   const op=review.operation;
@@ -198,9 +232,7 @@ export function authorize(data,review) {
     </dl>
     ${settings && html`<h3>启动参数 · argv</h3>
       <pre class="code-block">${JSON.stringify(settings.argv,null,2)}</pre>
-      <details open><summary>${settings.files.length} 个文件 · ${bytes(plan?.bytes)}</summary>
-       <ul class="files">${settings.files.map(f=>html`<li><code>${f}</code></li>`)}</ul>
-      </details>
+      ${review.manifest && manifest(review.manifest)}
       ${note("仅运行可信的单进程代码。资源和数据只读约定依赖协作，无法隔离同一用户下的其他进程。"+
         (plan?.cooperative?" 本次环境使用单独批准的协作信任。":""),"warn")}`}
     ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}

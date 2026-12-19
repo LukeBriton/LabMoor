@@ -6,7 +6,7 @@ import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
-  selectNodes,reviewNodes,observedNodes
+  selectNodes,reviewNodes,observedNodes,snapshotDialog
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -399,6 +399,9 @@ async function remote(operation,params) {
   capture();
   transfers.stop();
   const decision=await call("review",{operation,params});
+  if (operation==="launch" && (!decision.manifest || !decision.plan ||
+      decision.manifest.current.confirm!==decision.plan.confirm ||
+      decision.manifest.current.snapshot!==decision.plan.snapshot)) throw new LocalError("SOURCE_MISMATCH");
   if (!await authorize(data,decision)) return;
   let response;
   try {
@@ -557,6 +560,12 @@ async function press(action,value) {
       useDraft(updated.settings,updated.baseline?.source || null,updated);
       notice("已按本机观测重新评估，请核对新放置");
     }
+  } else if (action==="plan-files") {
+    await snapshotDialog(await call("snapshot",{plan:value}));
+  } else if (action==="run-files") {
+    await snapshotDialog(await call("snapshot",{run:value}));
+  } else if (action==="compare-files" && comparisons) {
+    await snapshotDialog(await call("snapshot",{run:value,against:comparisons.experiments[0].run}));
   } else if (action==="launch") {
     const intent=plan?.id===value ? plan : (archive?.plans || data.plans).find(p=>p.id===value);
     if (!intent) throw new LocalError("APPROVAL_EXPIRED");

@@ -332,6 +332,7 @@ const errors = {
   SOURCE_MISMATCH:"来源计划或原始快照与记录不符，请核对本机台账。",
   PROJECT_CHANGED:"项目登记已变更，请重新核对项目和文件。",
   SNAPSHOT_UNAVAILABLE:"无法验证原始快照。请核对本机存档或明确改选当前源码。",
+  MANIFEST_UNAVAILABLE:"旧记录只有快照摘要，没有可核对的文件清单。",
   FROZEN_FILE_SCOPE:"冻结快照仅可使用原始文件集合，所有文件仍须在项目登记范围内。",
   MISSING_BINDING:"有配置项已失效。请重新选择或刷新对应节点后再预览。",
   FOLLOW_UNAVAILABLE:"只能跟踪刚刚核实仍在运行的实验。请先核对状态。",

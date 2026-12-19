@@ -105,6 +105,11 @@ export function comparison(data,result,only) {
             html`<span class="reference">对照</span>`}</div>
           ${link("detail/"+d.run,short(d.run))}</th>`)}
       </tr></thead><tbody>
+        <tr><th scope="row">快照文件</th>${details.map((d,i)=>html`<td>
+          ${i===0?button("run-files","查看对照","list","small",d.run,!d.settings):
+            button("compare-files","与首列核对","compare","small",d.run,
+              !d.settings || !details[0].settings || d.project!==details[0].project,
+              "只核对同一项目的已记录清单")}</td>`)}</tr>
         <tr><th scope="row">指标来源</th>${details.map(d=>html`<td>${source(d)}
           ${chooseSource(d)}</td>`)}</tr>
         ${line("状态",details.map(runState))}

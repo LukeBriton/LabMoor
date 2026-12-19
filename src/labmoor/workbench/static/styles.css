@@ -675,3 +675,20 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .local-review .actions { margin: 22px 0; flex-wrap: wrap; }
 .local-review details { padding-top: 16px; border-top: 1px solid var(--line); }
 .local-review .code-block { display: block; overflow-wrap: anywhere; }
+
+.source-review { margin-top: 16px; }
+.source-review:first-child { margin-top: 0; }
+.source-review .spread { gap: 6px; flex-wrap: wrap; }
+.source-review .micro { margin-top: 7px; }
+.file-changes { margin: 9px 0; font-size: 13px; color: var(--accent-ink); font-weight: 600; }
+.manifest-list { max-height: min(35vh,330px); overflow: auto; list-style: none; padding: 0;
+  border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; }
+.manifest-list li { padding: 10px 12px; }
+.manifest-list li + li { border-top: 1px solid var(--line); }
+.file-line { display: flex; justify-content: space-between; gap: 5px 10px; flex-wrap: wrap; align-items: baseline; }
+.file-line code { word-break: break-word; }
+.file-flag { font-size: 12px; color: var(--muted); }
+.file-flag.removed { color: var(--red); }
+.file-flag.added { color: var(--accent); }
+.file-flag.modified { color: var(--warn); }
+.source-review summary { margin-top: 10px; font-weight: 550; }

@@ -260,6 +260,7 @@ def build(
     if "prior" in source:
         body["prior"] = source["prior"]
     if not ready:
+        body["waiting_manifest"] = source["manifest"]
         return body
     host = selected["host"]
     detail = details[host]

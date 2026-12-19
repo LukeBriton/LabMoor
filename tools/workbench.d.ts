@@ -159,11 +159,19 @@ type Dashboard = {
   defaults: Settings;
 };
 type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect";
+type FileIdentity = {bytes:number;sha256:string};
+type SnapshotIdentity = {plan:string;confirm:string;snapshot:string;count:MaybeNumber;bytes:MaybeNumber};
+type SourceChanges = {added:number;modified:number;removed:number;unchanged:number};
+type SnapshotReview = {
+  current:SnapshotIdentity; baseline:SnapshotIdentity|null; changes:SourceChanges|null;
+  files:{path:string;before:FileIdentity|null;after:FileIdentity|null;change:keyof SourceChanges|null}[];
+};
 type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]};
 type Review = {
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
   run: string | null; attempt: string | null; names: string[]; scope: string;
   plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
+  manifest?: SnapshotReview;
   attempts?: number; runner?: string;
   window?: {rounds: number; interval: number; seconds: number; chunk: number};
 };
@@ -211,6 +219,7 @@ type ApiMap = {
   registration: [{id: string; stamp: string; decision: "save"|"dismiss"},{saved: boolean}];
   index: [Record<string,never>,Dashboard];
   detail: [{run: string; metric?:string},Detail];
+  snapshot: [({plan:string}|{run:string}) & {against?:string},SnapshotReview];
   compare: [{items:{run:string;metric:string|null}[]},Comparison];
   report: [{items:{run:string;metric:string|null}[]; confirm:string|null},ReportReview];
   tensorboard: [{report:string;confirm:string|null},EventExport];

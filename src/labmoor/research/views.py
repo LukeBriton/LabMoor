@@ -333,7 +333,7 @@ def preview(cat: Catalog, plan: Record, *, at: str | None = None) -> Record:
         )
     contract = plan["contract"] or {}
     env = contract.get("env")
-    manifest = contract.get("inputs", {}).get("manifest")
+    manifest = contract.get("inputs", {}).get("manifest") or plan.get("waiting_manifest")
     prior = plan.get("prior")
     deadline = planning.review_until(plan)
     baseline = None

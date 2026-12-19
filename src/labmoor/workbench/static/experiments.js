@@ -231,7 +231,7 @@ function proof(d) {
       ${pairRow("启动检查",s.imports.join(", ") || "无")}
       ${pairRow("源码",bytes(d.source_bytes)+" · "+s.files.length+" 个文件")}</dl>
       <p class="micro">结构化参数</p><pre class="code-block">${JSON.stringify(s.argv,null,2)}</pre>
-      <details><summary>冻结文件</summary><ul class="files">${s.files.map(f=>html`<li><code>${f}</code></li>`)}</ul></details>
+      ${button("run-files","核对快照文件","list","small",d.run)}
     </section>`}`;
 }
 

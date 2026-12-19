@@ -21,6 +21,7 @@ from ..research import (
     registration,
     reporting,
     results,
+    source_review,
     templates,
     variants,
     verification,
@@ -63,6 +64,8 @@ class Service:
             if action == "detail":
                 codec.fields(args, "run metric" if "metric" in args else "run")
                 return views.detail(self.home, args["run"], metric=args.get("metric"))
+            if action == "snapshot":
+                return source_review.inspect(self.home, args)
             if action == "compare":
                 codec.fields(args, "items")
                 return comparison.select(self.home, args["items"])
@@ -151,6 +154,9 @@ class Service:
         show = views.review(cat, item)
         if op == "launch":
             require(show["plan"]["settings"] is not None, "PRIVATE_INPUT", 3)
+            show["manifest"] = source_review.inspect(
+                self.home, dict(plan=show["plan"]["id"]), confirm=show["plan"]["confirm"]
+            )
         return self.remember(item, show)
 
     def remember(self, item: Record, show: Record) -> Record:
