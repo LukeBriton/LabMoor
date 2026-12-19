@@ -20,7 +20,11 @@ def listing(home: Path, before: str | None = None) -> Record:
     with records.browse(home) as db:
         at = codec.now()
         keys = records.pending(db, PAGE + 1, before)
-        items = [views.preview(cat, records.plan(db, key), at=at) for key in keys[:PAGE]]
+        review = planning.Review(home, db, at)
+        items = []
+        for key in keys[:PAGE]:
+            plan = records.plan(db, key)
+            items.append(views.preview(cat, plan, at=at, review_error=review.issue(plan)))
     return dict(
         plans=items,
         before=keys[PAGE - 1] if len(keys) > PAGE else None,

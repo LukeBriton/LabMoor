@@ -84,7 +84,7 @@ type Candidate = {
 type Plan = {
   expired:boolean; previous_plan:string|null;
   baseline: Baseline | null; variant: Variant | null;
-  can_launch: boolean; review_until: string;
+  can_launch: boolean; review_until: string; review_error: string|null;
   id: string; confirm: string; run: string; attempt: string; settings: Settings | null;
   created: string; expires: string; ready: boolean; snapshot: string; input: string;
   placement: Placement | null; choices: Candidate[]; reason: string; bytes: MaybeNumber;

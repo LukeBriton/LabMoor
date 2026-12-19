@@ -62,10 +62,14 @@ def request(home: Path, op: str, args: Record) -> Record:
         with records.transaction(home) as db:
             plan = records.plan(db, args["plan"])
             records.open_plan(db, plan["id"])
-        scope = records.plan_digest(plan)
-        require(scope == args["confirm"] and plan["ready"], "APPROVAL_MISMATCH", 3)
-        require(plan["created"] <= codec.now() < plan["expires"], "APPROVAL_EXPIRED", 3)
-        require(codec.now() < planning.review_until(plan), "OBSERVATION_EXPIRED", 3)
+            scope = records.plan_digest(plan)
+            require(scope == args["confirm"] and plan["ready"], "APPROVAL_MISMATCH", 3)
+            now = codec.now()
+            require(plan["created"] <= now < plan["expires"], "APPROVAL_EXPIRED", 3)
+            require(now < planning.review_until(plan), "OBSERVATION_EXPIRED", 3)
+            issue = planning.Review(home, db, now).issue(plan)
+            if issue:
+                raise Problem(issue, 3)
         name = plan["placement"]["host"]
         seconds = plan["settings"]["seconds"]
         actions = ["hello", "preflight", "submit"]

@@ -163,6 +163,7 @@ def main() -> None:
                     return
             assert len(fixture.commands) == count
             # Remove the shared source in this disposable controller only.
+            fixture.update()
             plan, _ = control.existing(fixture.home, second)
             (fixture.home / "research" / "snapshots" / plan["snapshot"]).unlink()
             with live(fixture.home) as app:
@@ -170,6 +171,9 @@ def main() -> None:
                 if sys.stdin.readline().strip() != "continue":
                     return
             assert len(fixture.commands) == count
+            settings = hardware(fixture, [gpu(GPU2)])
+            paused = control.prepare(fixture.home, dict(settings, group="paused-target"))
+            assert paused["ready"]
             mark = state.record_path(fixture.home, fixture.host, "unverified")
             mark.parent.mkdir(exist_ok=True)
             mark.write_text('{"version":1}')

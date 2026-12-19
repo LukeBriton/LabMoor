@@ -159,6 +159,8 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .note svg, .attention-bar svg { margin-top: 2px; }
 .note.bad { color: var(--red); background: #fff1ef; }
 .note.warn, .attention-bar { color: #844d14; background: #fff3e3; }
+.paused-inputs p { margin: 5px 0 8px; color: inherit; }
+.paused-inputs .actions { column-gap: 18px; }
 .attention-bar { margin: 14px 0; }
 .attention-bar span { margin-left: auto; white-space: nowrap; }
 .state { flex: none; display: inline-flex; gap: 6px; font-size: 12px; font-weight: 550; line-height: 1.6; white-space: nowrap; }

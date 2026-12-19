@@ -103,7 +103,7 @@ const states = {
   VERIFIED:["已核验","good"],AMBIGUOUS:["提交待核对","warn"],PREPARING:["准备中","blue"],
   BLOCKED:["不可放置","bad"],ELIGIBLE:["可放置","good"],WAITING:["等待资源","warn"],
   IN_FLIGHT:["发送待核对","warn"], DRIFT:["身份变化","bad"], UNCERTAIN:["待核对","warn"],
-  READY:["待确认","blue"],EXPIRED:["已过期","muted"]
+  READY:["待确认","blue"],EXPIRED:["已过期","muted"],RECHECK:["需重评","warn"]
 };
 
 /** @param {string} code @param {string} [label] */
@@ -205,6 +205,9 @@ const errors = {
   APPROVAL_EXPIRED:"确认已过期。重新读取观测并生成计划。",
   OBSERVATION_EXPIRED:"放置依据已过期。请刷新相关节点，重新预览并核对变更。",
   REVIEW_REQUIRED:"来源、观测、占用或游标有变化，请重新预览。",
+  OBSERVATION_REPLACED:"候选节点的观测或关联已变化。请重新评估，核对新的放置。",
+  PAUSED_SELECTION:"所选节点的身份待核实。请先核对原连接，或明确移除该候选并重新选择可用资源。",
+  NO_CANDIDATES:"请至少选择一个已关联且未暂停的候选节点。",
   PLAN_CLOSED:"计划已移出或已重新评估。请重读台账查看后继计划。",
   PLAN_USED:"该计划已有实验记录。请在原 Run 中核对进度。",
   DRAFT_CHANGED:"草稿的源码或关联已变更。原计划保留，请先查看配置并核对来源，再生成新预览。",

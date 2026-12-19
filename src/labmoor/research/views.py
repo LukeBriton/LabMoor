@@ -294,7 +294,9 @@ def summary(
     return row
 
 
-def preview(cat: Catalog, plan: Record, *, at: str | None = None) -> Record:
+def preview(
+    cat: Catalog, plan: Record, *, at: str | None = None, review_error: str | None = None
+) -> Record:
     at = at or codec.now()
     choices = []
     for row in plan["choice"]["candidates"]:
@@ -367,7 +369,8 @@ def preview(cat: Catalog, plan: Record, *, at: str | None = None) -> Record:
         expires=plan["expires"],
         ready=plan["ready"],
         review_until=deadline,
-        can_launch=bool(plan["ready"] and plan["created"] <= at < deadline),
+        review_error=review_error,
+        can_launch=bool(plan["ready"] and not review_error and plan["created"] <= at < deadline),
         snapshot=plan["snapshot"],
         input=plan["input_identity"],
         placement=cat.placement(plan["placement"]),
@@ -411,6 +414,7 @@ def plan_counts(
     counts = dict(ready=0, waiting=0, blocked=0, expired=0, recheck=0, active=0)
     plans: list[Record] = []
     next_at = None
+    review = planning.Review(cat.home, db, at)
     for plan in records.open_plans(db):
         if plan["expires"] <= at:
             counts["expired"] += 1
@@ -420,14 +424,15 @@ def plan_counts(
         for limit in (plan["created"], deadline, plan["expires"]):
             if limit > at and (next_at is None or limit < next_at):
                 next_at = limit
-        if plan["ready"] and not plan["created"] <= at < deadline:
+        issue = review.issue(plan)
+        if issue or (plan["ready"] and not plan["created"] <= at < deadline):
             counts["waiting"] += 1
             counts["recheck"] += 1
         else:
             status = plan["choice"]["candidates"][0]["status"]
             counts[{"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[status]] += 1
         if len(plans) < 25:
-            plans.append(preview(cat, plan, at=at))
+            plans.append(preview(cat, plan, at=at, review_error=issue))
     return plans, counts, next_at
 
 

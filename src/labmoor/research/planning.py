@@ -175,6 +175,58 @@ def readiness(
     return row, detail
 
 
+def observed(
+    home: Path, db: sqlite3.Connection, name: str, settings: Record, now: str
+) -> tuple[Record, Record]:
+    """Keep one unavailable candidate independent of all the others."""
+    try:
+        return readiness(home, db, name, settings, now)
+    except (Problem, OSError) as exc:
+        return dict(host=name, issue=exc.code if isinstance(exc, Problem) else "UNAVAILABLE"), {}
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
+        return dict(host=name, issue="INVALID_OBSERVATION"), {}
+
+
+class Review:
+    """Compare saved observations within one local transaction, without selecting a placement."""
+
+    def __init__(self, home: Path, db: sqlite3.Connection, now: str):
+        self.home = home
+        self.db = db
+        self.now = now
+        self.seen: dict[tuple[str, str], Record] = {}
+
+    def issue(self, plan: Record) -> str | None:
+        if not plan["ready"] or not plan["created"] <= self.now < review_until(plan):
+            return None
+        # These are the only settings needed to interpret already recorded observations.
+        fields = (
+            "gpu_count",
+            "log_bytes",
+            "artifact_bytes",
+            "environment",
+            "libraries",
+            "references",
+        )
+        inputs = {k: plan["settings"][k] for k in fields}
+        signature = digest(inputs)
+        reason = None
+        for candidate in plan["choice"]["candidates"]:
+            name = candidate["host"]
+            key = (name, signature)
+            if key not in self.seen:
+                self.seen[key] = observed(self.home, self.db, name, inputs, self.now)[0]
+            current = self.seen[key]
+            prior = candidate["observed"]
+            # Device screening also depends on holds. Full admission is still repeated at launch.
+            keys = ("profile", "issue", "binding", "observation_id", "survey_id", "observed_at")
+            if any(prior.get(k) != current.get(k) for k in keys):
+                if current.get("issue") == "IDENTITY_UNVERIFIED":
+                    return "IDENTITY_UNVERIFIED"
+                reason = "OBSERVATION_REPLACED"
+        return reason
+
+
 def evaluate(
     home: Path,
     db: sqlite3.Connection,
@@ -187,14 +239,7 @@ def evaluate(
     nodes = {}
     details = {}
     for name in settings["hosts"]:
-        try:
-            nodes[name], details[name] = readiness(home, db, name, settings, now)
-        except (Problem, OSError) as exc:
-            nodes[name] = dict(
-                host=name, issue=exc.code if isinstance(exc, Problem) else "UNAVAILABLE"
-            )
-        except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
-            nodes[name] = dict(host=name, issue="INVALID_OBSERVATION")
+        nodes[name], details[name] = observed(home, db, name, settings, now)
     preferred = settings["preferred_host"]
     key = settings["gpu_uuid"]
     request = dict(

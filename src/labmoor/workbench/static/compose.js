@@ -1,5 +1,5 @@
 import {
-  button, bytes, empty, explain, gpuName, hash, html, icon, mib, nodeName, note,
+  button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName, note,
   option, pairRow, placement, status, time
 } from "./common.js";
 import {LocalError} from "./api.js";
@@ -29,14 +29,15 @@ function heading(index,name,hint="") {
     ${hint && html`<span class="micro">${hint}</span>`}</div>`;
 }
 
-/** @param {string|null} key @param {string[]} keys @param {string} kind */
-function unavailable(key,keys,kind) {
+/** @param {string|null} key @param {string[]} keys @param {string} kind @param {boolean} [paused] */
+function unavailable(key,keys,kind,paused=false) {
   return key && !keys.includes(key) &&
-    html`<option value="${key}" data-missing selected>${kind}已失效，请重新选择</option>`;
+    html`<option value="${key}" data-missing selected>${kind}${paused?"待核实":"已失效，请重新选择"}</option>`;
 }
 
 /** @param {Dashboard} data @param {Settings} s @param {SourceSelection|null} base */
 function inputs(data,s,base) {
+  const paused=data.nodes.some(n=>n.error==="IDENTITY_UNVERIFIED");
   const envs=Array.from(new Set(data.nodes.flatMap(n=>n.environments.map(e=>e.name))));
   const known=data.nodes.flatMap(n=>n.resources.map(r=>r.name));
   const resources=Array.from(new Set([...known,...s.references.map(r=>r.name)]));
@@ -84,7 +85,7 @@ function inputs(data,s,base) {
     <div class="fields">
       <label>既有环境<select name="environment">
         ${option("","系统 Python · 仅 CPU",s.environment || "")}
-        ${unavailable(s.environment,envs,"环境")}
+        ${unavailable(s.environment,envs,paused?s.environment+" · 环境":"环境",paused)}
         ${envs.map(name=>option(name,name,s.environment || ""))}
       </select></label>
       <label>启动前导入模块 <span class="hint">逗号分隔</span>
@@ -96,14 +97,15 @@ function inputs(data,s,base) {
       ${resources.map(name=>{
         const selected=s.references.find(r=>r.name===name)?.kind || "";
         return html`<label><span>${icon("source",15)} ${name}
-            ${!known.includes(name) && html`<span class="danger-text">引用已失效</span>`}</span>
+            ${!known.includes(name) && html`<span class="danger-text">${paused?"引用待核实":"引用已失效"}</span>`}</span>
           <select name="resource.${name}" aria-label="引用 ${name}">
             ${option("","不使用",selected)}
             ${known.includes(name)?[option("dataset","数据集",selected),option("model","模型",selected)]:
-              unavailable(selected,[],"引用")}
+              unavailable(selected,[],selected==="model"?"模型":"数据集",paused)}
           </select></label>`;
       })}
-    </div>`:note("还没有登记远端资源。可以使用只依赖源码快照的项目。")}
+    </div>`:note(paused?"当前没有可核实的远端输入。暂停节点的资源已隐藏。":
+       "还没有登记远端资源。可以使用只依赖源码快照的项目。")}
     <p class="micro form-foot">引用既有目录，按 LABMOOR_DATASET_ 或 LABMOOR_MODEL_ 加大写别名注入。训练代码须遵守只读约定。</p>
   </section>`;
 }
@@ -112,6 +114,7 @@ function inputs(data,s,base) {
 function resources(data,s) {
   const selected=s.gpu_count===1;
   const hosts=data.nodes.map(n=>n.key);
+  const paused=data.nodes.some(n=>n.error==="IDENTITY_UNVERIFIED");
   const cards=data.nodes.flatMap(n=>n.cards.map(g=>g.key));
   return html`<section class="form-block">
     ${heading("03","资源与候选节点","单进程 · 最多一张物理卡")}
@@ -122,13 +125,15 @@ function resources(data,s) {
       <label>优先节点<select name="preferred_host">
         ${option("","按资源排序",s.preferred_host || "")}
         ${unavailable(s.preferred_host,hosts,"节点")}
-        ${data.nodes.map(n=>option(n.key,nodeName(data,n.key),s.preferred_host || ""))}
+        ${data.nodes.map(n=>n.error==="IDENTITY_UNVERIFIED"?
+          html`<option value="${n.key}" data-paused ${s.preferred_host===n.key?"selected":"disabled"}>
+            ${nodeName(data,n.key)} · 暂停</option>`:option(n.key,nodeName(data,n.key),s.preferred_host || ""))}
       </select></label>
     </div>
     <div class="fields" id="gpu-fields" ${!selected?"hidden":""}>
       <label>绑定物理显卡<select name="gpu_uuid">
         ${option("","由控制端选择",s.gpu_uuid || "")}
-        ${unavailable(s.gpu_uuid,cards,"物理显卡")}
+        ${unavailable(s.gpu_uuid,cards,"物理显卡",paused)}
         ${data.nodes.flatMap(n=>n.cards.map(g=>option(g.key,nodeName(data,n.key)+" / "+gpuName(g),s.gpu_uuid || "")))}
       </select></label>
       ${amount("最低空闲显存","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
@@ -141,10 +146,14 @@ function resources(data,s) {
     <fieldset><legend>候选节点</legend>
       <div class="host-picks">${data.nodes.map(n=>html`<div>
         <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
-          ${s.hosts.includes(n.key)?"checked":""} ${n.configured?"":s.hosts.includes(n.key)?"data-missing":"disabled"}>
+          ${s.hosts.includes(n.key)?"checked":""} ${n.error==="IDENTITY_UNVERIFIED"?"data-paused":""}
+          ${n.configured?"":s.hosts.includes(n.key)?"data-missing":"disabled"}>
           ${nodeName(data,n.key)}</label>
-        <span data-state="${n.key}">${status(n.state)}</span><span class="micro">${n.cards.length} 张卡</span>
-        ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}
+        ${n.error==="IDENTITY_UNVERIFIED"?html`${status("UNCERTAIN","身份待核实")}
+          ${link("nodes/"+n.key,"核对连接","right","text-link small")}`:html`
+          <span data-state="${n.key}">${status(n.state)}</span>
+          <span class="micro">${n.cards.length?n.cards.length+" 张卡":"无显卡观测"}</span>
+          ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}`}
       </div>`)}
       ${s.hosts.filter(key=>!hosts.includes(key)).map(key=>html`<div>
         <label class="check danger-text"><input type="checkbox" name="hosts" value="${key}"
@@ -200,16 +209,17 @@ export function preview(data,plan) {
     <ol class="review-steps"><li>核对入口、文件与参数</li><li>查看节点排序与阻塞原因</li>
       <li>确认放置后单次提交</li></ol>`;
   const aged=plan.ready && !plan.can_launch;
-  return html`<div class="spread"><h3>放置预览</h3>${status(aged?"STALE":plan.ready?"READY":plan.choices[0].status)}</div>
+  return html`<div class="spread"><h3>放置预览</h3>${status(plan.review_error?"RECHECK":aged?"STALE":plan.ready?"READY":plan.choices[0].status)}</div>
     <dl class="facts stacked">
-      ${plan.placement && pairRow(plan.ready?"选中放置":"等待目标",placement(data,plan.placement))}
+      ${plan.placement && pairRow(aged?"原预览放置":plan.ready?"选中放置":"等待目标",placement(data,plan.placement))}
       ${pairRow("快照",hash(plan.snapshot))}
       ${plan.bytes!=null && pairRow("源码",bytes(plan.bytes))}
       ${plan.environment && pairRow("环境",hash(plan.environment))}
       ${ancestry(plan.baseline,plan.variant)}
-      ${pairRow(plan.ready?"核对截止":"计划失效",time(plan.ready?plan.review_until:plan.expires,true))}
+      ${!plan.review_error && pairRow(plan.ready?"核对截止":"计划失效",time(plan.ready?plan.review_until:plan.expires,true))}
     </dl>
-    ${aged?note("放置依据已过期。请刷新候选节点，再重新预览。","warn"):choices(data,plan.choices)}
+    ${plan.review_error?note(explain(plan.review_error),"warn"):
+      aged?note("放置依据已过期。请刷新候选节点，再重新预览。","warn"):choices(data,plan.choices)}
     ${!plan.ready && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
     ${button("launch","核对并提交","run","primary wide",plan.id,!plan.can_launch)}
     <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>
@@ -227,7 +237,15 @@ export function preview(data,plan) {
 export function compose(data,settings,plan,base) {
   if (!data.projects.length) return html`<div class="panel">${empty("先登记本地项目",
     "仅允许选择在控制端明确登记的项目文件。","source")}${button("help","登记步骤","help","center","project")}</div>`;
-  return html`${shortcuts(data)}<div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
+  const paused=data.nodes.filter(n=>n.error==="IDENTITY_UNVERIFIED");
+  return html`${shortcuts(data)}
+    ${paused.length>0 && html`<div class="note warn paused-inputs" role="region" aria-label="暂停的节点">
+      ${icon("warning")}<div><strong>${paused.length} 台节点的身份待核实</strong>
+      <p>已保留表单中的原选择。暂停节点的环境、输入和显卡暂时无法核实。
+        请核对原连接，再读取台账。其他可用节点可单独选择。</p>
+      <div class="actions">${paused.map(n=>link("nodes/"+n.key,"核对 "+nodeName(data,n.key),"nodes","text-link small"))}</div>
+      </div></div>`}
+    <div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
       ${inputs(data,settings,base)}${resources(data,settings)}
       <footer class="form-actions">${button("clear-form","清空配置","","subtle")}
       <button type="submit" class="btn primary">${icon("search")}生成计划</button></footer>
@@ -288,6 +306,8 @@ function lines(value) {
 /** @param {HTMLFormElement} form @param {boolean} [validate] @returns {Settings} */
 export function readForm(form,validate=false) {
   const input=new FormData(form);
+  if (validate && form.querySelector("[data-paused]:checked")) throw new LocalError("PAUSED_SELECTION");
+  if (validate && !input.has("hosts")) throw new LocalError("NO_CANDIDATES");
   if (validate && [...form.querySelectorAll("[data-missing]:checked")].some(
     e=>e.matches("[name=files]") || !e.closest("[hidden]"))) {
     throw new LocalError("MISSING_BINDING");
