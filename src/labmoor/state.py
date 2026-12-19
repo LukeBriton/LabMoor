@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import transport
-from .inventory import Host, local_path
+from .inventory import Host, trust_bytes
 from .observations import validate
 from .private import Problem, Record, decode, digest, read, require, write
 
@@ -66,12 +66,8 @@ def scope_info(scope: Record) -> Record:
     }
 
 
-def binding(host: Host, scope: Record) -> str:
-    try:
-        trust = read(local_path(host.known_hosts), 1048576)
-    except (OSError, Problem) as exc:
-        raise Problem("TRUST_UNAVAILABLE", 3) from exc
-    require(bool(trust.strip()) and b"PRIVATE KEY" not in trust, "TRUST_UNAVAILABLE", 3)
+def binding(host: Host, scope: Record, *, root: Path | None = None) -> str:
+    trust = trust_bytes(host, root)
     return digest(
         [
             host.profile,
@@ -84,7 +80,7 @@ def binding(host: Host, scope: Record) -> str:
 
 def authorize(root: Path, host: Host, scope: Record, confirm: str | None) -> Record:
     public = scope_info(scope)
-    key = binding(host, scope)
+    key = binding(host, scope, root=root)
     if confirm is not None:
         require(confirm == key, "PREVIEW_CHANGED", 3)
         write(
@@ -107,7 +103,9 @@ def permit(root: Path, host: Host) -> Record:
     require(data.get("profile") == host.profile, "IDENTITY_INVALIDATED", 3)
     require(isinstance(data.get("scope"), dict), "INVALID_SCOPE", 3)
     scope_info(data["scope"])
-    require(data.get("binding") == binding(host, data["scope"]), "IDENTITY_INVALIDATED", 3)
+    require(
+        data.get("binding") == binding(host, data["scope"], root=root), "IDENTITY_INVALIDATED", 3
+    )
     return data
 
 

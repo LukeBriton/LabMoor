@@ -9,7 +9,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .inventory import Host, local_path
+from .inventory import Host, trust_bytes
 from .private import Problem, Record, digest, local_file, read, require
 
 VERSION = "2.6.4"
@@ -263,8 +263,7 @@ def plan(
     )
     destination = ipv4(host.address)
     require(core_status(core, sha256)["digest_matches"], "CORE_NOT_VERIFIED", 3)
-    trust = read(local_path(host.known_hosts), 1048576)
-    require(trust.strip() and b"PRIVATE KEY" not in trust, "TRUST_UNAVAILABLE", 3)
+    trust = trust_bytes(host)
     raw = read(source, 65536)
     try:
         data = tomllib.loads(raw.decode("utf-8-sig"))

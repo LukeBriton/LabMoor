@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import operation, state, transport
-from ..inventory import Host, inventory, local_path
+from ..inventory import Host, inventory, local_path, trust_bytes
 from ..private import Problem, Record, read, require, write
 from ..snapshot import planning, wire
 from ..snapshot.policy import VERSION
@@ -46,8 +46,7 @@ def binding(home: Path, host: Host, digest: str) -> str:
         home / "managed" / f"unverified-{host.id}.json",
     ):
         require(not os.path.lexists(path), "IDENTITY_UNVERIFIED", 3)
-    trust = read(local_path(host.known_hosts), 1048576)
-    require(trust.strip() and b"PRIVATE KEY" not in trust, "TRUST_UNAVAILABLE", 3)
+    trust = trust_bytes(host, home)
     key = local_path(host.identity_file)
     require(
         key.is_file() and not key.samefile(local_path(host.known_hosts)),

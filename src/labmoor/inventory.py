@@ -1,6 +1,7 @@
 """Strict local inventory and a deliberately small OpenSSH import grammar."""
 
 import ipaddress
+import os
 import re
 import shlex
 from dataclasses import asdict, dataclass, fields
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .private import Problem, Record, decode, digest, read, require, write
+from .snapshot import policy
 
 
 def token(value: str) -> str:
@@ -97,6 +99,41 @@ def inventory(root: Path) -> list[Host]:
 def check_duplicates(hosts: list[Host]) -> None:
     for attr in ("id", "alias"):
         require(len({getattr(h, attr).lower() for h in hosts}) == len(hosts), "DUPLICATE_HOST")
+
+
+def trust_bytes(host: Host, root: Path | None = None) -> bytes:
+    """Check file identity before reading any bytes of a local trust reference."""
+    limit = 1048576
+    path = local_path(host.known_hosts)
+    try:
+        policy.tree(path.parent)
+        before = policy.plain(path)
+        require(0 < before.st_size <= limit)
+        identities = {host.identity_file}
+        if root is not None:
+            identities.update(h.identity_file for h in inventory(root))
+        for value in identities:
+            try:
+                key = local_path(value).stat()
+            except FileNotFoundError:
+                # Offline P01 previews may precede provisioning the identity.
+                continue
+            require(not os.path.samestat(before, key))
+        with path.open("rb") as stream:
+            actual = os.fstat(stream.fileno())
+            require(
+                actual.st_nlink == 1 and policy.identity(before)[:4] == policy.identity(actual)[:4]
+            )
+            data = stream.read(limit + 1)
+        require(
+            len(data) == before.st_size
+            and policy.identity(before) == policy.identity(policy.plain(path))
+            and data.strip()
+            and b"PRIVATE KEY" not in data
+        )
+        return data
+    except (OSError, Problem) as exc:
+        raise Problem("TRUST_UNAVAILABLE", 3) from exc
 
 
 def save(root: Path, host: Host, confirm: str | None) -> Record:
