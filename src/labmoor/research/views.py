@@ -22,6 +22,7 @@ from . import (
     logbook,
     measurement,
     offline,
+    organization,
     planning,
     provenance,
     records,
@@ -281,6 +282,13 @@ def summary(
         memory_mib=settings["memory_mib"],
         seconds=settings["seconds"],
         environment=cat.title(settings["environment"]) if settings["environment"] else None,
+        accepted_at=next((e["at"] for e in events if e["kind"] == "accepted"), None),
+        attempt_stage=status.get("phase") or entry["phase"],
+        automatic_retries=0,
+        can_retry=entry["phase"] in ("FAILED", "CANCELLED", "REJECTED")
+        and provenance.sealed(plan, entry)
+        and cat.settings(settings) is not None,
+        retry_of=plan.get("retry_of"),
         **launch_view.milestones(events),
         finished_at=events[-1]["at"] if events and row["phase"] in records.DONE else None,
         recovery_error=problem,
@@ -360,6 +368,8 @@ def preview(
         )
     return dict(
         id=plan["id"],
+        organization=organization.initial(),
+        retry_of=plan.get("retry_of"),
         confirm=records.plan_digest(plan),
         run=plan["run"],
         attempt=plan["attempt"],
@@ -416,7 +426,8 @@ def plan_counts(
     db: sqlite3.Connection, cat: Catalog, at: str
 ) -> tuple[list[Record], dict[str, int], str | None]:
     counts = dict(ready=0, waiting=0, blocked=0, expired=0, recheck=0, active=0)
-    plans: list[Record] = []
+    ranked: list[tuple[int, Record, str | None]] = []
+    notes = organization.read(db, cat)
     next_at = None
     review = planning.Review(cat.home, db, at)
     for plan in records.open_plans(db):
@@ -435,8 +446,18 @@ def plan_counts(
         else:
             status = plan["choice"]["candidates"][0]["status"]
             counts[{"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[status]] += 1
-        if len(plans) < 25:
-            plans.append(preview(cat, plan, at=at, review_error=issue))
+        priority = organization.lookup(notes, "plan", plan["id"])["priority"]
+        if len(ranked) < 25 or priority > ranked[-1][0]:
+            ranked.append((priority, plan, issue))
+            ranked.sort(key=lambda row: -row[0])
+            del ranked[25:]
+    plans = [
+        dict(
+            preview(cat, plan, at=at, review_error=issue),
+            organization=organization.lookup(notes, "plan", plan["id"]),
+        )
+        for _, plan, issue in ranked
+    ]
     return plans, counts, next_at
 
 
@@ -456,6 +477,7 @@ def index(home: Path) -> Record:
             # Never substitute zero historical usage when part of the ledger cannot be checked.
             past = None
             holds = []
+        notes = organization.read(db, cat)
         for run in records.keys(db):
             plan, entry = records.load(db, run)
             if past is not None and entry["phase"] != "NOT_SENT":
@@ -463,6 +485,7 @@ def index(home: Path) -> Record:
                 if entry["phase"] in records.HELD:
                     holds.append(records.reservation(plan))
             rows.append(summary(db, cat, plan, entry, checked))
+            rows[-1]["organization"] = organization.lookup(notes, "run", run)
             env = plan["contract"]["env"]
             ready = (entry["status"] or {}).get("ready")
             if not ready:
@@ -492,7 +515,15 @@ def index(home: Path) -> Record:
         imports = registration.listing(db, cat, at)
         plans, queue, next_draft = plan_counts(db, cat, at)
     counts = dict(
-        running=0, waiting=0, completed=0, failed=0, uncertain=0, cancelled=0, blocked=0, ready=0
+        running=0,
+        starting=0,
+        waiting=0,
+        completed=0,
+        failed=0,
+        uncertain=0,
+        cancelled=0,
+        blocked=0,
+        ready=0,
     )
     for name in ("ready", "waiting", "blocked"):
         counts[name] = queue[name]
@@ -504,7 +535,7 @@ def index(home: Path) -> Record:
             counts[
                 {
                     "RUNNING": "running",
-                    "STARTING": "running",
+                    "STARTING": "starting",
                     "SUCCEEDED": "completed",
                     "FAILED": "failed",
                     "CANCELLED": "cancelled",
@@ -517,6 +548,7 @@ def index(home: Path) -> Record:
         change = next_draft
     return dict(
         at=at,
+        organization_available=notes is not None,
         next_change=change,
         queue=queue,
         connections=paths,
@@ -644,6 +676,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         status = entry["status"] or {}
         ready = status.get("ready")
         view = summary(db, cat, plan, entry, {})
+        view["organization"] = organization.lookup(organization.read(db, cat), "run", run)
         files = outputs(cat, entry)
         if not view["can_recover"]:
             for item in files:
@@ -683,6 +716,12 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             references=preview_data["references"],
             choices=preview_data["choices"],
             runtime=runtime(ready) if ready else None,
+            packages=[
+                dict(name=cat.title(p["name"]), version=version(p["version"]))
+                for p in ready["packages"]
+            ]
+            if ready
+            else [],
             environment_sha256=env["fingerprint"] if env else None,
             input_review=input_review.review(db, cat, plan, trusted=view["can_recover"]),
             cooperative=bool(env and env["cooperative"]),

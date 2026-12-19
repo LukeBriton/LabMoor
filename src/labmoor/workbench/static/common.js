@@ -98,6 +98,7 @@ const states = {
   FRESH:["观测有效","good"], STALE:["观测过期","warn"], UNREACHABLE:["连接失败","bad"],
   NEVER_OBSERVED:["尚未回读","muted"],UNKNOWN:["状态未知","warn"],
   SUCCEEDED:["已完成","good"],RUNNING:["运行中","blue"],STARTING:["启动中","blue"],
+  DRAFT:["离线草稿","muted"],ACCEPTED:["已接收 · 待确认启动","warn"],ARCHIVED:["已归档","muted"],
   REJECTED:["已拒绝","bad"],NOT_SENT:["未发送","muted"],FAILED:["失败","bad"],
   CANCELLED:["已取消","muted"],CANCEL_REQUESTED:["已请求取消","warn"],
   VERIFIED:["已核验","good"],AMBIGUOUS:["提交待核对","warn"],PREPARING:["准备中","blue"],
@@ -116,6 +117,7 @@ export function status(code, label="") {
 export function runState(row) {
   const key = ["AMBIGUOUS","IN_FLIGHT","PREPARING"].includes(row.phase) ? row.phase :
     row.held && row.control === "CANCEL_REQUESTED" ? row.control :
+    row.held && row.attempt_stage==="ACCEPTED" ? "ACCEPTED" :
     row.needs_check ? "UNCERTAIN" : row.execution;
   return status(key);
 }
@@ -209,6 +211,11 @@ const errors = {
   PAUSED_SELECTION:"所选节点的身份待核实。请先核对原连接，或明确移除该候选并重新选择可用资源。",
   NO_CANDIDATES:"请至少选择一个已登记的候选节点。",
   LOCAL_DRAFT:"离线草稿 · 等待人工评估",
+  RETRY_UNSAFE:"只有已核实失败、被拒绝或已取消的原尝试可以准备重试。请先核对原状态。",
+  ACTIVE_EXPERIMENT:"仍有资源预留的实验不能归档。",
+  ANNOTATION_HISTORY:"整理记录无法通过核验。原实验记录仍可查阅。",
+  ANNOTATION_CHANGED:"整理信息已更改，请重新读取台账。",
+  INVALID_ANNOTATION:"请核对标签和备注。不要输入路径、换行、尖括号或私有标识。",
   OFFLINE_DEVICE:"离线草稿不能绑定实体卡。请改为由控制端选择，待联网后再核对设备。",
   NO_REGISTERED_INPUTS:"所选节点中没有一台同时登记了该环境及全部资源。请核对节点与引用。",
   PLAN_CLOSED:"计划已移出或已重新评估。请重读台账查看后继计划。",
@@ -414,7 +421,9 @@ export function runTable(data,rows,compare=false,selected=[]) {
       ${compare && html`<td><input type="checkbox" name="compare" value="${r.run}"
         aria-label="对比 ${short(r.run)}" ${selected.includes(r.run)?"checked":""}></td>`}
       <td><a class="run-link" href="#detail/${r.run}"><strong>${r.project}</strong>
-        <code>${short(r.run,12)}</code></a></td>
+        <code>${short(r.run,12)}</code></a>
+        ${r.organization.archived && status("ARCHIVED")}
+        ${r.organization.tags.length>0 && html`<span class="sub tag-text">${r.organization.tags.join(" · ")}</span>`}</td>
       <td>${runState(r)}${r.needs_check ?
           html`<span class="sub">上次 · ${r.execution}</span>` : ""}</td>
       <td>${nodeName(data,r.placement.host)}

@@ -303,6 +303,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/measurement.py`
 - `src/labmoor/research/offline.py`
 - `src/labmoor/research/onboarding.py`
+- `src/labmoor/research/organization.py`
 - `src/labmoor/research/physical.py`
 - `src/labmoor/research/planning.py`
 - `src/labmoor/research/protocol.py`
@@ -426,6 +427,7 @@ Project files, relative to the repository root.
 - `tests/test_research_measurements.py`
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
+- `tests/test_research_organization.py`
 - `tests/test_research_protocol.py`
 - `tests/test_research_provenance.py`
 - `tests/test_research_queue_counts.py`

@@ -133,6 +133,46 @@ export async function recipeName(source) {
 }
 
 /** @param {Plan} p */
+export async function priorityDialog(p) {
+  const selected=String(p.organization.priority);
+  if (!await open("调整队列顺序",html`<div class="dialog-fields">
+    <label>${p.settings?.group || short(p.id)} · 本机优先级
+      <select id="manual-priority">${option("1","高",selected)}${option("0","普通",selected)}
+        ${option("-1","低",selected)}</select></label>
+    <p>活跃计划按优先级排序，同级最近创建的在前。只更改人工审阅顺序，资源预留和准入规则保持不变。</p>
+  </div>`,"保存顺序")) return null;
+  return Number(/** @type {HTMLSelectElement} */ (byId("manual-priority")).value);
+}
+
+/** @param {Detail} d */
+export async function organizeDialog(d) {
+  const v=d.organization;
+  if (!await open("整理实验",html`<div class="dialog-fields">
+    <label>标签 <span class="hint">最多 8 个，以逗号分隔</span>
+      <input id="run-tags" maxlength="208" value="${v.tags.join(", ")}" autocomplete="off"></label>
+    <label>本机备注 <span class="hint">单行，最多 320 字</span>
+      <input id="run-note" maxlength="320" value="${v.note}" autocomplete="off"></label>
+    <label class="check"><input id="run-archived" type="checkbox" ${v.archived?"checked":""}
+      ${d.held?"disabled":""}>本机归档，保留实验记录、结果和预留证据</label>
+    <p class="micro">${d.held?"原实验仍在核对或执行，不能归档。":""}请勿填写路径、身份、原始数据或凭据。
+      整理记录只在本机显示，不进入共享摘要或模型工具。</p>
+  </div>`,"保存整理")) return null;
+  /** @param {string} id */
+  const field=id=>/** @type {HTMLInputElement} */(byId(id));
+  return {tags:field("run-tags").value.split(/[,，]/).map(s=>s.trim()).filter(Boolean),
+    note:field("run-note").value.trim(),archived:field("run-archived").checked};
+}
+
+/** @param {Detail} d */
+export function retryDialog(d) {
+  return open("从终态准备重试",html`<dl class="facts">
+    ${pairRow("原 Run",hash(d.run))}${pairRow("原 Attempt",hash(d.attempt))}
+    ${pairRow("已核实终态",status(d.execution))}${pairRow("冻结快照",hash(d.snapshot))}
+    ${pairRow("原配置",d.group+" · "+(d.environment || "系统 Python"))}
+    </dl>${note("将生成独立的本机草稿。新 Run 与 Attempt 使用新编号，继承冻结文件和配置。提交前需重新评估、检查当前绑定并重新批准。")}`,"准备新草稿");
+}
+
+/** @param {Plan} p */
 export async function variantValues(p) {
   const argv=p.settings?.argv || [];
   if (!argv.length) return null;

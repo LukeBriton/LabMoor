@@ -274,7 +274,17 @@ tbody tr:hover td { background: #fafcfc; }
 .compare td { white-space: normal; min-width: 142px; max-width: 330px; overflow-wrap: anywhere; }
 .compare tbody th { border-top: 1px solid var(--fine); }
 .compare thead th { font-size: 14px; }
-.filterbar { padding: 15px 19px; gap: 11px; flex-wrap: wrap; }
+.filterbar { padding: 14px 17px 6px; gap: 9px; flex-wrap: wrap; }
+.filter-more { min-width: 0; max-width: 100%; }
+.filter-more[open] { order: 1; flex-basis: 100%; border-top: 1px solid var(--fine); padding-top: 9px; }
+.filter-more .inline { margin-top: 8px; align-items: end; }
+.filter-more label { font-size: 12px; color: var(--muted); }
+.filter-more summary { font-weight: 500; font-size: 13px; color: var(--accent-ink); }
+.filtered-count { padding: 3px 19px 9px; }
+.run-labels { display: flex; flex-wrap: wrap; gap: 6px 15px; margin-top: 10px;
+  border-top: 1px solid var(--fine); padding-top: 9px; overflow-wrap: anywhere; }
+.tag-text { color: var(--accent-ink); font-size: 12.5px; overflow-wrap: anywhere; white-space: normal; }
+.priority-high { color: var(--accent-ink); background: var(--accent-light); }
 .filterbar select { width: auto; min-width: 122px; max-width: 210px; }
 .filterbar label.search { flex-grow: 1; max-width: 450px; margin-right: auto; min-width: 230px; }
 .filterbar + .table-wrap { border-top: 1px solid var(--fine); border-radius: 0 0 10px 10px; }

@@ -17,6 +17,7 @@ from ..research import (
     eventfiles,
     locations,
     logbook,
+    organization,
     reading,
     records,
     registration,
@@ -48,6 +49,11 @@ class Service:
             if action == "index":
                 codec.fields(args, "")
                 return views.index(self.home)
+            if action == "organize":
+                return organization.update(self.home, args)
+            if action == "retry-draft":
+                codec.fields(args, "run attempt confirm")
+                return drafts.retry(self.home, args["run"], args["attempt"], args["confirm"])
             if action == "drafts":
                 codec.fields(args, "before")
                 return drafts.listing(self.home, args["before"])

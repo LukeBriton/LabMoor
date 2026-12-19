@@ -1,6 +1,6 @@
 import {
   button, bytes, elapsed, explain, gpuName, hash, html, icon, link, mib, nodeName,
-  note, option, pairRow, placement, runState, runTable, short, status, time
+  note, option, pairRow, placement, runState, runTable, short, stamp, status, time, zone
 } from "./common.js";
 import {charts} from "./charts.js";
 import {tray} from "./compare.js";
@@ -10,14 +10,16 @@ import {ancestry,variantTag} from "./templates.js";
 
 /** @param {string} value */
 export function filters(value="") {
-  return {query:"",status:["plans","drafts"].includes(value)?"":value,group:"",host:""};
+  return {query:"",status:["plans","drafts"].includes(value)?"":value,group:"",host:"",
+    project:"",environment:"",tag:"",after:"",before:"",archive:""};
 }
 
 /** @param {RunRow} r @param {string} key */
 function matches(r,key) {
   const uncertain=r.needs_check;
   switch(key) {
-    case "running":return r.held && !uncertain;
+    case "running":return r.execution==="RUNNING" && !uncertain;
+    case "starting":return r.execution==="STARTING" && !uncertain;
     case "uncertain":return uncertain;
     case "completed":return r.execution==="SUCCEEDED";
     case "failed":return ["FAILED","REJECTED"].includes(r.execution);
@@ -33,8 +35,17 @@ export function filtered(data,filter,selected) {
   const rows=data.runs.filter(r=>matches(r,filter.status)
     && (!filter.host || r.placement.host===filter.host)
     && (!filter.group || r.group===filter.group)
-    && [r.run,r.attempt,r.project,r.group,r.environment || "",r.snapshot].join(" ").toLowerCase().includes(query));
-  return runTable(data,rows,true,selected);
+    && (!filter.project || r.project===filter.project)
+    && (!filter.environment || (r.environment || "系统 Python")===filter.environment)
+    && (!filter.tag || r.organization.tags.includes(filter.tag))
+    && (!filter.archive || r.organization.archived===(filter.archive==="archived"))
+    && (!filter.after || stamp(r.created_at,true).slice(0,10)>=filter.after)
+    && (!filter.before || stamp(r.created_at,true).slice(0,10)<=filter.before)
+    && [r.run,r.attempt,r.project,r.group,r.environment || "",r.snapshot,r.organization.note,
+      ...r.organization.tags].join(" ").toLowerCase().includes(query));
+  if (filter.after && filter.before && filter.before<filter.after) return note("结束日期早于开始日期，请调整范围。","warn");
+  return html`<div class="filtered-count micro" role="status">匹配 ${rows.length} / ${data.runs.length} 项</div>
+    ${runTable(data,rows,true,selected)}`;
 }
 
 /** @param {Dashboard} data @param {Plan} p */
@@ -45,13 +56,18 @@ function queueItem(data,p) {
       ${p.local_source?status("DRAFT","离线草稿"):status(p.expired?"EXPIRED":p.review_error?"RECHECK":aged?"STALE":p.ready?"READY":p.choices[0].status)}
       <strong>${p.settings?.project || "受保护项目"}</strong><code>${short(p.id)}</code>
       <span>${p.placement?placement(data,p.placement):"暂无可用放置"}</span>
-    </div><div class="actions">${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
+    </div><div class="actions">
+      ${button("priority",["低","普通","高"][p.organization.priority+1]+"优先级","",
+        p.organization.priority===1?"small priority-high":"small subtle",p.id,!p.organization.available)}
+      ${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
       ${button("replan","重新评估","refresh","small",p.id,!p.settings)}
       ${button("withdraw","移出","","small subtle",p.id)}
       ${p.can_launch && button("launch","核对并提交","run","small primary",p.id,!p.settings)}
     </div></div>
     <div class="queue-meta">${variantTag(p)}
-      ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>`}
+      ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>
+        <span>${p.settings.cpu} 核 · ${mib(p.settings.memory_mib)} · ${p.settings.gpu_count?"GPU ≥ "+mib(p.settings.min_free_mib):"CPU"} · ${p.settings.seconds} 秒</span>`}
+      ${p.retry_of && link("detail/"+p.retry_of+"/history","重试来源 "+short(p.retry_of))}
       ${p.previous_plan && html`<span>原计划 ${short(p.previous_plan)}</span>`}
       ${p.local_source?html`<span>冻结于 ${time(p.created,true)} · 待评估</span>`:
         p.expired?html`<span>生成于 ${time(p.created,true)} · 请重新评估</span>`:
@@ -68,6 +84,10 @@ function queueItem(data,p) {
  * @param {DraftPage|null} archive @param {number} page */
 export function experiments(data,filter,selected,expand,archive,page) {
   const groups=Array.from(new Set(data.runs.map(r=>r.group)));
+  /** @param {keyof Filters} key @param {string} label @param {string[]} names */
+  const choose=(key,label,names)=>html`<select name="${key}" aria-label="筛选${label}">
+    ${option("","全部"+label,filter[key])}${Array.from(new Set(names)).sort().map(name=>option(name,name,filter[key]))}
+  </select>`;
   const held=data.runs.filter(r=>r.held);
   const plans=archive?.plans || data.plans;
   return html`<details class="panel queue" ${expand || archive || data.counts.waiting?"open":""}>
@@ -77,7 +97,7 @@ export function experiments(data,filter,selected,expand,archive,page) {
       <span class="micro">${archive?
         `已过期 ${data.queue.expired} 项 · 本页 ${plans.length} 项。重新评估不自动刷新节点。`:
         `就绪 ${data.queue.ready} 项 · 等待 ${data.queue.waiting} 项（其中 ${data.queue.recheck} 项需复检）· 阻塞 ${data.queue.blocked} 项。`}
-        ${!archive && data.queue.active>plans.length && `显示最近 ${plans.length} 项。`}</span>
+        ${!archive && `按优先级和创建时间排序，显示前 ${plans.length} 项。`}</span>
       ${archive?link("runs/plans","返回近期计划","back"):link("runs/drafts","全部草稿与过期计划","list")}
     </div>
     ${plans.length?html`<ul>${plans.map(item=>queueItem(data,item))}</ul>`:
@@ -96,15 +116,27 @@ export function experiments(data,filter,selected,expand,archive,page) {
   <div id="selection">${tray(data,selected)}</div>
   <section class="panel"><form id="filters" class="filterbar">
     <label class="search">${icon("search")}<input type="search" name="query" aria-label="搜索实验"
-      placeholder="搜索项目、Run、Attempt 或快照" value="${filter.query}"></label>
+      placeholder="项目、Run、快照、标签或备注" value="${filter.query}"></label>
+    ${choose("project","项目",data.runs.map(r=>r.project))}
     <select name="status" aria-label="筛选状态">${[
-      ["","全部状态"],["running","运行中"],["uncertain","待核对"],["completed","已完成"],
+      ["","全部状态"],["running","运行中"],["starting","启动中"],["uncertain","待核对"],["completed","已完成"],
       ["failed","失败"],["cancelled","已取消"],["unsent","未发出"]
     ].map(([k,v])=>option(k,v,filter.status))}</select>
     <select name="group" aria-label="筛选实验组">${option("","全部实验组",filter.group)}
       ${groups.map(g=>option(g,g,filter.group))}</select>
     <select name="host" aria-label="筛选节点">${option("","全部节点",filter.host)}
       ${data.nodes.map(n=>option(n.key,nodeName(data,n.key),filter.host))}</select>
+    ${choose("environment","环境",data.runs.map(r=>r.environment || "系统 Python"))}
+    <details class="filter-more" ${(filter.after || filter.before || filter.tag || filter.archive)?"open":""}>
+      <summary>日期、标签与归档</summary>
+      <div class="inline">
+        <label>创建自（${zone()}）<input type="date" name="after" value="${filter.after}"></label>
+        <label>至<input type="date" name="before" value="${filter.before}"></label>
+        ${choose("tag","标签",data.runs.flatMap(r=>r.organization.tags))}
+        <select name="archive" aria-label="归档筛选">${option("","含已归档",filter.archive)}
+          ${option("active","未归档",filter.archive)}${option("archived","仅归档",filter.archive)}</select>
+      </div>
+    </details>
     ${button("clear-filters","重置","","subtle small")}
   </form>
   <div id="filtered">${filtered(data,filter,selected)}</div></section>`;
@@ -331,6 +363,7 @@ function overview(data,d) {
         ${pairRow("原始放置",placement(data,d.placement))}
         ${pairRow("资源请求",d.cpu+" 核 · "+mib(d.memory_mib)+" · "+d.seconds+" 秒")}
         ${pairRow("协作预留",d.held?"保留中":"已释放")}
+        ${pairRow("已接收",d.accepted_at?time(d.accepted_at,true):"尚无接收回执")}
         ${pairRow("运行时核验",time(d.ready_at,true))}
         ${pairRow("入口放行",time(d.started_at,true))}
         ${pairRow("终态",time(d.finished_at,true))}
@@ -340,6 +373,7 @@ function overview(data,d) {
         ${pairRow("执行环境",d.environment || "系统 Python")}
         ${d.runtime && pairRow("运行时",["Python "+d.runtime.python,d.runtime.torch && "Torch "+d.runtime.torch,
           d.runtime.cuda && "CUDA "+d.runtime.cuda].filter(Boolean).join(" · "))}
+        ${d.packages.length>0 && pairRow("导入版本",d.packages.map(p=>p.name+" "+(p.version || "未知")).join(" · "))}
         ${gpu && pairRow("设备核验","UUID 尾号 "+gpu.suffix+" · CUDA ["+d.runtime?.result?.join(", ")+"]")}
         ${gpu && pairRow("进程可见显存",mib(d.runtime?.device_mib))}
         ${gpu && pairRow("CUDA 驱动 API 值",d.runtime?.driver_api)}
@@ -360,7 +394,9 @@ export function experiment(data,d,pane,stream,query,log) {
       <div class="run-heading"><h2>${d.project}</h2>${runState(d)}
         <span class="micro">${d.group}</span></div>
       <div class="actions">
-        ${button("duplicate","复用配置","copy","small",d.run,!d.settings)}
+        ${button("organize","整理实验","settings","small",d.run,!d.organization.available)}
+        ${d.can_retry && button("retry-draft","准备重试","refresh","small",d.run)}
+        ${button("duplicate","复用配置","copy","small",d.run,!d.settings || d.needs_check)}
         ${button("save-template","保存模板","source","small",d.run,!d.settings)}
         ${button("report","生成报告","source","small",d.run,!d.finished_at,
           d.finished_at?"从本机核验结果生成私有报告":"需要已核实的终态回执")}
@@ -374,7 +410,16 @@ export function experiment(data,d,pane,stream,query,log) {
       <span>Run ${hash(d.run)}</span><span>Attempt ${hash(d.attempt)}</span>
       <span>上次核对 ${time(d.observed_at,true)}</span>
       <span>${d.execution} · ${d.observation}</span>
+      <span>尝试 1 / 1 · 自动重试 ${d.automatic_retries} 次</span>
+      ${d.retry_of && link("detail/"+d.retry_of+"/history","重试来源 "+short(d.retry_of))}
     </div>
+    ${d.accepted_at && !d.started_at && d.held && note("已收到接收回执，尚无入口放行记录。原尝试仍须核对。","warn")}
+    ${!d.organization.available && note("整理信息不可用。请在本机自检原记录。","warn")}
+    ${(d.organization.tags.length || d.organization.note || d.organization.archived) && html`<div class="run-labels">
+      ${d.organization.archived && status("ARCHIVED")}
+      ${d.organization.tags.map(tag=>html`<span class="tag-text">#${tag}</span>`)}
+      ${d.organization.note && html`<span>${d.organization.note}</span>`}
+    </div>`}
   </section>
   <div id="transfer" hidden></div>
   ${pane==="overview" && diagnosis(d)}

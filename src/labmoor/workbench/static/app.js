@@ -6,7 +6,8 @@ import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
-  selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation
+  selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
+  priorityDialog,organizeDialog,retryDialog
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -512,6 +513,32 @@ async function press(action,value) {
     const form=byId("experiment");
     if (form instanceof HTMLFormElement && form.reportValidity()) await prepare(form,true);
   } else if (action==="help") await help(value);
+  else if (action==="organize" && detail) {
+    const d=detail;
+    const values=await organizeDialog(d);
+    if (!values) return;
+    await call("organize",{kind:"run",item:d.run,confirm:d.submission,stamp:d.organization.stamp,values});
+    await load();
+    notice("已保存本机整理信息");
+  }
+  else if (action==="priority") {
+    const candidate=(archive?.plans || data.plans).find(row=>row.id===value);
+    if (!candidate) throw new LocalError("REVIEW_REQUIRED");
+    const priority=await priorityDialog(candidate);
+    if (priority===null) return;
+    await call("organize",{kind:"plan",item:candidate.id,confirm:candidate.confirm,
+      stamp:candidate.organization.stamp,values:{priority}});
+    await load();
+    notice("已调整人工审阅顺序");
+  }
+  else if (action==="retry-draft" && detail?.can_retry) {
+    const d=detail;
+    if (!await retryDialog(d)) return;
+    const next=await call("retry-draft",{run:d.run,attempt:d.attempt,confirm:d.submission});
+    if (!next.settings || !next.local_source) throw new LocalError("PRIVATE_INPUT");
+    useDraft(next.settings,next.local_source,next);
+    notice("已保存独立的重试草稿，尚未提交");
+  }
   else if (action==="verify") {
     const report=await call("verify",value?{run:value}:{});
     await verification(data,report);
@@ -735,8 +762,9 @@ document.addEventListener("input",event=>{
     try { capture(); } catch { /* Keep incomplete argv in place until form validation. */ }
   } else if (control.form?.id==="filters") {
     const values=new FormData(control.form);
-    filter={query:String(values.get("query") || ""),group:String(values.get("group") || ""),
-      host:String(values.get("host") || ""),status:String(values.get("status") || "")};
+    for (const key of /** @type {(keyof Filters)[]} */(Object.keys(filter))) {
+      filter[key]=String(values.get(key) || "");
+    }
     mount(byId("filtered"),filtered(data,filter,selected));
   } else if (control.id==="log-query" && detail) {
     query=control.value;
@@ -763,7 +791,7 @@ document.addEventListener("change",event=>{
     if (!busy) void task(applySources);
     return;
   }
-  if (target instanceof HTMLSelectElement && target.name==="project") {
+  if (target instanceof HTMLSelectElement && target.name==="project" && target.form?.id==="experiment") {
     useDraft(initial(data,target.value),null);
     return;
   }

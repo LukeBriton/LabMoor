@@ -374,7 +374,7 @@ def review_until(plan: Record) -> str:
 
 def identity(plan: Record) -> Record:
     result = {k: plan[k] for k in ("id", "run", "attempt", "created", "expires")}
-    for key in ("variant", "previous_plan"):
+    for key in ("variant", "previous_plan", "retry_of"):
         if key in plan:
             result[key] = plan[key]
     return result

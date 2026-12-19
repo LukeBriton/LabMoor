@@ -9,7 +9,17 @@ from pathlib import Path
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, digest, require
 from ..snapshot import policy
-from . import deployment, evidence, fences, limits, offline, physical, records, segments
+from . import (
+    deployment,
+    evidence,
+    fences,
+    limits,
+    offline,
+    organization,
+    physical,
+    records,
+    segments,
+)
 from . import protocol as wire
 from .exposure import ref
 
@@ -257,6 +267,8 @@ def verify(home: Path, run: str | None = None) -> Record:
                     if reason in ("CLOSURE_HISTORY", "RESERVATION_HISTORY")
                     else "PLAN_HISTORY"
                 )
+            if organization.read(db, None) is None:
+                issues.append("ANNOTATION_HISTORY")
             installations = [r[0] for r in db.execute("SELECT id FROM research_deployments")]
             if db.execute(
                 "SELECT 1 FROM research_segments s LEFT JOIN research_runs r ON s.run=r.id "

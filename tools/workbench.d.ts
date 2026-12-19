@@ -83,7 +83,9 @@ type Candidate = {
   devices: (Device & {free_mib: MaybeNumber; total_mib: MaybeNumber; utilization: MaybeNumber;
     issues: string[]; selected: boolean})[];
 };
+type LocalInfo = {priority:number;tags:string[];note:string;archived:boolean;stamp:TimeValue;at:TimeValue;available:boolean};
 type Plan = {
+  organization:LocalInfo;retry_of:string|null;
   expired:boolean; previous_plan:string|null; local_source:SourceRef|null;
   baseline: Baseline | null; variant: Variant | null;
   can_launch: boolean; review_until: string; review_error: string|null;
@@ -94,6 +96,8 @@ type Plan = {
   references: (Reference & {identity: string})[];
 };
 type RunRow = {
+  organization:LocalInfo;accepted_at:TimeValue;attempt_stage:string;
+  automatic_retries:number;can_retry:boolean;retry_of:string|null;
   run: string; attempt: string; project: string; group: string; phase: string; observation: string;
   execution: string; placement: Placement; held: boolean; error: string | null;
   created_at: string; observed_at: TimeValue; started_at: TimeValue; finished_at: TimeValue;
@@ -139,6 +143,7 @@ type LogView = {
 };
 type InputMatch = "SAME"|"MISSING"|"CHANGED"|"UNKNOWN";
 type Detail = RunRow & {
+  packages:{name:string;version:string|null}[];
   input_review: {registered_at:TimeValue;surveyed_at:TimeValue;
     items:{name:string;kind:string;declared:InputMatch;observed:InputMatch}[]} | null;
   checks: { stage:"preflight"|"spawn";cpu:number;memory_mib:number;
@@ -173,13 +178,14 @@ type ConnectionRow = {
   last_failed:TimeValue; failures:number; limited:boolean;
 };
 type Dashboard = {
+  organization_available:boolean;
   connections:{external:number; native:number; external_only:boolean; window:number; nodes:ConnectionRow[]};
   queue:Record<"active"|"ready"|"waiting"|"blocked"|"expired"|"recheck",number>;
   imports: ImportReview[];
   next_change: TimeValue;
   templates: Recipe[];
   at: string; nodes: NodeRow[]; projects: ProjectRow[]; runs: RunRow[]; plans: Plan[];
-  counts: Record<"running"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
+  counts: Record<"running"|"starting"|"waiting"|"completed"|"failed"|"uncertain"|"cancelled"|"blocked"|"ready",number>;
   defaults: Settings;
 };
 type RemoteOp = "observe" | "refresh" | "launch" | "status" | "sync" | "cancel" | "measure" | "follow" | "collect";
@@ -236,6 +242,9 @@ type EventExport = {
 };
 
 type ApiMap = {
+  organize:[{kind:"plan"|"run";item:string;confirm:string;stamp:string|null;
+    values:{priority:number}|{tags:string[];note:string;archived:boolean}},LocalInfo];
+  "retry-draft":[{run:string;attempt:string;confirm:string},Plan];
   drafts:[{before:string|null},DraftPage];
   replan:[PlanIdentity,{closed:string;plan:Plan}];
   withdraw:[PlanIdentity,{closed:string;plan:null}];
@@ -268,5 +277,6 @@ type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare";
 type NavState = {page: Page; key: string; pane: PaneName};
-type Filters = {query: string;status: string;group: string;host: string};
+type Filters = {query:string;status:string;group:string;host:string;project:string;
+  environment:string;tag:string;after:string;before:string;archive:string};
 type Series = {name: string; values: MetricValues[]; color: string; best?:number|string};

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..execution import codec, ledger
 from ..private import Record, digest, encode, require
-from . import access, input_review, planning, provenance, records, views, workspace
+from . import access, input_review, organization, planning, provenance, records, views, workspace
 from .exposure import Catalog
 
 PAGE = 12
@@ -45,6 +45,38 @@ def save(home: Path, data: Record, baseline: Record | None = None) -> Record:
     return views.preview(cat, plan)
 
 
+def retry(home: Path, run: str, attempt: str, confirm: str) -> Record:
+    """Prepare a new Run from terminal evidence. No automatic retries or permission reuse."""
+    codec.uuid(run)
+    codec.uuid(attempt)
+    codec.sha(confirm)
+    cat = Catalog(home)
+    with access.writer(home):
+        with records.transaction(home) as db:
+            plan, entry = records.load(db, run)
+            require(
+                plan["attempt"] == attempt
+                and entry["submission_digest"] == confirm
+                and entry["phase"] in ("FAILED", "CANCELLED", "REJECTED")
+                and provenance.sealed(plan, entry),
+                "RETRY_UNSAFE",
+                3,
+            )
+        settings = plan["settings"]
+        require(cat.settings(settings) is not None, "PRIVATE_INPUT", 3)
+        source, _ = provenance.select(home, settings, provenance.reference(plan, True))
+        with records.transaction(home) as db:
+            ids = dict(planning.identifiers(), draft_version=1, retry_of=run)
+            child = planning.build(home, db, settings, source, ids, codec.now())
+            require(
+                provenance.local(child) and child["input_identity"] == plan["input_identity"],
+                "RETRY_UNSAFE",
+                3,
+            )
+            records.save_plan(db, child)
+    return views.preview(cat, child)
+
+
 def listing(home: Path, before: str | None = None) -> Record:
     if before is not None:
         codec.uuid(before)
@@ -54,9 +86,11 @@ def listing(home: Path, before: str | None = None) -> Record:
         keys = records.pending(db, PAGE + 1, before)
         review = planning.Review(home, db, at)
         items = []
+        notes = organization.read(db, cat)
         for key in keys[:PAGE]:
             plan = records.plan(db, key)
             items.append(views.preview(cat, plan, at=at, review_error=review.issue(plan)))
+            items[-1]["organization"] = organization.lookup(notes, "plan", key)
     return dict(
         plans=items,
         before=keys[PAGE - 1] if len(keys) > PAGE else None,
@@ -104,11 +138,13 @@ def change(home: Path, action: str, key: str, confirm: str) -> Record:
             if source is not None:
                 ids = planning.identifiers()
                 ids["previous_plan"] = key
-                if "variant" in parent:
-                    ids["variant"] = parent["variant"]
+                for field in ("variant", "retry_of"):
+                    if field in parent:
+                        ids[field] = parent[field]
                 child = planning.build(home, db, settings, source, ids, codec.now())
                 require(child["input_identity"] == parent["input_identity"], "DRAFT_CHANGED", 3)
                 records.save_plan(db, child)
+                inherited = organization.inherit(db, cat, key, child["id"])
             body = dict(
                 plan=key,
                 confirm=confirm,
@@ -123,4 +159,5 @@ def change(home: Path, action: str, key: str, confirm: str) -> Record:
                 (key, body["successor"], digest(body), encode(body)),
             )
             ledger.audit(db, key, "research-" + action, digest(body))
-            return dict(closed=key, plan=views.preview(cat, child) if child else None)
+            preview = dict(views.preview(cat, child), organization=inherited) if child else None
+            return dict(closed=key, plan=preview)
