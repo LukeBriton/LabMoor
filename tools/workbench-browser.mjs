@@ -57,6 +57,24 @@ async function approve(page,strong=false) {
 async function width(page) {
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
 }
+async function checkReport(page,rows,save=true) {
+  await click(page,"report");
+  await page.getByText("核对本机报告",{exact:true}).waitFor();
+  const dialog=page.locator("dialog[open]");
+  assert((await dialog.innerText()).includes("共 "+rows+" 行数据"));
+  const sha=await dialog.locator(".confirm-digest").innerText();
+  assert.match(sha,/^[0-9a-f]{64}$/);
+  await width(page);
+  if (save) {
+    await inspect(page,"report-review-"+rows);
+    await page.locator("#dialog-approve").click();
+    await page.getByText("实验报告已保存",{exact:true}).waitFor();
+    assert.equal(await dialog.locator(".report-path").innerText(),"research/reports/"+sha);
+    await width(page);
+    await page.locator("#dialog-close").click();
+  } else await page.keyboard.press("Escape");
+  await page.locator("#shell:not([aria-busy])").waitFor();
+}
 async function missingBindings(page) {
   const refused=await page.evaluate(async()=>{
     const {compose,readForm,initial}=await import("/compose.js");
@@ -210,6 +228,7 @@ try {
   assert(await page.locator(".matrix .heat .raw").first().isHidden());
   assert.equal(await page.locator(".matrix .heat .ratio").first().innerText(),"87.50%");
   await inspect(page,"classification");
+  await checkReport(page,37,false);
   await page.locator(".curve .best-step").first().focus();
   await page.keyboard.press("Enter");
   await page.locator('tr[data-ordinal="8"].selected-step.inspected').waitFor();
@@ -219,6 +238,7 @@ try {
   await page.locator(".report-origin").getByText("已核验 · CSV",{exact:true}).waitFor();
   await page.locator(".metric-grid").getByText("62.50%",{exact:true}).waitFor();
   assert.equal(await page.locator(".matrix").count(),0);
+  await checkReport(page,2);
   await page.locator('[name="metric"]').selectOption("metrics.json");
   await page.locator("#normalize").waitFor();
   stage("change source during a ledger read");
@@ -426,6 +446,7 @@ try {
   assert.equal(await changes.count(),0);
   await page.setViewportSize({width:390,height:844});
   await width(page);
+  await checkReport(page,3);
   await page.getByText("调整选择",{exact:true}).click();
   await title(page,"实验记录");
   await click(page,"reset-picks");

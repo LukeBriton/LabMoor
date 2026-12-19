@@ -288,3 +288,29 @@ export async function copy(value) {
     await open("复制标识",html`<pre class="code-block">${value}</pre>`);
   }
 }
+
+/** @param {ReportReview} report */
+export function reportDialog(report) {
+  if (report.saved) {
+    return open("实验报告已保存",html`<p>请在本机原控制端根目录中打开</p>
+      <pre class="code-block report-path">${report.directory}</pre>
+      <dl class="facts">
+        ${pairRow("report.json",hash(report.sha256))}
+        ${pairRow("measurements.csv",hash(report.csv_sha256))}
+      </dl>
+      ${note("报告含私有研究结果和实验编号，请独立复核后再考虑分享。","warn")}`);
+  }
+  return open("核对本机报告",html`<p>保存 JSON 证据摘要与 CSV 指标表。共 ${report.rows} 行数据，${bytes(report.bytes)}。</p>
+    <dl class="facts">
+      ${report.experiments.map((e,i)=>html`
+        ${pairRow((i+1)+" · "+short(e.run),e.execution)}
+        ${pairRow("指标来源",e.source?hash(e.source):"无核验指标，仅收录实验记录")}
+        ${e.limited && note("此来源只保留最近 1,024 个历史样本。","warn")}
+        ${e.warnings.map(w=>note(explain(w),"warn"))}`)}
+    </dl>
+    <p>报告含实验编号、状态、资源请求、来源指纹与已核验文件的指标。保留原始分值和冲突说明。
+      不含命令行、文件名、远端路径、设备编号或原始日志。</p>
+    ${note("仅保存到原控制端。不会同步文件、执行 SSH 或发送报告。")}
+    <p>报告 SHA-256</p><pre class="code-block confirm-digest">${report.sha256}</pre>`,
+    "保存到本机");
+}

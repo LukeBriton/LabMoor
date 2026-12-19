@@ -27,6 +27,7 @@ from . import (
     reading,
     records,
     registration,
+    reporting,
     results,
     selection,
     templates,
@@ -73,6 +74,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "collect",
         "detail",
         "compare",
+        "report",
         "log-page",
         "cancel",
         "export",
@@ -174,7 +176,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument(
                 "--run", action="append", required=True, help="select 2 to 4 different Runs"
             )
-        if name in ("detail", "compare"):
+        if name == "report":
+            sub.add_argument("--run", action="append", required=True, help="1 to 4 terminal Runs")
+            sub.add_argument("--confirm", help="save the exact reviewed private report")
+        if name in ("detail", "compare", "report"):
             sub.add_argument("--metric", help="a verified, declared JSON or CSV artifact")
         if name == "log-page":
             sub.add_argument("--stream", choices=wire.LOGS, default="stdout")
@@ -315,6 +320,9 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         )
     if op == "verify":
         return dict(verification=verification.verify(home, args.run))
+    if op == "report":
+        items = [dict(run=key, metric=args.metric) for key in args.run]
+        return dict(report=reporting.prepare(home, items, args.confirm))
     if op in ("brief", "revoke-brief"):
         from ..agent import sharing
 

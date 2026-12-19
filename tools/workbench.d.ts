@@ -175,6 +175,12 @@ type Verification = {
 };
 type DraftPage = {plans:Plan[]; before:string|null; next_change:TimeValue};
 type PlanIdentity = {plan:string;confirm:string};
+type ReportReview = {
+  saved:boolean; confirm:string; sha256:string; csv_sha256:string; rows:number; bytes:number;
+  directory?:string;
+  experiments:{run:string; execution:string; source:string|null; limited:boolean; warnings:string[]}[];
+};
+
 type ApiMap = {
   drafts:[{before:string|null},DraftPage];
   replan:[PlanIdentity,{closed:string;plan:Plan}];
@@ -184,6 +190,7 @@ type ApiMap = {
   index: [Record<string,never>,Dashboard];
   detail: [{run: string; metric?:string},Detail];
   compare: [{items:{run:string;metric:string|null}[]},Comparison];
+  report: [{items:{run:string;metric:string|null}[]; confirm:string|null},ReportReview];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];

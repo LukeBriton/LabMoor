@@ -18,6 +18,7 @@ from ..research import (
     reading,
     records,
     registration,
+    reporting,
     results,
     templates,
     variants,
@@ -63,6 +64,9 @@ class Service:
             if action == "compare":
                 codec.fields(args, "items")
                 return comparison.select(self.home, args["items"])
+            if action == "report":
+                codec.fields(args, "items confirm")
+                return reporting.prepare(self.home, args["items"], args["confirm"])
             if action == "log-page":
                 codec.fields(args, "run stream before anchor")
                 return logbook.browse(

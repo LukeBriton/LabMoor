@@ -266,6 +266,8 @@ export function experiment(data,d,pane,stream,query,log) {
       <div class="actions">
         ${button("duplicate","复用配置","copy","small",d.run,!d.settings)}
         ${button("save-template","保存模板","source","small",d.run,!d.settings)}
+        ${button("report","生成报告","source","small",d.run,!d.finished_at,
+          d.finished_at?"从本机核验结果生成私有报告":"需要已核实的终态回执")}
         ${button("status","核对状态","refresh","small",d.run,!d.can_recover)}
         ${button("logs","同步日志","down","small primary",d.run,!d.can_recover)}
         ${button("cancel","请求取消","stop","small danger",d.run,!d.can_cancel,

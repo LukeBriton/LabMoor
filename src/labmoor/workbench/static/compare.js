@@ -91,7 +91,9 @@ export function comparison(data,result,only) {
     <header class="section-heading"><div><h2>并排对比</h2>
       <span class="micro">${size} 项 · 首列为对照</span></div>
       <div class="actions"><label class="check"><input type="checkbox" id="only-different"
-        ${only?"checked":""}>仅显示差异</label>${link("runs","调整选择","settings","btn small")}</div>
+        ${only?"checked":""}>仅显示差异</label>${link("runs","调整选择","settings","btn small")}
+        ${button("report","生成对比报告","source","small","",details.some(d=>!d.finished_at),
+          details.every(d=>d.finished_at)?"按当前顺序和指标来源导出":"需要所有实验的终态回执")}</div>
     </header>
     ${summary.warnings.length?note("仅并列显示。"+summary.warnings.map(explain).join("，")+"。","warn"):
       note("分数下方为相对首列的算术差。引用身份和样本数相同也无法保证样本内容一致。")}

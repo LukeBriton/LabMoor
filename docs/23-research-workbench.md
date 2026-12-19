@@ -282,6 +282,32 @@ CLI 也可使用 `plan --template TEMPLATE_ID`，添加 `--file` 指定覆盖项
 样本数、数据引用和单位等条件才提供分数算术差，首项为对照。仍需独立确认真实数据
 和评估协议是否可比。同一项目的结果不一定可直接相减。
 
+### 保存本机实验报告
+
+在详情选择已核验的指标来源，点击「生成报告」。或选择 2 至 4 个有终态回执的实验，
+按当前对照顺序选择各自来源，在对比页生成报告。核对实验编号、来源摘要和行数后，
+点「保存到本机」。无法核验原 Runner、审批、快照或结果片段时，先做本机自检。
+
+```powershell
+Invoke-LabMoor research report --run RUN_ID --metric metrics.json --json
+# 核对上述结果再使用返回的 confirm
+Invoke-LabMoor research report --run RUN_ID --metric metrics.json --confirm REVIEW_DIGEST --json
+```
+
+可重复 `--run`。CLI 的 `--metric` 对全部选中项生效。没有指标或只有一种有效
+来源时可省略，多个可用来源要明确指定。不同文件名可在工作台逐项指定。确认前
+有变化时重新核对。返回位置是原控制根下的 `research/reports/REPORT_SHA256/`。
+
+- `report.json` 的 SHA-256 与目录名相同。包含 Run、Attempt、时刻、申请量和来源
+  摘要。`files` 按序号列出远端回执和本机核验标记。`metrics.file_index` 从 1
+  开始指向实际指标文件。远端检查点不提供内容摘要，不能据此推断已经下载或核验。
+- `measurements.csv` 按实验序号、区段和行序号列出指标。`history` 是历史样本，
+  `summary` 是单独的结果汇总。只有末行的 CSV 不会重复写成独立汇总。每份来源
+  保留最近 1,024 个历史样本，超出后 `limited=true`。空值表示缺失，分数使用原值。
+  不用日志补齐分数。没有核验指标的实验只在 JSON 中保留证据。
+- 核对 JSON 中的 CSV 摘要与行数。保留冲突提示。完整传输无法保证研究结论正确。
+  报告不含原始日志、参数、真实节点和私有路径，仍须按私有研究结果保管。
+
 ## 重新连接
 
 1. 在原本机账号下用原来的 `$Store` 打开工作台，或离线执行以下命令。找到原 Run、

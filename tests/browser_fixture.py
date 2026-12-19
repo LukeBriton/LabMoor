@@ -1,5 +1,6 @@
 """Disposable transport-only browser fixture. No real credentials, SSH, GPU or operator state."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -116,6 +117,16 @@ def main() -> None:
                     return
             assert len(fixture.commands) == count
             assert "visual" in workspace.projects(fixture.home)
+            reports = list((fixture.home / "research" / "reports").glob("*/report.json"))
+            assert len(reports) == 2
+            for report in reports:
+                document = report.read_bytes()
+                assert hashlib.sha256(document).hexdigest() == report.parent.name
+                saved = json.loads(document)
+                table = (report.parent / "measurements.csv").read_bytes()
+                assert hashlib.sha256(table).hexdigest() == saved["csv"]["sha256"]
+                assert b"private" not in table and b"hidden" not in table
+                assert saved["csv"]["rows"] == len(saved["experiments"]) + 1
             profile = workspace.host_profile(fixture.home, fixture.host.id)
             assert not profile["target"]["environments"] and profile["install"]
             # Independent local placement preview. The larger synthetic device is busy.

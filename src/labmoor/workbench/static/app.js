@@ -5,7 +5,7 @@ import {
 import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
-  authorize,copy,editDraft,failure,help,notice,recipeName,reviewRegistration,variantValues,verification
+  authorize,copy,editDraft,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -517,6 +517,17 @@ async function press(action,value) {
   } else if (action==="sample-page" && detail) {
     mount(byId("sample-rows"),sampleRows(detail,Number(value)));
     byId("sample-rows").scrollIntoView({block:"nearest"});
+  } else if (action==="report") {
+    const records=route.page==="compare"?comparisons?.experiments:
+      route.page==="detail" && detail?.run===value?[detail]:null;
+    if (!records) throw new LocalError("INVALID_REPORT");
+    const items=records.map(d=>({run:d.run,metric:d.metrics?.source || null}));
+    const review=await call("report",{items,confirm:null});
+    if (review.experiments.some((e,i)=>e.source!==(records[i].metrics?.sha256 || null))) {
+      throw new LocalError("REPORT_CHANGED");
+    }
+    if (!await reportDialog(review)) return;
+    await reportDialog(await call("report",{items,confirm:review.confirm}));
   } else if (action==="export" && detail) {
     await call("export",{run:detail.run,name:value});
     await help("export",detail);
