@@ -17,6 +17,7 @@ from ..research import (
     logbook,
     offline,
     records,
+    requalification,
     sync_tasks,
     views,
     workspace,
@@ -128,6 +129,10 @@ def nodes(db: sqlite3.Connection, cat: Catalog, scope: Record, name: str, args: 
             dict(
                 host=index,
                 binding_current=node["configured"],
+                transport_after_failure=requalification.newer_success(
+                    node, connections.history(db, key)
+                ),
+                identity_changes=node["identity_changes"],
                 **pick(node, "state", "observed_at", "failed_at", "cpu", "memory_mib"),
                 previous_success_at=node["last_success_at"],
                 gpu_count=len(node["cards"])

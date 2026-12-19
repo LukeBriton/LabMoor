@@ -40,7 +40,7 @@ function deviceRow(card,fresh,detail=false) {
 
 /** @param {NodeRow} n */
 function noDevices(n) {
-  const why=n.error || n.gpu_error;
+  const why=n.transport_after_failure?null:n.error || n.gpu_error;
   return html`<div class="no-devices ${why?"attention":""}">${icon(why?"warning":"chip",21)}
     <div><strong>${n.error?"节点观测不可用":"显卡信息未核实"}</strong>
       <p>${why?observationError(why):"尚未取得可用的设备观测。"}</p>
@@ -71,8 +71,37 @@ function source(n) {
 
 /** @param {NodeRow} n */
 function nodeState(n) {
-  return n.error==="IDENTITY_UNVERIFIED"?status("UNCERTAIN","身份待核实"):
-    n.error && n.state==="UNKNOWN"?status("UNKNOWN","不可用"):status(n.state);
+  if (n.error==="IDENTITY_UNVERIFIED") return status("UNCERTAIN","身份待核实");
+  if (n.runner?.state==="DRIFT") return status("DRIFT","部署待核对");
+  if (n.transport_after_failure) return status("STALE","硬件待刷新");
+  if (n.state==="UNREACHABLE") return status(n.state,"硬件刷新失败");
+  return n.error && n.state==="UNKNOWN"?status("UNKNOWN","不可用"):status(n.state);
+}
+
+/** @param {NodeRow} n */
+function scopeEvidence(n) {
+  const names={BOOT_CHANGED:"启动身份变化",NODE_CHANGED:"系统身份变化",
+    STORAGE_UNVERIFIED:"存储未核实",STORAGE_CHANGED:"存储绑定变化"};
+  const check=n.inspection;
+  const receipt=n.last_receipt;
+  return html`<section class="panel pad recovery-levels" aria-label="分项核对">
+    <h3>分项核对 <span class="micro">${zone()}</span></h3>
+    <div class="evidence-grid">
+      <div><span>独立系统巡检</span><strong>${check?check.outcome==="SYSTEM_OK"?"系统巡检通过":"未通过":"无匹配回执"}</strong>
+        <span>${time(check?.at || null,true)}</span></div>
+      <div><span>研究 SSH</span><strong>${n.connection.state==="OK"?"最近传输成功":n.connection.state==="FAILED"?"最近连接失败":"尚待核实"}</strong>
+        <span>${time(n.connection.last_failed || n.connection.last_ok,true)}</span></div>
+      <div><span>硬件与显卡</span><strong>${n.transport_after_failure?"硬件待刷新":n.state==="UNREACHABLE"?"上次刷新失败":
+        n.state==="FRESH"?"近期观测":n.state==="STALE"?"观测已过期":"未知"}</strong>
+        <span>${time(n.observed_at || n.failed_at,true)}</span></div>
+      <div><span>原部署实验回执</span><strong>${receipt?link("detail/"+receipt.run+"/history",short(receipt.run)):"暂无匹配回执"}</strong>
+        <span>${time(receipt?.at || null,true)}</span></div>
+    </div>
+    ${n.transport_after_failure && note("上次硬件刷新失败后已有研究传输成功。仍需单独刷新资源，才能判断当前容量。")}
+    ${n.identity_changes.length>0 && note(
+      n.identity_changes.map(k=>names[k]).join("、")+"。保留原部署与实验，先核对当前系统和目录身份。不要替换旧绑定或重新提交。","bad")}
+    <p class="micro">系统巡检不含显卡与环境。传输成功不代表 Runner 已接受请求。回执只证明对应实验当次记录。</p>
+  </section>`;
 }
 
 /** @param {Dashboard} data @param {NodeRow} n */
@@ -82,7 +111,7 @@ function historical(data,n) {
   if (old) return html`<div class="historical"><strong>历史观测 · ${age(old.at,data.at)}</strong>
     <span>${old.cpu ?? "—"} 核 · ${mib(old.memory_mib)}</span>
     ${old.devices.map(g=>html`<span>${g.model} · ${mib(g.total_mib)} · 当时空闲 ${mib(g.free_mib)}</span>`)}
-    <span>本次连接失败，不能据此放置。</span></div>`;
+    <span>${n.transport_after_failure?"后续研究传输已成功，硬件仍待刷新。":"上次硬件刷新失败，不能据此放置。"}</span></div>`;
   if (!run) return noDevices(n);
   return html`<div class="historical"><div class="spread"><strong>历史配置</strong>
     ${link("detail/"+run.run+"/history","原实验","right","text-link small")}</div>
@@ -127,7 +156,8 @@ function summary(data,n) {
       <a href="#nodes/${n.key}" class="text-link small">${!n.configured?"核对节点":
         n.budget?.held?n.budget.held+" 项预留":n.environments.length+" 个环境"} ${icon("right",14)}</a>
     </div>
-    <div class="node-foot"><span>${n.failed_at?html`最近失败 ${time(n.failed_at)}`:
+    <div class="node-foot"><span>${n.transport_after_failure?html`传输成功 ${time(n.connection.last_ok)}`:
+      n.failed_at?html`硬件刷新失败 ${time(n.failed_at)}`:
       n.observed_at?html`观测于 ${time(n.observed_at)}`:"尚未观测"}</span>
       ${refresh(n)}</div>
   </article>`;
@@ -197,7 +227,9 @@ export function diagnostics(data) {
       <tbody>${data.nodes.map(n=>html`<tr>
         <td data-name="节点">${link("nodes/"+n.key,nodeName(data,n.key))}</td><td data-name="依赖">${source(n)}</td>
         <td data-name="状态">${nodeState(n)}</td><td data-name="传输成功">${time(n.connection.last_ok,true)}</td>
-        <td data-name="部署">${runner(n)}</td></tr>`)}</tbody></table></div></div>
+        <td data-name="部署">${runner(n)}
+          ${n.last_receipt && html`<span class="sub">实验回执 ${time(n.last_receipt.at,true)}</span>`}
+        </td></tr>`)}</tbody></table></div></div>
     </section>`;
 }
 
@@ -231,8 +263,8 @@ export function dashboard(data) {
         <span>核对计划 ${icon("right",15)}</span></a>`}
     <section class="section">
       <header class="section-heading"><div><h2>节点资源</h2>
-        <span class="micro">已登记 ${data.fleet.registered} / ${data.nodes.length} · 近期可达 ${data.fleet.observed} ·
-          过期 ${data.fleet.stale} · 连接失败 ${data.fleet.unreachable} · 身份待核实 ${data.fleet.isolated} · 未知 ${data.fleet.unknown}</span>
+        <span class="micro">已登记 ${data.fleet.registered} / ${data.nodes.length} · 硬件观测有效 ${data.fleet.observed} ·
+          过期 ${data.fleet.stale} · 上次刷新失败 ${data.fleet.unreachable} · 身份待核实 ${data.fleet.isolated} · 未知 ${data.fleet.unknown}</span>
       </div><div class="actions">
         ${data.nodes.filter(n=>n.configured).length>1 &&
           button("observe-set","多节点刷新","refresh","small")}
@@ -407,7 +439,8 @@ export function nodes(data,key) {
       ${button("observe","仅刷新硬件","pulse","",n.key,!n.configured)}
       ${refresh(n,true)}
     </div></div>
-  ${n.error && note(observationError(n.error),"bad")}
+  ${n.configured && scopeEvidence(n)}
+  ${n.error && !n.transport_after_failure && note(observationError(n.error),"bad")}
   ${(n.previous || n.past_run) && historical(data,n)}
   ${connections(data,n)}
   ${n.error==="IDENTITY_UNVERIFIED" && html`<section class="panel pad trust-guide">

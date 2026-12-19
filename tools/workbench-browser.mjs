@@ -156,6 +156,11 @@ try {
   await page.locator('.nav-item[href="#nodes"]').click();
   await title(page,"节点与环境");
   await page.getByText("部署记录",{exact:true}).waitFor();
+  const evidence=page.getByRole("region",{name:"分项核对"});
+  await evidence.getByText("独立系统巡检",{exact:true}).waitFor();
+  await evidence.getByText("原部署实验回执",{exact:true}).waitFor();
+  await evidence.getByText("无匹配回执",{exact:true}).waitFor();
+  await inspect(page,"evidence");
   const storage=page.getByRole("region",{name:"受管根目录"});
   await storage.getByText("8 GiB · ext4",{exact:true}).waitFor();
   await storage.getByText("1 级共享可写",{exact:true}).waitFor();

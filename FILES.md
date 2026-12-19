@@ -65,6 +65,7 @@ Project files, relative to the repository root.
 - `docs/adr/0026-selected-object-transfer.md`
 - `docs/adr/0027-research-source-preparation.md`
 - `docs/adr/0028-scoped-local-mcp.md`
+- `docs/adr/0029-recovery-evidence.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -193,6 +194,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/check_cpu.py`
 - `docs/evidence/P05/cleanup_cpu.py`
 - `docs/evidence/P05/closeout.md`
+- `docs/evidence/P05/connection-recheck.md`
 - `docs/evidence/P05/cpu-field.md`
 - `docs/evidence/P05/cpu.md`
 - `docs/evidence/P05/field-iv.md`
@@ -331,6 +333,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/records.py`
 - `src/labmoor/research/registration.py`
 - `src/labmoor/research/reporting.py`
+- `src/labmoor/research/requalification.py`
 - `src/labmoor/research/results.py`
 - `src/labmoor/research/retained.py`
 - `src/labmoor/research/scalars.py`
@@ -463,6 +466,7 @@ Project files, relative to the repository root.
 - `tests/test_research_recovery.py`
 - `tests/test_research_registration.py`
 - `tests/test_research_reporting.py`
+- `tests/test_research_requalification.py`
 - `tests/test_research_segments.py`
 - `tests/test_research_selection.py`
 - `tests/test_research_source_review.py`

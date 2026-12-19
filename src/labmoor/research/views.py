@@ -28,6 +28,7 @@ from . import (
     provenance,
     records,
     registration,
+    requalification,
     results,
     storage,
     sync_tasks,
@@ -102,8 +103,15 @@ def node(
     previous: dict[tuple[str, str], Record],
     past: list[limits.Allocation] | None,
     holds: list[Record],
+    *,
+    operator_check: tuple[Record, Record] | None = None,
+    receipts: dict[str, Record] | None = None,
 ) -> Record:
     row: Record = dict(
+        inspection=None,
+        last_receipt=None,
+        identity_changes=[],
+        transport_after_failure=False,
         key=ref("node", name),
         number=idx,
         configured=False,
@@ -145,6 +153,10 @@ def node(
                 sha256=install["target"]["runner"],
                 cooperative=install["target"]["cooperative"],
             )
+            row["inspection"] = requalification.inspection(
+                cat.home, cat.nodes[idx - 1], install, operator_check
+            )
+            row["last_receipt"] = (receipts or {}).get(profile["install"])
             if past is not None:
                 group = spec.capacity_group(cat.nodes[idx - 1].address)
                 row["budget"] = limits.overview(name, group, install["node"]["boot"], past, holds)
@@ -197,12 +209,8 @@ def node(
                 row["survey_fresh"] = fresh(survey["at"], planning.SURVEY_AGE)
                 row["storage"] = storage.summary(target, report)
                 if row["runner"]:
-                    root = report["storage"]
-                    if (
-                        install["node"] != report["node"]
-                        or not root["ok"]
-                        or install["target"]["storage"] != digest(root["result"]["path"])
-                    ):
+                    row["identity_changes"] = requalification.changes(install, report)
+                    if row["identity_changes"]:
                         row["runner"]["state"] = "DRIFT"
         for k, env in target["environments"].items():
             if cat.clean(k):
@@ -472,6 +480,7 @@ def index(home: Path) -> Record:
     previous: dict[tuple[str, str], Record] = {}
     history: dict[str, dict[tuple[str, str | None, bool], Record]] = {}
     past_runs: dict[str, Record] = {}
+    receipts: dict[str, Record] = {}
     at = codec.now()
     with records.browse(home) as db:
         past: list[limits.Allocation] | None
@@ -491,6 +500,9 @@ def index(home: Path) -> Record:
                 if entry["phase"] in records.HELD:
                     holds.append(records.reservation(plan))
             rows.append(summary(db, cat, plan, entry, checked))
+            observed = rows[-1]["observed_at"]
+            if observed and observed > receipts.get(plan["deployment"], {}).get("at", ""):
+                receipts[plan["deployment"]] = dict(at=observed, run=run)
             rows[-1]["organization"] = organization.lookup(notes, "run", run)
             rows[-1]["sync"] = sync_tasks.progress(sync_tasks.objects(cat, entry, tasks))
             env = plan["contract"]["env"]
@@ -514,10 +526,25 @@ def index(home: Path) -> Record:
                         released=rows[-1]["started_at"] is not None,
                     ),
                 )
-        nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
+        checks = requalification.recent(db, home)
+        nodes = [
+            node(
+                db,
+                cat,
+                i,
+                h.id,
+                previous,
+                past,
+                holds,
+                operator_check=checks.get(h.id),
+                receipts=receipts,
+            )
+            for i, h in enumerate(cat.nodes, 1)
+        ]
         paths = connections.summary(db, cat.nodes)
         for path, item in zip(paths["nodes"], nodes, strict=True):
             item["connection"] = path
+            item["transport_after_failure"] = requalification.newer_success(item, path)
             if item["error"] == "IDENTITY_UNVERIFIED":
                 item["past_run"] = past_runs.get(item["key"])
                 item["history"] = list(history.get(item["key"], {}).values())

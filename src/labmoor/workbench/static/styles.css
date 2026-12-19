@@ -742,6 +742,12 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .local-review details { padding-top: 16px; border-top: 1px solid var(--line); }
 .local-review .code-block { display: block; overflow-wrap: anywhere; }
 
+.recovery-levels { margin: 14px 0; }
+.recovery-levels p { margin-top: 12px; }
+.evidence-grid { display: grid; gap: 12px; margin-top: 14px; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); }
+.evidence-grid > div { display: grid; gap: 5px; padding: 9px 12px; border-left: 2px solid var(--line); }
+.evidence-grid span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.evidence-grid strong { font-size: 14px; }
 .source-review { margin-top: 16px; }
 .source-review:first-child { margin-top: 0; }
 .source-review .spread { gap: 6px; flex-wrap: wrap; }

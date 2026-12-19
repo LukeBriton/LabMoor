@@ -59,6 +59,10 @@ NODE = fields(
     host=HOST,
     state=choices(["FRESH", "STALE", "UNREACHABLE", "UNKNOWN"]),
     binding_current=FLAG,
+    transport_after_failure=FLAG,
+    identity_changes=array(
+        choices(["BOOT_CHANGED", "NODE_CHANGED", "STORAGE_UNVERIFIED", "STORAGE_CHANGED"]), 2
+    ),
     observed_at=WHEN,
     failed_at=WHEN,
     previous_success_at=WHEN,

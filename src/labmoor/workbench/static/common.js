@@ -370,6 +370,8 @@ const errors = {
   INVALID_POSITION:"请选择要替换的单个参数。",
   SOURCE_MISMATCH:"来源计划或原始快照与记录不符，请核对本机台账。",
   PROJECT_CHANGED:"项目或 Git 索引已变更。重新读取台账并核对文件。",
+  BOOT_NODE_CHANGED:"原部署的系统身份校验未通过。请保留原记录，先核对启动身份、解释器和存储绑定。",
+  BOOT_UNSAFE_STORAGE:"原部署的存储绑定未通过校验。请先核对原目录、权限和挂载。",
   FILE_NOT_REGISTERED:"所选文件已超出项目登记范围，请重新选择。",
   EMPTY_SELECTION:"请先选中至少一个文件。",
   IGNORED_OR_MISSING:"所选文件缺失或被 Git 忽略。请核对本机目录。",

@@ -36,6 +36,9 @@ type StorageRoot = {error: string} | {
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
   failed_at: TimeValue; last_success_at: TimeValue; connection:ConnectionRow;
+  inspection: {at:string;outcome:"SYSTEM_OK"|"INSPECTION_FAILED"}|null;
+  last_receipt: {at:string;run:string}|null;transport_after_failure:boolean;
+  identity_changes:("BOOT_CHANGED"|"NODE_CHANGED"|"STORAGE_UNVERIFIED"|"STORAGE_CHANGED")[];
   previous:{at:string;cpu:MaybeNumber;memory_mib:MaybeNumber;
     devices:{model:string;total_mib:MaybeNumber;free_mib:MaybeNumber}[]}|null;
   past_run:{run:string;at:string;cpu:MaybeNumber;memory_mib:MaybeNumber;
