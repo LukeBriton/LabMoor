@@ -9,7 +9,8 @@ import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
 import {LogPages} from "./logbook.js";
 import {inspectSample,rows as sampleRows} from "./metrics.js";
-import {comparison,experiment,experiments,filtered,filters,logText} from "./experiments.js";
+import {experiment,experiments,filtered,filters,logText} from "./experiments.js";
+import {comparison,tray} from "./compare.js";
 
 /** @type {Record<Page,string>} */
 const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",
@@ -34,8 +35,9 @@ let revision=0;
 let plan=null;
 /** @type {Detail|null} */
 let detail=null;
-/** @type {Detail[]} */
-let comparisons=[];
+/** @type {Comparison|null} */
+let comparisons=null;
+let differences=false;
 /** @type {string[]} */
 let selected=[];
 /** @type {"stdout"|"stderr"} */
@@ -85,7 +87,7 @@ function content() {
     case "new":return compose(data,draft ||= initial(data),plan,base);
     case "runs":return experiments(data,filter,selected,route.key==="plans");
     case "detail":return detail?experiment(data,detail,route.pane,stream,query,pages.view(detail.logs[stream])):html``;
-    case "compare":return comparison(data,comparisons);
+    case "compare":return comparison(data,comparisons,differences);
   }
 }
 
@@ -215,6 +217,21 @@ function readDetail(run) {
   return call("detail",{run,metric:sources.get(run)});
 }
 
+/** @param {string[]} runs @param {Map<string,string>} choices */
+async function compare(runs,choices) {
+  const items=runs.map(run=>({run,metric:choices.get(run) || null}));
+  return items.length>=2 ? call("compare",{items}) : null;
+}
+
+function updateTray() {
+  mount(byId("selection"),tray(data,selected));
+  const btn=shell.querySelector('button[data-action="compare"]');
+  if (btn instanceof HTMLButtonElement) {
+    btn.disabled=selected.length<2;
+    mount(btn,html`${icon("compare")}对比已选 (${selected.length})`);
+  }
+}
+
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   const next=currentRoute();
@@ -227,7 +244,7 @@ async function load(navigate=false) {
     detail=item;
   }
   if (next.page==="compare") {
-    comparisons=await Promise.all(selected.map(readDetail));
+    comparisons=await compare(selected,sources);
   }
   applyIndex(index);
   route=next;
@@ -401,6 +418,16 @@ async function press(action,value) {
   } else if (action==="refresh" || action==="observe" || action==="measure") await remote(action,{host:value});
   else if (action==="status" || action==="cancel") await remote(action,{run:value});
   else if (action==="compare") go("compare");
+  else if (action==="baseline" && selected.includes(value)) {
+    const order=[value,...selected.filter(run=>run!==value)];
+    comparisons=await compare(order,sources);
+    selected=order;
+    render();
+  } else if (action==="unpick" || action==="reset-picks") {
+    selected=action==="unpick"?selected.filter(key=>key!==value):[];
+    mount(byId("filtered"),filtered(data,filter,selected));
+    updateTray();
+  }
   else if (action==="clear-filters") { filter=filters(); render(); }
   else if (action==="stream" && (value==="stdout" || value==="stderr")) {
     pages.reset();
@@ -518,14 +545,17 @@ document.addEventListener("input",event=>{
 
 document.addEventListener("change",event=>{
   const target=event.target;
+  if (target instanceof HTMLInputElement && target.id==="only-different") {
+    differences=target.checked;
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.name==="metric" && target.dataset.run) {
     const run=target.dataset.run;
     const metric=target.value;
     void task(async()=>{
-      const item=await call("detail",{run,metric});
+      if (route.page==="compare") comparisons=await compare(selected,new Map(sources).set(run,metric));
+      else if (route.page==="detail") detail=await call("detail",{run,metric});
       sources.set(run,metric);
-      if (route.page==="detail") detail=item;
-      if (route.page==="compare") comparisons=comparisons.map(d=>d.run===run?item:d);
       render();
     });
     return;
@@ -549,11 +579,7 @@ document.addEventListener("change",event=>{
     return;
   }
   selected=target.checked?[...selected,target.value]:selected.filter(key=>key!==target.value);
-  const btn=shell.querySelector('button[data-action="compare"]');
-  if (btn instanceof HTMLButtonElement) {
-    btn.disabled=selected.length<2;
-    mount(btn,html`${icon("compare")}对比已选 (${selected.length})`);
-  }
+  updateTray();
 });
 
 window.addEventListener("hashchange",()=>{

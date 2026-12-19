@@ -11,12 +11,12 @@ from unittest.mock import patch
 def main() -> None:
     here = Path(__file__).resolve().parent
     sys.path[:0] = [str(here.parent / "src"), str(here)]
-    from test_research_control import Local, capacity
-    from test_research_reading import finish
+    from test_research_control import SAMPLE, Local, capacity
+    from test_research_reading import begin, finish
     from test_workbench_http import live
 
     from labmoor import state, transport
-    from labmoor.research import access
+    from labmoor.research import access, control
 
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder))
@@ -77,6 +77,27 @@ def main() -> None:
             assert fixture.commands.count("submit") == 1
             assert fixture.commands.count("cancel") == 1
             assert fixture.commands.count("read") == 4
+            # A separate completed test record for the read-only comparison page.
+            (Path(folder) / "项目" / "run.py").write_bytes(SAMPLE)
+            fixture.update()
+            fixture.events = []
+            fixture.pending = False
+            fixture.live = True
+            fixture.input.update(argv=["--seed", "42"], group="control")
+            second = begin(fixture)
+            fixture.payloads = {
+                "metrics.json": b'{"step":36,"split":"test","samples":24,"accuracy":0.625}'
+            }
+            finish(fixture, second)
+            control.recover(
+                fixture.home, second, "read", fixture.recovery(second), names=["metrics.json"]
+            )
+            count = len(fixture.commands)
+            with live(fixture.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+            assert len(fixture.commands) == count
             print("isolated-browser-ok", flush=True)
 
 

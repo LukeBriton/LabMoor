@@ -94,6 +94,16 @@ type ProgressPoint = {
   unit:"step"|"epoch"|"step_epochs"|"batch"|"item"; completed:number; total:number;
   source:string; stage:string|null; part:string|null;
 };
+type ScoreRow = {
+  field:string; values:MaybeNumber[]; deltas:number[]|null; rate:boolean;
+  same:boolean; score:boolean; units_known:boolean;
+};
+type Comparison = {
+  experiments:Detail[]; comparison:{
+    baseline:string; warnings:string[]; rows:ScoreRow[];
+    snapshots_match:boolean; environments_match:boolean;
+  };
+};
 type LogView = {
   end: number; before: number|null; anchor: string|null;
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
@@ -136,6 +146,7 @@ type Applied = {applied: boolean; run: string | null; attempt: string | null; wi
 type ApiMap = {
   index: [Record<string,never>,Dashboard];
   detail: [{run: string; metric?:string},Detail];
+  compare: [{items:{run:string;metric:string|null}[]},Comparison];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];

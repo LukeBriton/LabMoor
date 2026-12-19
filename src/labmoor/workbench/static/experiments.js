@@ -1,8 +1,9 @@
 import {
-  button, bytes, empty, explain, hash, html, icon, link, metricLabel, mib, nodeName,
+  button, bytes, explain, hash, html, icon, link, mib, nodeName,
   note, option, pairRow, placement, runState, runTable, short, status, time
 } from "./common.js";
-import {charts,latest} from "./charts.js";
+import {charts} from "./charts.js";
+import {tray} from "./compare.js";
 import {matrix,overviewMetrics,progress,samples} from "./metrics.js";
 import {choices} from "./compose.js";
 import {ancestry,variantTag} from "./templates.js";
@@ -74,6 +75,7 @@ export function experiments(data,filter,selected,expand) {
   <div class="section-heading"><div><h2>实验记录</h2><span class="micro">共 ${data.runs.length} 项</span></div>
     ${button("compare","对比已选 ("+selected.length+")","compare","small","",selected.length<2)}
   </div>
+  <div id="selection">${tray(data,selected)}</div>
   <section class="panel"><form id="filters" class="filterbar">
     <label class="search">${icon("search")}<input type="search" name="query" aria-label="搜索实验"
       placeholder="搜索项目、Run、Attempt 或快照" value="${filter.query}"></label>
@@ -275,31 +277,4 @@ export function experiment(data,d,pane,stream,query,log) {
     html`<div class="detail-grid"><div class="stack">${timeline(d)}
       <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
       <div class="stack">${proof(d)}</div></div>`:overview(data,d)}`;
-}
-
-/** @param {Dashboard} data @param {Detail[]} details */
-export function comparison(data,details) {
-  if (details.length<2) return html`<div class="panel">${empty("选择 2–4 个实验",
-      "从实验记录中勾选实验，即可并排查看同一指标、运行参数与来源。","compare")}
-      ${link("runs","选择实验","list","btn center")}</div>`;
-  /** @type {[string,(d:Detail)=>unknown][]} */
-  const rows=[
-    ["实验组",d=>d.group],["状态",run=>runState(run)],["放置",d=>placement(data,d.placement)],
-    ["入口",d=>d.settings?.entry || "—"],["argv",d=>html`<code>${JSON.stringify(d.settings?.argv || [])}</code>`],
-    ["快照",d=>hash(d.snapshot)],["环境",d=>d.environment || "系统 Python"],
-    ["环境指纹",d=>hash(d.environment_sha256)],["CUDA",d=>d.runtime?.cuda || "—"],
-    ["指标来源",d=>d.metrics?.source || (d.logs.stdout.samples.length?"日志采样":"—")],
-    ["划分",d=>latest(d).split || "未声明"]
-  ];
-  const names=new Set(details.flatMap(d=>Object.keys(latest(d)).filter(k=>typeof latest(d)[k]==="number")));
-  for (const key of names) rows.push([key,d=>metricLabel(latest(d)[key])]);
-  return html`<header class="section-heading"><div><h2>并排对比</h2>
-      <span class="micro">${details.length} 项</span></div>${link("runs","调整选择","settings")}</header>
-    ${new Set(details.map(d=>[d.project, d.group,latest(d).split ?? ""].join("/"))).size>1 &&
-      note("所选实验的项目、分组或数据划分不同，指标可能无法直接比较。","warn")}
-    <div class="panel table-wrap"><table class="compare"><thead><tr><th>记录项</th>
-      ${details.map(d=>html`<th>${d.project}<br>${link("detail/"+d.run,short(d.run))}</th>`)}
-    </tr></thead><tbody>${rows.map(([name,get])=>html`<tr><th>${name}</th>
-      ${details.map(d=>html`<td>${get(d)}</td>`)}</tr>`)}</tbody></table></div>
-    <section class="section">${charts(details)}</section>`;
 }

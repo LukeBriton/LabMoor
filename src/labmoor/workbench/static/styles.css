@@ -594,3 +594,36 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
   .matrix table :is(th,td) { min-width: 48px; }
   .sample-table summary { padding: 13px; }
 }
+
+/* Local comparison, source differences and explicit baseline */
+.run-picks {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 0 0 12px; overflow-wrap: anywhere;
+}
+.run-picks .btn { max-width: 100%; white-space: normal; }
+.compare-wrap { max-height: min(72vh,890px); }
+.compare { border-collapse: separate; border-spacing: 0; }
+.compare thead th { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line); }
+.compare th:first-child { position: sticky; left: 0; min-width: 105px; max-width: 180px; white-space: normal; overflow-wrap: anywhere; }
+.compare thead th:first-child { z-index: 3; }
+.compare td { min-width: 210px; vertical-align: top; }
+.compare thead th:not(:first-child) { white-space: normal; overflow-wrap: anywhere; }
+.compare thead th > a { font-size: 12px; font-family: var(--mono); }
+.compare .btn.small { min-height: 26px; padding: 2px 5px; }
+.compare .reference { color: var(--accent-ink); font-size: 12px; padding-block: 4px; }
+.compare tr.compare-group th { background: #eef3f6; color: var(--ink); font-size: 13px; padding-block: 9px; }
+.comparison:has(#only-different:checked) .compare .same { display: none; }
+.compare .changed-cell { background: #f3faf7; }
+.compare td details { margin-top: 0; }
+.compare .metric-select { font-size: 12px; flex-wrap: wrap; margin-top: 6px; }
+.compare .metric-select select { font-size: 12px; width: 100%; min-height: 30px; padding-block: 4px; }
+.measure-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.compare .change { display: inline-block; color: var(--muted); font-size: 12px; margin-left: 10px; }
+.compare-note { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 6px; }
+.compare-note > div { display: flex; gap: 8px; border: 0; }
+.compare-note dd { text-align: left; }
+@media (max-width: 720px) {
+  .compare :is(th,td) { padding: 10px; }
+  .compare th:first-child { min-width: 90px; max-width: 105px; }
+  .compare td { min-width: 162px; }
+}

@@ -44,6 +44,7 @@ FILES = {
             "templates",
             "logbook",
             "metrics",
+            "compare",
             "transfer",
         )
     },
