@@ -17,10 +17,12 @@ include tsconfig.json
 include tools/workbench.d.ts
 include tools/check-ui.mjs
 include tools/check-codex.py
+include tools/check-coexistence.py
 include tools/check-tensorboard.py
 include tools/install-local.py
 include tools/workbench-browser.mjs
 include tests/browser_fixture.py
+include tests/installed_peer.py
 include examples/experiment.target.toml.example
 include examples/easytier.synthetic.toml
 include examples/ssh.synthetic.conf

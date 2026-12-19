@@ -443,6 +443,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/templates.js`
 - `src/labmoor/workbench/static/transfer.js`
 - `tests/browser_fixture.py`
+- `tests/installed_peer.py`
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
@@ -551,6 +552,7 @@ Project files, relative to the repository root.
 - `tests/test_workbench_ports.py`
 - `tests/test_workbench_reopen.py`
 - `tools/check-codex.py`
+- `tools/check-coexistence.py`
 - `tools/check-routes.py`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`

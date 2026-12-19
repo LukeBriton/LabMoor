@@ -27,20 +27,21 @@ from labmoor.snapshot import policy
 from labmoor.workbench.service import Service
 
 
+def checkpoint_bytes(size):
+    return (bytes(range(256)) * ((size + 255) // 256))[:size]
+
+
 class Output:
-    def __init__(self, peer, kind="checkpoint", size=2 * 4096 + 11):
+    def __init__(self, peer, kind="checkpoint", size=2 * 4096 + 11, *, existing_run=None):
         self.peer = peer
         self.app = Service(peer.home)
         self.home = peer.home
-        self.run = begin(peer)
-        self.payload = (
-            (bytes(range(256)) * ((size + 255) // 256))[:size]
-            if kind == "checkpoint"
-            else b'{"loss":0.5}'
-        )
+        self.run = begin(peer) if existing_run is None else existing_run
+        self.payload = checkpoint_bytes(size) if kind == "checkpoint" else b'{"loss":0.5}'
         self.name = "epoch.pt" if kind == "checkpoint" else "metrics.json"
         peer.payloads[self.name] = self.payload
-        finish(peer, self.run)
+        if existing_run is None:
+            finish(peer, self.run)
         self.key = self.row(kind)["key"]
         self.args = dict(run=self.run, key=self.key)
         self.target = object_files.destination(peer.home, self.key)

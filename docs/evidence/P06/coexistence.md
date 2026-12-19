@@ -28,5 +28,46 @@
   --ignore=tests/test_gate_e.py --ignore=tests/test_gate_f.py` 完成其余回归，
   1546 通过、1 项 Windows 路径条件跳过、129 子测试通过。此轮尚未加能力查询。
 
-下一步为双安装、完整回归和项目协作检查。未作现场、分布式或实机长时训练鉴定。
+## 双安装验证及新增回归
+
+代码起点 `0315e28`，仅用于隔离验证，**不要部署这个中间构建**。按
+`git diff --name-only f7cab0d 0315e28` 可列出 39 个文件。以 `git archive` 导出，
+设置提交时间为 SOURCE_DATE_EPOCH，用 `python -I -B -m build --no-isolation`
+从 sdist 生成 wheel。核对过的两个实验输入为
+
+| 版本 | SHA-256 |
+|---|---|
+| dev1 · f7cab0d | `9dca9157c2a0208a2a047db4b25a8b26f7e06eae3acff1e3039021a52f997330` |
+| dev2 · 0315e28 | `84560fdfd8cd85cf6057e4ba839f7f2da491f8444c6c80287b278a0e24f84f70` |
+
+R04、R07、R09、R10、R13、R15、R16、R20、R23。在 Windows Python 3.13.7 和
+WSL Ubuntu 24.04 Python 3.12.3 的开发环境中，分别用下列命令验证两个方向。
+参数指向独立保留的包和对应摘要，不能使用活动应用目录或原有控制根。
+
+```sh
+python -I -B tools/check-coexistence.py --baseline "$old" --baseline-sha256 "$oldHash" --candidate "$next" --candidate-sha256 "$nextHash"
+```
+
+两个系统均以 0 退出。每个方向新建临时 Unicode 控制根，分别安装两个不含开发包的
+venv。安装器拒绝错误指纹。独立包在合成的丢确认后保留 1 条发送围栏、原 Attempt 和
+预留，只向原目标校对，确认终态后释放。互换版本续读 512 KiB 边界的日志和 32 MiB
+边界的检查点，完成校验。两个同版前后端通过配对 HTTP 依次核对详情。三个并发
+MCP stdio 子进程核对监控权限、预算去重、跨版消费及独立撤销。两版均拒绝未来
+非零版本的写事务，主文件字节不变。测试使用真实本地 SQLite、文件、安装及进程，
+SSH 为受控替身。没有交叉加载不同版本的浏览器资源，没有使用生产账本。
+
+- Windows 再跑 `python -I -B -m pytest -q tests/test_research_download.py`，29 通过。
+  `npm test` 在 Chromium 141 桌面和窄屏流程通过。以上两个工具、安装夹具和
+  下载夹具已通过 Ruff 检查与格式复核。
+- Windows 归档全量回归 1458 通过、100 跳过、118 子测试通过、4 失败。深目录下
+  TensorBoard 事件路径超出本机 Windows 路径上限，含两次产品写入、两次测试准备。
+  短临时根下 `test_research_tensorboard.py` 和 `test_research_discovery.py` 合计
+  23 通过、2 跳过。短根复核没有解决长路径产品故障。
+- 独立审查复现首次事务回滚后空库被拒及并发首次打开误拒。保留对来历不明的零版本
+  文件的拒绝，修正首用时机后重新验证，再交付候选版。原 dev1 未受到此项回归影响。
+
+本轮变更为 `tools/check-coexistence.py`、`tests/installed_peer.py`、
+`tests/test_research_download.py`、`MANIFEST.in`、`FILES.md` 和本记录。
+开发分支仍为 main，检查时远端为 f7cab0d，尚未推送中间构建。
+未作现场、分布式或实机长时训练鉴定。
 用户操作、限制与回退见[兼容矩阵](../../26-version-coexistence.md)。

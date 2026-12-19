@@ -1,0 +1,217 @@
+"""Exercise two reviewed wheels against disposable controllers. No existing home or SSH."""
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = ROOT / "tests" / "installed_peer.py"
+INSTALL = ROOT / "tools" / "install-local.py"
+FLAGS = ["-I", "-B", "-X", "utf8"]
+INTERPRETER = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+
+
+def command(python, *args, data=b"", failure=None, cwd=None):
+    try:
+        proc = subprocess.run(
+            [python, *FLAGS, *args], input=data, capture_output=True, timeout=180, cwd=cwd
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Timed out waiting for isolated child") from None
+    if failure is not None:
+        assert proc.returncode == 3 and failure in proc.stderr
+        return
+    if proc.returncode:
+        # Do not print private tool arguments, temporary identities or fixture data.
+        frames = [int(n) for n in re.findall(rb", line ([0-9]{1,8}), in ", proc.stderr)]
+        raise RuntimeError(f"child exited {proc.returncode}, fixture lines {frames[-6:]}")
+    if proc.stdout.startswith(b"{"):
+        return json.loads(proc.stdout)
+
+
+def cli(app, home, *args):
+    return command(app / INTERPRETER, "-m", "labmoor", "--home", home, "research", *args, "--json")
+
+
+def install(root, label, wheel, sha, tag=None, *, mismatch=False):
+    app = root / label
+    pin = ["--initialize"] if tag is None else ["--expect-controller", tag]
+    command(
+        sys.executable,
+        INSTALL,
+        "--wheel",
+        wheel,
+        "--sha256",
+        sha,
+        "--app",
+        app,
+        "--home",
+        root / "控制器",
+        *pin,
+        failure=b"CONTROLLER_CHANGED" if mismatch else None,
+    )
+    if mismatch:
+        assert not (app / "workbench.py").exists()
+        assert not (app / "controller.local.json").exists()
+        return
+    return command(app / INTERPRETER, app / "workbench.py", "--check")
+
+
+def simulate(app, step, state=None):
+    return command(
+        app / INTERPRETER,
+        FIXTURE,
+        Path(pytest.__file__).parent.parent,
+        cwd=app.parent,
+        data=json.dumps(dict(step=step, state=state)).encode(),
+    )
+
+
+@asynccontextmanager
+async def client(app, key, version):
+    proc = await asyncio.create_subprocess_exec(
+        app / INTERPRETER,
+        *FLAGS,
+        "-m",
+        "labmoor",
+        "--home",
+        app.parent / "控制器",
+        "agent",
+        "--live",
+        key,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    sequence = 0
+
+    async def request(method, **params):
+        nonlocal sequence
+        sequence += 1
+        msg = dict(jsonrpc="2.0", method=method, params=params)
+        if not method.startswith("notifications/"):
+            msg["id"] = sequence
+        proc.stdin.write(json.dumps(msg).encode() + b"\n")
+        await asyncio.wait_for(proc.stdin.drain(), timeout=15)
+        if "id" in msg:
+            raw = await asyncio.wait_for(proc.stdout.readline(), timeout=30)
+            assert 0 < len(raw) <= 65536
+            reply = json.loads(raw)
+            assert reply["id"] == sequence
+            return reply["result"]
+
+    async def invoke(name, **kwargs):
+        return await request("tools/call", name="labmoor_" + name, arguments=kwargs)
+
+    try:
+        hello = await request(
+            "initialize",
+            protocolVersion="2025-11-25",
+            capabilities={},
+            clientInfo={"name": "local-check", "version": "1"},
+        )
+        assert hello["serverInfo"]["version"] == version
+        await request("notifications/initialized")
+        schema = (await request("tools/list"))["tools"]
+        yield invoke, schema
+    finally:
+        proc.stdin.close()
+        try:
+            assert await asyncio.wait_for(proc.wait(), timeout=15) == 0
+        except TimeoutError:
+            proc.kill()
+            await asyncio.wait_for(proc.wait(), timeout=15)
+            raise
+
+
+async def shared(root, versions, state):
+    key = state["share"]
+    async with (
+        client(root / "old", key, versions["old"]) as (old, a),
+        client(root / "new", key, versions["new"]) as (new, b),
+        client(root / "new", state["monitor"], versions["new"]) as (reader, c),
+    ):
+        assert a == b and len(a) > len(c)
+        assert all(row["annotations"]["readOnlyHint"] for row in c)
+        assert (await reader("create_draft", run=1))["isError"]
+        first, reading = await asyncio.gather(
+            old("create_draft", run=1, budget={"seconds": 8}), reader("get_attempt", run=1)
+        )
+        assert not reading["isError"] and first["structuredContent"]["remaining"] == 7
+        second = await new("create_draft", run=1, budget={"seconds": 8})
+        assert second["structuredContent"]["items"] == first["structuredContent"]["items"]
+        assert (await new("list_drafts"))["structuredContent"]["remaining"] == 7
+        third = await new("create_draft", run=1, budget={"seconds": 7})
+        assert third["structuredContent"]["remaining"] == 6
+        assert (await old("list_drafts"))["structuredContent"]["remaining"] == 6
+        assert cli(root / "new", root / "控制器", "revoke-share", "--share", key)["ok"]
+        for call in (old, new):
+            assert "SHARE_CLOSED" in str(await call("scope"))
+        assert not (await reader("scope"))["isError"]
+
+
+def exercise(root, args, first, second):
+    wheels = {
+        "old": (args.baseline, args.baseline_sha256),
+        "new": (args.candidate, args.candidate_sha256),
+    }
+    initial = install(root, first, *wheels[first])
+    tag = initial["controller_tag"]
+    wrong = ("0" if tag[0] != "0" else "1") + tag[1:]
+    if first == "old":
+        install(root, "unbound", *wheels["new"], wrong, mismatch=True)
+    other = install(root, second, *wheels[second], tag)
+    assert other["controller_tag"] == tag and initial["schema"] == other["schema"] == 1
+    versions = {first: initial["version"], second: other["version"]}
+    assert versions["old"] != versions["new"]
+    home = root / "控制器"
+    info = cli(root / "new", home, "capabilities")["capabilities"]
+    assert info["edition"] == "candidate" and info["ledger"] is None
+    print(f"{initial['version']} -> {other['version']} · bound isolated wheels", flush=True)
+    state = simulate(root / first, "launch")
+    snapshot = cli(root / "new", home, "capabilities", "--controller")["capabilities"]
+    assert snapshot["ledger"]["held"] == snapshot["ledger"]["uncertain_submissions"] == 1
+    state = simulate(root / second, "recover", state)
+    assert state["catalog"] == info["mcp"]["typed_contract"]
+    state = simulate(root / first, "resume", state)
+    assert state["catalog"] == info["mcp"]["typed_contract"]
+    print("One send fence, original Attempt, 512 KiB log and 32 MiB object boundaries", flush=True)
+    asyncio.run(shared(root, versions, state))
+    for name in versions:
+        check = cli(root / name, home, "verify")["verification"]
+        assert check["ok"] and check["plans"]["linked"] == 1 and check["plans"]["open"] == 2
+    path = home / "execution" / "ledger.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA user_version=2")
+    before = path.read_bytes()
+    for name in versions:
+        assert simulate(root / name, "future") == {"refused": True}
+        assert path.read_bytes() == before
+    print("Shared MCP budget, read-only scope, revocation and refusal of future format passed")
+
+
+def main():
+    if not __debug__ or not sys.flags.isolated:
+        raise SystemExit("Use python -I -B without optimization.")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ("baseline", "candidate"):
+        parser.add_argument("--" + name, type=Path, required=True)
+        parser.add_argument("--" + name + "-sha256", required=True)
+    args = parser.parse_args()
+    for first, second in (("old", "new"), ("new", "old")):
+        with tempfile.TemporaryDirectory(prefix="labmoor-") as folder:
+            exercise(Path(folder).resolve(), args, first, second)
+
+
+if __name__ == "__main__":
+    main()
