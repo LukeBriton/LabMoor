@@ -9,6 +9,36 @@ from . import bindings, physical
 _ERRORS = ("ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP", "ACL_UNKNOWN", "MOUNT_UNKNOWN")
 
 
+def issue(value: object) -> str:
+    """Remote tools can supply syntactically valid but private error strings."""
+    return (
+        str(value)
+        if value
+        in _ERRORS
+        + (
+            "ACL_REVIEW_REQUIRED",
+            "ALIAS_CHANGED",
+            "ALIAS_UNBOUND",
+            "AMBIGUOUS_PYTHON",
+            "FILE_CHANGED",
+            "INVALID_FILE",
+            "INVALID_INTERPRETER",
+            "INVALID_PATH",
+            "LINK_LIMIT",
+            "METADATA_LIMIT",
+            "NO_EXEC",
+            "NOT_DIRECTORY",
+            "NOT_EXECUTABLE",
+            "PATH_CHANGED",
+            "PYTHON_ABI_MISMATCH",
+            "SHARED_WRITABLE",
+            "UNSAFE_FILE",
+            "UNTRUSTED_OWNER",
+        )
+        else "UNAVAILABLE"
+    )
+
+
 def summary(target: Record, report: Record) -> Record:
     try:
         row = report["storage"]

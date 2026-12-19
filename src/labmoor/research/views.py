@@ -16,6 +16,7 @@ from . import (
     connections,
     control,
     deployment,
+    input_review,
     launch_view,
     limits,
     logbook,
@@ -52,7 +53,7 @@ def environment(
         name=cat.title(key),
         cooperative=spec["cooperative"],
         kind=None,
-        error=code(found["error"]) if found and not found["ok"] else None,
+        error=storage.issue(found["error"]) if found and not found["ok"] else None,
         fingerprint=None,
         python=None,
         torch=None,
@@ -106,6 +107,7 @@ def node(
         state="UNKNOWN",
         error=None,
         history=[],
+        registration=None,
         failed_at=None,
         observed_at=None,
         gpu_error=None,
@@ -211,7 +213,7 @@ def node(
                     dict(
                         name=k,
                         observed=bool(item and item["ok"]),
-                        error=code(item["error"]) if item and not item["ok"] else None,
+                        error=storage.issue(item["error"]) if item and not item["ok"] else None,
                     )
                 )
     except (Problem, OSError, KeyError, ValueError, TypeError, AttributeError) as exc:
@@ -484,6 +486,7 @@ def index(home: Path) -> Record:
             if item["error"] == "IDENTITY_UNVERIFIED":
                 item["history"] = list(history.get(item["key"], {}).values())
                 item["failed_at"] = path["last_failed"]
+                item["registration"] = input_review.registration(db, cat, cat.host(item["key"]))
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
         plans, queue, next_draft = plan_counts(db, cat, at)
@@ -680,6 +683,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             choices=preview_data["choices"],
             runtime=runtime(ready) if ready else None,
             environment_sha256=env["fingerprint"] if env else None,
+            input_review=input_review.review(db, cat, plan, trusted=view["can_recover"]),
             cooperative=bool(env and env["cooperative"]),
             reason=status.get("reason"),
             signal=status.get("signal"),

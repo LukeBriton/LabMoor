@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from pathlib import Path
+import unicodedata
+from pathlib import Path, PurePosixPath
 
 from ..execution import codec
 from ..inventory import inventory, token
@@ -34,6 +35,11 @@ def code(value: object) -> str | None:
     return "UNAVAILABLE"
 
 
+def _fold(value: str) -> str:
+    """Normalize for privacy checks only. Keep original names for paths and approvals."""
+    return unicodedata.normalize("NFKC", value).casefold()
+
+
 class Catalog:
     """Private inverse mapping is created afresh in the authenticated adapter."""
 
@@ -43,7 +49,7 @@ class Catalog:
         self.by_key = {ref("node", host.id): host.id for host in self.nodes}
         require(len(self.by_key) == len(self.nodes), "DUPLICATE_HOST")
         self.protected = {
-            value.casefold()
+            _fold(value)
             for host in self.nodes
             for value in (host.user, host.address, host.id, host.alias, host.name)
             if value
@@ -51,19 +57,34 @@ class Catalog:
         for host in self.nodes:
             try:
                 profile = workspace.stored(home, "hosts", host.id)
-                self.protected.add(Path(profile["target"]["root"]).name.casefold())
-            except (Problem, OSError, KeyError, TypeError):
+                self.protect_target(profile["target"])
+            except (Problem, OSError, KeyError, TypeError, AttributeError):
                 continue
-        self.blocked = {v for v in self.protected if len(v) >= 3}
-        self.blocked.update(v for v in self.protected if re.fullmatch(r"[a-z]\d+", v))
+
+    def protect_target(self, target: Record) -> None:
+        """Remote paths are POSIX even on a Windows controller."""
+        root = PurePosixPath(target["root"])
+        if root.name:
+            self.protected.add(_fold(root.name))
+        paths = [root, *(PurePosixPath(e["prefix"]) for e in target["environments"].values())]
+        paths.extend(PurePosixPath(p) for p in target["aliases"].values())
+        for path in paths:
+            if len(path.parts) >= 3 and path.parts[:2] == ("/", "home"):
+                self.protected.add(_fold(path.parts[2]))
+
+    @property
+    def blocked(self) -> set[str]:
+        return {v for v in self.protected if len(v) >= 3 or re.fullmatch(r"[a-z]\d+", v)}
 
     def clean(self, name: object) -> bool:
-        if not isinstance(name, str) or not name.isprintable() or _UNSAFE.search(name):
+        if not isinstance(name, str) or not name.isprintable():
             return False
-        lowered = name.casefold()
+        lowered = _fold(name)
+        if _UNSAFE.search(lowered):
+            return False
         return not any(
             ident in lowered
-            if len(ident) >= 4
+            if len(ident) >= 3
             else re.search(r"(?<![a-z0-9])" + re.escape(ident) + r"(?![a-z0-9])", lowered)
             for ident in self.protected
         )

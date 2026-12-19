@@ -60,6 +60,7 @@ Project files, relative to the repository root.
 - `docs/adr/0021-local-agent-briefs.md`
 - `docs/adr/0022-local-tensorboard.md`
 - `docs/adr/0023-research-connectivity.md`
+- `docs/adr/0024-offline-input-review.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -199,6 +200,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/qualification.md`
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
+- `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
 - `docs/evidence/P06/research-workbench.md`
@@ -292,6 +294,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/exports.py`
 - `src/labmoor/research/exposure.py`
 - `src/labmoor/research/fences.py`
+- `src/labmoor/research/input_review.py`
 - `src/labmoor/research/launch_view.py`
 - `src/labmoor/research/limits.py`
 - `src/labmoor/research/locations.py`
@@ -412,6 +415,7 @@ Project files, relative to the repository root.
 - `tests/test_research_exports.py`
 - `tests/test_research_fences.py`
 - `tests/test_research_gpu_choices.py`
+- `tests/test_research_input_review.py`
 - `tests/test_research_inputs.py`
 - `tests/test_research_launch_view.py`
 - `tests/test_research_limits.py`

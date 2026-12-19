@@ -35,6 +35,8 @@ type StorageRoot = {error: string} | {
 type NodeRow = {
   key: RefKey; number: number; configured: boolean; state: string; error: string | null;
   failed_at: TimeValue;
+  registration: {at:string;aliases:number;catalog:number;resources:string[];
+    environments:{name:string;python:string;cooperative:boolean}[]} | null;
   history: {
     run: string; environment: string | null; fingerprint: string | null;
     ready_at: string; started_at: TimeValue; deployment: string;
@@ -135,7 +137,10 @@ type LogView = {
   end: number; before: number|null; anchor: string|null;
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
 };
+type InputMatch = "SAME"|"MISSING"|"CHANGED"|"UNKNOWN";
 type Detail = RunRow & {
+  input_review: {registered_at:TimeValue;surveyed_at:TimeValue;
+    items:{name:string;kind:string;declared:InputMatch;observed:InputMatch}[]} | null;
   checks: { stage:"preflight"|"spawn";cpu:number;memory_mib:number;
     gpu:(Device & {total_mib:number;free_mib:number;used_mib:number;utilization:number})|null }[];
   diagnosis: {hint:string|null; state:string; sha256:string|null; examined_bytes:number}|null;

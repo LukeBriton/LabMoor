@@ -227,6 +227,23 @@ function admission(d) {
 }
 
 /** @param {Detail} d */
+function inputReview(d) {
+  const check=d.input_review;
+  if (!check) return "";
+  const verdict={SAME:"一致",CHANGED:"已变化",MISSING:"未登记",UNKNOWN:"待核对"};
+  return html`<section class="panel pad input-review"><h3>原输入核对</h3>
+    <p class="micro">登记 ${time(check.registered_at,true)} · 新调查 ${check.surveyed_at?time(check.surveyed_at,true):"暂无有效记录"}</p>
+    <div class="table-wrap"><table><thead><tr><th>原输入</th><th>本机登记</th><th>指纹或目录</th></tr></thead>
+    <tbody>${check.items.map(item=>html`<tr>
+      <td data-name="原输入">${item.kind==="environment"?"环境":item.kind==="model"?"模型":"数据集"} · ${item.name}</td>
+      <td data-name="本机登记">${verdict[item.declared]}</td>
+      <td data-name="指纹或目录">${verdict[item.observed]}</td></tr>`)}
+    </tbody></table></div>
+    <p class="micro">按原部署对照登记与后续有效调查。目录身份一致仍需另核对数据内容和版本。</p>
+  </section>`;
+}
+
+/** @param {Detail} d */
 function proof(d) {
   const s=d.settings;
   return html`<section class="panel pad"><div class="spread"><h3>来源与执行依据</h3>
@@ -376,5 +393,5 @@ export function experiment(data,d,pane,stream,query,log) {
   ${pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
     html`<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
       <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
-      <div class="stack">${proof(d)}</div></div>`:overview(data,d)}`;
+      <div class="stack">${inputReview(d)}${proof(d)}</div></div>`:overview(data,d)}`;
 }

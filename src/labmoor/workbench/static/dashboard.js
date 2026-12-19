@@ -267,6 +267,21 @@ function retention(n) {
 }
 
 /** @param {NodeRow} n */
+function declarations(n) {
+  const r=n.registration;
+  if (!r) return note("无法核对原登记，请在本机检查登记摘要与审计记录。","warning");
+  return html`<section class="panel pad section" aria-label="离线登记">
+    <div class="spread"><h3>本机登记</h3><span class="micro">登记于 ${time(r.at,true)}</span></div>
+    <dl class="facts">
+      ${pairRow("关联环境",r.environments.map(e=>e.name+" · "+e.python+(e.cooperative?" · 协作":" · 严格")).join("，") || "无可显示登记")}
+      ${pairRow("资源目录",r.resources.join("，") || "无可显示登记")}
+      ${pairRow("路径核对",r.aliases+" 条固定映射 · "+r.catalog+" 个清单目录")}
+    </dl>
+    <p class="micro">这些名称来自本机登记。前缀和目录当前能否访问、内容是否变化，需恢复身份后另行核对。</p>
+  </section>`;
+}
+
+/** @param {NodeRow} n */
 function launchHistory(n) {
   if (!n.history.length) return "";
   return html`<section class="section" aria-label="历史启动回执">
@@ -322,6 +337,7 @@ export function nodes(data,key) {
     </ol>
     <p class="micro">具体命令见工作台指南「SSH 身份待核实」。请勿使用新实验测试恢复。</p>
   </section>`}
+  ${n.error==="IDENTITY_UNVERIFIED" && declarations(n)}
   ${n.error==="IDENTITY_UNVERIFIED" && launchHistory(n)}
   ${n.state==="STALE" && note("硬件观测已超过 120 秒，仅供回看。提交前需重新观测。","warn")}
   ${!n.configured && n.error && n.error!=="ASSOCIATION_MISSING"?

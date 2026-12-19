@@ -27,3 +27,4 @@
 | [0021](0021-local-agent-briefs.md) | candidate | P07 限时、本机、只读的脱敏实验摘要 |
 | [0022](0022-local-tensorboard.md) | candidate | 仅从已核验的本机报告导出 TensorBoard 标量 |
 | [0023](0023-research-connectivity.md) | candidate | 本机连接依赖与故障时间，第二条实机路径另审 |
+| [0024](0024-offline-input-review.md) | proposed | P06 断线时的本机登记与原实验输入核对，静态观测另列 |

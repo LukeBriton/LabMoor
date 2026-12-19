@@ -35,6 +35,11 @@ async function paired(ledgerDamage=false) {
   const page=await browser.newPage({viewport:{width:1440,height:960},locale:"zh-CN"});
   page.setDefaultTimeout(11500);
   page.on("pageerror",()=>errors.push("page"));
+  const network=[];
+  page.on("requestfailed",request=>{
+    const error=request.failure()?.errorText;
+    if (request.isNavigationRequest() && /^net::ERR_[A-Z_]+$/.test(error)) network.push(error);
+  });
   page.on("dialog",async d=>{ errors.push("unexpected dialog"); await d.dismiss(); });
   page.on("console",message=>{
     if (ledgerDamage && message.text().includes("400") && message.type()==="error") return;
@@ -42,7 +47,15 @@ async function paired(ledgerDamage=false) {
   });
   stage("pair");
   await page.goto(value,{waitUntil:"commit"});
-  await page.locator("main").waitFor();
+  try {
+    await page.locator("main").waitFor();
+  } catch (error) {
+    console.error("Navigation failures",network);
+    console.error("Pairing timed out. Scheme %s, document %s, error panel %d",
+      new URL(page.url()).protocol,await page.evaluate(()=>document.readyState),
+      await page.locator(".welcome").count());
+    throw error;
+  }
   assert(!page.url().includes("pair="));
   return page;
 }
@@ -619,6 +632,9 @@ try {
   await page.getByRole("heading",{name:"恢复原节点的连接"}).waitFor();
   assert.equal(await page.locator("a.run-link").count(),2);
   assert.equal(await page.getByText("尚无远端输入",{exact:true}).count(),0);
+  const local=page.getByRole("region",{name:"离线登记"});
+  await local.getByText("Tensor · python · 严格",{exact:true}).waitFor();
+  assert(!(await local.innerText()).includes("/example"));
   const offline=page.getByRole("region",{name:"历史启动回执"});
   await offline.getByText("系统 Python",{exact:true}).waitFor();
   await offline.getByText("Python 3.11.1 · CPU",{exact:true}).waitFor();
