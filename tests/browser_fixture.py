@@ -16,7 +16,7 @@ def main() -> None:
     from test_workbench_http import live
 
     from labmoor import state, transport
-    from labmoor.research import access, control
+    from labmoor.research import access, control, registration, workspace
 
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder))
@@ -93,11 +93,26 @@ def main() -> None:
                 fixture.home, second, "read", fixture.recovery(second), names=["metrics.json"]
             )
             count = len(fixture.commands)
+            host_path = Path(folder) / "host.toml"
+            host_path.write_text(
+                "root='/fixture'\n[environments.Prefix]\nprefix='/private-input'\n"
+                "cooperative=true\npython='python3.11'\n[resources]\n[aliases]\n[catalog]\n"
+            )
+            registration.register(fixture.home, host_path, fixture.host.id, stage=True)
+            spec = Path(folder) / "config.toml"
+            root = (Path(folder).resolve() / "项目").as_posix()
+            spec.write_text(
+                f"project='visual'\nroot='{root}'\nfiles=['run.py']\n", encoding="utf-8"
+            )
+            registration.register(fixture.home, spec, None, stage=True)
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)
                 if sys.stdin.readline().strip() != "continue":
                     return
             assert len(fixture.commands) == count
+            assert "visual" in workspace.projects(fixture.home)
+            profile = workspace.host_profile(fixture.home, fixture.host.id)
+            assert not profile["target"]["environments"] and profile["install"]
             print("isolated-browser-ok", flush=True)
 
 

@@ -4,7 +4,7 @@ import {
 } from "./common.js";
 import {compose,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
-import {authorize,copy,failure,help,notice,recipeName,variantValues} from "./dialogs.js";
+import {authorize,copy,failure,help,notice,recipeName,reviewRegistration,variantValues} from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
 import {LogPages} from "./logbook.js";
@@ -46,6 +46,9 @@ let query="";
 const pages=new LogPages();
 /** @type {Map<string,string>} */
 const sources=new Map();
+// Local metric preferences only. Never queue actions that can dispatch remote work.
+/** @type {Map<string,string>} */
+const pendingSources=new Map();
 let filter=filters();
 let busy=false;
 let connected=false;
@@ -291,10 +294,31 @@ async function task(fn) {
     document.body.classList.remove("busy");
     if (deferred && connected) {
       deferred=false;
+      pendingSources.clear();
       void task(()=>load(true));
+    } else if (pendingSources.size && connected) {
+      void task(applySources);
     } else if (due && connected && document.visibilityState==="visible") {
       void task(age);
     }
+  }
+}
+
+async function applySources() {
+  const choices=new Map(pendingSources);
+  pendingSources.clear();
+  try {
+    if (route.page==="compare") {
+      for (const key of choices.keys()) if (!selected.includes(key)) choices.delete(key);
+      comparisons=await compare(selected,new Map([...sources,...choices]));
+    } else if (route.page==="detail" && detail && choices.has(detail.run)) {
+      const run=detail.run;
+      detail=await call("detail",{run,metric:choices.get(run)});
+    } else return;
+    for (const [run,source] of choices) sources.set(run,source);
+  } finally {
+    // On rejection restore the last source that has actual matching data.
+    render();
   }
 }
 
@@ -393,6 +417,15 @@ async function press(action,value) {
     await load();
     if (action==="reload") notice("已读取本机台账，未发起 SSH");
   } else if (action==="help") await help(value);
+  else if (action==="check-registration" || action==="decline-registration") {
+    const row=data.imports.find(item=>item.id===value);
+    if (!row) throw new LocalError("REGISTRATION_CHANGED");
+    const save=action==="check-registration";
+    if (!await reviewRegistration(data,row,save)) return;
+    const result=await call("registration",{id:row.id,stamp:row.stamp,decision:save?"save":"dismiss"});
+    await load();
+    notice(result.saved?"本机关联已保存":"已撤回申请，原关联不变");
+  }
   else if (action==="location") await help("location",detail);
   else if (action==="new-project" || action==="clear-form") {
     useDraft(initial(data,value),null);
@@ -550,14 +583,8 @@ document.addEventListener("change",event=>{
     return;
   }
   if (target instanceof HTMLSelectElement && target.name==="metric" && target.dataset.run) {
-    const run=target.dataset.run;
-    const metric=target.value;
-    void task(async()=>{
-      if (route.page==="compare") comparisons=await compare(selected,new Map(sources).set(run,metric));
-      else if (route.page==="detail") detail=await call("detail",{run,metric});
-      sources.set(run,metric);
-      render();
-    });
+    pendingSources.set(target.dataset.run,target.value);
+    if (!busy) void task(applySources);
     return;
   }
   if (target instanceof HTMLSelectElement && target.name==="project") {

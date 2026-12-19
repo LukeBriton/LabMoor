@@ -276,6 +276,8 @@ const errors = {
   TEMPLATE_EXISTS:"这个模板名称已使用，请换一个名称或恢复归档中的模板。",
   TEMPLATE_ARCHIVED:"该模板已归档，请在项目页恢复后使用。",
   TEMPLATE_CHANGED:"模板版本已更改。请读取本机台账后重新选择。",
+  REGISTRATION_CHANGED:"原申请、输入或既有关联已变化。请读取台账，如有需要用 CLI 重新登记。",
+  REGISTRATION_EXPIRED:"申请已过期。核对文件后，在 CLI 重新使用 --stage。",
   UNKNOWN_TEMPLATE:"找不到这个模板，请在项目页重新选择。",
   INVALID_TEMPLATE_LABEL:"模板名支持 1 至 48 个汉字、字母、数字、下划线、短横线或内部空格。",
   INVALID_VARIANTS:"每行填一个值，需 2 至 6 个不同的非空参数，每个最多 512 个字符。",

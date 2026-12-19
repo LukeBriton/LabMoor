@@ -627,3 +627,10 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
   .compare th:first-child { min-width: 90px; max-width: 105px; }
   .compare td { min-width: 162px; }
 }
+
+.pending { margin-bottom: 24px; }
+.registration { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 20px; }
+.registration + .registration { border-top: 1px solid var(--line); }
+.registration h3 { overflow-wrap: anywhere; margin-bottom: 4px; }
+.registration .hash { margin-right: 6px; }
+.confirm-digest { overflow-wrap: anywhere; }

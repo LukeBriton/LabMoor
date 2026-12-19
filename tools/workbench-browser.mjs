@@ -167,7 +167,13 @@ try {
   await click(page,"collect");
   await page.getByText(/180 秒内最多 16 轮/).waitFor();
   await approve(page);
-  await page.getByText("完整核验",{exact:true}).nth(1).waitFor();
+  // stdout spans two reads. The two small reports can finish after the first.
+  for (const name of ["stdout","metrics.json","trend.csv"]) {
+    await page.locator("tr").filter({has:page.locator('input[value="'+name+'"]')})
+      .getByText("完整核验",{exact:true}).waitFor();
+  }
+  await page.locator("#transfer").waitFor({state:"hidden"});
+  await page.locator("#shell:not([aria-busy])").waitFor();
   await inspect(page,"results");
   stage("verified classification and time series");
   await page.locator('.tabs a[href$="/overview"]').click();
@@ -188,6 +194,19 @@ try {
   await page.locator(".report-origin").getByText("已核验 · CSV",{exact:true}).waitFor();
   await page.locator(".metric-grid").getByText("62.50%",{exact:true}).waitFor();
   assert.equal(await page.locator(".matrix").count(),0);
+  await page.locator('[name="metric"]').selectOption("metrics.json");
+  await page.locator("#normalize").waitFor();
+  stage("change source during a ledger read");
+  await page.evaluate(()=>{
+    const source=document.querySelector('select[name="metric"]');
+    document.querySelector('button[data-action="reload"]').click();
+    if (!document.querySelector("#shell[aria-busy]")) throw Error("expected local read");
+    source.value="trend.csv";
+    source.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await page.locator("#shell:not([aria-busy])").waitFor();
+  assert.equal(await page.locator('[name="metric"]').inputValue(),"trend.csv");
+  await page.locator(".report-origin").getByText("已核验 · CSV",{exact:true}).waitFor();
   await page.locator('[name="metric"]').selectOption("metrics.json");
   await page.locator("#normalize").waitFor();
   await page.setViewportSize({width:390,height:844});
@@ -299,6 +318,30 @@ try {
   controller.stdin.write("continue\n");
   stage("side-by-side comparison");
   page=await paired();
+  await page.getByText(/2 份本机配置待核对/).click();
+  await title(page,"项目");
+  assert.equal(await page.locator(".registration").count(),2);
+  await inspect(page,"registration");
+  await click(page,"check-registration");
+  assert.match(await page.locator(".confirm-digest").innerText(),/^[0-9a-f]{64}$/);
+  assert(!(await page.locator("dialog").innerText()).includes("config.toml"));
+  await page.keyboard.press("Escape");
+  await page.locator("dialog[open]").waitFor({state:"hidden"});
+  assert.equal(await page.locator(".registration").count(),2);
+  await click(page,"check-registration");
+  await approve(page,true);
+  await page.locator('button[data-action="new-project"][data-value="visual"]').waitFor();
+  await page.locator('.nav-item[href="#nodes"]').click();
+  await title(page,"节点与环境");
+  await page.setViewportSize({width:390,height:844});
+  await width(page);
+  await click(page,"decline-registration");
+  await page.locator("dialog[open]").waitFor();
+  assert(!(await page.locator("dialog").innerText()).includes("private-input"));
+  await width(page);
+  await approve(page);
+  await page.locator(".registration").waitFor({state:"hidden"});
+  await page.setViewportSize({width:1440,height:960});
   await page.locator('.nav-item[href="#runs"]').click();
   await title(page,"实验记录");
   await page.locator('input[name="compare"]').first().check();

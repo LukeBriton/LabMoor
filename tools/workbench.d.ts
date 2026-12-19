@@ -121,7 +121,15 @@ type Detail = RunRow & {
   approval: string; preflight: boolean; source_bytes: number; runner: string; input: string;
   release_at: TimeValue; origin: string; git: string | null;
 };
+type ImportReview = {
+  id: string; stamp: string; confirm: string; created: string; expires: string; replaces: boolean;
+} & (
+  {host: null; project: string; snapshot: string; files: number; bytes: number} |
+  {host: RefKey; project: null; environments: number; aliases: number;
+    resources: number; cooperative: number; listings: number}
+);
 type Dashboard = {
+  imports: ImportReview[];
   next_change: TimeValue;
   templates: Recipe[];
   at: string; nodes: NodeRow[]; projects: ProjectRow[]; runs: RunRow[]; plans: Plan[];
@@ -144,6 +152,7 @@ type Transfer = {
 };
 type Applied = {applied: boolean; run: string | null; attempt: string | null; window?: Transfer};
 type ApiMap = {
+  registration: [{id: string; stamp: string; decision: "save"|"dismiss"},{saved: boolean}];
   index: [Record<string,never>,Dashboard];
   detail: [{run: string; metric?:string},Detail];
   compare: [{items:{run:string;metric:string|null}[]},Comparison];

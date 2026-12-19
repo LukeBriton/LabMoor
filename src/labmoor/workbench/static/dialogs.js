@@ -58,6 +58,27 @@ function open(title,body,positive="",style="primary",acknowledge="",expires="") 
   });
 }
 
+/** @param {Dashboard} data @param {ImportReview} row @param {boolean} save */
+export function reviewRegistration(data,row,save) {
+  const name=row.host===null?"项目 "+row.project:nodeName(data,row.host)+" 配置";
+  return open(save?"核对本机配置":"撤回本机申请",html`
+    <dl class="facts">${pairRow("目标",name)}
+      ${pairRow("变更",row.replaces?"更新既有关联":"新增关联")}
+      ${pairRow("有效至",time(row.expires,true))}
+      ${row.host===null?[
+        pairRow("本地源码",row.files+" 个文件 · "+bytes(row.bytes)),
+        pairRow("快照",hash(row.snapshot))
+      ]:[
+        pairRow("环境",row.environments+" 个 · 其中 "+row.cooperative+" 个按协作模式使用"),
+        pairRow("资源 / 目录清单 / 链接",row.resources+" / "+row.listings+" / "+row.aliases)
+      ]}
+    </dl>
+    <p>CLI 审核指纹 · confirm</p><pre class="code-block confirm-digest">${row.confirm}</pre>
+    ${note(save?"仅在核对私有 TOML 和完整指纹后保存。保存不会连接节点、修改环境或启动实验。":
+        "撤回后原关联保持不变，私有配置文件仍然保留。",row.replaces && save?"warn":"")}
+    `,save?"保存关联":"撤回申请",save?"primary":"",save?"我已核对本机配置及以上完整指纹":"",row.expires);
+}
+
 /** @param {SourceRef} source
  * @returns {Promise<{label: string; mode: SourceRef["mode"]}|null>} */
 export async function recipeName(source) {
@@ -176,12 +197,12 @@ export function help(topic="",d=null) {
     <p>工作台与 CLI 共用同一份私有库存和台账。将示例中的 PRIVATE_CONTROLLER 替换为原控制端根目录。</p>
     <details ${topic==="environment" || !topic?"open":""}><summary>关联节点与既有环境</summary>
       <p>按随包示例创建私有 TOML 文件，填写已核准的前缀、资源目录和必要的物理链接绑定。命令先返回本机预览摘要。</p>
-      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research configure --host HOST_ID --file host.local.toml</pre>
-      <p>核对后在同一命令末尾加入 <code>--confirm DIGEST</code> 保存。在节点页刷新元数据。
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research configure --host HOST_ID --file host.local.toml --stage</pre>
+      <p>重新读取台账，在节点页核对 CLI 指纹并保存，然后按需刷新元数据。
         首次安装 Runner 需在本机 CLI 另行批准。</p></details>
     <details ${topic==="project"?"open":""}><summary>登记项目与文件</summary>
-      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research register --file project.local.toml</pre>
-      <p>核对预览摘要后加入 <code>--confirm DIGEST</code>。使用中性项目名、明确的文件清单和私有根以外的本地项目目录。登记后重新读取台账。</p></details>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research register --file project.local.toml --stage</pre>
+      <p>使用中性项目名、明确的文件清单和私有根以外的本机绝对目录。重新读取台账，在项目页核对 CLI 指纹并保存。</p></details>
     <details><summary>提交与恢复</summary>
       <p>先刷新候选节点。在新建实验页选择入口、参数和资源，生成计划。放置没有阻塞时，可核对并提交一次。只有新鲜、已验证且在运行的进程支持取消。</p>
       <p>关闭窗口不会终止远端实验。用原私有根重开工作台，从实验记录打开相同 Run，核对状态后同步两路日志和所需结果。不要把连接中断当作失败重新提交。</p></details>

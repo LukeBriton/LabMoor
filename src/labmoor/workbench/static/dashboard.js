@@ -87,6 +87,8 @@ export function dashboard(data) {
     </section>
     ${c.uncertain>0 && html`<a class="attention-bar" href="#runs/uncertain">${icon("warning")}
         ${c.uncertain} 项实验需要在原节点核对状态 <span>查看记录 ${icon("right",15)}</span></a>`}
+    ${data.imports.length>0 && html`<a class="attention-bar" href="#projects">${icon("source")}
+        ${data.imports.length} 份本机配置待核对 <span>查看申请 ${icon("right",15)}</span></a>`}
     <section class="section">
       <header class="section-heading"><div><h2>节点资源</h2>
         <span class="micro">${data.nodes.filter(n=>n.state==="FRESH").length} / ${data.nodes.length} 份观测有效</span>
@@ -154,6 +156,7 @@ export function nodes(data,key) {
     <a class="switch ${row.key===n.key?"active":""}" href="#nodes/${row.key}"
        aria-current="${row.key===n.key?"page":"false"}">${nodeName(data,row.key)}${status(row.state)}</a>`)}
   </nav>
+  ${pending(data,n.key)}
   <div class="section-heading node-page"><div><h2>${nodeName(data,n.key)}</h2>${status(n.state)}
     <span class="micro">系统观测 ${time(n.observed_at,true)}</span></div>
     <div class="actions">
@@ -202,9 +205,25 @@ export function nodes(data,key) {
   </section>`;
 }
 
+/** @param {Dashboard} data @param {string} [host] */
+function pending(data,host="") {
+  const items=data.imports.filter(r=>!host || r.host===host);
+  if (!items.length) return "";
+  return html`<section class="pending"><header class="section-heading">
+    <div><h2>待确认配置</h2><span class="micro">由本机 CLI 发起 · 仅保存本机关联</span></div></header>
+    <div class="panel">${items.map(r=>html`<article class="registration">
+      <div><h3>${r.replaces?"更新":"新增"} · ${r.host===null?"项目 "+r.project:nodeName(data,r.host)+" 配置"}</h3>
+      <span class="micro">${r.host===null?r.files+" 个文件 · "+bytes(r.bytes):
+        r.environments+" 个环境 · "+r.resources+" 项资源"} · 有效至 ${time(r.expires,true)}</span></div>
+      <div class="actions">${hash(r.confirm)}
+      ${button("decline-registration","撤回","","small",r.id)}
+      ${button("check-registration","核对配置","right","small primary",r.id)}</div>
+    </article>`)}</div></section>`;
+}
+
 /** @param {Dashboard} data */
 export function projects(data) {
-  return html`<header class="section-heading"><div><h2>本地项目</h2>
+  return html`${pending(data)}<header class="section-heading"><div><h2>本地项目</h2>
     <span class="micro">${data.projects.length} 个已登记的来源</span></div>
     ${button("help","登记项目","plus","","project")}</header>
     <div class="project-grid">${data.projects.map(p=>{
