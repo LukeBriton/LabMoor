@@ -16,6 +16,7 @@ def main() -> None:
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
     from test_workbench_http import live
+    from test_workbench_observations import inventory_set, receive
     from test_workbench_reopen import rotate
 
     from labmoor import state, transport
@@ -191,6 +192,23 @@ def main() -> None:
                 assert failed.commands.count("submit") == count == 1
                 assert failed.commands.count("read") == 1
                 assert "cancel" not in failed.commands
+            home = Path(folder) / "cluster"
+            inventory_set(home)
+            project = Path(folder) / "local"
+            project.mkdir()
+            (project / "main.py").write_bytes(SAMPLE)
+            workspace.register(home, "example", project, ["main.py"])
+
+            def partial(*args, **kwargs):
+                if remote.call_count == 2:
+                    return None, transport.Capture(b"", b"", None, "SSH_TIMEOUT", sent=True)
+                return receive(*args, **kwargs)
+
+            with patch.object(transport, "_run", side_effect=partial) as remote, live(home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+                assert remote.call_count == 5
             print("isolated-browser-ok", flush=True)
 
 

@@ -233,6 +233,7 @@ const errors = {
   STORAGE_LOW:"可用磁盘空间不足，无法预留日志和实验产物。",
   RESOURCE_CHANGED:"远端输入与已确认的物理目录身份不符。",
   INVALID_OBSERVATION:"观测内容不完整或格式异常，请重新核验该节点。",
+  INVALID_OBSERVATION_SET:"请选择 1 至 3 个不同的已配置节点，仅可刷新硬件或关联环境。",
   SURVEY_STALE:"环境观测已过期",
   ENVIRONMENT_UNAVAILABLE:"没有匹配且核验通过的环境",
   ENVIRONMENT_REQUIRED:"请先选择有 PyTorch 的既有环境。",
@@ -359,6 +360,13 @@ const errors = {
 };
 /** @param {string|null|undefined} code */
 export function explain(code) { return code ? errors[code] || code : "—"; }
+
+/** @param {string} code */
+export function observationError(code) {
+  if (code==="SSH_TIMEOUT") return "读取超时，请核对节点连接。";
+  if (code==="APPROVAL_EXPIRED") return "本次确认已过期。需要时请重新核对范围。";
+  return explain(code);
+}
 
 /** @param {string} key @param {string} value @param {string} selected */
 export function option(key,value,selected) {

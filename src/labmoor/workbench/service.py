@@ -27,6 +27,7 @@ from ..research import (
     views,
 )
 from ..research.exposure import Catalog
+from . import observing
 
 Authorizer = Callable[[Record], actions.Decision]
 
@@ -104,6 +105,10 @@ class Service:
                 )
             if action == "review":
                 return self.review(args)
+            if action == "review-nodes":
+                return self.remember(*observing.prepare(self.home, args))
+            if action == "approve-nodes":
+                return observing.perform(self.home, self.consume(args, group=True), self.decide)
             if action == "approve":
                 return self.approve(args)
             if action in ("pull", "stop"):
@@ -146,6 +151,9 @@ class Service:
         show = views.review(cat, item)
         if op == "launch":
             require(show["plan"]["settings"] is not None, "PRIVATE_INPUT", 3)
+        return self.remember(item, show)
+
+    def remember(self, item: Record, show: Record) -> Record:
         checksum = digest(dict(public=show, id=item["id"]))
         with self.lock:
             self.reviews = {k: v for k, v in self.reviews.items() if v[0]["expires"] > codec.now()}
@@ -154,7 +162,7 @@ class Service:
             self.reviews[item["id"]] = (item, checksum)
         return dict(**show, id=item["id"], digest=checksum)
 
-    def approve(self, args: Record) -> Record:
+    def consume(self, args: Record, *, group: bool) -> Record:
         codec.fields(args, "id digest")
         codec.uuid(args["id"])
         codec.sha(args["digest"])
@@ -163,12 +171,20 @@ class Service:
         require(saved and args["digest"] == saved[1], "APPROVAL_CLOSED", 3)
         assert saved
         item = saved[0]
+        require(("members" in item) == group, "APPROVAL_MISMATCH", 3)
         require(codec.now() < item["expires"], "APPROVAL_EXPIRED", 3)
+        return item
+
+    def decide(self, item: Record) -> actions.Decision:
         if self.authorize is not None:
             decision = self.authorize(item)
             require(decision.channel == "private-policy", "OPERATOR_REQUIRED", 3)
-        else:
-            decision = actions.approved(item, "workbench")
+            return decision
+        return actions.approved(item, "workbench")
+
+    def approve(self, args: Record) -> Record:
+        item = self.consume(args, group=False)
+        decision = self.decide(item)
         if item["request"]["operation"] in results.SERIES:
             active = self.reader.start(item, decision)
             return dict(

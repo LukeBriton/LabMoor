@@ -5,7 +5,8 @@ import {
 import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
-  authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification
+  authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
+  selectNodes,reviewNodes,observedNodes
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -376,6 +377,27 @@ async function remote(operation,params) {
     launch:"实验记录已更新",follow:"跟踪已结束",collect:"读取已结束"})[operation]);
 }
 
+/** @param {boolean} candidates */
+async function observeSet(candidates) {
+  capture();
+  const selection=await selectNodes(data,candidates?(draft?.hosts || []):null);
+  if (!selection) return;
+  const decision=await call("review-nodes",selection);
+  if (!await reviewNodes(data,decision)) return;
+  transfers.stop();
+  invalidate();
+  let result;
+  try {
+    result=await call("approve-nodes",{id:decision.id,digest:decision.digest});
+  } catch (err) {
+    try { await load(); } catch { /* preserve the first failure */ }
+    await failure(err instanceof LocalError?err.code:"LOCAL_ERROR",true);
+    return;
+  }
+  await load();
+  await observedNodes(data,result);
+}
+
 function invalidate() {
   revision++;
   if (!plan) return;
@@ -487,7 +509,8 @@ async function press(action,value) {
     const intent=plan?.id===value ? plan : (archive?.plans || data.plans).find(p=>p.id===value);
     if (!intent) throw new LocalError("APPROVAL_EXPIRED");
     await remote("launch",{plan:intent.id,confirm:intent.confirm});
-  } else if (action==="refresh" || action==="observe" || action==="measure") await remote(action,{host:value});
+  } else if (action==="observe-set") await observeSet(value==="candidates");
+  else if (action==="refresh" || action==="observe" || action==="measure") await remote(action,{host:value});
   else if (action==="status" || action==="cancel") await remote(action,{run:value});
   else if (action==="compare") go("compare");
   else if (action==="baseline" && selected.includes(value)) {

@@ -150,6 +150,9 @@ function resources(data,s) {
         <label class="check danger-text"><input type="checkbox" name="hosts" value="${key}"
           data-missing checked>${nodeName(data,key)} 已移除</label></div>`)}
       </div>
+      ${data.nodes.filter(n=>n.configured).length>1 && html`<div class="actions form-foot">
+        ${button("observe-set","刷新候选节点","refresh","small","candidates")}
+        <span class="micro">单次最多 3 台。刷新后请重新预览。</span></div>`}
     </fieldset>
     <p class="micro form-foot">资源为协作式准入声明。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
   </section>

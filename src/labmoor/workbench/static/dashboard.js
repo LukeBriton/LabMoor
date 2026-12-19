@@ -1,6 +1,6 @@
 import {
   button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
-  note, pairRow, runTable, short, status, time
+  note, observationError, pairRow, runTable, short, status, time
 } from "./common.js";
 import {recipes} from "./templates.js";
 
@@ -40,7 +40,7 @@ function noDevices(n) {
   const why=n.error || n.gpu_error;
   return html`<div class="no-devices ${why?"attention":""}">${icon(why?"warning":"chip",21)}
     <div><strong>${n.error?"节点观测不可用":"显卡信息未核实"}</strong>
-      <p>${why?explain(why):"尚未取得可用的设备观测。"}</p>
+      <p>${why?observationError(why):"尚未取得可用的设备观测。"}</p>
     </div></div>`;
 }
 
@@ -100,7 +100,10 @@ export function dashboard(data) {
     <section class="section">
       <header class="section-heading"><div><h2>节点资源</h2>
         <span class="micro">${data.nodes.filter(n=>n.state==="FRESH").length} / ${data.nodes.length} 份观测有效</span>
-      </div>${link("nodes","节点与环境","nodes")}</header>
+      </div><div class="actions">
+        ${data.nodes.filter(n=>n.configured).length>1 &&
+          button("observe-set","多节点刷新","refresh","small")}
+        ${link("nodes","节点与环境","nodes")}</div></header>
       ${data.nodes.length ? html`<div class="node-grid">${data.nodes.map(n=>summary(data,n))}</div>`:
         html`<div class="panel">${empty("尚未配置研究节点","使用本机 CLI 登记主机与已批准的环境。","nodes")}
           ${button("help","查看接入步骤","help","center")}</div>`}
@@ -195,7 +198,7 @@ export function nodes(data,key) {
       ${button("observe","仅刷新硬件","pulse","",n.key,!n.configured)}
       ${refresh(n,true)}
     </div></div>
-  ${n.error && note(explain(n.error),"bad")}
+  ${n.error && note(observationError(n.error),"bad")}
   ${n.error==="IDENTITY_UNVERIFIED" && html`<section class="panel pad trust-guide">
     <h3>恢复原节点的连接</h3>
     <ol>
@@ -238,7 +241,7 @@ function hardware(n) {
   <section class="section"><header class="section-heading"><div><h2>既有环境</h2>
     <span class="micro">元数据 ${time(n.survey_at,true)}</span></div>
     ${button("help","关联环境","help","subtle","environment")}</header>
-    ${n.survey_error && note(explain(n.survey_error),"warn")}
+    ${n.survey_error && note(observationError(n.survey_error),"warn")}
     <div class="panel">${n.environments.length ? html`<div class="table-wrap">
       <table><thead><tr><th>名称</th><th>Python / Torch</th><th>静态检查</th><th>上次启动核验</th>
       <th>信任范围</th><th>环境指纹</th></tr></thead>

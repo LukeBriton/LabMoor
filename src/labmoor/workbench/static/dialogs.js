@@ -1,6 +1,6 @@
 import {
   bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
-  option, pairRow, placement, short, time
+  observationError, option, pairRow, placement, short, status, time
 } from "./common.js";
 import {ancestry} from "./templates.js";
 
@@ -335,4 +335,75 @@ export function eventDialog(events) {
     ${note("曲线使用原始步数和单精度数值。时间戳统一取终态时刻，不能用来估算每步时长。","warn")}
     <p>使用独立的本机 TensorBoard 查看。LabMoor 不启动其他服务，不读取远端事件流。</p>`,
     !saved && events.files?"保存事件文件":"");
+}
+
+/** @param {Dashboard} data @param {string[]|null} candidates @returns {Promise<NodeSelection|null>} */
+export async function selectNodes(data,candidates) {
+  const selected=candidates===null?[]:candidates;
+  const scope=candidates===null?"observe":"refresh";
+  const pending=open("选择要刷新的节点",html`
+    <label>只读范围<select id="scope-select">
+      ${option("observe","硬件 · CPU、内存和显卡",scope)}
+      ${option("refresh","硬件及已关联的环境与目录元数据",scope)}
+    </select></label>
+    <fieldset><legend>选择 1 至 3 台已配置节点</legend>
+      <div class="host-picks">${data.nodes.map(n=>html`<div>
+        <label class="check"><input type="checkbox" name="inspect-node" value="${n.key}"
+          ${n.configured && selected.includes(n.key)?"checked":""} ${n.configured?"":"disabled"}>
+          ${nodeName(data,n.key)}</label>
+        ${n.configured?status(n.state):"未配置或不可用"}
+        <span>${n.observed_at?time(n.observed_at):"尚未观测"}</span>
+      </div>`)}</div>
+    </fieldset>
+    <p aria-live="polite" class="micro" id="node-count"></p>
+    <p>下一步会逐台列出范围。当前不会连接远端，也不会改变实验候选列表。</p>`,
+    "核对范围");
+  const boxes=Array.from(dialog.querySelectorAll('input[name="inspect-node"]'),
+    b=>/** @type {HTMLInputElement} */ (b));
+  const checked=()=>boxes.filter(b=>!b.disabled && b.checked).map(b=>b.value);
+  const count=()=>{
+    const n=checked().length;
+    byId("node-count").textContent="已选 "+n+" 台"+(n>3?"，请减少到 3 台以内":"");
+    /** @type {HTMLButtonElement} */ (byId("dialog-approve")).disabled=n<1 || n>3;
+  };
+  for (const box of boxes) box.onchange=count;
+  count();
+  if (!await pending) return null;
+  const operation=/** @type {HTMLSelectElement} */ (byId("scope-select")).value;
+  return {operation:operation==="refresh"?"refresh":"observe",hosts:checked()};
+}
+
+/** @param {Dashboard} data @param {NodeReview} review */
+export function reviewNodes(data,review) {
+  const environments=review.operation==="refresh";
+  const count=review.rows.length;
+  return open("核对多节点观测",html`<div class="review-head">${icon("shield",21)}
+    <div><strong>${verbs[review.operation]} · ${count} 台</strong>
+      <span>有效至 ${time(review.expires,true)}，最多 ${count*(environments?2:1)} 次 SSH</span></div></div>
+    ${review.rows.map(r=>html`<dl class="facts">
+      ${pairRow(nodeName(data,r.host),r.actions.join(" · "))}
+      ${environments && [
+        pairRow("已有环境",r.environments?.join("、") || "无"),
+        pairRow("远端引用",r.resources?.join("、") || "无"),
+        pairRow("目录元数据",String(r.listings || 0)+" 项")
+      ]}
+      ${pairRow("范围摘要",hash(r.scope))}
+    </dl>`)}
+    ${note("确认后按此顺序逐台连接。失败不重试，其他节点可独立完成。关闭页面不会撤回已确认的观测。不会安装软件或提交任务。")}`,
+    "确认只读刷新","primary","",review.expires);
+}
+
+/** @param {Dashboard} data @param {NodeResults} result */
+export function observedNodes(data,result) {
+  const completed=result.rows.filter(r=>!r.error).length;
+  return open("多节点观测结果",html`
+    <h3>${completed} / ${result.rows.length} 台完成读取</h3>
+    <dl class="facts">${result.rows.map(row=>{
+      const n=data.nodes.find(n=>n.key===row.host);
+      return pairRow(nodeName(data,row.host),row.error?
+        html`<span class="danger-text">${observationError(row.error)}</span><br><code>${row.error}</code>`:
+        html`${n?status(n.state):"请核对当前库存"} ${n?.observed_at?time(n.observed_at,true):""}
+          ${n?.gpu_error && html`<br>GPU · ${explain(n.gpu_error)}`}`);
+    })}</dl>
+    ${note("完成读取仅表示收到了观测。请在节点页核对环境、存储和显卡状态，重新预览后再决定是否提交。")}`);
 }

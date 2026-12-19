@@ -163,6 +163,9 @@ type Transfer = {
   outcome: "CONTINUE" | "STOPPED" | "VERIFIED" | "TERMINAL" | "LIMIT" | "EXPIRED" | "RECONCILE";
 };
 type Applied = {applied: boolean; run: string | null; attempt: string | null; window?: Transfer};
+type NodeSelection = {operation:"observe"|"refresh"; hosts:RefKey[]};
+type NodeReview = {operation:NodeSelection["operation"]; rows:Review[]; id:string; digest:string; expires:string};
+type NodeResults = {rows:{host:RefKey;error:string|null}[]};
 type VerificationCounts = {
   verified:number; partial:number; local_bytes:number; remaining:number;
   truncated:number; checkpoints:number; unavailable:number;
@@ -208,6 +211,8 @@ type ApiMap = {
   variants: [{plan: string; confirm: string; position: number; values: string[]},{plans: Plan[]}];
   review: [{operation: RemoteOp;params: RequestArgs},Review];
   approve: [{id: string;digest: string},Applied];
+  "review-nodes": [NodeSelection,NodeReview];
+  "approve-nodes": [{id:string;digest:string},NodeResults];
   pull: [{ticket: string},Transfer];
   stop: [{ticket: string},Transfer];
   export: [{run: string;name: string},{exported: boolean}];
