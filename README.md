@@ -33,18 +33,21 @@ python -I -B -m labmoor --home $Store workbench
 单独的 v3 候选保留既有 v1/v2 的入口与身份。当前范围和未验证项见
 [项目台账](docs/status.md)及 [ADR-0020](docs/adr/0020-research-pilot.md)。
 
-The [field record](docs/evidence/P05/research-pilot.md) covers three deployments,
-four existing prefixes and nine terminal runs. All three connections timed out on
-the last checks. Review results offline and [verify the original SSH binding](docs/23-research-workbench.md#ssh-身份待核实)
-before any new operation.
+The [latest qualification](docs/evidence/P06/sprint-20261219.md) distinguishes local,
+hosted and field tests. The original SSH path recovered on three hosts. Two retained
+deployments passed hands-on checks. One remains blocked on identity drift. Inspect
+[original trust and deployment evidence](docs/23-research-workbench.md#ssh-身份待核实)
+before approving another operation.
 
-本次[现场记录](docs/evidence/P05/research-pilot.md)含三台部署、四个既有前缀与九次终态实验。
-最后一次三台均连接超时。可离线查看[工作台实测](docs/evidence/P06/research-workbench.md)
-和[版本核验](docs/evidence/P06/qualification.md)。真实操作需先核实原通道并另获批准。
+在「环境与资源」整理数据集、模型、环境版本和身份基线，追溯原实验。用「实验队列」
+安排草稿、复核放置条件。用「同步中心」跟进分段文件和核验进度。[实机证据](docs/evidence/P05/study-field.md)
+含两台现有解释器检查、目录关联和四次受托 CPU 对照。原实验和恢复通道均保留。
 
-The optional [read-only Agent interface](docs/24-local-agent.md) serves one reviewed,
-expiring summary over local stdio. It does not expose logs, paths or execution controls.
-如需让本机 Codex 读取少量实验摘要，请先核对[分享边界和撤销步骤](docs/24-local-agent.md)。
+The optional [local Agent](docs/24-local-agent.md) supports summaries and scoped
+live access. A separate [reviewed CPU study](docs/25-reviewed-studies.md) can delegate
+single-use variants, supervision, numeric analysis and offline chart creation.
+按需选择静态摘要、限时共享或受托 CPU 对照。先核对[披露与撤销边界](docs/24-local-agent.md)。
+模型凭据留在本机。只有操作员独立批准的精确试验才可通过受托接口真正启动。
 
 ### Earlier workflows / 历史工作流
 

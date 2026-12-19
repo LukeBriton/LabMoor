@@ -34,3 +34,12 @@
 | [0028](0028-scoped-local-mcp.md) | proposed | P07 本机 stdio 的按对象共享、撤销和独立审批 |
 | [0029](0029-recovery-evidence.md) | proposed | 系统巡检、硬件、研究传输与原部署回执的分层诊断 |
 | [0030](0030-recovery-routes.md) | proposed | 原部署的独立 SSH 路线登记与一次只读恢复 |
+| [0031](0031-local-upgrade.md) | proposed | 版本隔离、控制器绑定和只读备份核验 |
+| [0032](0032-input-review.md) | proposed | 输入清单与候选节点条件的本机核对 |
+| [0033](0033-queue-window.md) | proposed | 全队列筛选和分页 |
+| [0034](0034-checkpoint-source-digest.md) | proposed | 同一 Attempt 生成方摘要与检查点副本比对 |
+| [0035](0035-sync-selection.md) | proposed | 按 Run 筛选和有限多文件取回 |
+| [0036](0036-known-deployment-drift.md) | proposed | 已证实部署身份变化的本机拦截 |
+| [0037](0037-reviewed-study.md) | proposed | 操作员精确授权的串行 CPU 对照、核对、分析和撤销 |
+| [0038](0038-process-context.md) | proposed | 单个获准进程的即时目录关系 |
+| [0039](0039-resource-book.md) | proposed | 本机资源用途、版本、身份基线及真实使用关联 |

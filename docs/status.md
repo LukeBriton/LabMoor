@@ -18,16 +18,16 @@
 | P05-D | accepted in scope | 维护者接受 `06e28ac` [本机与托管四格](evidence/P05/batch-v.md)及 [ADR-0018](adr/0018-placement.md) 已验证的放置修订，未包含现场多机执行 |
 | Research Pilot · P04 Field / P05-D Field / P05-E | accepted in scope | [维护者限定验收](evidence/P06/pilot-acceptance.md)，[独立 v3 原则批准](adr/0019-execution-modes.md)，[ADR-0020](adr/0020-research-pilot.md) 限[已验证的协作前缀、双候选放置和短单卡任务](evidence/P05/research-pilot.md)。P05 开放 |
 | P06 · 现有工作台 | accepted in scope | [维护者限定验收](evidence/P06/pilot-acceptance.md)，[浏览器提交、重开、续读和需求映射](evidence/P06/research-workbench.md)，[版本核验与限制](evidence/P06/qualification.md)，[操作手册](23-research-workbench.md)。仅受信单控制端 |
-| P07 · 本机接口 | local candidate | [静态摘要和限时共享](24-local-agent.md)区分授权。只读工具按对象查控制端，Codex 仅合成数据互通 |
+| P05 / P06 · 日常管理增量 | candidate | [范围与复核](evidence/P06/sprint-20261219.md)。本地冻结草稿、队列、同步、配置、版本管理、实际分类头 CPU 验证与分段检查点 |
+| P07 · 本机接口 | candidate | [静态摘要和限时共享](24-local-agent.md)与[受托试验](25-reviewed-studies.md)独立授权。本机 Codex 客户端经 MCP 操作四项真实合成 CPU 任务，未调用外部模型 |
 | P08–P09 | pending | 未开放常在线服务、重启恢复、公开发布或许可变更 |
 
-**现场最后状态**　2026-12-19 UTC [只读复核](evidence/P05/connection-recheck.md)
-和[单次分类头验证](evidence/P05/classifier-head-field.md)。初始 12 次，另批 2 次和
-22 次，共 36 次尝试。三次 TCP 超时后本机节点表变化，三台原通道均通过独立系统巡检。
-两台通过原部署握手，8 份旧回执、4 个环境静态指纹、3 项数据目录身份匹配。
-另一台启动与存储绑定变化，保留原部署和原实验，继续阻止恢复。
-新运行只用 CPU 和合成输入，已核验日志、指标和一份 3,037 字节检查点。
-原台账现有 10 项终态，9 成功，1 历史失败，0 预留。两份旧检查点只核对索引。
-许可均已撤销。新放置须刷新观测，后续实机操作需对应许可。
+**现场最后状态**　2026-12-19 UTC [原通道复核](evidence/P05/connection-recheck.md)、
+[分类头验证](evidence/P05/classifier-head-field.md)、[受托实验和目录核验](evidence/P05/study-field.md)。
+本轮含追加授权共 90 次 SSH 发起，86 次传输成功。3 次超时及 1 次本机客户端
+异常均保留独立核对证据。三台系统巡检恢复，两台原部署通过，另一台启动和存储身份
+改变，保留历史记录并阻止恢复。4 个环境和 3 个登记目录已核对。原控制器共 17 条
+Run，15 成功、1 历史失败、1 未发送。无在途任务。48 份完整文件共 71,397 字节，
+两份旧检查点仅有索引。全部临时现场和受托权限关闭。新操作须按当前状态另审。
 
 继续私有开发。[ADR 裁决](adr/README.md)按范围生效。

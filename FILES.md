@@ -225,6 +225,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
 - `docs/evidence/P06/research-workbench.md`
+- `docs/evidence/P06/sprint-20261219.md`
 - `docs/evidence/P07/local-agent.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
