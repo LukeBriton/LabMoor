@@ -9,7 +9,7 @@ from ..execution import codec
 from ..private import Record, require
 from ..snapshot import policy
 from . import protocol as wire
-from . import records, workspace
+from . import records, segments, workspace
 
 SERIES = frozenset({"follow", "collect"})
 
@@ -57,32 +57,7 @@ def window(mode: str, entry: Record, reads: list[Record]) -> Record:
 
 
 def content(db: sqlite3.Connection, entry: Record, name: str) -> bytes:
-    run = entry["submission"]["run"]
-    cursor = entry["copies"].get(name)
-    raw = bytearray()
-    for start, identity, checksum, blob in db.execute(
-        "SELECT start,identity,digest,body FROM research_segments WHERE run=? AND name=? "
-        "ORDER BY start",
-        (run, name),
-    ):
-        require(
-            cursor
-            and start == len(raw)
-            and 0 < len(blob) <= wire.CHUNK
-            and policy.hash_bytes(blob) == checksum
-            and cursor["identity"] == identity
-            and len(raw) + len(blob) <= wire.STREAM,
-            "CURSOR_CORRUPT",
-            5,
-        )
-        raw.extend(blob)
-    if cursor:
-        require(
-            cursor["offset"] == len(raw) and cursor["sha256"] == policy.hash_bytes(raw),
-            "CURSOR_CORRUPT",
-            5,
-        )
-    return bytes(raw)
+    return segments.inspect(db, entry, name).data
 
 
 def requests(db: sqlite3.Connection, entry: Record, names: list[str]) -> list[Record]:
@@ -108,10 +83,10 @@ def requests(db: sqlite3.Connection, entry: Record, names: list[str]) -> list[Re
                 "ARTIFACT_UNAVAILABLE",
                 3,
             )
-        raw = content(db, entry, name)
+        verified = segments.inspect(db, entry, name, stop=0)
         identity = entry["copies"].get(name, {}).get("identity")
         items.append(
-            dict(name=name, offset=len(raw), prior=policy.hash_bytes(raw), identity=identity)
+            dict(name=name, offset=verified.size, prior=verified.digest, identity=identity)
         )
     return items
 
@@ -131,13 +106,13 @@ def accept(
         codec.integer(chunk["offset"], 0, limit)
         codec.integer(chunk["available"], chunk["offset"], limit)
         raw = wire.unb64(chunk["data"], wire.CHUNK)
-        prior = content(db, entry, name)
+        prior = segments.inspect(db, entry, name, stop=0, append=raw)
         require(
             chunk["name"] == name
-            and chunk["prior"] == request["prior"] == policy.hash_bytes(prior)
-            and chunk["offset"] == request["offset"] == len(prior)
+            and chunk["prior"] == request["prior"] == prior.digest
+            and chunk["offset"] == request["offset"] == prior.size
             and (request["identity"] is None or chunk["identity"] == request["identity"])
-            and len(raw) == chunk["length"] == min(wire.CHUNK, chunk["available"] - len(prior))
+            and len(raw) == chunk["length"] == min(wire.CHUNK, chunk["available"] - prior.size)
             and policy.hash_bytes(raw) == chunk["sha256"],
             "INVALID_CHUNK",
             5,
@@ -149,8 +124,8 @@ def accept(
             "GENERATION_CHANGED",
             5,
         )
-        total = len(prior) + len(raw)
-        sha = policy.hash_bytes(prior + raw)
+        total = prior.size + len(raw)
+        sha = prior.extended
         sealed = next((row for row in status["files"] if row["name"] == name), None)
         complete = False
         if sealed is not None:
@@ -170,7 +145,7 @@ def accept(
                 (
                     entry["submission"]["run"],
                     name,
-                    len(prior),
+                    prior.size,
                     chunk["identity"],
                     chunk["sha256"],
                     raw,
