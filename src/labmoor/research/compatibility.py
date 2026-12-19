@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from contextlib import ExitStack
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from ..execution import ledger
@@ -93,19 +94,26 @@ def summary(home: Path) -> Record:
     )
 
 
-def review(home: Path) -> Record:
-    root = local_file(home).absolute()
-    key = identity(root)
-    # Preflight never creates a lock file on an unopened controller. Server startup
-    # independently acquires its own exclusive lock for the duration of the session.
+@contextmanager
+def closed(root: Path, *, reserve: bool) -> Iterator[None]:
+    # Preflight never creates a lock file on an unopened controller. Writers and
+    # server startup independently acquire their own exclusive locks.
+    policy.tree(local_file(root))
     with ExitStack() as stack:
         folder = root / "research"
         if os.path.lexists(folder):
             policy.plain(folder, directory=True)
-            for kind in ("workbench", "writer"):
-                if os.path.lexists(folder / (kind + ".lock")):
-                    stack.enter_context(access.local_lock(root, kind))
+        for kind in ("workbench", "writer"):
+            if reserve or os.path.lexists(folder / (kind + ".lock")):
+                stack.enter_context(access.local_lock(root, kind))
         standalone(root)
+        yield
+
+
+def review(home: Path) -> Record:
+    root = local_file(home).absolute()
+    key = identity(root)
+    with closed(root, reserve=False):
         with offline.view(root) as db:
             facts = inspect(db)
             require(identity(root) == key, "CONTROLLER_CHANGED", 3)

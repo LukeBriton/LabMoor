@@ -210,6 +210,7 @@ export function diagnostics(data) {
       ${pairRow("自动提交","关闭")}
       ${pairRow("本机整理",data.organization_available && data.sync_available?"可读取":"需自检")}
     </dl><div class="actions">${button("verify","核验台账与本机副本","shield","small")}
+      ${button("help","升级与备份","help","subtle small","backup")}
       ${button("help","恢复与配置指南","help","subtle small")}</div></section>
     <section class="panel pad"><h3>连接与会话</h3>
       <p>页面只访问本机回环服务。读取台账、查看记录和自检均不会发起 SSH。

@@ -144,6 +144,10 @@ try {
   await page.getByText("控制根指纹",{exact:true}).waitFor();
   await page.locator(".facts dd").filter({hasText:/^[a-f0-9]{16}$/}).first().waitFor();
   await inspect(page,"diagnostics-dark");
+  await page.getByRole("button",{name:"升级与备份",exact:true}).click();
+  await page.locator(".help details[open]").getByText("升级前的本机记录备份",{exact:true}).waitFor();
+  await page.getByText(/backup-check --key SHA256/).waitFor();
+  await page.locator("#dialog-close").click();
   await page.setViewportSize({width:360,height:800});
   await width(page);
   await page.setViewportSize({width:1440,height:960});

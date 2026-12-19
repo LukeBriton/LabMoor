@@ -300,6 +300,8 @@ Project files, relative to the repository root.
 - `src/labmoor/research/access.py`
 - `src/labmoor/research/actions.py`
 - `src/labmoor/research/admission.py`
+- `src/labmoor/research/backup.py`
+- `src/labmoor/research/backup_archive.py`
 - `src/labmoor/research/bindings.py`
 - `src/labmoor/research/bootstrap.py`
 - `src/labmoor/research/commands.py`
@@ -443,6 +445,7 @@ Project files, relative to the repository root.
 - `tests/test_queue.py`
 - `tests/test_research_access.py`
 - `tests/test_research_actions.py`
+- `tests/test_research_backup.py`
 - `tests/test_research_bindings.py`
 - `tests/test_research_budget.py`
 - `tests/test_research_capacity.py`

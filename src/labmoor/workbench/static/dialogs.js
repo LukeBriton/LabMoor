@@ -376,6 +376,18 @@ export function help(topic="",d=null) {
   }
   return open("工作台使用指南",html`<div class="help">
     <p>工作台与 CLI 共用同一份私有库存和台账。将示例中的 PRIVATE_CONTROLLER 替换为原控制端根目录。</p>
+    <details ${topic==="backup"?"open":""}><summary>升级前的本机记录备份</summary>
+      <p>先记下「诊断与设置」里的版本和控制根指纹。等待操作结束，在原终端关闭工作台。
+      使用对应安装目录的 CLI 核对同一个指纹，确认没有未撤销的研究许可。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research check-controller --json
+labmoor --home PRIVATE_CONTROLLER research backup --json</pre>
+      <p>核对预览里的实验数、文件数和大小。五分钟内用 confirm 值替换 STAMP，
+      再用保存后返回的 key 替换 SHA256，独立核对。</p>
+      <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research backup --confirm STAMP --json
+labmoor --home PRIVATE_CONTROLLER research backup-check --key SHA256 --json</pre>
+      <p>记录含敏感信息，只保存在原私有根的 research/backups。它包含台账、冻结源码、
+      研究登记与 Runner 归档，不含数据集或大对象。不要覆盖现用台账、复用旧许可或分享此包。
+      升级时另选新的应用目录，继续指定原控制根。</p></details>
     <details><summary>修改已有配置</summary>
       <p>从原控制端生成新的私有 TOML，逐项核对后再登记。保留 labmoor_base，避免覆盖其他修改。</p>
       <pre class="code-block">labmoor --home PRIVATE_CONTROLLER research config-copy --host HOST_ID --json</pre>

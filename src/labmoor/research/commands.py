@@ -16,6 +16,7 @@ from ..private import Problem, Record, digest, local_file, require
 from . import (
     access,
     actions,
+    backup,
     comparison,
     compatibility,
     configuration,
@@ -58,6 +59,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     for name in (
         "init",
         "check-controller",
+        "backup",
+        "backup-check",
         "examples",
         "config-copy",
         "select",
@@ -109,6 +112,14 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         sub = choices.add_parser(name)
         sub.add_argument("--json", action="store_true")
+        if name == "backup":
+            sub.add_argument(
+                "--confirm", help="reviewed private export stamp, expires in five minutes"
+            )
+        if name == "backup-check":
+            sub.add_argument(
+                "--key", required=True, help="complete SHA-256 from a reviewed local backup"
+            )
         if name in ("register-route", "routes", "route-status"):
             sub.add_argument("--run", required=True, help="Run on the original verified deployment")
         if name in ("register-route", "retire-route"):
@@ -402,6 +413,10 @@ def execute(args: argparse.Namespace) -> tuple[Record, int]:
 
 def route(home: Path, args: argparse.Namespace) -> Record:
     op = args.operation
+    if op == "backup":
+        return dict(backup=backup.prepare(home, args.confirm))
+    if op == "backup-check":
+        return dict(backup=backup.verify(home, args.key))
     if op == "check-controller":
         return dict(compatibility=compatibility.summary(home))
     if op == "init":

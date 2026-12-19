@@ -88,6 +88,36 @@ labmoor_local research examples --directory "$kit"
    未决尝试，禁止还原旧账本覆盖近期记录。CLI 的显式 `--home` 是独立的本机操作，
    不经过应用目录的绑定启动器。详见 [ADR-0031](adr/0031-local-upgrade.md)。
 
+### 升级前导出可信记录
+
+「诊断与设置 → 升级与备份」列出以下步骤。只在本机受信账户和文件系统上操作。
+先关闭工作台，等写入完成，确认没有未撤销的研究许可和未完成的连接意图。使用已定义的
+`Invoke-LabMoor` 或 Linux 的 `labmoor_local`。
+
+```powershell
+Invoke-LabMoor research check-controller --json
+Invoke-LabMoor research backup --json
+# 人工核对控制根指纹、实验与文件数量、字节数及敏感性，再粘贴 confirm 字段
+Invoke-LabMoor research backup --confirm REVIEWED_STAMP --json
+# 保存返回的完整 key，并在核验时使用这个值
+Invoke-LabMoor research backup-check --key REVIEWED_SHA256 --json
+```
+
+确认有效五分钟。任何已核对的字节变化都需要新预览。归档位于原控制根下的
+`research/backups/REVIEWED_SHA256.zip`。不覆盖同名文件，复用前逐项验证。
+只读事务期间流式核对，最多 512 个内容文件、合计 512 MiB。确认时再次核对内容，
+写出后从临时文件重读，核对整体和清单才在同一目录发布。只支持无残留事务文件的
+SQLite DELETE 模式。工作台关闭期间没有远端轮询，备份不会取消已启动的实验。
+
+- 包内有私有账本原文件，包括历史配置、授权记录、指标和日志片段，另有按计划去重
+  的冻结快照、受管 Runner 归档、已审计的主机、项目与备选路线登记。快照按原清单
+  排列字节。ZIP 未加密，不应离开受信控制根，请另存摘要于受保护的操作记录中。
+- 不含独立凭据文件、会话、Agent 共享文件、原始传输、外部工作树、模型与数据集、
+  大对象临时块或入库文件。它不是完整磁盘镜像。报告、训练权重与大对象应分别管理。
+- `backup-check` 不解包，不执行，不创建丢失的账本。`same_ledger_file` 只说明仍能
+  识别同一台账文件，不能证明内容没变。即使核验成功，也不允许回滚审计、旧许可或
+  占用。遇到损坏请停止写入、保留更新的原记录，先核对归档与原 Attempt，单独评审恢复。
+
 ### 打开工作台
 
 服务只绑定 `127.0.0.1`，默认随机端口。浏览器从控制端私有目录中的一次性 HTML
