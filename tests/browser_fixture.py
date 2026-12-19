@@ -16,6 +16,7 @@ def main() -> None:
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
     from test_workbench_http import live
+    from test_workbench_reopen import rotate
 
     from labmoor import state, transport
     from labmoor.execution import codec
@@ -180,6 +181,10 @@ def main() -> None:
                 finish(failed, run, code=1)
                 count = failed.commands.count("submit")
                 with live(failed.home) as app:
+                    print(app.session.launcher.as_uri(), flush=True)
+                    if sys.stdin.readline().strip() != "continue":
+                        return
+                    rotate(app)
                     print(app.session.launcher.as_uri(), flush=True)
                     if sys.stdin.readline().strip() != "continue":
                         return

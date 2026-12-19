@@ -36,7 +36,9 @@ async function paired() {
   page.setDefaultTimeout(11500);
   page.on("pageerror",()=>errors.push("page"));
   page.on("dialog",async d=>{ errors.push("unexpected dialog"); await d.dismiss(); });
-  page.on("console",message=>{ if(message.type()==="error") errors.push("console"); });
+  page.on("console",message=>{
+    if(message.type()==="error" && !(step==="retired tab" && message.text().includes("401"))) errors.push("console");
+  });
   stage("pair");
   await page.goto(value,{waitUntil:"commit"});
   await page.locator("main").waitFor();
@@ -572,6 +574,19 @@ try {
   await failure.locator('[data-action="export"]').click();
   await page.getByText("已导出已核验的文件",{exact:true}).waitFor();
   await page.locator("#dialog-close").click();
+  const retired=page;
+  controller.stdin.write("continue\n");
+  page=await paired();
+  stage("retired tab");
+  const unauthorized=retired.waitForResponse(r=>r.url().endsWith("/v1/action") && r.status()===401);
+  await click(retired,"reload");
+  await unauthorized;
+  await retired.getByText(/当前页签没有有效会话/).waitFor();
+  assert.equal(await retired.evaluate(()=>sessionStorage.length),0);
+  await retired.close();
+  stage("re-paired tab");
+  await page.locator("a.run-link").first().click();
+  await page.getByRole("region",{name:"失败排查"}).getByText(/程序却报告 CUDA 异常/).waitFor();
   await page.close();
   controller.stdin.write("continue\n");
   assert.equal((await lines.next()).value,"isolated-browser-ok");

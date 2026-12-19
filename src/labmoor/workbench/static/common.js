@@ -196,9 +196,9 @@ export function percent(value) {
 
 /** @type {Record<string,string>} */
 const errors = {
-  PAIRING_DENIED:"此启动页已使用或配对值无效。请从控制台重新启动工作台。",
-  SESSION_REQUIRED:"当前页签没有有效会话。请从本机控制台启动工作台并打开新窗口。",
-  PAIRING_EXPIRED:"启动页已过期。请重启工作台，并在三分钟内打开新的启动页。",
+  PAIRING_DENIED:"此启动页已使用或配对值无效。请从本机终端重新配对。",
+  SESSION_REQUIRED:"当前页签没有有效会话。请从本机终端重新配对。",
+  PAIRING_EXPIRED:"启动页已过期。请在三分钟内打开新的配对页。",
   CONNECTION_LOST:"本机控制端连接中断。请先查看实验记录，再核对原 Attempt，避免重复提交。",
   APPROVAL_CLOSED:"本次确认已失效。请先检查台账里的原实验记录。",
   APPROVAL_EXPIRED:"确认已过期。重新读取观测并生成计划。",

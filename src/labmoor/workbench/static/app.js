@@ -287,7 +287,7 @@ function locked(code) {
     <img src="/mark.svg" width="40" height="40" alt="">
     <h1>LabMoor</h1><p>${explain(code)}</p>
     <code>labmoor --home PRIVATE_CONTROLLER workbench</code>
-    <p class="micro">控制台已关闭时，远端实验仍按原时限运行。请保留原私有根。</p>
+    <p class="micro">工作台仍在运行时，可在原终端按 R 再回车重新配对。已关闭时使用原控制端根重启。远端实验仍按原时限运行。</p>
   </div>`);
 }
 

@@ -22,6 +22,7 @@ from ..private import Problem, Record, decode, encode, local_file, require
 from ..research import access
 from ..research.exposure import code
 from ..snapshot import policy
+from .console import Reopen
 from .pairing import Session
 from .service import Authorizer, Service
 
@@ -55,6 +56,7 @@ CSP = (
     "object-src 'none'; font-src 'self'"
 )
 LIMIT = 128 * 1024
+CONNECTIONS = 12
 Request = socket.socket | tuple[bytes, socket.socket]
 
 
@@ -66,7 +68,9 @@ class Server(ThreadingHTTPServer):
     app: Service
 
     def __init__(self, home: Path, port: int, authorize: Authorizer | None):
-        self.slots = threading.BoundedSemaphore(12)
+        self.slots = threading.BoundedSemaphore(CONNECTIONS)
+        self.terminal: Reopen | None = None
+        self.auto_open = False
         super().__init__(("127.0.0.1", port), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = "http://" + self.host
@@ -85,6 +89,45 @@ class Server(ThreadingHTTPServer):
     def service_actions(self) -> None:
         self.session.expire()
         self.app.reader.expire()
+        if self.terminal is not None and self.terminal.requested():
+            try:
+                self.reopen()
+            except Problem as exc:
+                print(
+                    "Request in progress. Wait for it to finish before entering R again."
+                    if exc.code == "WORKBENCH_BUSY"
+                    else "Cannot pair again. Check the private controller and restart locally.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            except (OSError, sqlite3.Error, RuntimeError, ValueError):
+                print(
+                    "Cannot pair again. Check local files and restart.", file=sys.stderr, flush=True
+                )
+            else:
+                open_page(self)
+
+    def reopen(self) -> None:
+        """Called only on the local accept loop. A partially read request counts as busy."""
+        require(self.app.authorize is None, "INTERACTIVE_ONLY", 3)
+        reserved = 0
+        try:
+            for _ in range(CONNECTIONS):
+                require(self.slots.acquire(blocking=False), "WORKBENCH_BUSY", 3)
+                reserved += 1
+            app = Service(self.app.home)
+            session = Session(self.app.home, self.origin)
+            try:
+                self.app.reader.close()
+                self.app.reviews.clear()
+                self.session.close()
+                self.app, self.session = app, session
+            except BaseException:
+                session.close()
+                raise
+        finally:
+            for _ in range(reserved):
+                self.slots.release()
 
     def process_request(self, request: Request, client_address: Any) -> None:
         if client_address[0] != "127.0.0.1" or not self.slots.acquire(blocking=False):
@@ -256,21 +299,33 @@ def serving(home: Path, port: int = 0, *, authorize: Authorizer | None = None) -
             server.app.reader.close()
 
 
+def open_page(server: Server) -> None:
+    page = server.session.launcher
+    try:
+        opened = server.auto_open and webbrowser.open(page.as_uri(), new=2, autoraise=True)
+    except (OSError, webbrowser.Error):
+        opened = False
+    if not opened:
+        print(
+            "Open within 3 minutes under the private controller root",
+            page.relative_to(server.app.home).as_posix(),
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def run(home: Path, port: int, auto_open: bool) -> None:
     with serving(home, port) as server:
-        page = server.session.launcher
+        server.terminal = Reopen()
+        server.auto_open = auto_open
         print("LabMoor", server.origin, "· Ctrl+C to close", file=sys.stderr, flush=True)
-        try:
-            opened = auto_open and webbrowser.open(page.as_uri(), new=2, autoraise=True)
-        except (OSError, webbrowser.Error):
-            opened = False
-        if not opened:
+        if server.terminal.enabled:
             print(
-                "Open within 3 minutes under the private controller root",
-                page.relative_to(home.absolute()).as_posix(),
+                "R + Enter to open a new tab and revoke the previous session.",
                 file=sys.stderr,
                 flush=True,
             )
+        open_page(server)
         try:
             server.serve_forever(poll_interval=0.4)
         except KeyboardInterrupt:
