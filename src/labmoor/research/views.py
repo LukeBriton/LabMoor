@@ -20,6 +20,7 @@ from . import (
     planning,
     provenance,
     records,
+    registration,
     results,
     telemetry,
     templates,
@@ -312,10 +313,11 @@ def preview(cat: Catalog, plan: Record) -> Record:
 
 
 def next_change(
-    at: str, nodes: list[Record], runs: list[Record], plans: list[Record]
+    at: str, nodes: list[Record], runs: list[Record], plans: list[Record], imports: list[Record]
 ) -> str | None:
     """Next time-based change in local projections. Never requests a remote update."""
     limits = [p[k] for p in plans for k in ("expires", "review_until")]
+    limits.extend(p["expires"] for p in imports)
 
     def add(stamp: str, age: int) -> None:
         limits.append((spec.timestamp(stamp) + timedelta(seconds=age)).isoformat())
@@ -353,6 +355,7 @@ def index(home: Path) -> Record:
                 )
         nodes = [node(db, cat, i, h.id, previous) for i, h in enumerate(cat.nodes, 1)]
         saved_templates = templates.listing(db, cat)
+        imports = registration.listing(db, cat, at)
         for (key,) in db.execute(
             "SELECT id FROM research_plans WHERE run NOT IN "
             "(SELECT id FROM research_runs) ORDER BY rowid DESC LIMIT 25"
@@ -390,7 +393,8 @@ def index(home: Path) -> Record:
             ] += 1
     return dict(
         at=at,
-        next_change=next_change(at, nodes, rows, plans),
+        next_change=next_change(at, nodes, rows, plans, imports),
+        imports=imports,
         nodes=nodes,
         runs=rows,
         projects=cat.projects(),

@@ -16,6 +16,7 @@ from ..research import (
     logbook,
     reading,
     records,
+    registration,
     results,
     templates,
     variants,
@@ -40,6 +41,9 @@ class Service:
             if action == "index":
                 codec.fields(args, "")
                 return views.index(self.home)
+            if action == "registration":
+                codec.fields(args, "id stamp decision")
+                return registration.decide(self.home, args["id"], args["stamp"], args["decision"])
             if action == "detail":
                 codec.fields(args, "run metric" if "metric" in args else "run")
                 return views.detail(self.home, args["run"], metric=args.get("metric"))

@@ -12,7 +12,6 @@ from typing import TypeVar
 
 from .. import operation, state
 from ..execution import codec, controller
-from ..inventory import token
 from ..private import Problem, Record, digest, local_file, require, write
 from ..snapshot import policy
 from . import (
@@ -25,8 +24,8 @@ from . import (
     provenance,
     reading,
     records,
+    registration,
     results,
-    survey,
     templates,
     variants,
     views,
@@ -75,9 +74,16 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument(
                 "--file", type=Path, required=name != "plan", help="private local TOML"
             )
-        if name in ("configure", "register", "launch"):
-            sub.add_argument("--confirm", required=name == "launch", help="exact preview digest")
+        if name in ("configure", "register"):
+            mode = sub.add_mutually_exclusive_group()
+            mode.add_argument(
+                "--stage",
+                action="store_true",
+                help="review once in the local workbench within one hour",
+            )
+            mode.add_argument("--confirm", help="exact preview digest")
         if name == "launch":
+            sub.add_argument("--confirm", required=True, help="exact preview digest")
             sub.add_argument("--plan", required=True)
         if name == "variants":
             sub.add_argument("--plan", required=True)
@@ -140,59 +146,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
 
 
 def setup(home: Path, args: argparse.Namespace) -> Record:
-    config = workspace.from_toml(home, args.file)
-    configure = args.operation == "configure"
-    kind = "hosts" if configure else "projects"
-    key = token(args.host if configure else config.get("project", ""))
-    with access.writer(home):
-        path = workspace.directory(home, kind) / (key + ".json")
-        existing = workspace.stored(home, kind, key) if path.exists() else {}
-        if configure:
-            host = controller.target(home, key)
-            survey.validate(config)
-            require(
-                not existing or existing["target"]["root"] == config["root"],
-                "ROOT_CHANGE_REQUIRES_REVIEW",
-                3,
-            )
-            summary = dict(
-                binding=access.endpoint(home, host),
-                cooperative=sum(e["cooperative"] for e in config["environments"].values()),
-                environments=len(config["environments"]),
-                aliases=len(config["aliases"]),
-                resources=len(config["resources"]),
-                listings=len(config["catalog"]),
-            )
-        else:
-            codec.fields(config, "project root files")
-            project = dict(
-                root=str(local_file(Path(config["root"])).absolute()), files=config["files"]
-            )
-            source, _ = workspace.select(home, project, config["files"])
-            summary = dict(
-                snapshot=source["snapshot"],
-                files=len(config["files"]),
-                bytes=source["manifest"]["bytes"],
-            )
-        stamp = wire.h(
-            "registration",
-            dict(
-                kind=kind,
-                name=key,
-                home=str(home.absolute()),
-                config=config,
-                current=existing,
-                summary=summary,
-            ),
-        )
-        if not args.confirm:
-            return dict(saved=False, confirm=stamp, replaces=bool(existing), **summary)
-        require(args.confirm == stamp, "REVIEW_REQUIRED", 3)
-        if configure:
-            workspace.associate(home, key, config, install=existing.get("install"))
-        else:
-            workspace.save(home, kind, key, dict(project, files=sorted(config["files"])))
-        return dict(saved=True, **summary)
+    return registration.register(
+        home, args.file, getattr(args, "host", None), confirm=args.confirm, stage=args.stage
+    )
 
 
 def install(home: Path, name: str, cooperative: bool) -> Record:
