@@ -8,6 +8,7 @@ import {authorize,copy,failure,help,notice,recipeName,variantValues} from "./dia
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
 import {LogPages} from "./logbook.js";
+import {inspectSample,rows as sampleRows} from "./metrics.js";
 import {comparison,experiment,experiments,filtered,filters,logText} from "./experiments.js";
 
 /** @type {Record<Page,string>} */
@@ -41,6 +42,8 @@ let selected=[];
 let stream="stdout";
 let query="";
 const pages=new LogPages();
+/** @type {Map<string,string>} */
+const sources=new Map();
 let filter=filters();
 let busy=false;
 let connected=false;
@@ -207,6 +210,11 @@ function currentRoute() {
   return {page,key:id,pane};
 }
 
+/** @param {string} run */
+function readDetail(run) {
+  return call("detail",{run,metric:sources.get(run)});
+}
+
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   const next=currentRoute();
@@ -214,12 +222,12 @@ async function load(navigate=false) {
   if (next.page==="runs" && navigate && route.key!==next.key && next.key) filter=filters(next.key);
   if (next.page==="detail") {
     if (next.key!==detail?.run) { query=""; stream="stdout"; }
-    const item=await call("detail",{run:next.key});
+    const item=await readDetail(next.key);
     if (item.run!==detail?.run || detail.logs[stream].anchor!==item.logs[stream].anchor) pages.reset();
     detail=item;
   }
   if (next.page==="compare") {
-    comparisons=await Promise.all(selected.map(run=>call("detail",{run})));
+    comparisons=await Promise.all(selected.map(readDetail));
   }
   applyIndex(index);
   route=next;
@@ -407,6 +415,9 @@ async function press(action,value) {
     await pages.turn(action,detail,stream,query);
     render();
     byId("log-text").focus({preventScroll:true});
+  } else if (action==="sample-page" && detail) {
+    mount(byId("sample-rows"),sampleRows(detail,Number(value)));
+    byId("sample-rows").scrollIntoView({block:"nearest"});
   } else if (action==="export" && detail) {
     await call("export",{run:detail.run,name:value});
     await help("export",detail);
@@ -426,6 +437,11 @@ function toggleMenu() {
 
 document.addEventListener("click",event=>{
   if (!(event.target instanceof Element)) return;
+  const point=event.target.closest("[data-sample]");
+  if (point && detail && route.page==="detail" && !busy) {
+    inspectSample(detail,Number(point.getAttribute("data-sample")));
+    return;
+  }
   if (event.target.closest("a[href]")) {
     if (document.body.classList.contains("menu-open")) toggleMenu();
     return;
@@ -502,6 +518,18 @@ document.addEventListener("input",event=>{
 
 document.addEventListener("change",event=>{
   const target=event.target;
+  if (target instanceof HTMLSelectElement && target.name==="metric" && target.dataset.run) {
+    const run=target.dataset.run;
+    const metric=target.value;
+    void task(async()=>{
+      const item=await call("detail",{run,metric});
+      sources.set(run,metric);
+      if (route.page==="detail") detail=item;
+      if (route.page==="compare") comparisons=comparisons.map(d=>d.run===run?item:d);
+      render();
+    });
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.name==="project") {
     useDraft(initial(data,target.value),null);
     return;
@@ -536,6 +564,12 @@ window.addEventListener("hashchange",()=>{
 });
 
 document.addEventListener("keydown",event=>{
+  if (event.target instanceof SVGElement && event.target.hasAttribute("data-sample") && detail &&
+      !busy && route.page==="detail" && (event.key==="Enter" || event.key===" ")) {
+    event.preventDefault();
+    inspectSample(detail,Number(event.target.getAttribute("data-sample")));
+    return;
+  }
   if (event.key==="Escape" && document.body.classList.contains("menu-open")) toggleMenu();
   if (busy || !connected || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing ||
       event.target instanceof HTMLElement && event.target.matches("input,textarea,select,[contenteditable]")) return;

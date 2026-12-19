@@ -43,6 +43,7 @@ FILES = {
             "dialogs",
             "templates",
             "logbook",
+            "metrics",
             "transfer",
         )
     },

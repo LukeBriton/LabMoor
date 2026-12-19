@@ -1,8 +1,9 @@
 import {
   button, bytes, empty, explain, hash, html, icon, link, metricLabel, mib, nodeName,
-  note, option, pairRow, percent, placement, runState, runTable, short, status, time
+  note, option, pairRow, placement, runState, runTable, short, status, time
 } from "./common.js";
 import {charts,latest} from "./charts.js";
+import {matrix,overviewMetrics,progress,samples} from "./metrics.js";
 import {choices} from "./compose.js";
 import {ancestry,variantTag} from "./templates.js";
 
@@ -217,15 +218,7 @@ function proof(d) {
 
 /** @param {Dashboard} data @param {Detail} d */
 function overview(data,d) {
-  const metrics=latest(d);
   const gpu=d.runtime?.checked;
-  const evidence=d.metrics?"已核验 · "+d.metrics.source:"日志最近采样";
-  const hasMetrics=Object.keys(metrics).length>0;
-  const train=d.logs.stdout.samples.filter(x=>typeof x.step==="number");
-  const last=train.at(-1);
-  const split=metrics.split==="test"?"测试集":metrics.split==="valid"?"验证集":"";
-  const rows = Object.entries(metrics).filter(([k,v])=>typeof v==="number" &&
-    !["step","accuracy","loss","uar"].includes(k));
   return html`<div class="detail-grid">
     <section class="panel pad"><h3>执行记录</h3>
       <dl class="facts">
@@ -240,25 +233,11 @@ function overview(data,d) {
         ${gpu && pairRow("设备核验","UUID 尾号 "+gpu.suffix+" · CUDA ["+d.runtime?.result?.join(", ")+"]")}
       </dl>
     </section>
-    <section class="panel pad">
-      <div class="spread"><h3>${split}指标</h3><span class="micro">${hasMetrics?evidence:"尚无采样"}</span></div>
-      ${hasMetrics ? html`<div class="metric-grid">
-         ${[["Step",metricLabel(metrics.step ?? last?.step ?? metrics.completed)],
-           ["Loss",metricLabel(metrics.loss ?? last?.loss)],["Accuracy",percent(metrics.accuracy ?? last?.accuracy)],
-           ["UAR",percent(metrics.uar)]].map(([label,value])=>html`<div><span>${label}</span><b>${value}</b></div>`)}
-        </div>
-        ${last && typeof last.epochs==="number" && typeof last.step==="number" && html`
-          <label class="micro">已记录 ${last.step} / ${last.epochs} 轮
-            <progress class="capacity" max="${last.epochs}" value="${last.step}"></progress></label>`}
-        ${rows.length>0 && html`<details><summary>更多数值</summary>
-          <dl class="facts">${rows.map(([k,v])=>pairRow(k,metricLabel(v)))}</dl></details>`}
-        ${d.metrics?.limited && note("曲线使用最近 1,024 条采样。")}
-      `:empty("尚未取得指标","同步日志或已封存的 JSON 结果。","chart")}
-      <div class="actions end">${link("detail/"+d.run+"/outputs","查看结果","box")}
-        ${link("detail/"+d.run+"/logs","查看日志","log")}</div>
-    </section>
+    ${overviewMetrics(d)}
   </div>
-  <section class="section">${charts([d])}</section>`;
+  ${progress(d)}
+  <section class="section">${charts([d])}${samples(d)}</section>
+  ${matrix(d)}`;
 }
 
 /** @param {Dashboard} data @param {Detail} d @param {PaneName} pane

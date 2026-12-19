@@ -1,5 +1,6 @@
 """Disposable transport-only browser fixture. No real credentials, SSH, GPU or operator state."""
 
+import json
 import sys
 import tempfile
 from datetime import timedelta
@@ -31,8 +32,28 @@ def main() -> None:
             fixture.payloads["stdout"] = (
                 fixture.raw + b"step 3\n" * 79000 + b"step 7042\n" + b"step 4\n" * 1000
             )
-            fixture.payloads["metrics.json"] = b'{"accuracy":0.75,"step":3}'
-            finish(fixture, fixture.ref["run"])
+            fixture.payloads["metrics.json"] = json.dumps(
+                dict(
+                    accuracy=0.75,
+                    step=36,
+                    samples=24,
+                    uar=0.75,
+                    split="test",
+                    best_step=9,
+                    confusion=[[7, 1, 0], [0, 6, 2], [1, 2, 5]],
+                    history=[
+                        dict(
+                            step=i,
+                            steps=36,
+                            loss=round(0.4 + 1 / i, 5),
+                            accuracy=round(0.88 - 0.003 * abs(i - 9), 3),
+                        )
+                        for i in range(1, 37)
+                    ],
+                )
+            ).encode()
+            fixture.payloads["trend.csv"] = b"epoch,accuracy,extra\n1,31%,private\n2,62.5%,hidden\n"
+            finish(fixture, fixture.ref["run"], outputs=("metrics.json", "trend.csv"))
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)
                 if sys.stdin.readline().strip() != "continue":

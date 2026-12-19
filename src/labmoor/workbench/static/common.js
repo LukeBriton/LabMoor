@@ -190,7 +190,8 @@ export function metricLabel(value) {
 
 /** @param {unknown} value */
 export function percent(value) {
-  return typeof value==="number" ? (100*value).toFixed(2)+"%" : "—";
+  if (typeof value!=="number" || !Number.isFinite(value)) return "—";
+  return value>=0 && value<=1 ? (100*value).toFixed(2)+"%" : metricLabel(value);
 }
 
 /** @type {Record<string,string>} */
@@ -255,6 +256,13 @@ const errors = {
   LOG_PAGE_CHANGED:"本机日志副本已更新，请读取台账并从最近一段重新浏览。",
   INVALID_LOG_PAGE:"只能浏览原实验的本机 stdout 或 stderr。",
   CURSOR_CORRUPT:"本机日志或结果分片校验失败。请保留原始台账和远端副本，先检查本机存储。",
+  METRIC_UNAVAILABLE:"该结果尚未完整核验，或其中没有可识别的指标。",
+  METRIC_LIMIT:"文件超过 2 MiB，完整核验后请导出到本机查看。",
+  METRIC_FORMAT:"没有识别出可展示的 JSON 或 CSV 指标。",
+  INVALID_MATRIX:"分类计数须为 2 至 16 阶的非负整数方阵，已隐藏无法核对的矩阵。",
+  MATRIX_SIZE_MISMATCH:"分类计数与报告样本数不符，已隐藏该矩阵。",
+  ACCURACY_MISMATCH:"矩阵复算的准确率与报告值不一致，请核对单位和数据划分。",
+  UAR_MISMATCH:"矩阵复算的平均召回率与报告值不一致，请核对类别方向和口径。",
   TEMPLATE_EXISTS:"这个模板名称已使用，请换一个名称或恢复归档中的模板。",
   TEMPLATE_ARCHIVED:"该模板已归档，请在项目页恢复后使用。",
   TEMPLATE_CHANGED:"模板版本已更改。请读取本机台账后重新选择。",

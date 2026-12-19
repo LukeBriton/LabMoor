@@ -81,6 +81,19 @@ type Output = {
   offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; can_collect: boolean; error: string | null;
 };
 type MetricValues = Record<string,number|string>;
+type Classes = {
+  counts: number[][]; classes: {support:number;predicted:number;precision:MaybeNumber;
+    recall:MaybeNumber;f1:MaybeNumber}[]; total:number; hits:number; accuracy:number; uar:MaybeNumber;
+};
+type MetricSource = {source:string;sha256:string;error:string|null;rows:number};
+type MetricReport = {
+  values: MetricValues; history: MetricValues[]; limited: boolean; source:string; sha256:string;
+  matrix:Classes|null; warnings:string[]; format:"csv"|"json"; origin:"summary"|"last_row";
+};
+type ProgressPoint = {
+  unit:"step"|"epoch"|"step_epochs"|"batch"|"item"; completed:number; total:number;
+  source:string; stage:string|null; part:string|null;
+};
 type LogView = {
   end: number; before: number|null; anchor: string|null;
   text: string; pending: boolean; hidden: number; limited: boolean; samples: MetricValues[];
@@ -90,7 +103,8 @@ type Detail = RunRow & {
   can_follow: boolean;
   files: Output[]; logs: {stdout: LogView; stderr: LogView};
   events: {at: string;kind: string;digest: string}[];
-  metrics: {values: MetricValues; history: MetricValues[]; limited: boolean; source: string} | null;
+  metrics: MetricReport|null; metric_sources:MetricSource[];
+  stages:ProgressPoint[]; progress:ProgressPoint|null;
   settings: Settings | null; references: Plan["references"]; choices: Candidate[];
   runtime: Runtime | null; environment_sha256: string | null; cooperative: boolean;
   reason: string | null; signal: string | null; pending: boolean;
@@ -121,7 +135,7 @@ type Transfer = {
 type Applied = {applied: boolean; run: string | null; attempt: string | null; window?: Transfer};
 type ApiMap = {
   index: [Record<string,never>,Dashboard];
-  detail: [{run: string},Detail];
+  detail: [{run: string; metric?:string},Detail];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   plan: [{settings: Settings; baseline?: SourceRef},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];
@@ -139,4 +153,4 @@ type PaneName = "overview" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare";
 type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query: string;status: string;group: string;host: string};
-type Series = {name: string; values: MetricValues[]; color: string};
+type Series = {name: string; values: MetricValues[]; color: string; best?:number|string};
