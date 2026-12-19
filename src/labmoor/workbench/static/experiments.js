@@ -69,10 +69,13 @@ export function experiments(data,filter,selected,expand,archive,page) {
   const held=data.runs.filter(r=>r.held);
   const plans=archive?.plans || data.plans;
   return html`<details class="panel queue" ${expand || archive || data.counts.waiting?"open":""}>
-    <summary>${archive?"未提交草稿":"放置计划"} <span class="count">${plans.length}</span>
+    <summary>${archive?"未提交草稿":"放置计划"} <span class="count">${data.queue.active+(archive?data.queue.expired:0)}</span>
       <span class="micro">已预留 ${held.length} 项 · 不自动提交</span></summary>
     <div class="spread queue-switch">
-      <span class="micro">${archive?"含已过期预览。重新评估时核对原文件，不自动刷新节点。":"显示最近 25 份预览中未过期的计划。确认时重新校验。"}</span>
+      <span class="micro">${archive?
+        `已过期 ${data.queue.expired} 项 · 本页 ${plans.length} 项。重新评估不自动刷新节点。`:
+        `就绪 ${data.queue.ready} 项 · 等待 ${data.queue.waiting} 项（其中 ${data.queue.recheck} 项需复检）· 阻塞 ${data.queue.blocked} 项。`}
+        ${!archive && data.queue.active>plans.length && `显示最近 ${plans.length} 项。`}</span>
       ${archive?link("runs/plans","返回近期计划","back"):link("runs/drafts","全部草稿与过期计划","list")}
     </div>
     ${plans.length?html`<ul>${plans.map(item=>queueItem(data,item))}</ul>`:

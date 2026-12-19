@@ -53,12 +53,15 @@ def open_plan(db: sqlite3.Connection, key: str) -> None:
     )
 
 
+_OPEN = (
+    "FROM research_plans AS p WHERE NOT EXISTS "
+    "(SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
+    "AND NOT EXISTS (SELECT 1 FROM research_plan_closures AS c WHERE c.plan=p.id) "
+)
+
+
 def pending(db: sqlite3.Connection, count: int, before: str | None = None) -> list[str]:
-    where = (
-        "FROM research_plans AS p WHERE NOT EXISTS "
-        "(SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
-        "AND NOT EXISTS (SELECT 1 FROM research_plan_closures AS c WHERE c.plan=p.id) "
-    )
+    where = _OPEN
     params: list[int] = []
     if before is not None:
         row = db.execute("SELECT rowid FROM research_plans WHERE id=?", (before,)).fetchone()
@@ -86,14 +89,26 @@ def save_plan(db: sqlite3.Connection, plan: Record) -> str:
 def plan(db: sqlite3.Connection, key: str) -> Record:
     row = db.execute("SELECT run,digest,body FROM research_plans WHERE id=?", (key,)).fetchone()
     require(row, "UNKNOWN_PLAN")
-    data = decode(row[2])
+    return checked_plan(key, row[0], row[1], row[2], ledger.actor())
+
+
+def checked_plan(key: str, run: str, checksum: str, body: bytes, actor: str) -> Record:
+    data = decode(body)
     require(
-        data["run"] == row[0] and data["id"] == key and row[1] == plan_digest(data),
+        data["run"] == run and data["id"] == key and checksum == plan_digest(data),
         "PLAN_CORRUPT",
         5,
     )
-    require(data["operator"] == ledger.actor(), "OPERATOR_MISMATCH", 3)
+    require(data["operator"] == actor, "OPERATOR_MISMATCH", 3)
     return data
+
+
+def open_plans(db: sqlite3.Connection) -> Iterator[Record]:
+    """Stream checked open plans without retaining their full manifests in the dashboard."""
+    operator = ledger.actor()
+    query = "SELECT p.id,p.run,p.digest,p.body " + _OPEN + "ORDER BY p.rowid DESC"
+    for key, run, checksum, body in db.execute(query):
+        yield checked_plan(key, run, checksum, body, operator)
 
 
 def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:

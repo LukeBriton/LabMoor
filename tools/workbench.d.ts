@@ -140,6 +140,7 @@ type ImportReview = {
     resources: number; cooperative: number; listings: number}
 );
 type Dashboard = {
+  queue:Record<"active"|"ready"|"waiting"|"blocked"|"expired"|"recheck",number>;
   imports: ImportReview[];
   next_change: TimeValue;
   templates: Recipe[];

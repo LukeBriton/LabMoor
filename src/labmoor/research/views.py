@@ -285,7 +285,8 @@ def summary(
     return row
 
 
-def preview(cat: Catalog, plan: Record) -> Record:
+def preview(cat: Catalog, plan: Record, *, at: str | None = None) -> Record:
+    at = at or codec.now()
     choices = []
     for row in plan["choice"]["candidates"]:
         obs = row["observed"]
@@ -352,12 +353,12 @@ def preview(cat: Catalog, plan: Record) -> Record:
         baseline=baseline,
         variant=plan.get("variant"),
         previous_plan=plan.get("previous_plan"),
-        expired=plan["expires"] <= codec.now(),
+        expired=plan["expires"] <= at,
         created=plan["created"],
         expires=plan["expires"],
         ready=plan["ready"],
         review_until=deadline,
-        can_launch=bool(plan["ready"] and plan["created"] <= codec.now() < deadline),
+        can_launch=bool(plan["ready"] and plan["created"] <= at < deadline),
         snapshot=plan["snapshot"],
         input=plan["input_identity"],
         placement=cat.placement(plan["placement"]),
@@ -395,12 +396,37 @@ def next_change(
     return min((str(t) for t in limits if t > at), default=None)
 
 
+def plan_counts(
+    db: sqlite3.Connection, cat: Catalog, at: str
+) -> tuple[list[Record], dict[str, int], str | None]:
+    counts = dict(ready=0, waiting=0, blocked=0, expired=0, recheck=0, active=0)
+    plans: list[Record] = []
+    next_at = None
+    for plan in records.open_plans(db):
+        if plan["expires"] <= at:
+            counts["expired"] += 1
+            continue
+        counts["active"] += 1
+        deadline = planning.review_until(plan)
+        for limit in (plan["created"], deadline, plan["expires"]):
+            if limit > at and (next_at is None or limit < next_at):
+                next_at = limit
+        if plan["ready"] and not plan["created"] <= at < deadline:
+            counts["waiting"] += 1
+            counts["recheck"] += 1
+        else:
+            status = plan["choice"]["candidates"][0]["status"]
+            counts[{"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[status]] += 1
+        if len(plans) < 25:
+            plans.append(preview(cat, plan, at=at))
+    return plans, counts, next_at
+
+
 def index(home: Path) -> Record:
     cat = Catalog(home)
     checked: dict[str, str | None] = {}
     rows = []
     previous: dict[tuple[str, str], Record] = {}
-    plans = []
     at = codec.now()
     with records.transaction(home) as db:
         past: list[limits.Allocation] | None
@@ -431,22 +457,12 @@ def index(home: Path) -> Record:
         nodes = [node(db, cat, i, h.id, previous, past, holds) for i, h in enumerate(cat.nodes, 1)]
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
-        for plan_id in records.pending(db, 25):
-            pending = records.plan(db, plan_id)
-            if pending["expires"] > at:
-                plans.append(preview(cat, pending))
+        plans, queue, next_draft = plan_counts(db, cat, at)
     counts = dict(
         running=0, waiting=0, completed=0, failed=0, uncertain=0, cancelled=0, blocked=0, ready=0
     )
-    for item in plans:
-        if item["ready"] and not item["can_launch"]:
-            counts["waiting"] += 1
-            continue
-        counts[
-            {"ELIGIBLE": "ready", "WAITING": "waiting", "BLOCKED": "blocked"}[
-                item["choices"][0]["status"]
-            ]
-        ] += 1
+    for name in ("ready", "waiting", "blocked"):
+        counts[name] = queue[name]
     for item in rows:
         status = item["execution"]
         if item["needs_check"]:
@@ -463,9 +479,13 @@ def index(home: Path) -> Record:
                     "NOT_SENT": "blocked",
                 }.get(status, "uncertain")
             ] += 1
+    change = next_change(at, nodes, rows, plans, imports)
+    if next_draft is not None and (change is None or next_draft < change):
+        change = next_draft
     return dict(
         at=at,
-        next_change=next_change(at, nodes, rows, plans, imports),
+        next_change=change,
+        queue=queue,
         imports=imports,
         nodes=nodes,
         runs=rows,

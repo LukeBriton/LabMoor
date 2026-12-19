@@ -18,12 +18,13 @@ def listing(home: Path, before: str | None = None) -> Record:
         codec.uuid(before)
     cat = Catalog(home)
     with records.transaction(home) as db:
+        at = codec.now()
         keys = records.pending(db, PAGE + 1, before)
-        items = [views.preview(cat, records.plan(db, key)) for key in keys[:PAGE]]
+        items = [views.preview(cat, records.plan(db, key), at=at) for key in keys[:PAGE]]
     return dict(
         plans=items,
         before=keys[PAGE - 1] if len(keys) > PAGE else None,
-        next_change=views.next_change(codec.now(), [], [], items, []),
+        next_change=views.next_change(at, [], [], items, []),
     )
 
 

@@ -80,7 +80,7 @@ export function dashboard(data) {
   const c=data.counts;
   /** @type {[string,number,string,string,string][]} */
   const stats=[
-    ["运行中",c.running,"pulse","blue","running"],["等待资源",c.waiting,"clock","muted","plans"],
+    ["运行中",c.running,"pulse","blue","running"],["等待中",c.waiting,"clock","muted","plans"],
     ["已完成",c.completed,"check","good","completed"],["失败",c.failed,"close","bad","failed"],
     ["待核对",c.uncertain,"warning","warn","uncertain"]
   ];
@@ -94,6 +94,9 @@ export function dashboard(data) {
         ${c.uncertain} 项实验需要在原节点核对状态 <span>查看记录 ${icon("right",15)}</span></a>`}
     ${data.imports.length>0 && html`<a class="attention-bar" href="#projects">${icon("source")}
         ${data.imports.length} 份本机配置待核对 <span>查看申请 ${icon("right",15)}</span></a>`}
+    ${data.queue.active>0 && html`<a class="attention-bar" href="#runs/plans">${icon("flask")}
+        ${data.queue.active} 份未提交计划 · ${data.queue.ready} 就绪 · ${data.queue.waiting} 等待 · ${data.queue.blocked} 阻塞
+        <span>核对计划 ${icon("right",15)}</span></a>`}
     <section class="section">
       <header class="section-heading"><div><h2>节点资源</h2>
         <span class="micro">${data.nodes.filter(n=>n.state==="FRESH").length} / ${data.nodes.length} 份观测有效</span>
