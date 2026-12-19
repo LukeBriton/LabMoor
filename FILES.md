@@ -69,6 +69,7 @@ Project files, relative to the repository root.
 - `docs/adr/0029-recovery-evidence.md`
 - `docs/adr/0030-recovery-routes.md`
 - `docs/adr/0031-local-upgrade.md`
+- `docs/adr/0032-input-review.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -307,6 +308,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/commands.py`
 - `src/labmoor/research/comparison.py`
 - `src/labmoor/research/compatibility.py`
+- `src/labmoor/research/composition.py`
 - `src/labmoor/research/configuration.py`
 - `src/labmoor/research/connections.py`
 - `src/labmoor/research/control.py`
@@ -451,6 +453,7 @@ Project files, relative to the repository root.
 - `tests/test_research_capacity.py`
 - `tests/test_research_cli.py`
 - `tests/test_research_comparison.py`
+- `tests/test_research_composition.py`
 - `tests/test_research_concurrent_views.py`
 - `tests/test_research_configuration.py`
 - `tests/test_research_connections.py`

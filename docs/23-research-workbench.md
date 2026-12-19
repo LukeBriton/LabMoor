@@ -353,6 +353,29 @@ Invoke-LabMoor research prepare-head --project headcheck --directory PRIVATE_PRO
 这一步不涉及真实数据、预训练特征、原实验指标或多进程训练，详见
 [ADR-0027](adr/0027-research-source-preparation.md)。
 
+## 先核对实验输入
+
+「新建实验」顶部的「源码、环境、资源、输出」可跳到各组设置。「逐项编辑参数」
+按实际 argv 位置调整顺序，每项一个字面值，保留空格与引号。返回或按 Esc 放弃本次
+对话框的更改。最多 64 项，每项最多 512 个可打印字符。不要提供命令串或凭据。
+
+点击「核对配置」，在本机检查选中文件、入口、参数、输出名和资源限制。点击提示旁的
+字段名可返回修改。结果还会按节点列出环境和数据、模型登记的缺项。必须在同一候选
+上同时具备所选输入，分散到不同节点不能合用。此时未检查 GPU 余量、实际包兼容性、
+目录可读性或当前部署，也不创建计划。改动表单后结果清空，请重新核对。
+
+核对通过后，工作台在保存草稿或生成计划时比对同一输入摘要。源码或引用发生变化时
+重新检查。若使用 CLI，可以明确附上上一步返回的 `check.checked`。核对结果不是执行许可。
+
+```powershell
+Invoke-LabMoor research check-settings --file run.local.toml --json
+Invoke-LabMoor research plan --file run.local.toml --checked REVIEWED_INPUT_SHA256 --json
+```
+
+若使用模板、`--source-run` 或 `--baseline-run`，两条命令应保留相同的选项。
+提交前仍要在新鲜观测下生成放置预览，并批准当次具体合同。见
+[ADR-0032](adr/0032-input-review.md)。
+
 ## 保存离线草稿
 
 已登记项目和节点后，即使连接中断也可以准备实验。节点页的「本机登记」只核对操作者、

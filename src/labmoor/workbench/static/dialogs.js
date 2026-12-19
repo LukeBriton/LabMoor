@@ -605,3 +605,74 @@ export function closeSharing(share,number) {
       "这条请求会永久关闭。不会连接研究节点，其余请求不受影响。"}</p>`,
     revoke?"确认撤销":"确认拒绝","danger-solid");
 }
+
+
+/** @param {HTMLTextAreaElement} source */
+export async function editArguments(source) {
+  const rows=source.value?source.value.split("\n"):[];
+  if (rows.at(-1)==="") rows.pop();
+  if (rows.length>64) {
+    await open("启动参数超过上限",html`<p>请在原文本框中缩减到最多 64 个参数。</p>`);
+    return;
+  }
+  const accepted=open("逐项编辑启动参数",html`<div class="argument-dialog">
+    <p>编号对应传入程序的 argv 位置。每行保留空格和引号，不做命令解析。</p>
+    <div id="arg-list"></div>
+    <div class="spread"><button class="btn small" id="arg-add" type="button">添加参数</button>
+      <span class="micro" role="status" id="arg-count"></span></div>
+    <p class="micro">单项最多 512 个字符，不要填写凭据或私有路径。返回将放弃本轮编辑。</p>
+    </div>`,"应用参数");
+  const list=byId("arg-list");
+  const add=/** @type {HTMLButtonElement} */(byId("arg-add"));
+  const get=()=>[...list.querySelectorAll("input")].map(e=>e.value);
+  /** @param {number} index */
+  function focus(index) {
+    const input=list.querySelectorAll("input")[index];
+    if (input) input.focus();
+    else add.focus();
+  }
+  /** @param {string[]} values */
+  function show(values) {
+    mount(list,html`${values.map((value,i)=>html`<div data-row="${i}">
+      <label><span>${i+1}</span><input type="text" class="mono" aria-label="参数 ${i+1}" autocomplete="off"
+        spellcheck="false" required value="${value}"></label>
+      <div class="inline">
+        <button type="button" class="btn small" data-shift="-1" aria-label="上移参数 ${i+1}"
+          ${i?"":"disabled"}>↑</button>
+        <button type="button" class="btn small" data-shift="1" aria-label="下移参数 ${i+1}"
+          ${i+1<values.length?"":"disabled"}>↓</button>
+        <button type="button" class="btn small subtle" data-shift="0"
+          aria-label="移除参数 ${i+1}">移除</button>
+      </div></div>`)}`);
+    for (const field of list.querySelectorAll("input")) {
+      const validate=()=>field.setCustomValidity(!field.value.trim()?"请填写参数或移除此项。":
+        [...field.value].length>512?"请将参数缩短至 512 个字符以内。":"");
+      field.oninput=validate;
+      validate();
+    }
+    byId("arg-count").textContent=values.length+" / 64 项";
+    add.disabled=values.length>=64;
+    /** @type {HTMLButtonElement} */(byId("dialog-approve")).disabled=values.length>64;
+  }
+  show(rows);
+  add.onclick=()=>{ const values=get(); show([...values,""]); focus(values.length); };
+  list.onclick=e=>{
+    if (!(e.target instanceof HTMLButtonElement)) return;
+    const index=Number(e.target.closest("[data-row]")?.getAttribute("data-row"));
+    const shift=Number(e.target.dataset.shift);
+    const values=get(), other=index+shift;
+    if (!shift) values.splice(index,1);
+    else [values[index],values[other]]=[values[other],values[index]];
+    show(values);
+    focus(Math.min(other,values.length-1));
+  };
+  focus(0);
+  if (await accepted && source.isConnected) {
+    const literal=get().join("\n");
+    if (source.value!==literal) {
+      source.value=literal;
+      source.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+    source.focus();
+  }
+}

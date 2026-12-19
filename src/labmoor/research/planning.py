@@ -380,9 +380,14 @@ def identity(plan: Record) -> Record:
     return result
 
 
-def prepare(home: Path, settings: Record, baseline: Record | None = None) -> Record:
+def prepare(
+    home: Path, settings: Record, baseline: Record | None = None, *, checked: str | None = None
+) -> Record:
+    from . import composition
+
     source, _ = provenance.select(home, settings, baseline)
     with records.transaction(home) as db:
+        composition.guard(db, home, settings, source, checked)
         plan = build(home, db, settings, source, identifiers(), codec.now())
         records.save_plan(db, plan)
     return plan

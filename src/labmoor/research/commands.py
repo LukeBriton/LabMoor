@@ -19,6 +19,7 @@ from . import (
     backup,
     comparison,
     compatibility,
+    composition,
     configuration,
     connections,
     control,
@@ -59,6 +60,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     for name in (
         "init",
         "check-controller",
+        "check-settings",
         "backup",
         "backup-check",
         "examples",
@@ -230,9 +232,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--brief", required=True, help="stop future local reads of this brief")
         if name in ("observe", "refresh", "measure", "configure", "install"):
             sub.add_argument("--host", required=True)
-        if name in ("configure", "register", "plan"):
+        if name in ("configure", "register", "plan", "check-settings"):
             sub.add_argument(
-                "--file", type=Path, required=name != "plan", help="private local TOML"
+                "--file",
+                type=Path,
+                required=name in ("configure", "register"),
+                help="private local TOML",
             )
         if name in ("configure", "register"):
             mode = sub.add_mutually_exclusive_group()
@@ -255,6 +260,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 "--value", required=True, action="append", help="2 to 6 distinct literal values"
             )
         if name == "plan":
+            sub.add_argument(
+                "--checked", help="only if the local inputs match this check-settings digest"
+            )
+        if name in ("plan", "check-settings"):
             sub.add_argument(
                 "--template", help="local template id, further overrides can use --file"
             )
@@ -404,6 +413,8 @@ def install(home: Path, name: str, cooperative: bool) -> Record:
 def execute(args: argparse.Namespace) -> tuple[Record, int]:
     try:
         result = route(local_file(args.home).absolute(), args)
+        if args.operation == "check-settings" and not result["check"]["valid"]:
+            return dict(result, error=dict(code="SETTINGS_CHECK_FAILED", retryable=False)), 3
         if args.operation == "verify" and not result["verification"]["ok"]:
             return dict(result, error=dict(code="LOCAL_CHECK_FAILED", retryable=False)), 5
         return result, 0
@@ -522,7 +533,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(
             template=templates.change(home, args.template, args.confirm, op == "archive-template")
         )
-    if op == "plan":
+    if op in ("plan", "check-settings"):
         require(args.file or args.template, "PROJECT_REQUIRED", 3)
         data = workspace.from_toml(home, args.file) if args.file else {}
         require(set(data) <= set(workspace.defaults("", [], "", [])), "INVALID_REQUEST")
@@ -545,7 +556,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
             baseline = provenance.reference(
                 control.existing(home, previous)[0], args.source_run is not None
             )
-        result = control.prepare(home, settings, baseline=baseline)
+        if op == "check-settings":
+            exposed = Catalog(home).settings(settings)
+            if exposed is None:
+                raise Problem("PRIVATE_INPUT", 3)
+            return dict(check=composition.inspect(home, exposed, baseline))
+        result = control.prepare(home, settings, baseline=baseline, checked=args.checked)
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run, metric=args.metric))

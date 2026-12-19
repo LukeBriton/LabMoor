@@ -301,6 +301,12 @@ type EventExport = {
     limited:boolean;skipped:string|null;file:string|null;sha256:string|null;bytes:number}[];
 };
 
+type InputReview = {
+  valid:boolean; network:false; saved:false; checked:string|null; snapshot:string|null;
+  files:MaybeNumber; bytes:MaybeNumber;
+  issues:{field:string;code:string}[];
+  nodes:{node:RefKey;registered_at:string;environment:boolean;missing:number;matches:boolean}[];
+};
 type ApiMap = {
   "agent-inbox":[{page:number},Inbox];
   "agent-review":[AgentAction,Review];
@@ -328,8 +334,9 @@ type ApiMap = {
   tensorboard: [{report:string;confirm:string|null},EventExport];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   "log-window": [{run:string;stream:"stdout"|"stderr";before:number;anchor:string},{pages:HistoryPage[]}];
-  plan: [{settings: Settings; baseline?: SourceRef},Plan];
-  "save-draft": [{settings: Settings; baseline?: SourceRef},Plan];
+  "check-settings": [{settings:Settings;baseline?:SourceRef},InputReview];
+  plan: [{settings: Settings; baseline?: SourceRef; checked?:string},Plan];
+  "save-draft": [{settings: Settings; baseline?: SourceRef; checked?:string},Plan];
   template: [RecipeKey,{settings: Settings; source: SourceRef}];
   "save-template": [{label: string; plan: string; confirm: string; mode: SourceRef["mode"]},Recipe];
   "template-state": [RecipeKey & {archived: boolean},Recipe];

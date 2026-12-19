@@ -84,7 +84,10 @@ function inputs(data,s,base) {
     <label>启动参数 <span class="hint">每行一个 argv 项，空格按原样保留</span>
       <textarea class="mono" name="argv" rows="4" placeholder="--epochs&#10;20">${s.argv.join("\n")}</textarea>
     </label>
-    <p class="micro form-foot">不解析 shell 或引号。配置文件随快照选择。请勿填入凭据、地址或私有路径。</p>
+    <div class="argument-tools">
+      ${button("edit-arguments","逐项编辑参数","list","small")}
+      <span class="micro">不解析 shell 或引号。配置文件随快照选择。请勿填入凭据、地址或私有路径。</span>
+    </div>
   </section>
   <section class="form-block">
     ${heading("02","环境与远端输入")}
@@ -180,14 +183,15 @@ function resources(data,s) {
     <div class="fields">
       <label>允许取回的文本结果<textarea name="outputs" rows="2" class="mono"
         placeholder="metrics.json">${s.outputs.join("\n")}</textarea></label>
-      <label>仅远端索引的检查点<textarea name="checkpoints" rows="2" class="mono"
+      <label>检查点文件名<textarea name="checkpoints" rows="2" class="mono"
         placeholder="best.pt">${s.checkpoints.join("\n")}</textarea></label>
     </div>
     <div class="fields">
       ${amount("每路日志上限","log_bytes",s.log_bytes/1024,1/1024,65536,"KiB",1/1024)}
       ${amount("结果合计上限","artifact_bytes",s.artifact_bytes/1024,1/1024,16384,"KiB",1/1024)}
     </div>
-    <p class="micro form-foot">请写入 LABMOOR_OUTPUT_DIR。文本结果和检查点各最多 8 个，只允许直接文件名。</p>
+    <p class="micro form-foot">写入 LABMOOR_OUTPUT_DIR。两类各最多 8 个文件，检查点用 .pt、.pth、.ckpt 或 .safetensors。
+      默认只建索引，封存后可单独批准分段取回。</p>
   </section>`;
 }
 
@@ -262,6 +266,12 @@ export function compose(data,settings,plan,base) {
       <div class="actions">${paused.map(n=>link("nodes/"+n.key,"核对 "+nodeName(data,n.key),"nodes","text-link small"))}</div>
       </div></div>`}
     <div class="compose-layout"><form id="experiment" class="panel" autocomplete="off">
+      <div class="compose-jump" role="group" aria-label="实验配置步骤">
+        <div>${[["project","源码"],["environment","环境"],["gpu_count","资源"],["outputs","输出"]].map(
+          ([key,label],i)=>button("field",String(i+1)+" "+label,"","small subtle",key))}</div>
+        ${button("inspect-form","核对配置","shield","small")}
+      </div>
+      <section id="input-check" tabindex="-1" aria-label="本机配置核对" hidden></section>
       ${inputs(data,settings,base)}${resources(data,settings)}
       <footer class="form-actions">${button("clear-form","清空配置","","subtle")}
       ${button("save-draft","保存离线草稿","source")}
@@ -354,4 +364,68 @@ export function readForm(form,validate=false,offline=false) {
     log_bytes:Number(value("log_bytes"))*1024, artifact_bytes:Number(value("artifact_bytes"))*1024,
     outputs:lines(value("outputs")),checkpoints:lines(value("checkpoints"))
   };
+}
+
+
+/** @type {Record<string,string>} */
+const fieldNames={
+  settings:"表单",group:"实验组",entry:"Python 入口",files:"快照文件",argv:"启动参数",
+  outputs:"文本结果",checkpoints:"检查点",environment:"环境与远端输入",hosts:"候选节点",
+  references:"数据与模型",cpu:"CPU 核数",memory_mib:"主机内存",seconds:"时限",
+  log_bytes:"日志上限",artifact_bytes:"结果上限"
+};
+
+/** @type {Record<string,string>} */
+const fieldHints={
+  group:"请使用英文字母或数字开头，仅含英文、数字、短横线和下划线。",
+  entry:"入口必须是已勾选的 .py 文件。",
+  argv:"每行一个可打印的字面参数，最多 64 行，每行不超过 512 个字符。",
+  outputs:"最多 8 个不重复的文本文件名，支持 .txt、.json、.csv 和 .md。请勿填路径。",
+  checkpoints:"请使用不重复的检查点文件名，不能带目录。支持 .pt、.pth、.ckpt 和 .safetensors。",
+  environment:"请检查导入模块、环境与显卡设置是否兼容。",
+  hosts:"优先节点也必须在所选的候选节点中。",
+  references:"请选择登记的数据和模型，合计不超过 8 项。"
+};
+
+/** @param {Dashboard} data @param {InputReview} review */
+export function checkedInputs(data,review) {
+  return html`<header class="spread">
+      <h3>${review.valid?"本机输入核对通过":"请核对以下设置"}</h3>
+      <span class="micro">已登记信息 · 未连接远端</span>
+    </header>
+    ${review.snapshot && html`<div class="inline">快照 ${hash(review.snapshot)}
+      <span>${review.files} 个文件 · ${bytes(review.bytes)}</span></div>`}
+    ${review.issues.map(issue=>{
+      const generic=["INVALID_MESSAGE","INVALID_REQUEST","INVALID_PROFILE","TYPE_DENIED","INVALID_HOSTS",
+        "INVALID_ENVIRONMENT","INVALID_DEVICE","PATH_COLLISION","INVALID_RESOURCES"].includes(issue.code);
+      const hint=generic?fieldHints[issue.field] || "请检查内容、类型及当前登记范围。":explain(issue.code);
+      return html`<div class="check-problem">${button("field",fieldNames[issue.field] || "配置","right","small",issue.field)}
+        <span>${hint}</span></div>`;
+    })}
+    ${review.nodes.length>0 && html`<ul class="config-matches">${review.nodes.map(item=>html`<li>
+      <b>${nodeName(data,item.node)}</b>
+      <span class="${item.matches?"":"danger-text"}">${item.matches?"输入登记齐全":
+        [!item.environment?"缺少环境":"",item.missing?"缺 "+item.missing+" 项数据或模型":""].filter(Boolean).join("、")}</span>
+      <span class="micro">登记于 ${time(item.registered_at,true)}</span>
+    </li>`)}</ul>`}
+    <p class="micro">${review.valid?"保存草稿或生成计划时会再次核对本次输入。请另行检查硬件、部署和环境的当前状态。":
+      "点击字段名可返回修改。尚未保存或创建计划。"}</p>`;
+}
+
+/** @param {HTMLFormElement} form @param {string} field */
+export function goToField(form,field) {
+  const elements=[...form.elements].filter(e=>e instanceof HTMLElement && !e.matches(":disabled"));
+  const named=elements.find(e=>field==="references"?e.getAttribute("name")?.startsWith("resource."):
+    e.getAttribute("name")===field);
+  const target=named || (field==="files"?form.querySelector(".snapshot-select summary"):null)
+    || form.elements.namedItem(field==="references"?"environment":"project");
+  if (!(target instanceof HTMLElement)) return;
+  const details=target.closest("details");
+  if (details) details.open=true;
+  const hidden=target.closest("[hidden]");
+  const focus=hidden?form.querySelector("#file-filter"):target;
+  if (focus instanceof HTMLElement) {
+    focus.focus({preventScroll:true});
+    focus.scrollIntoView({block:"center"});
+  }
 }

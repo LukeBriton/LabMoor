@@ -928,3 +928,35 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 @media (max-width:740px) {
   .route-row { grid-template-columns:minmax(0,1fr); gap:7px; }
 }
+
+
+.compose-jump, .compose-jump > div, .argument-tools, .check-problem, .config-matches li,
+#arg-list [data-row], #arg-list label { display:flex; align-items:center; gap:8px; }
+.compose-jump { justify-content:space-between; flex-wrap:wrap; padding:12px 18px; border-bottom:1px solid var(--line); background:var(--subtle); border-radius:12px 12px 0 0; }
+.compose-jump > div { gap:2px; flex-wrap:wrap; }
+.argument-tools { flex-wrap:wrap; }
+.argument-tools > span { flex:1 1 190px; }
+#input-check { padding:16px 22px; border-bottom:1px solid var(--line); font-size:13px; }
+#input-check > * + * { margin-top:12px; }
+#input-check:focus-visible { outline-offset:-3px; }
+.check-problem { gap:12px; color:var(--red); }
+.check-problem button { flex:none; }
+.config-matches { border-block:1px solid var(--fine); list-style:none; padding:5px 0; }
+.config-matches li { flex-wrap:wrap; padding:4px 0; }
+.config-matches li .micro { margin-left:auto; }
+.argument-dialog { display:grid; gap:14px; min-width:0; }
+#arg-list { min-width:0; display:grid; gap:8px; grid-template-columns:minmax(0,1fr); }
+#arg-list [data-row] { min-width:0; }
+#arg-list label { flex:1; min-width:0; }
+#arg-list label span { width:22px; flex:none; color:var(--muted); font:12px var(--mono); text-align:right; }
+#arg-list input { flex:1; min-width:0; }
+#arg-list button { min-width:32px; padding-inline:8px; }
+@media (max-width:570px) {
+  .compose-jump, #input-check { padding:12px; }
+  .compose-jump > div { width:100%; justify-content:space-between; }
+  .compose-jump > div .btn { padding-inline:6px; }
+  #arg-list [data-row] { display:grid; grid-template-columns:minmax(0,1fr); border-bottom:1px solid var(--line); padding-bottom:9px; }
+  #arg-list .inline { justify-content:flex-end; }
+  .config-matches li .micro { margin-left:0; }
+  .check-problem { flex-wrap:wrap; }
+}

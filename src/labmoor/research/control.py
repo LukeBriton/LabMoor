@@ -23,9 +23,11 @@ from . import (
 from . import protocol as wire
 
 
-def prepare(home: Path, settings: Record, *, baseline: Record | None = None) -> Record:
+def prepare(
+    home: Path, settings: Record, *, baseline: Record | None = None, checked: str | None = None
+) -> Record:
     with access.writer(home):
-        return planning.prepare(home, settings, baseline)
+        return planning.prepare(home, settings, baseline, checked=checked)
 
 
 def existing(home: Path, key: str) -> tuple[Record, Record]:

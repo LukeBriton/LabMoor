@@ -3,13 +3,13 @@ import {agent,mailbox,shareOptions} from "./agent.js";
 import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
-import {compose,fileSelection,initial,preview,readForm} from "./compose.js";
+import {checkedInputs,compose,fileSelection,goToField,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects,diagnostics} from "./dashboard.js";
 import {library,scope,resources} from "./library.js";
 import {
   authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
-  priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing
+  priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing,editArguments
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -41,6 +41,8 @@ let draft=null;
 /** @type {SourceSelection|null} */
 let base=null;
 let revision=0;
+/** @type {InputReview|null} */
+let inputReview=null;
 /** @type {Plan|null} */
 let plan=null;
 /** @type {DraftPage|null} */
@@ -150,7 +152,10 @@ function render() {
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   transfers.draw();
   const form=document.getElementById("experiment");
-  if (form instanceof HTMLFormElement) fileSelection(form);
+  if (form instanceof HTMLFormElement) {
+    fileSelection(form);
+    paintCheck();
+  }
   if (route.page==="detail" && route.pane==="logs") {
     const log=byId("log-text");
     log.scrollTop=log.scrollHeight;
@@ -455,6 +460,7 @@ async function reviewed(decision) {
   if (operation==="launch" && response.run) {
     plan=null;
     draft=null;
+    inputReview=null;
     base=null;
     go("detail/"+response.run);
     notice("已保存原始 Run，请核对实际启动状态。");
@@ -494,8 +500,39 @@ async function observeSet(candidates) {
   await observedNodes(data,result);
 }
 
+function paintCheck() {
+  const panel=document.getElementById("input-check");
+  if (!panel) return;
+  panel.hidden=!inputReview;
+  if (inputReview) mount(panel,checkedInputs(data,inputReview));
+  else panel.replaceChildren();
+}
+
+/** @param {HTMLFormElement} form */
+async function inspectForm(form) {
+  if (!form.reportValidity()) return;
+  const settings=readForm(form,true,true);
+  const baseline=base?{...base.source,mode:base.mode}:undefined;
+  const request=revision;
+  const result=await call("check-settings",{settings,baseline});
+  if (request!==revision || !form.isConnected || currentRoute().page!=="new") {
+    notice("核对期间表单有更改，请重新检查");
+    return;
+  }
+  if (plan && (!result.valid || plan.snapshot!==result.snapshot)) {
+    plan=null;
+    updatePreview();
+  }
+  inputReview=result;
+  paintCheck();
+  const panel=byId("input-check");
+  panel.focus({preventScroll:true});
+  panel.scrollIntoView({block:"center"});
+}
+
 function invalidate() {
   revision++;
+  if (inputReview) { inputReview=null; paintCheck(); }
   if (!plan) return;
   plan=null;
   const box=document.getElementById("preview");
@@ -505,6 +542,7 @@ function invalidate() {
 /** @param {Settings} settings @param {SourceRef|null} source @param {Plan|null} [previewPlan]
  * @param {string} [template] */
 function useDraft(settings,source,previewPlan=null,template="") {
+  inputReview=null;
   draft=structuredClone(settings);
   base=source?selection(source,settings,template):null;
   plan=previewPlan;
@@ -601,6 +639,15 @@ async function press(action,value) {
     if (action==="zone") toggleZone();
     await load();
     if (action==="reload") notice("已读取本机台账，未发起 SSH");
+  } else if (action==="edit-arguments" || action==="inspect-form" || action==="field") {
+    const form=byId("experiment");
+    if (!(form instanceof HTMLFormElement)) return;
+    if (action==="field") goToField(form,value);
+    if (action==="inspect-form") await inspectForm(form);
+    if (action==="edit-arguments") {
+      const field=form.elements.namedItem("argv");
+      if (field instanceof HTMLTextAreaElement) await editArguments(field);
+    }
   } else if (action==="save-draft") {
     const form=byId("experiment");
     if (form instanceof HTMLFormElement && form.reportValidity()) await prepare(form,true);
@@ -859,7 +906,9 @@ async function prepare(form,offline) {
     draft=readForm(form,true,offline);
     const request=revision;
     const baseline=base?{...base.source,mode:base.mode}:undefined;
-    const result=await call(offline?"save-draft":"plan",{settings:draft,baseline});
+    const result=await call(offline?"save-draft":"plan",{
+      settings:draft,baseline,checked:inputReview?.checked || undefined
+    });
     const index=await readIndex();
     if (revision!==request || !form.isConnected || currentRoute().page!=="new") {
       notice("表单已更改，请重新预览");
