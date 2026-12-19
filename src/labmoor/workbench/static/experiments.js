@@ -10,7 +10,7 @@ import {ancestry,variantTag} from "./templates.js";
 
 /** @param {string} value */
 export function filters(value="") {
-  return {query:"",status:value==="plans"?"":value,group:"",host:""};
+  return {query:"",status:["plans","drafts"].includes(value)?"":value,group:"",host:""};
 }
 
 /** @param {RunRow} r @param {string} key */
@@ -42,14 +42,19 @@ function queueItem(data,p) {
   const aged=p.ready && !p.can_launch;
   return html`<li class="queue-item">
     <div class="spread"><div class="inline">
-      ${status(aged?"STALE":p.ready?"READY":p.choices[0].status)}
+      ${status(p.expired?"EXPIRED":aged?"STALE":p.ready?"READY":p.choices[0].status)}
       <strong>${p.settings?.project || "受保护项目"}</strong><code>${short(p.id)}</code>
       <span>${p.placement?placement(data,p.placement):"暂无可用放置"}</span>
     </div><div class="actions">${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
+      ${button("replan","重新评估","refresh","small",p.id,!p.settings)}
+      ${button("withdraw","移出","","small subtle",p.id)}
       ${p.can_launch && button("launch","核对并提交","run","small primary",p.id,!p.settings)}
     </div></div>
     <div class="queue-meta">${variantTag(p)}
-      ${aged?html`<span>请刷新候选节点并重新预览</span>`:
+      ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>`}
+      ${p.previous_plan && html`<span>原计划 ${short(p.previous_plan)}</span>`}
+      ${p.expired?html`<span>生成于 ${time(p.created,true)} · 请重新评估</span>`:
+        aged?html`<span>请刷新候选节点并重新预览</span>`:
         html`<span>${p.ready?"核对截止":"计划失效"} ${time(p.ready?p.review_until:p.expires,true)}</span>`}
       ${p.choices.filter(r=>r.status!=="ELIGIBLE").map(row=>html`
         <span>${nodeName(data,row.host)} · ${[...row.blocked,...row.waiting].map(explain).join("，")}</span>`)}
@@ -57,16 +62,24 @@ function queueItem(data,p) {
   </li>`;
 }
 
-/** @param {Dashboard} data @param {Filters} filter @param {string[]} selected @param {boolean} expand */
-export function experiments(data,filter,selected,expand) {
+/** @param {Dashboard} data @param {Filters} filter @param {string[]} selected @param {boolean} expand
+ * @param {DraftPage|null} archive @param {number} page */
+export function experiments(data,filter,selected,expand,archive,page) {
   const groups=Array.from(new Set(data.runs.map(r=>r.group)));
   const held=data.runs.filter(r=>r.held);
-  return html`<details class="panel queue" ${expand || data.counts.waiting?"open":""}>
-    <summary>放置计划 <span class="count">${data.plans.length}</span>
+  const plans=archive?.plans || data.plans;
+  return html`<details class="panel queue" ${expand || archive || data.counts.waiting?"open":""}>
+    <summary>${archive?"未提交草稿":"放置计划"} <span class="count">${plans.length}</span>
       <span class="micro">已预留 ${held.length} 项 · 不自动提交</span></summary>
-    <p class="micro">显示最近 25 份预览中未失效的计划。这里只记录预览时的条件，确认时重新校验。</p>
-    ${data.plans.length?html`<ul>${data.plans.map(item=>queueItem(data,item))}</ul>`:
+    <div class="spread queue-switch">
+      <span class="micro">${archive?"含已过期预览。重新评估时核对原文件，不自动刷新节点。":"显示最近 25 份预览中未过期的计划。确认时重新校验。"}</span>
+      ${archive?link("runs/plans","返回近期计划","back"):link("runs/drafts","全部草稿与过期计划","list")}
+    </div>
+    ${plans.length?html`<ul>${plans.map(item=>queueItem(data,item))}</ul>`:
       html`<p>没有待处理的计划。</p>`}
+    ${archive && (archive.before || page>1) && html`<div class="actions queue-switch">
+      ${button("draft-prev","上一页","back","small","",page===1)}<span>第 ${page} 页</span>
+      ${button("draft-next","下一页","right","small","",!archive.before)}</div>`}
     ${held.length>0 && html`<ul class="holds">${held.map(r=>html`<li>
       ${link("detail/"+r.run,short(r.run))} · ${placement(data,r.placement)}
       · ${r.cpu} 核 · ${mib(r.memory_mib)} ${runState(r)}

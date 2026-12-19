@@ -68,6 +68,7 @@ type Candidate = {
     issues: string[]; selected: boolean})[];
 };
 type Plan = {
+  expired:boolean; previous_plan:string|null;
   baseline: Baseline | null; variant: Variant | null;
   can_launch: boolean; review_until: string;
   id: string; confirm: string; run: string; attempt: string; settings: Settings | null;
@@ -172,7 +173,12 @@ type Verification = {
     run:string|null; phase:string|null; reconcile:boolean;
   })[];
 };
+type DraftPage = {plans:Plan[]; before:string|null; next_change:TimeValue};
+type PlanIdentity = {plan:string;confirm:string};
 type ApiMap = {
+  drafts:[{before:string|null},DraftPage];
+  replan:[PlanIdentity,{closed:string;plan:Plan}];
+  withdraw:[PlanIdentity,{closed:string;plan:null}];
   verify: [{run?:string},Verification];
   registration: [{id: string; stamp: string; decision: "save"|"dismiss"},{saved: boolean}];
   index: [Record<string,never>,Dashboard];

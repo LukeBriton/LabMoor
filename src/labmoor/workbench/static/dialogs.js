@@ -58,6 +58,22 @@ function open(title,body,positive="",style="primary",acknowledge="",expires="") 
   });
 }
 
+/** @param {Dashboard} data @param {Plan} plan @param {boolean} withdraw */
+export function editDraft(data,plan,withdraw) {
+  return open(withdraw?"移出未提交计划":"重新评估放置",html`
+    <dl class="facts">
+      ${pairRow("项目",plan.settings?.project || "受保护项目")}
+      ${pairRow("原计划",hash(plan.id))}
+      ${pairRow("原预览",time(plan.created,true))}
+      ${pairRow("文件快照",hash(plan.snapshot))}
+      ${plan.placement && pairRow("原候选",placement(data,plan.placement))}
+    </dl>
+    ${withdraw?note("移出后不能提交此计划。原台账仍保留，不会影响任何已提交实验。","warn"):
+      note("核对原文件与配置，按最新本机观测生成一份新计划。成功后原计划关闭，提交需要另行确认。")}
+    <p>仅更新本机台账，不连接研究节点。</p>`,
+    withdraw?"确认移出":"重新评估",withdraw?"danger-solid":"primary");
+}
+
 /** @param {Dashboard} data @param {ImportReview} row @param {boolean} save */
 export function reviewRegistration(data,row,save) {
   const name=row.host===null?"项目 "+row.project:nodeName(data,row.host)+" 配置";

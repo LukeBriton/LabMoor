@@ -5,7 +5,7 @@ import {
 import {compose,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
 import {
-  authorize,copy,failure,help,notice,recipeName,reviewRegistration,variantValues,verification
+  authorize,copy,editDraft,failure,help,notice,recipeName,reviewRegistration,variantValues,verification
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
@@ -35,6 +35,10 @@ let base=null;
 let revision=0;
 /** @type {Plan|null} */
 let plan=null;
+/** @type {DraftPage|null} */
+let archive=null;
+/** @type {(string|null)[]} */
+let cursors=[null];
 /** @type {Detail|null} */
 let detail=null;
 /** @type {Comparison|null} */
@@ -90,7 +94,7 @@ function content() {
     case "nodes":return nodes(data,route.key);
     case "projects":return projects(data);
     case "new":return compose(data,draft ||= initial(data),plan,base);
-    case "runs":return experiments(data,filter,selected,route.key==="plans");
+    case "runs":return experiments(data,filter,selected,route.key==="plans",archive,cursors.length);
     case "detail":return detail?experiment(data,detail,route.pane,stream,query,pages.view(detail.logs[stream])):html``;
     case "compare":return comparison(data,comparisons,differences);
   }
@@ -241,6 +245,12 @@ function updateTray() {
 async function load(navigate=false) {
   const next=currentRoute();
   const index=await call("index",{});
+  const browse=next.page==="runs" && next.key==="drafts";
+  if (!browse || navigate) cursors=[null];
+  archive=browse?await call("drafts",{before:cursors.at(-1) || null}):null;
+  if (archive?.next_change && (!index.next_change || archive.next_change<index.next_change)) {
+    index.next_change=archive.next_change;
+  }
   if (next.page==="runs" && navigate && route.key!==next.key && next.key) filter=filters(next.key);
   if (next.page==="detail") {
     if (next.key!==detail?.run) { query=""; stream="stdout"; }
@@ -446,12 +456,33 @@ async function press(action,value) {
     const group=await call("variants",{plan:value,confirm:plan.confirm,...values});
     go("runs/plans");
     notice("已生成 "+group.plans.length+" 份独立预览，尚未提交");
-  } else if (action==="load-plan") {
-    const candidate=data.plans.find(row=>row.id===value);
-    if (!candidate?.settings) throw new LocalError("APPROVAL_EXPIRED");
-    useDraft(candidate.settings,candidate.baseline?.source || null,candidate);
+  } else if (action==="draft-next" || action==="draft-prev") {
+    if (action==="draft-next" && archive?.before) cursors.push(archive.before);
+    if (action==="draft-prev" && cursors.length>1) cursors.pop();
+    await load();
+    shell.querySelector(".queue")?.scrollIntoView({block:"start"});
+  } else if (action==="load-plan" || action==="replan" || action==="withdraw") {
+    const candidate=(archive?.plans || data.plans).find(row=>row.id===value);
+    if (!candidate) throw new LocalError("REVIEW_REQUIRED");
+    if (action==="load-plan") {
+      if (!candidate.settings) throw new LocalError("PRIVATE_INPUT");
+      useDraft(candidate.settings,candidate.baseline?.source || null,candidate.expired?null:candidate);
+      return;
+    }
+    if (!await editDraft(data,candidate,action==="withdraw")) return;
+    const identity={plan:candidate.id,confirm:candidate.confirm};
+    if (action==="withdraw") {
+      await call("withdraw",identity);
+      await load();
+      notice("已移出计划，台账记录保留");
+    } else {
+      const updated=(await call("replan",identity)).plan;
+      if (!updated.settings) throw new LocalError("PRIVATE_INPUT");
+      useDraft(updated.settings,updated.baseline?.source || null,updated);
+      notice("已按本机观测重新评估，请核对新放置");
+    }
   } else if (action==="launch") {
-    const intent=plan?.id===value ? plan : data.plans.find(p=>p.id===value);
+    const intent=plan?.id===value ? plan : (archive?.plans || data.plans).find(p=>p.id===value);
     if (!intent) throw new LocalError("APPROVAL_EXPIRED");
     await remote("launch",{plan:intent.id,confirm:intent.confirm});
   } else if (action==="refresh" || action==="observe" || action==="measure") await remote(action,{host:value});

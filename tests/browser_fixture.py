@@ -17,6 +17,7 @@ def main() -> None:
     from test_workbench_http import live
 
     from labmoor import state, transport
+    from labmoor.execution import codec
     from labmoor.research import access, control, registration, workspace
 
     with tempfile.TemporaryDirectory() as folder:
@@ -116,6 +117,13 @@ def main() -> None:
             assert not profile["target"]["environments"] and profile["install"]
             # Independent local placement preview. The larger synthetic device is busy.
             hardware(fixture, [gpu(total_mib=24576, free_mib=24000, utilization=7), gpu(GPU2)])
+            past = state.now() - timedelta(minutes=6)
+            with (
+                patch.object(state, "now", return_value=past),
+                patch.object(codec, "now", return_value=past.isoformat()),
+            ):
+                for i in range(13):
+                    control.prepare(fixture.home, dict(fixture.input, group=f"draft-{i}"))
             with live(fixture.home) as app:
                 print(app.session.launcher.as_uri(), flush=True)
                 if sys.stdin.readline().strip() != "continue":
