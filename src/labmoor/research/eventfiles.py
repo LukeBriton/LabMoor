@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
+import sys
 from collections.abc import Iterator
 from contextlib import nullcontext
 from pathlib import Path
@@ -104,8 +106,40 @@ def existing(root: Path, files: dict[str, bytes]) -> None:
             )
 
 
+def _output_root(root: Path, files: dict[str, bytes]) -> Path:
+    """Use extended Windows paths only below the same verified report directory."""
+    local_file(root)
+    # Win32 directory creation can fail at 248 UTF-16 units, before MAX_PATH.
+    if sys.platform != "win32" or all(
+        len(str(root / name).encode("utf-16-le")) // 2 < 248 for name in files
+    ):
+        return root
+
+    import ctypes
+
+    require(root.is_absolute() and re.fullmatch("[A-Za-z]:", root.drive), "NONLOCAL_PATH")
+    require(not any(p.endswith((".", " ")) or ":" in p for p in root.parts[1:]), "UNSAFE_PATH", 3)
+    drive_type = ctypes.WinDLL("kernel32.dll", winmode=0x800).GetDriveTypeW
+    drive_type.argtypes = [ctypes.c_wchar_p]
+    drive_type.restype = ctypes.c_uint
+    require(drive_type(root.anchor) in (2, 3, 6), "NONLOCAL_PATH")  # Removable, fixed, RAM.
+
+    parent = root.parent
+    policy.tree(parent)
+    original = policy.plain(parent, directory=True)
+    extended = Path("\\\\?\\" + str(parent))
+    policy.tree(extended)
+    require(
+        original.st_ino and os.path.samestat(original, policy.plain(extended, directory=True)),
+        "UNSAFE_PATH",
+        3,
+    )
+    return extended / root.name
+
+
 def publish(root: Path, payload: dict[str, bytes], manifest: bytes) -> None:
     files = {**payload, MANIFEST: manifest}
+    root = _output_root(root, files)
     existing(root, files)
     policy.folder(root.parent, root.name)
     for name, data in files.items():

@@ -2,11 +2,15 @@
 
 import hashlib
 import json
+import os
 import struct
+from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from test_research_cli import call
+from test_research_control import Local
 from test_research_control import peer as peer
 from test_research_reporting import result
 
@@ -20,6 +24,14 @@ def report(peer, items):
     review = reporting.prepare(peer.home, items)
     saved = reporting.prepare(peer.home, items, review["confirm"])
     return saved["sha256"], peer.home / saved["directory"]
+
+
+def fixture_path(path):
+    """Allow independent fixture reads and writes past MAX_PATH on Windows."""
+    if os.name != "nt":
+        return path
+    assert path.is_absolute() and len(path.drive) == 2
+    return Path("\\\\?\\" + str(path))
 
 
 def frames(data):
@@ -107,6 +119,7 @@ def test_cli_and_workbench_preview_same_saved_report_without_ssh(peer, capsys):
         assert app.handle("tensorboard", dict(report=key, confirm=ui["confirm"])) == out
         target = peer.home / out["directory"]
         assert target == base / "tensorboard"
+        target = fixture_path(target)
         manifest = (target / "index.json").read_bytes()
         assert hashlib.sha256(manifest).hexdigest() == ui["index_sha256"]
         assert json.loads(manifest)["report_sha256"] == key
@@ -127,6 +140,61 @@ def test_cli_and_workbench_preview_same_saved_report_without_ssh(peer, capsys):
     assert peer.commands == before
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory and file path limits")
+def test_deep_unicode_controller_preserves_event_paths_and_hashes(tmp_path):
+    # Keep the report readable by its ordinary name, but exceed both output limits.
+    workspace = tmp_path / ("深" * max(1, 138 - len(str(tmp_path))))
+    workspace.mkdir()
+    fixture = Local(workspace)
+    with patch.object(transport, "_run", side_effect=fixture.receive):
+        fixture.setup()
+        key, base = report(fixture, [result(fixture, 0.75)])
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        review = eventfiles.prepare(fixture.home, key)
+        record = review["experiments"][0]
+        seconds = int(datetime.fromisoformat(record["finished_at"]).timestamp())
+        name = f"experiment-01/events.out.tfevents.{seconds}.labmoor"
+        assert record["file"] == name
+        root = base / "tensorboard"
+        assert len(str((root / name).parent)) >= 248 and len(str(root / name)) >= 260
+        assert not fixture_path(root).exists()
+        out = eventfiles.prepare(fixture.home, key, review["confirm"])
+        assert out == dict(review, saved=True, directory=f"research/reports/{key}/tensorboard")
+        manifest = fixture_path(root / "index.json").read_bytes()
+        assert hashlib.sha256(manifest).hexdigest() == review["index_sha256"]
+        event = fixture_path(root / name)
+        assert hashlib.sha256(event.read_bytes()).hexdigest() == record["sha256"]
+        assert eventfiles.prepare(fixture.home, key, review["confirm"]) == out
+        event.write_bytes(b"retain")
+        with pytest.raises(Problem, match="EVENT_CONFLICT"):
+            eventfiles.prepare(fixture.home, key, review["confirm"])
+        assert event.read_bytes() == b"retain"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive and directory identities")
+def test_deep_publication_requires_same_local_parent(tmp_path):
+    # Each non-BMP character occupies two UTF-16 units in the Win32 path.
+    parent = tmp_path / ("🧪" * max(1, (200 - len(str(tmp_path))) // 2))
+    parent.mkdir()
+    root = parent / "tensorboard"
+    files = {"experiment-01/events.out.tfevents.1700000000.labmoor": b"fixture"}
+    with patch("ctypes.WinDLL") as kernel:
+        kernel.return_value.GetDriveTypeW.return_value = 4  # DRIVE_REMOTE
+        with pytest.raises(Problem, match="NONLOCAL_PATH"):
+            eventfiles.publish(root, files, b"{}")
+    with patch.object(os.path, "samestat", return_value=False):
+        with pytest.raises(Problem, match="UNSAFE_PATH"):
+            eventfiles.publish(root, files, b"{}")
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("home", [r"\\host.invalid\share\root", r"\\?\C:\root", r"\\.\C:\root"])
+def test_unc_and_device_inputs_rejected_before_report_access(home):
+    with patch.object(reporting, "restore", side_effect=AssertionError):
+        with pytest.raises(Problem, match="NONLOCAL_PATH"):
+            eventfiles.prepare(Path(home), "0" * 64)
+
+
 def test_missing_or_nonmonotonic_series_remain_explicitly_skipped(peer):
     bad = result(peer, 0.75, data=b"step,loss\n5,0.1\n3,0.2\n")
     bad["metric"] = "series.csv"
@@ -141,6 +209,7 @@ def test_missing_or_nonmonotonic_series_remain_explicitly_skipped(peer):
     plan = eventfiles.prepare(peer.home, pair)
     out = eventfiles.prepare(peer.home, pair, plan["confirm"])
     assert out["files"] == 1 and out["experiments"][0]["file"] is None
+    base = fixture_path(base)
     assert not (base / "tensorboard" / "experiment-01").exists()
     assert (base / "tensorboard" / "experiment-02").is_dir()
 
@@ -151,7 +220,7 @@ def test_missing_or_nonmonotonic_series_remain_explicitly_skipped(peer):
 def test_derivation_conflicts_never_replace_private_files(peer, fault, tmp_path):
     key, base = report(peer, [result(peer, 0.75)])
     review = eventfiles.prepare(peer.home, key)
-    dest = base / "tensorboard"
+    dest = fixture_path(base / "tensorboard")
     if fault == "csv":
         path = base / "measurements.csv"
     elif fault == "document":
@@ -161,8 +230,6 @@ def test_derivation_conflicts_never_replace_private_files(peer, fault, tmp_path)
             db.execute("UPDATE research_segments SET body=?", (b"changed",))
         path = base / "preserve"
     elif fault == "symlink":
-        import os
-
         if os.name == "nt":
             pytest.skip("unprivileged symlink")
         target = tmp_path / "outside"

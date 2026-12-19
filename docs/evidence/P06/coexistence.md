@@ -69,7 +69,10 @@ SSH 为受控替身。没有交叉加载不同版本的浏览器资源，没有�
 `5d283c9` 变更为 `tools/check-coexistence.py`、`tests/installed_peer.py`、
 `tests/test_research_download.py`、`MANIFEST.in`、`FILES.md` 和本记录。
 开发分支仍为 main，检查时远端为 f7cab0d，尚未推送中间构建。
-## 首次打开修复
+上述归档的 WSL 完整检查为 1553 通过、1 项 Windows 条件跳过、129 子测试通过，
+另有独立 Gate E/F 8 通过。命令和运行方式与首轮 Linux 复核相同。
+
+## 首次打开修复 · 4fc8b72
 
 `execution/ledger.py`、`tests/test_controller_compatibility.py`、ADR-0040 和本记录。
 R01、R04、R20、R21。增加未知 Run 查询后重试、受控并发首次写入、实际子进程分别
@@ -84,5 +87,16 @@ python -I -B -m pytest -q tests/test_controller_compatibility.py tests/test_capa
 Windows 109 通过、3 项 POSIX 条件跳过。另在三个临时根各用六个独立进程首写，
 保留 18 条不同审计，三库 quick_check 均为 ok。WSL 于 Linux 文件系统用
 `/usr/bin/python3.12 -B -m pytest -q` 跑上述前五个文件，87 通过。未模拟硬件断电。
+## Windows 事件导出
+
+R15、R19、R20。`research/eventfiles.py`、`tests/test_research_tensorboard.py`、
+工作台手册和本记录。复现目录创建 WinError 206 和长事件文件原子改名失败。
+仅在本机核过的报告目录下派生内部 Windows 长路径。检查本地盘、路径链和同一父目录
+身份，保留原相对路径、摘要、冲突拒绝和原子发布。测试访问长路径时使用独立路径，
+不调用产品路径生成器。深临时根下 `python -I -B -m pytest -q
+tests/test_research_tensorboard.py` 25 通过、1 项 POSIX 条件跳过。覆盖 Unicode、
+非 BMP 字符、二次发布、冲突、UNC 与设备路径拒绝。映射盘和身份异常为注入。
+不证明第三方查看器或上游报告支持任意深度。没有修改系统策略。
+
 未作现场、分布式或实机长时训练鉴定。
 用户操作、限制与回退见[兼容矩阵](../../26-version-coexistence.md)。
