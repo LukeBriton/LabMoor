@@ -48,6 +48,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         error = {"code": "INVALID_ARGUMENTS", "message": "Invalid arguments. See labmoor -h."}
         print(json.dumps({"ok": False, "error": error}))
         return 2
+    if args.action == "agent":
+        from .agent import stdio
+
+        return stdio.run(args.home, args.brief, sys.stdin.buffer, sys.stdout.buffer)
     if args.action != "validate":
         return host_command(args)
     try:
