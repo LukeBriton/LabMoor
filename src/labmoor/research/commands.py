@@ -18,6 +18,7 @@ from ..snapshot import policy
 from . import (
     access,
     actions,
+    comparison,
     control,
     deployment,
     logbook,
@@ -59,6 +60,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "follow",
         "collect",
         "detail",
+        "compare",
         "log-page",
         "cancel",
         "export",
@@ -123,7 +125,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 required=name == "collect",
                 help="up to three approved streams or outputs",
             )
-        if name == "detail":
+        if name == "compare":
+            sub.add_argument(
+                "--run", action="append", required=True, help="select 2 to 4 different Runs"
+            )
+        if name in ("detail", "compare"):
             sub.add_argument("--metric", help="a verified, declared JSON or CSV artifact")
         if name == "log-page":
             sub.add_argument("--stream", choices=wire.LOGS, default="stdout")
@@ -346,6 +352,22 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(plan=views.preview(Catalog(home), result))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run, metric=args.metric))
+    if op == "compare":
+        result = comparison.select(home, [dict(run=key, metric=args.metric) for key in args.run])
+        return dict(
+            comparison=result["comparison"],
+            runs=args.run,
+            sources=[
+                dict(
+                    run=d["run"],
+                    snapshot=d["snapshot"],
+                    environment=d["environment_sha256"],
+                    file=d["metrics"]["source"] if d["metrics"] else None,
+                    sha256=d["metrics"]["sha256"] if d["metrics"] else None,
+                )
+                for d in result["experiments"]
+            ],
+        )
     if op == "log-page":
         return dict(page=logbook.browse(home, args.run, args.stream, args.before, args.anchor))
     if op == "locate":

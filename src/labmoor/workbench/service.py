@@ -11,6 +11,7 @@ from ..private import Problem, Record, digest, require
 from ..research import (
     access,
     actions,
+    comparison,
     control,
     logbook,
     reading,
@@ -42,6 +43,9 @@ class Service:
             if action == "detail":
                 codec.fields(args, "run metric" if "metric" in args else "run")
                 return views.detail(self.home, args["run"], metric=args.get("metric"))
+            if action == "compare":
+                codec.fields(args, "items")
+                return comparison.select(self.home, args["items"])
             if action == "log-page":
                 codec.fields(args, "run stream before anchor")
                 return logbook.browse(
