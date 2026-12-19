@@ -47,7 +47,12 @@ def curve(db: sqlite3.Connection, entry: Record, metric: str) -> tuple[Record, t
     best = (max if rate else min)(points, key=lambda p: p["value"])
     total = len(points)
     if total > MAX_POINTS:
-        points = [points[round(i * (total - 1) / (MAX_POINTS - 1))] for i in range(MAX_POINTS)]
+        indices = [round(i * (total - 1) / (MAX_POINTS - 1)) for i in range(MAX_POINTS)]
+        important = points.index(best)
+        if important not in indices:
+            nearest = min(range(1, MAX_POINTS - 1), key=lambda k: abs(indices[k] - important))
+            indices[nearest] = important
+        points = [points[i] for i in sorted(indices)]
     samples = values.get("validation_samples", values.get("validation_size"))
     seed = values.get("seed")
     comparable = type(seed) is int and type(samples) is int and 0 < samples <= 10**9

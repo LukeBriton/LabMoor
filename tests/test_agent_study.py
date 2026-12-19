@@ -246,3 +246,27 @@ def test_gui_receipts_are_local_owner_views_not_delegations(peer):
     row = app.handle("agent-inbox", dict(page=0))["studies"]["rows"][0]
     assert row["state"] == "CLOSED" and row["items"][0]["score"] == 0.02
     assert len(peer.commands) == start
+
+
+def test_plot_preserves_an_unsampled_extremum_and_expands_flat_tail():
+    from labmoor.agent import study_plot
+
+    history = [dict(step=i, loss=1 / (1 + i) if i != 100 else 0.0001) for i in range(200)]
+    raw = encode(dict(history=history, **history[-1]))
+    with patch.object(study_results.results, "content", return_value=raw):
+        row, _ = study_results.curve(None, {}, "loss")
+    kept = [p["step"] for p in row["points"]]
+    assert len(kept) == 64 and kept == sorted(set(kept))
+    assert kept[0] == 0 and kept[-1] == 199 and 100 in kept and row["best"]["step"] == 100
+    series = [dict(row, trial=i, value=i, difference=None) for i in range(1, 5)]
+    data = dict(
+        series=series,
+        metric="loss",
+        goal="MIN",
+        planned=4,
+        comparison="NO_DATASET_EVIDENCE",
+        strongest=None,
+    )
+    page = study_plot.render(data, "--steps").decode()
+    assert page.count("<svg") == 2 and "第 100 步起" in page
+    assert not any(word in page for word in ("nan", "<script", "https://"))
