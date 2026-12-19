@@ -20,6 +20,7 @@ from ..research import (
     results,
     templates,
     variants,
+    verification,
     views,
 )
 from ..research.exposure import Catalog
@@ -44,6 +45,11 @@ class Service:
             if action == "registration":
                 codec.fields(args, "id stamp decision")
                 return registration.decide(self.home, args["id"], args["stamp"], args["decision"])
+            if action == "verify":
+                codec.fields(args, "run" if "run" in args else "")
+                if "run" in args:
+                    codec.uuid(args["run"])
+                return verification.verify(self.home, args.get("run"))
             if action == "detail":
                 codec.fields(args, "run metric" if "metric" in args else "run")
                 return views.detail(self.home, args["run"], metric=args.get("metric"))

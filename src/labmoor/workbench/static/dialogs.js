@@ -205,11 +205,43 @@ export function help(topic="",d=null) {
       <p>使用中性项目名、明确的文件清单和私有根以外的本机绝对目录。重新读取台账，在项目页核对 CLI 指纹并保存。</p></details>
     <details><summary>提交与恢复</summary>
       <p>先刷新候选节点。在新建实验页选择入口、参数和资源，生成计划。放置没有阻塞时，可核对并提交一次。只有新鲜、已验证且在运行的进程支持取消。</p>
+      <p>使用总览的「本机自检」或详情的「配置与证据」核验已保存的快照、Runner 归档和结果片段。核验不会连接主机。</p>
       <p>关闭窗口不会终止远端实验。用原私有根重开工作台，从实验记录打开相同 Run，核对状态后同步两路日志和所需结果。不要把连接中断当作失败重新提交。</p></details>
     <details><summary>键盘与隐私</summary>
       <p>按 <kbd>g</kbd> 返回总览，<kbd>n</kbd> 新建实验，<kbd>/</kbd> 搜索实验，<kbd>Esc</kbd> 关闭对话框。
       本地读取不会发起 SSH。进度行按白名单展示，身份和路径信息保留在控制端。</p></details>
   </div>`);
+}
+
+/** @param {Dashboard} data @param {Verification} report */
+export function verification(data,report) {
+  const sums=report.totals;
+  const uncertain=report.runs.filter(r=>r.reconcile);
+  const ok=report.ok;
+  return open("本机记录核验",html`<div class="review-head">
+    ${icon(ok?"shield":"warning",21)}<div><strong>${ok?"未发现本机证据冲突":"有记录需要人工核对"}</strong>
+    <span>${time(report.at,true)} · 未连接远端</span></div></div>
+    <dl class="facts">
+      ${pairRow("检查范围",report.runs.length+" 次实验 · "+report.runners.length+" 份部署")}
+      ${pairRow("Runner 归档",hash(report.runner_sha256))}
+      ${pairRow("本机已存",bytes(sums.local_bytes)+" · "+sums.verified+" 项完整核验")}
+      ${pairRow("部分取回",sums.partial+" 项")}
+      ${pairRow("可补齐",sums.remaining+" 项封存文件")}
+      ${pairRow("远端检查点",sums.checkpoints+" 项 · 仅元数据")}
+      ${pairRow("异常输出",sums.unavailable+" 项不可用 · "+sums.truncated+" 项截断")}
+    </dl>
+    ${!ok && note("请保留原件并核对下列差异。不要重新部署、覆盖文件或换机提交。","bad")}
+    ${report.issues.map(item=>note(explain(item),"bad"))}
+    ${report.runners.filter(r=>r.issues.length).map(r=>
+      note((r.host?nodeName(data,r.host):"原部署")+" · "+r.issues.map(explain).join(" "),"bad"))}
+    ${report.runs.filter(r=>r.issues.length).map(r=>
+      note("Run "+short(r.run)+" · "+r.issues.map(explain).join(" "),"bad"))}
+    ${uncertain.length>0 && note("需要单独核对原状态 · "+uncertain.map(r=>short(r.run)).join("、"),"warn")}
+    ${report.runs.length>0 && html`<details><summary>逐项查看</summary>
+      <dl class="facts">${report.runs.map(r=>pairRow(short(r.run),r.issues.length?"需核对":
+        r.verified+" 项完整 · "+r.remaining+" 项可补齐 · "+bytes(r.local_bytes)))}</dl></details>`}
+    <p class="micro verify-foot">核对原授权、事件、程序归档、冻结源码和本机结果片段。
+      执行失败、文件尚未取回或有远端检查点都可能出现在完整记录中。当前运行状态需另行核对。</p>`);
 }
 
 /** @param {string} code @param {boolean} [afterApproval] */

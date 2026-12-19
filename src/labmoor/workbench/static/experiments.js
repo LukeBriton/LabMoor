@@ -196,7 +196,8 @@ function timeline(d) {
 /** @param {Detail} d */
 function proof(d) {
   const s=d.settings;
-  return html`<section class="panel pad"><h3>来源与执行依据</h3>
+  return html`<section class="panel pad"><div class="spread"><h3>来源与执行依据</h3>
+    ${button("verify","核验本机记录","shield","small",d.run)}</div>
     <dl class="facts">
       ${pairRow("Run",hash(d.run))}${pairRow("Attempt",hash(d.attempt))}
       ${pairRow("源码快照",hash(d.snapshot))}${pairRow("本地来源",hash(d.origin))}

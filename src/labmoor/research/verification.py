@@ -1,0 +1,277 @@
+"""Explicit local integrity checks for v3 recovery, independent of remote status."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+
+from ..execution import codec, ledger
+from ..private import Problem, Record, decode, digest, require
+from ..snapshot import policy
+from . import deployment, evidence, limits, offline, physical, records, segments
+from . import protocol as wire
+from .exposure import ref
+
+DAMAGED = (
+    Problem,
+    OSError,
+    ValueError,
+    TypeError,
+    KeyError,
+    IndexError,
+    AttributeError,
+    RecursionError,
+    OverflowError,
+    physical.Refused,
+)
+
+
+def check(issues: list[str], code: str, test: Callable[[], None]) -> None:
+    try:
+        test()
+    except DAMAGED:
+        issues.append(code)
+
+
+def approval(db: sqlite3.Connection, home: Path, entry: Record, item: Record) -> None:
+    stamp = entry["approval"]
+    row = db.execute(
+        "SELECT digest,body FROM research_grants WHERE id=?", (stamp["grant"],)
+    ).fetchone()
+    require(row, "APPROVAL_MISSING")
+    grant = decode(row[1])
+    require(
+        row[0] == digest(grant) == stamp["authority"]
+        and grant["scope"] == stamp["plan"]
+        and grant["operator"] == stamp["operator"] == ledger.actor()
+        and grant["home"] == str(home)
+        and grant["binding"] == item["binding"]
+        and grant["host"] == item["host"]
+        and grant["recovery"] is None
+        and grant["policy"] == "research-v1"
+        and grant["issued"] <= stamp["at"] < grant["expires"]
+        and {"hello", "preflight", "submit"} <= set(grant["actions"])
+        and stamp["action"] == "v3-launch",
+        "APPROVAL_MISMATCH",
+    )
+
+
+def archive(home: Path, item: Record) -> None:
+    target = item["target"]
+    key = target["runner"]
+    codec.sha(key)
+    proof = item["proof"]
+    raw = policy.stable(home / "research" / "archives" / (key + ".pyz"), 524288)
+    require(
+        policy.hash_bytes(raw) == key
+        and proof["binding"] == digest(target)
+        and proof["bytes"] == len(raw) == item["bytes"]
+        and target["node"] == digest(item["node"]),
+        "ARCHIVE_MISMATCH",
+    )
+
+
+def runner(
+    home: Path, db: sqlite3.Connection, key: str, current: str, bootstrap: str
+) -> tuple[Record | None, Record]:
+    problems: list[str] = []
+    row: Record = dict(host=None, state=None, issues=problems)
+    try:
+        item = deployment.load(db, key)
+        wire.text(key, wire.TARGET)
+        require(item["state"] in ("IN_FLIGHT", "INSTALLED", "VERIFIED"), "DEPLOYMENT_CHANGED")
+        require(
+            db.execute("SELECT host FROM research_deployments WHERE id=?", (key,)).fetchone()
+            == (item["host"],),
+            "DEPLOYMENT_CHANGED",
+        )
+        row.update(host=ref("node", item["host"]), state=item["state"])
+        if item["state"] != "VERIFIED":
+            problems.append("RUNNER_UNCONFIRMED")
+        if item["state"] != "IN_FLIGHT":
+            check(problems, "RUNNER_ARCHIVE", lambda: archive(home, item))
+        if (
+            item["version"] != wire.VERSION
+            or item["bootstrap"] != bootstrap
+            or item["target"]["runner"] != current
+        ):
+            problems.append("RUNNER_CHANGED")
+        return item, row
+    except DAMAGED:
+        problems.append("DEPLOYMENT_CHANGED")
+        return None, row
+
+
+def association(plan: Record, item: Record) -> None:
+    contract = plan["contract"]
+    require(
+        plan["node"] == item["node"]
+        and plan["placement"]["host"] == item["host"]
+        and plan["deployment"] == item["target"]["folder"]
+        and contract["placement"] == wire.h("placement", plan["placement"])
+        and contract["deployment"] == digest(item["target"])
+        and contract["node"] == digest(item["node"]),
+        "DEPLOYMENT_CHANGED",
+    )
+
+
+def preflight(entry: Record, contract: Record) -> None:
+    if entry["phase"] in ("PREPARING", "NOT_SENT"):
+        require(entry["preflight"] is None and "release_at" not in entry, "SEND_FENCE")
+        return
+    release = entry["release_at"]
+    codec.timestamp(release)
+    require(
+        entry["approval"]["at"] <= release < entry["submission"]["expires"]
+        and entry["preflight"]["contract"] == wire.h("contract", contract),
+        "SEND_FENCE",
+    )
+    evidence.admission(contract, entry["preflight"]["observed"])
+
+
+def source(home: Path, plan: Record) -> None:
+    manifest = plan["contract"]["inputs"]["manifest"]
+    key = wire.manifest(manifest)
+    require(key == plan["snapshot"] == plan["contract"]["snapshot"], "SOURCE_MISMATCH")
+    raw = policy.stable(home / "research" / "snapshots" / key, wire.SOURCE)
+    wire.unpack(manifest, raw)
+
+
+def outputs(db: sqlite3.Connection, entry: Record, row: Record) -> None:
+    sub = entry["submission"]
+    cursors = entry["copies"]
+    stored = {
+        r[0]
+        for r in db.execute(
+            "SELECT DISTINCT name FROM research_segments WHERE run=?", (sub["run"],)
+        )
+    }
+    require(stored <= set(cursors), "CURSOR_CORRUPT")
+    verified = set()
+    size = 0
+    for name, cursor in cursors.items():
+        codec.fields(cursor, "offset available sha256 identity verified synced_at")
+        codec.sha(cursor["identity"])
+        codec.timestamp(cursor["synced_at"])
+        require(type(cursor["verified"]) is bool, "CURSOR_CORRUPT")
+        scan = segments.inspect(db, entry, name, stop=0)
+        codec.integer(cursor["available"], scan.size, wire.STREAM)
+        size += scan.size
+        if cursor["verified"]:
+            verified.add(name)
+    files = (entry["status"] or {}).get("files", [])
+    if files:
+        evidence.files(sub["contract"]["inputs"], files)
+    remaining = {
+        f["name"] for f in files if f["kind"] != "checkpoint" and not f["error"]
+    } - verified
+    row.update(
+        verified=len(verified),
+        local_bytes=size,
+        partial=len(cursors) - len(verified),
+        remaining=len(remaining),
+        truncated=sum(f["truncated"] for f in files),
+        checkpoints=sum(f["kind"] == "checkpoint" and not f["error"] for f in files),
+        unavailable=sum(bool(f["error"]) for f in files),
+    )
+
+
+def attempt(
+    home: Path,
+    db: sqlite3.Connection,
+    key: str,
+    deployments: dict[str, tuple[Record | None, Record]],
+    at: str,
+) -> Record:
+    issues: list[str] = []
+    row: Record = dict(
+        run=None,
+        phase=None,
+        host=None,
+        issues=issues,
+        reconcile=False,
+        verified=0,
+        partial=0,
+        remaining=0,
+        truncated=0,
+        checkpoints=0,
+        unavailable=0,
+        local_bytes=0,
+    )
+    try:
+        codec.uuid(key)
+        row["run"] = key
+        plan, entry = records.load(db, key)
+        row.update(
+            phase=entry["phase"],
+            host=ref("node", plan["placement"]["host"]),
+            reconcile=limits.uncertain(entry, at),
+        )
+        item, storage = deployments.get(plan["deployment"], (None, {}))
+        if item is None:
+            issues.append("DEPLOYMENT_MISSING")
+        else:
+            if storage["issues"]:
+                issues.append("RUNNER_REVIEW")
+            check(issues, "PLACEMENT_MISMATCH", lambda: association(plan, item))
+            check(issues, "APPROVAL_RECORD", lambda: approval(db, home, entry, item))
+        check(issues, "SEND_FENCE", lambda: preflight(entry, plan["contract"]))
+        check(issues, "SNAPSHOT_UNAVAILABLE", lambda: source(home, plan))
+        check(issues, "OUTPUT_CHANGED", lambda: outputs(db, entry, row))
+    except DAMAGED:
+        issues.append("LEDGER_CONFLICT")
+    return row
+
+
+def verify(home: Path, run: str | None = None) -> Record:
+    home = home.absolute()
+    if run is not None:
+        codec.uuid(run)
+    at = codec.now()
+    issues: list[str] = []
+    with offline.view(home) as db:
+        if db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
+            raise Problem("LEDGER_CONFLICT", 5)
+        current = policy.hash_bytes(deployment.archive())
+        bootstrap = digest(deployment.command())
+        if run is None:
+            keys = records.keys(db)
+            installations = [r[0] for r in db.execute("SELECT id FROM research_deployments")]
+            if db.execute(
+                "SELECT 1 FROM research_segments s LEFT JOIN research_runs r ON s.run=r.id "
+                "WHERE r.id IS NULL LIMIT 1"
+            ).fetchone():
+                issues.append("ORPHAN_SEGMENTS")
+        else:
+            keys = [run]
+            require(
+                db.execute("SELECT 1 FROM research_runs WHERE id=?", (run,)).fetchone(),
+                "UNKNOWN_RESEARCH_RUN",
+            )
+            try:
+                plan, _ = records.load(db, run)
+                installations = [plan["deployment"]]
+            except DAMAGED:
+                installations = []
+        installs = {k: runner(home, db, k, current, bootstrap) for k in installations}
+        items = [attempt(home, db, k, installs, at) for k in keys]
+        runners = [v for _, v in installs.values()]
+    fields = (
+        "verified",
+        "partial",
+        "local_bytes",
+        "remaining",
+        "truncated",
+        "checkpoints",
+        "unavailable",
+    )
+    return dict(
+        ok=not issues and not any(r["issues"] for r in runners + items),
+        at=at,
+        issues=issues,
+        runner_sha256=current,
+        runners=runners,
+        runs=items,
+        totals={name: sum(r[name] for r in items) for name in fields},
+    )

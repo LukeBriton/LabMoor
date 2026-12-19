@@ -4,7 +4,9 @@ import {
 } from "./common.js";
 import {compose,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects} from "./dashboard.js";
-import {authorize,copy,failure,help,notice,recipeName,reviewRegistration,variantValues} from "./dialogs.js";
+import {
+  authorize,copy,failure,help,notice,recipeName,reviewRegistration,variantValues,verification
+} from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
 import {LogPages} from "./logbook.js";
@@ -417,6 +419,10 @@ async function press(action,value) {
     await load();
     if (action==="reload") notice("已读取本机台账，未发起 SSH");
   } else if (action==="help") await help(value);
+  else if (action==="verify") {
+    const report=await call("verify",value?{run:value}:{});
+    await verification(data,report);
+  }
   else if (action==="check-registration" || action==="decline-registration") {
     const row=data.imports.find(item=>item.id===value);
     if (!row) throw new LocalError("REGISTRATION_CHANGED");

@@ -231,8 +231,18 @@ CLI 也可使用 `plan --template TEMPLATE_ID`，添加 `--file` 指定覆盖项
 
    ```powershell
    Invoke-LabMoor research dashboard --json
+   Invoke-LabMoor research verify --json
    Invoke-LabMoor research detail --run RUN_ID --json
+   Invoke-LabMoor research verify --run RUN_ID --json
    ```
+
+   总览「本机自检」面向所有研究实验。「配置与证据 → 核验本机记录」只检查本条和
+   原部署。`verify` 不会创建账本、刷新远端或读取私钥。检查包括本机 SQLite、
+   原授权与提交、启动预检、事件链、Runner 归档、冻结快照和已取回的字节。
+   `verification.ok` 为真只表示检查范围内没有发现本地证据冲突。远端作业可能失败、
+   状态过期、输出缺失或文件尚未取回。`remaining` 包括可补齐的封存项，可能与
+   `partial` 重叠。`checkpoints` 是有元数据的远端文件数。某项校验失败时保留报告，
+   检查 `issues`，不要覆盖原件。导出后的外部副本和原始传输记录不在自检范围内。
 
 2. 如需实际更新，核对网络与信任，再在原 Run 详情中选择状态核对，或使用
    `Invoke-LabMoor research status --run RUN_ID`。每次恢复重新批准，只能访问原

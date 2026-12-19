@@ -100,7 +100,8 @@ export function dashboard(data) {
     <section class="section">
       <header class="section-heading"><div><h2>近期实验</h2>
         <span class="micro">共 ${data.runs.length} 项</span></div>
-        ${link("runs","全部实验","list")}</header>
+        <div class="actions">${button("verify","本机自检","shield","small")}
+        ${link("runs","全部实验","list")}</div></header>
       <div class="panel">${runTable(data,data.runs.slice(0,6))}</div>
     </section>`;
 }

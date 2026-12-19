@@ -151,7 +151,20 @@ type Transfer = {
   outcome: "CONTINUE" | "STOPPED" | "VERIFIED" | "TERMINAL" | "LIMIT" | "EXPIRED" | "RECONCILE";
 };
 type Applied = {applied: boolean; run: string | null; attempt: string | null; window?: Transfer};
+type VerificationCounts = {
+  verified:number; partial:number; local_bytes:number; remaining:number;
+  truncated:number; checkpoints:number; unavailable:number;
+};
+type VerificationRow = {host:string|null; issues:string[]};
+type Verification = {
+  ok:boolean; at:string; issues:string[]; runner_sha256:string; totals:VerificationCounts;
+  runners:(VerificationRow & {state:string|null})[];
+  runs:(VerificationCounts & VerificationRow & {
+    run:string|null; phase:string|null; reconcile:boolean;
+  })[];
+};
 type ApiMap = {
+  verify: [{run?:string},Verification];
   registration: [{id: string; stamp: string; decision: "save"|"dismiss"},{saved: boolean}];
   index: [Record<string,never>,Dashboard];
   detail: [{run: string; metric?:string},Detail];

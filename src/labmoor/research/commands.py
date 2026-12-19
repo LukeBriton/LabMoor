@@ -29,6 +29,7 @@ from . import (
     results,
     templates,
     variants,
+    verification,
     views,
     workspace,
 )
@@ -44,6 +45,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     for name in (
         "init",
         "examples",
+        "verify",
         "dashboard",
         "configure",
         "register",
@@ -73,6 +75,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         sub.add_argument("--json", action="store_true")
         if name == "examples":
             sub.add_argument("--directory", required=True, type=Path, help="new local directory")
+        if name == "verify":
+            sub.add_argument("--run", help="check only this Run and its original deployment")
         if name in ("observe", "refresh", "measure", "configure", "install"):
             sub.add_argument("--host", required=True)
         if name in ("configure", "register", "plan"):
@@ -259,7 +263,10 @@ def locate(home: Path, run: str) -> Record:
 
 def execute(args: argparse.Namespace) -> tuple[Record, int]:
     try:
-        return route(local_file(args.home).absolute(), args), 0
+        result = route(local_file(args.home).absolute(), args)
+        if args.operation == "verify" and not result["verification"]["ok"]:
+            return dict(result, error=dict(code="LOCAL_CHECK_FAILED", retryable=False)), 5
+        return result, 0
     except (KeyError, TypeError, AttributeError, IndexError, RecursionError, OverflowError) as exc:
         raise Problem("INVALID_REQUEST") from exc
 
@@ -270,6 +277,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(controller=onboarding.create(home))
     if op == "examples":
         return dict(examples=onboarding.examples(home, args.directory))
+    if op == "verify":
+        return dict(verification=verification.verify(home, args.run))
     if op == "dashboard":
         return dict(dashboard=views.index(home))
     if op in ("configure", "register"):

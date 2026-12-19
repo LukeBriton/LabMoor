@@ -113,6 +113,14 @@ def main() -> None:
             assert "visual" in workspace.projects(fixture.home)
             profile = workspace.host_profile(fixture.home, fixture.host.id)
             assert not profile["target"]["environments"] and profile["install"]
+            # Remove the shared source in this disposable controller only.
+            plan, _ = control.existing(fixture.home, second)
+            (fixture.home / "research" / "snapshots" / plan["snapshot"]).unlink()
+            with live(fixture.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+            assert len(fixture.commands) == count
             print("isolated-browser-ok", flush=True)
 
 

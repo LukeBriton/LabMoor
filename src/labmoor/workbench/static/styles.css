@@ -634,3 +634,4 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .registration h3 { overflow-wrap: anywhere; margin-bottom: 4px; }
 .registration .hash { margin-right: 6px; }
 .confirm-digest { overflow-wrap: anywhere; }
+.verify-foot { margin-top: 16px; line-height: 1.7; }
