@@ -51,6 +51,8 @@ def devices(
     pinned: Record | None,
     blocked: list[str],
     wait: list[str],
+    *,
+    shareable: frozenset[str] = frozenset(),
 ) -> tuple[list[str], int]:
     count = job["gpu_count"]
     if not count:
@@ -71,11 +73,21 @@ def devices(
     if fixed and not set(fixed) <= free.keys():
         blocked.append("GPU_IDENTITY_CHANGED" if pinned else "GPU_NOT_FOUND")
 
-    def order(key: str) -> tuple[bool, bool, int, str]:
-        return key in held, free[key] is None, -(free[key] or 0), key
+    exclusive = held - shareable
+
+    def order(key: str) -> tuple[bool, bool, bool, bool, int, str]:
+        value = free[key]
+        return (
+            key in exclusive,
+            value is None,
+            (value or 0) < job["min_free_mib"],
+            key in shareable,
+            -(value or 0),
+            key,
+        )
 
     chosen = list(fixed) or sorted(sorted(free, key=order)[:count])
-    if held.intersection(chosen):
+    if exclusive.intersection(chosen):
         wait.append("GPU_RESERVED")
     values = [free.get(k) for k in chosen]
     if None in values:
@@ -108,6 +120,7 @@ def candidate(
     pinned: Record | None = None,
     *,
     conflict: bool = False,
+    shareable: frozenset[str] = frozenset(),
 ) -> Record:
     blocked: list[str] = []
     wait: list[str] = []
@@ -152,7 +165,7 @@ def candidate(
         elif available - used < job[key]:
             wait.append(label + "_RESERVED")
     held = {uuid.lower() for r in holds for uuid in r["devices"]}
-    chosen, margin = devices(job, obs, held, pinned, blocked, wait)
+    chosen, margin = devices(job, obs, held, pinned, blocked, wait, shareable=shareable)
     if job["environment"]:
         evidence = obs.get("environment")
         if not evidence or not evidence["verified"]:

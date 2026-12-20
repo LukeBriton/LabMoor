@@ -1102,6 +1102,7 @@ document.addEventListener("input",event=>{
     if (control.name==="gpu_count") {
       const gpu=control.value==="1";
       byId("gpu-fields").hidden=!gpu;
+      byId("gpu-policy").hidden=!gpu;
       if (gpu) {
         const imports=/** @type {HTMLInputElement} */ (control.form.elements.namedItem("imports"));
         if (!imports.value.trim()) imports.value="torch";

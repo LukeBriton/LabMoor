@@ -33,7 +33,7 @@ function deviceRow(card,fresh,detail=false) {
       html`<b>${(free/1024).toFixed(1)}</b> / ${(total/1024).toFixed(1)} GiB 空闲` : "显存未知"}</span>
       <span>利用率 ${card.utilization == null ? "—":card.utilization+"%"}</span></div>
     <div class="micro device-policy">${card.reserved==null?"预留未知":card.reserved?
-      "整卡预留 · "+mib(card.reserved_mib):"本机预留 0 MiB"}
+      card.issues.includes("GPU_RESERVED")?"整卡预留待核对":"本控制器预留 "+mib(card.reserved_mib):"本机预留 0 MiB"}
       ${!fresh?" · 历史空闲量":card.available_mib!=null?" · 初筛可用 "+mib(card.available_mib):""}</div>
     ${detail && html`<div class="micro device-details">
       ${mib(free)} 空闲 · 驱动 ${card.driver || "未知"} · 物理 UUID 指纹 ${hash(card.key,12)}
@@ -234,7 +234,7 @@ export function diagnostics(data) {
       <dl class="facts">
         ${pairRow("Runner",c.runners.join(" · "))}
         ${pairRow("研究协议","v"+research.protocol+" · 单进程 CPU 或单卡")}
-        ${pairRow("单次运行",research.max_seconds+" 秒以内，依准入与授权进一步限制")}
+        ${pairRow("单次运行",research.max_seconds===null?"research-3.3 默认不限时，可指定秒数":research.max_seconds+" 秒以内")}
         ${pairRow("源码快照",bytes(research.source_bytes))}
         ${pairRow("单路日志",bytes(research.log_stream_bytes)+" · 每轮 "+bytes(research.read_bytes))}
         ${pairRow("普通产物合计",bytes(research.artifact_bytes))}
@@ -375,7 +375,7 @@ function budget(data,n) {
     <div class="spread"><h3>协作预留与声明额度</h3><span class="micro">已计入 ${b.held} 项预留${b.legacy?"，含原队列 "+b.legacy+" 项":""}</span></div>
     <div class="budget-grid">
       <div><span>本节点 CPU 与内存</span><strong>${b.cpu} 核 · ${mib(b.memory_mib)}</strong></div>
-      <div><span>本节点 GPU 预留</span><strong>${b.reservations.reduce((sum,r)=>sum+r.gpu_count,0)} 张</strong></div>
+      <div><span>本节点 GPU 预留</span><strong>${b.reservations.reduce((sum,r)=>sum+r.gpu_count,0)} 项</strong></div>
       <div><span>全部节点 GPU 实验</span><strong>${b.gpu_total} 项</strong></div>
       <div><span>单项 CPU 申请</span><strong>${n.runner.max_cpu==null?"待核对":n.runner.max_cpu<data.compatibility.research.max_cpu?
         "最多 "+n.runner.max_cpu+" 核":"按可用核数"}</strong></div>
@@ -395,7 +395,7 @@ function budget(data,n) {
     <div class="spread allowance"><label for="declarations">累计声明 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${bytes(b.remaining)}</strong></div>
     <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
-    <p class="micro">不同物理卡可并行，单卡只允许一项预留。本机预留不代表系统空闲量。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
+    <p class="micro">research-3.3 允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
   </section>`;
 }
 
@@ -516,6 +516,7 @@ function hardware(data,n) {
         ${pairRow("部署记录",runner(n))}
         ${n.runner && [
           pairRow("版本",n.runner.version),pairRow("归档 SHA-256",hash(n.runner.sha256)),
+          pairRow("运行时限",n.runner.max_seconds==null?"可不限时":"1 至 "+n.runner.max_seconds+" 秒"),
           pairRow("安装时间",time(n.runner.verified_at)),pairRow("存储策略",n.runner.cooperative?"单独批准共享祖先":"严格模式")
         ]}
       </dl>

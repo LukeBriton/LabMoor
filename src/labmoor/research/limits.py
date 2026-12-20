@@ -189,6 +189,9 @@ def apply(row: Record, install: Record, inputs: Record, past: list[Allocation]) 
     )
     if inputs["cpu"] > deployment.CPU_LIMITS[install["version"]]:
         row["blocked"].append("RUNNER_CPU_LIMIT")
+    maximum = deployment.TIME_LIMITS[install["version"]]
+    if maximum is not None and not 1 <= inputs["seconds"] <= maximum:
+        row["blocked"].append("RUNNER_TIME_LIMIT")
     if row["budget"]["requested"] > room["remaining"]:
         row["blocked"].append("STORAGE_BUDGET")
     if row["blocked"]:

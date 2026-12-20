@@ -86,8 +86,10 @@ def admission(contract: Record, result: Record) -> None:
         fields(actual, "uuid driver total_mib free_mib used_mib utilization")
         valid(all(actual[k] == card[k] for k in ("uuid", "driver", "total_mib")))
         integer(actual["free_mib"], card["min_free_mib"], card["total_mib"])
-        integer(actual["used_mib"], 0, 1024)
-        integer(actual["utilization"], 0, 5)
+        legacy = contract.get("runner") != wire.VERSION
+        integer(actual["used_mib"], 0, wire.LEGACY_USED_MIB if legacy else card["total_mib"])
+        limit = wire.utilization_limit(legacy=legacy, shared="shared" in card)
+        integer(actual["utilization"], 0, limit)
     else:
         valid(result["gpu"] is None)
 
@@ -184,6 +186,7 @@ def replay(sub: Record, events: list[Record], node: Record) -> Record:
             phase = "STARTED"
         elif kind in ("cancel_requested", "deadline"):
             valid(phase in ("SPAWNED", "READY", "STARTED") and reason is None and not data)
+            valid(kind != "deadline" or contract["inputs"]["seconds"] > 0)
             reason = kind
         elif kind in ("signal_sent", "signal_unverified"):
             valid(reason is not None and signal is None and not data)

@@ -147,12 +147,14 @@ def node(
         profile = workspace.host_profile(cat.home, name)
         target = profile["target"]
         row["configured"] = True
+        install = None
         if profile["install"]:
             install = deployment.load(db, profile["install"])
             require(install["binding"] == profile["binding"], "DEPLOYMENT_CHANGED", 3)
             row["runner"] = dict(
                 version=install["version"],
                 max_cpu=deployment.CPU_LIMITS.get(install["version"]),
+                max_seconds=deployment.TIME_LIMITS.get(install["version"]),
                 state=install["state"],
                 verified_at=install["installed_at"],
                 sha256=install["target"]["runner"],
@@ -193,7 +195,13 @@ def node(
                 )
             else:
                 current = fresh(system["at"], planning.SYSTEM_AGE)
-                cards = monitor.screen(cat, info, holds if past is not None else None, current)
+                cards = monitor.screen(
+                    cat,
+                    info,
+                    holds if past is not None else None,
+                    current,
+                    install,
+                )
                 for card, raw in zip(cards, info.get("gpus") or [], strict=True):
                     card["driver"] = version(raw["driver"])
                 row.update(
@@ -214,7 +222,7 @@ def node(
                 report = survey["body"]["report"]
                 row["survey_fresh"] = fresh(survey["at"], planning.SURVEY_AGE)
                 row["storage"] = storage.summary(target, report)
-                if row["runner"]:
+                if install is not None:
                     current_changes = requalification.changes(install, report)
                     row["identity_changes"] = list(
                         dict.fromkeys(current_changes + row["identity_changes"])
@@ -366,6 +374,10 @@ def preview(
                     dict(
                         **device(g["uuid"]),
                         free_mib=g.get("reported_free_mib", g["free_mib"]),
+                        reserved_mib=g.get("shared", {}).get("reserved_mib"),
+                        available_mib=g["free_mib"]
+                        if not g.get("issues") or "shared" in g
+                        else None,
                         total_mib=g["total_mib"],
                         utilization=g.get("utilization"),
                         issues=[code(v) for v in g.get("issues", [])],
@@ -619,7 +631,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
             if past is not None and entry["phase"] != "NOT_SENT":
                 past.append(limits.charge(plan, entry))
                 if entry["phase"] in records.HELD:
-                    holds.append(records.reservation(plan))
+                    holds.append(records.reservation(plan, entry))
             rows.append(summary(db, cat, plan, entry, checked))
             resource_book.remember(uses, plan, rows[-1])
             observed = rows[-1]["observed_at"]
@@ -751,6 +763,15 @@ def review(cat: Catalog, decision: Record) -> Record:
         scope=req["scope"],
         plan=preview(cat, detail["plan"]) if "plan" in detail else None,
     )
+    if req["operation"] == "launch":
+        contract = detail["plan"]["contract"]
+        shown["runtime_limit_seconds"] = contract["inputs"]["seconds"] or None
+        if contract["gpu"] and contract.get("runner") == wire.VERSION:
+            budget = contract["gpu"].get("shared")
+            shown["gpu_admission"] = dict(
+                max_utilization=wire.utilization_limit(shared=budget is not None),
+                shared=budget,
+            )
     if "via" in detail:
         via = detail["via"]
         shown.update(

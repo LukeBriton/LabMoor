@@ -1,4 +1,4 @@
-"""Independent, bounded Linux admission checks. Only ask which GPU UUIDs are busy."""
+"""Independent Linux admission checks using device-level observations only."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def command(*args: str) -> str:
 
 
 def occupancy() -> list[Record]:
-    """Require a physical card with no compute client, no partition and low overhead."""
+    """Check partition mode and report VRAM usage without enumerating CUDA clients."""
     raw = command("--query-gpu=uuid,mig.mode.current,memory.used")
     cards: dict[str, Record] = {}
     for line in raw.splitlines():
@@ -45,44 +45,45 @@ def occupancy() -> list[Record]:
             uuid=key,
             physical=mode in ("[N/A]", "N/A", "Disabled", "[Not Supported]"),
             used_mib=int(used),
-            occupied=False,
         )
     require(cards, "UNKNOWN_GPU", 5)
-    clients = command("--query-compute-apps=gpu_uuid")
-    for used in clients.splitlines():
-        key = used.strip().lower()
-        require(key in cards, "UNKNOWN_GPU", 5)
-        cards[key]["occupied"] = True
     return [cards[k] for k in sorted(cards)]
 
 
-def device(gpu: Record, cards: list[Record], jobs: list[Record]) -> Record:
+def device(gpu: Record, cards: list[Record], usage: list[Record]) -> Record:
     protocol.device(gpu)
     uuids = {row["uuid"].lower() for row in cards}
     require(
-        len(cards) == len(uuids) == len(jobs) and uuids == {row["uuid"] for row in jobs},
+        len(cards) == len(uuids) == len(usage) and uuids == {row["uuid"] for row in usage},
         "GPU_IDENTITY_CONFLICT",
         3,
     )
     key = gpu["uuid"]
     require(key in uuids, "GPU_NOT_FOUND", 3)
     item = next(row for row in cards if row["uuid"].lower() == key)
-    busy = next(row for row in jobs if row["uuid"] == key)
+    sample = next(row for row in usage if row["uuid"] == key)
     require(
         item["driver"] == gpu["driver"]
         and item["total_mib"] == gpu["total_mib"]
-        and busy["physical"],
+        and sample["physical"] is True,
         "GPU_CHANGED",
         3,
     )
+    # Used and free memory are separate samples. Neither predicts compute activity.
     require(
-        type(item["free_mib"]) is int and item["free_mib"] >= gpu["min_free_mib"], "VRAM_LOW", 3
+        type(sample["used_mib"]) is int and 0 <= sample["used_mib"] <= gpu["total_mib"],
+        "INVALID_GPU_OBSERVATION",
+        5,
     )
     require(
-        not busy["occupied"]
-        and busy["used_mib"] <= 1024
-        and type(item["utilization"]) is int
-        and item["utilization"] <= 5,
+        type(item["free_mib"]) is int
+        and gpu["min_free_mib"] <= item["free_mib"] <= gpu["total_mib"],
+        "VRAM_LOW",
+        3,
+    )
+    require(
+        type(item["utilization"]) is int
+        and 0 <= item["utilization"] <= protocol.utilization_limit(shared="shared" in gpu),
         "GPU_BUSY",
         3,
     )
@@ -91,7 +92,7 @@ def device(gpu: Record, cards: list[Record], jobs: list[Record]) -> Record:
         driver=item["driver"],
         total_mib=item["total_mib"],
         free_mib=item["free_mib"],
-        used_mib=busy["used_mib"],
+        used_mib=sample["used_mib"],
         utilization=item["utilization"],
     )
 
@@ -146,6 +147,7 @@ def resource(ref: Record, root: str) -> None:
 
 def check(target: Record, contract: Record) -> tuple[Record, Record | None]:
     protocol.contract(contract)
+    require(contract.get("runner") == protocol.VERSION, "RUNNER_CHANGED", 3)
     require(
         contract["node"] == target["node"] and contract["deployment"] == digest(target),
         "DEPLOYMENT_CHANGED",

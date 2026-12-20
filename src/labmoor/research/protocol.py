@@ -14,11 +14,17 @@ from ..private import Problem, Record, decode, encode, require
 from ..snapshot import policy
 from . import physical
 
-VERSION = "research-3.2"
+VERSION = "research-3.3"
 CPU_MAX = 2**20
+SECONDS_MAX = 2**53 - 1  # Largest exact integer shared with the browser and MCP.
+LEGACY_SECONDS = 7200
+LEGACY_USED_MIB = 1024
+LEGACY_GPU_UTIL_MAX = 5
+GPU_UTIL_MAX = 80
+SHARED_GPU_UTIL_MAX = 100
 OPS = ("hello", "preflight", "submit", "status", "read", "cancel")
 CAPABILITIES = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
-CAPABILITIES.append("cpu-capacity")
+CAPABILITIES.extend(["cpu-capacity", "available-vram", "shared-vram", "optional-deadline"])
 CONTROL = 65536
 REQUEST = 12 * 1024**2
 RESPONSE = 3 * 1024**2
@@ -32,7 +38,7 @@ SHORT = re.compile(r"[a-zA-Z][a-zA-Z0-9_]{0,47}")
 CODE = re.compile(r"[A-Z][A-Z0-9_]{1,47}")
 TARGET = re.compile(r"lm3-[0-9a-f]{32}")
 CHECKPOINT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(?:pt|pth|ckpt|safetensors)")
-RUN_LIMIT = 7200
+RUN_LIMIT = None
 LOGS = ("stdout", "stderr")
 
 
@@ -190,10 +196,18 @@ def unpack(value: Record, raw: bytes) -> dict[str, bytes]:
     return files
 
 
+def utilization_limit(*, legacy: bool = False, shared: bool = False) -> int:
+    if legacy:
+        return LEGACY_GPU_UTIL_MAX
+    return SHARED_GPU_UTIL_MAX if shared else GPU_UTIL_MAX
+
+
 def device(gpu: Record | None) -> None:
     if gpu is None:
         return
-    fields(gpu, "uuid driver total_mib min_free_mib")
+    names = "uuid driver total_mib min_free_mib"
+    shared = isinstance(gpu, dict) and "shared" in gpu
+    fields(gpu, names + " shared" if shared else names)
     text(gpu["uuid"], GPU)
     check(
         isinstance(gpu["driver"], str)
@@ -201,6 +215,11 @@ def device(gpu: Record | None) -> None:
     )
     integer(gpu["total_mib"], 1, 2**32)
     integer(gpu["min_free_mib"], 1, gpu["total_mib"])
+    if shared:
+        budget = gpu["shared"]
+        fields(budget, "reserved_mib capacity_mib")
+        integer(budget["capacity_mib"], 1, gpu["total_mib"])
+        integer(budget["reserved_mib"], 1, budget["capacity_mib"] - gpu["min_free_mib"])
 
 
 def inputs(spec: Record) -> None:
@@ -239,17 +258,23 @@ def inputs(spec: Record) -> None:
     check(len({name.casefold() for name in ckpt}) == len(ckpt))
     integer(spec["cpu"], 1, CPU_MAX)
     integer(spec["memory_mib"], 64, 8192)
-    integer(spec["seconds"], 1, RUN_LIMIT)
+    integer(spec["seconds"], 0, SECONDS_MAX)
     integer(spec["log_bytes"], 1, STREAM)
     integer(spec["artifact_bytes"], 1, ARTIFACT)
 
 
 def contract(value: Record) -> None:
-    fields(value, "deployment node snapshot inputs env references gpu placement")
+    names = "deployment node snapshot inputs env references gpu placement"
+    current = isinstance(value, dict) and "runner" in value
+    fields(value, names + " runner" if current else names)
+    if current:
+        check(value["runner"] == VERSION)
     for k in ("deployment", "node", "snapshot", "placement"):
         sha(value[k])
     spec = value["inputs"]
     inputs(spec)
+    if not current:
+        integer(spec["seconds"], 1, LEGACY_SECONDS)
     check(value["snapshot"] == manifest(spec["manifest"]))
     env = value["env"]
     if env is not None:
@@ -279,6 +304,7 @@ def contract(value: Record) -> None:
         check(key not in seen)
         seen.add(key)
     device(value["gpu"])
+    check(current or not value["gpu"] or "shared" not in value["gpu"])
     require(
         env is not None or (value["gpu"] is None and not spec["imports"]), "ENVIRONMENT_REQUIRED", 3
     )

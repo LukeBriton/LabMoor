@@ -46,3 +46,4 @@
 | [0040](0040-controller-coexistence.md) | proposed | 并列版本、控制器写入前检查和兼容性发现 |
 | [0041](0041-project-registration.md) | proposed | 项目登记历史、跨项目查看与共享准备边界 |
 | [0042](0042-resource-capacity.md) | proposed | 按物理卡并行、节点 CPU 余量和原部署恢复 |
+| [0043](0043-research-runtime.md) | proposed | 按显存预算共用物理卡、可选运行时限和原部署恢复 |

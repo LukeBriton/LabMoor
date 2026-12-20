@@ -8,10 +8,12 @@ hosts = ["worker"]
 environment = "training"
 imports = ["torch"]
 libraries = false
+# This short example opts into a deadline. Use 0 for no deadline on research-3.3.
 seconds = 180
 cpu = 1
 memory_mib = 4096
 gpu_count = 1
+# For shared GPUs, include expected peak VRAM and headroom in the budget.
 min_free_mib = 2048
 log_bytes = 1048576
 artifact_bytes = 1048576

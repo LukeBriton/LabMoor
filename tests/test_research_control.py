@@ -72,7 +72,9 @@ def capacity():
 class Local:
     """Deterministic protocol peer. Use separate real Linux process tests for execution."""
 
-    def __init__(self, tmp_path, *, root_observation=None, cooperative=False, legacy=False):
+    def __init__(
+        self, tmp_path, *, root_observation=None, cooperative=False, legacy=False, version=None
+    ):
         self.home = tmp_path.resolve() / "控制器"
         self.host = target(self.home)
         self.binding = access.endpoint(self.home, self.host)
@@ -95,11 +97,13 @@ class Local:
             node=self.node, storage=dict(ok=True, result=self.data), resources={}, environments={}
         )
         self.update()
+        if legacy:
+            version = "research-3.1"
         self.plan = deployment.preview(
             self.home,
             self.host,
             cooperative=cooperative,
-            **({"version": "research-3.1"} if legacy and wire.VERSION != "research-3.1" else {}),
+            **({"version": version} if version and version != wire.VERSION else {}),
         )
         self.proof = dict(
             binding=digest(self.plan["target"]),
@@ -173,9 +177,9 @@ class Local:
         body = msg.get("body")
         if op == "hello":
             answer = worker.hello(self.plan["target"], self.proof, self.node)
-            if self.plan["version"] == "research-3.1":
+            if self.plan["version"] in ("research-3.1", "research-3.2"):
                 answer.update(
-                    version="research-3.1",
+                    version=self.plan["version"],
                     capabilities=[
                         "direct-python",
                         "prefix",
@@ -184,6 +188,9 @@ class Local:
                         "incremental-read",
                     ],
                 )
+                answer["limits"]["seconds"] = 7200
+                if self.plan["version"] == "research-3.2":
+                    answer["capabilities"].append("cpu-capacity")
             if self.mode == "incompatible":
                 answer["version"] = "p03.1"
         elif op == "preflight":

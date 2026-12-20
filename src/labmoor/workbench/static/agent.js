@@ -1,5 +1,5 @@
 /** Paired operator view. Display references are separate from private client keys. */
-import {button,byId,empty,html,icon,link,mib,mount,nodeName,short,time} from "./common.js";
+import {button,byId,empty,html,icon,link,mib,mount,nodeName,runtimeLimit,short,time} from "./common.js";
 
 const labels={PENDING:"等待审核",EXPIRED:"已过期",DECLINED:"已拒绝",APPROVED:"已批准，待核对",
   RETURNED:"操作已返回",CHECK_REQUIRED:"结果待核对"};
@@ -53,7 +53,7 @@ function share(data,item) {
     ${item.drafts.length>0 && html`<h4>冻结源码草稿 · ${item.drafts.length} / 8</h4>
       ${item.drafts.map(d=>html`<div class="agent-line"><div><b>草稿 ${d.draft} · ${short(d.plan,8)}</b>
           <span class="sub">${experiment(data,item,d.run)}</span></div>
-        <span>${d.budget.cpu} 核 · ${mib(d.budget.memory_mib)} · ${d.budget.seconds} 秒</span>
+        <span>${d.budget.cpu} 核 · ${mib(d.budget.memory_mib)} · ${runtimeLimit(d.budget.seconds)}</span>
         <div class="actions">${d.state==="DRAFT"?button("agent-draft","载入配置","right","small",item.share+"/"+d.draft):
           html`<span class="micro">已替换或撤回</span>`}</div></div>`)}`}
   </article>`;

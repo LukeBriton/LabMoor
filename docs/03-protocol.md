@@ -1,8 +1,9 @@
 # Protocol and state contract · P02 v1 / P03 v2 / Research Pilot v3
 
 **研究试点 v3 为独立候选**。仅限 [ADR-0020](adr/0020-research-pilot.md)
-记录的单机单进程范围。dev4 按 [ADR-0042 提案](adr/0042-resource-capacity.md)
-区分原 research-3.1 与多核候选 research-3.2。没有跨版本降级、迁移或替代恢复。
+记录的单机单进程范围。dev5 按 [ADR-0042 提案](adr/0042-resource-capacity.md)
+和 [ADR-0043 提案](adr/0043-research-runtime.md) 识别 research-3.1、3.2 和 3.3。
+没有自动降级、迁移或替代恢复。
 操作说明见[工作台指南](23-research-workbench.md)。v1、v2 仍遵守各自的既有契约。
 
 **[协议 v2 已限定冻结](evidence/P03/protocol-v2.md)**，仅适用于 [P03 验收范围](evidence/P03/acceptance.md)的 p03.1 和显式快照工作流。受测实现 `851b08eae546a8da73e5df45053b2e14453847f2` 沿用 v1 内层提交与事件，外层 protocol_version=2、schema_version=1。独立选择版本，不自动降级。环境与资源绑定不在冻结范围内。
@@ -18,7 +19,8 @@
 和目标。`hello` 的 `versions` 只接受 `[3]`。回应中版本、能力、节点、部署和
 安装证明的摘要、Runner 身份和限额须与记录一致。能力为 `direct-python`、`prefix`、
 `cuda-uuid`、`indexed-output`、`incremental-read`。3.2 追加 `cpu-capacity`，
-使用单独的版本和归档摘要，帧字段与摘要域不变。握手本身无提交能力。
+3.3 再追加 `available-vram`、`shared-vram` 和 `optional-deadline`，且
+`limits.seconds` 为 null。各自使用独立版本和归档摘要。握手本身无提交能力。
 
 [帧](../src/labmoor/research/protocol.py)是一行规范 JSON 加 LF，重编码必须逐字节相等。
 键为可打印 ASCII，值只允许字符串、绝对值小于 2⁶⁴ 的整数、布尔值、空值、列表和对象。
@@ -33,15 +35,24 @@ JSON 字节，不加换行。源码和封存文件的内容摘要直接计算原
 | 控制 | 通常单帧至多 65,536 B。非批量传输的 SSH 标准输入上限还包括引导头 |
 | 提交 | 源码总计至多 8 MiB，文件 1–256 个，每个至多 2 MiB。清单至多 40,000 B，契约至多 49,152 B。源码拼接后用标准 Base64 编码，含引导头的请求至多 12 MiB |
 | 输出读取 | 每轮 1–3 个不同名称，每项最多 512 KiB 原始字节。应答含状态，总长至多 3 MiB。SSH 诊断流独立限制 8,192 B |
-| CPU | 3.1 每项 1–2 核。3.2 的 `cpu` 与观测字段同为 1 至 2²⁰ 的整数。实际按节点容量和本机预留准入，远端按进程可见逻辑核复核 |
-| 作业 | 每项最多一张物理卡，64–8192 MiB，1–7200 秒。每路日志最多 64 MiB，白名单文本产物总额最多 16 MiB。许可和协作额度还可缩小这些范围 |
+| CPU | 3.1 每项 1–2 核。3.2 和 3.3 的 `cpu` 与观测字段同为 1 至 2²⁰ 的整数。实际按节点容量和本机预留准入，远端按进程可见逻辑核复核 |
+| 时长 | 3.1 和 3.2 为 1–7200 秒。3.3 的 `inputs.seconds` 为 0 表示不限时，正整数指定时限，最大精确整数为 2⁵³−1 |
+| 作业 | 每项最多一张物理卡，主机内存 64–8192 MiB。每路日志最多 64 MiB，白名单文本产物总额最多 16 MiB。许可和协作额度还可缩小这些范围 |
 
-dev4 的 `research capabilities` 在 `research.cpu_by_runner` 列出各版本字段上界。
+dev5 的 `research capabilities` 在 `research.cpu_by_runner` 和 `research.seconds_by_runner` 列出各版本字段上界。
 `gpu_jobs_per_host`、`gpu_jobs_total` 和节点 `budget.gpu_limit` 为 null，表示无固定
 作业数上限。节点 `gpu_total` 只统计本机研究账本尚未释放的 GPU 实验。候选
 `budget` 保留存储字段及本机 GPU 预留标志，原 `gpu_total`、`gpu_limit`、`extended`
 和 `short_seconds` 以 null 保留供旧版详情读取。其他节点的作业计数不参与计划摘要。
 旧试点计划要重新评估。发送前须核对 Runner 可见核数能容纳申请及同节点已知预留。
+
+3.3 的 `contract.runner` 必须为 `research-3.3`。旧契约不含此字段，也不接受
+`gpu.shared`。在同一部署、完整物理 UUID、驱动和总容量均一致且已有确认运行
+的可共用预留时，控制端在新契约中写入 `gpu.shared`。其中 `reserved_mib` 是此前
+仍持有的预算总和，`capacity_mib` 是保留原外部占用后的可分配总量。两者须为
+正整数，且 `reserved_mib + min_free_mib <= capacity_mib <= total_mib`。现场
+空闲量仍须独立满足 `min_free_mib`。利用率须为 0–100 的整数，无 `shared` 时
+上限为 80%。3.1、3.2 仍按利用率 5% 和已用 1,024 MiB 上限核对回执。
 
 ### 单次发送和接管原记录
 
@@ -51,7 +62,9 @@ dev4 的 `research capabilities` 在 `research.cpu_by_runner` 列出各版本字
 2. `preflight` 独立返回契约摘要和复检值。最后复核计划、输入、端点和期限后，
    [控制端](../src/labmoor/research/control.py)在发出 `submit` 前持久化 `IN_FLIGHT`。
    `submit` 内含 `submission` 和 `source`。前者绑定 Run、Attempt、批准、计划、
-   截止时间与契约。同一 Attempt 已存在时 Runner 只允许相同提交取得原回执。
+   启动许可截止时间与契约。3.3 普通操作员确认的许可为 300 秒。超期不能新启动，
+   运行中按 `inputs.seconds` 独立处理，零值合同不得出现 `deadline` 事件。
+   同一 Attempt 已存在时 Runner 只允许相同提交取得原回执。
    即便如此，客户端也只发一次。越过围栏后无答复须保留预留并核对原记录。
 3. [远端回执](../src/labmoor/research/receipts.py)以引用摘要为起点，事件依次绑定
    序号、前序摘要、UTC 秒、事件类型及数据。最多 20 项。`accepted` 表示已接受，

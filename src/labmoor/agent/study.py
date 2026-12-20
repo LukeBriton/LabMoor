@@ -78,6 +78,7 @@ def close(home: Path, key: str) -> Record:
 def setting(home: Path, file: Path, axis: int, values: list[str]) -> Record:
     source = workspace.from_toml(home, file)
     spec = workspace.defaults(source["project"], source["files"], source["entry"], source["hosts"])
+    spec["seconds"] = 90  # Preserve the separately authorized, bounded study default.
     spec.update(source)
     codec.integer(axis, 1, 63)
     args = spec["argv"]
@@ -107,7 +108,8 @@ def setting(home: Path, file: Path, axis: int, values: list[str]) -> Record:
         and not spec["checkpoints"]
         and spec["outputs"] == ["metrics.json"]
         and not spec["libraries"]
-        and spec["seconds"] <= 600
+        and type(spec["seconds"]) is int
+        and 1 <= spec["seconds"] <= 600
         and spec["cpu"] <= 4
         and spec["memory_mib"] <= 8192
         and spec["log_bytes"] <= 4194304

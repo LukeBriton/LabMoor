@@ -82,6 +82,7 @@ Project files, relative to the repository root.
 - `docs/adr/0040-controller-coexistence.md`
 - `docs/adr/0041-project-registration.md`
 - `docs/adr/0042-resource-capacity.md`
+- `docs/adr/0043-research-runtime.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -347,6 +348,10 @@ Project files, relative to the repository root.
 - `src/labmoor/research/exports.py`
 - `src/labmoor/research/exposure.py`
 - `src/labmoor/research/fences.py`
+- `src/labmoor/research/frozen32/admission.py.txt`
+- `src/labmoor/research/frozen32/evidence.py.txt`
+- `src/labmoor/research/frozen32/protocol.py.txt`
+- `src/labmoor/research/frozen32/supervision.py.txt`
 - `src/labmoor/research/head_check.py`
 - `src/labmoor/research/head_probe.py`
 - `src/labmoor/research/input_review.py`
@@ -530,6 +535,7 @@ Project files, relative to the repository root.
 - `tests/test_research_requalification.py`
 - `tests/test_research_reservation_view.py`
 - `tests/test_research_routes.py`
+- `tests/test_research_runtime.py`
 - `tests/test_research_segments.py`
 - `tests/test_research_selection.py`
 - `tests/test_research_source_review.py`

@@ -63,6 +63,8 @@ def make_sub(target, source=SAMPLE, seconds=10):
         gpu=None,
         references=[],
     )
+    if target.get("runner") not in deployment.FROZEN.values():
+        contract["runner"] = wire.VERSION
     return dict(
         run=codec.identifier(),
         attempt=codec.identifier(),
@@ -168,7 +170,7 @@ def read_item(name):
 
 
 @linux
-@pytest.mark.parametrize("version", ["research-3.1", "research-3.2"])
+@pytest.mark.parametrize("version", ["research-3.1", "research-3.2", "research-3.3"])
 def test_multicore_worker_contract(tmp_path, version):
     worker = Worker(tmp_path, version=version)
     worker.install()
@@ -198,14 +200,17 @@ def test_multicore_worker_contract(tmp_path, version):
 
 
 @linux
-def test_deploy_and_detached_reconnect(tmp_path):
+@pytest.mark.parametrize("seconds", [0, 86400])
+def test_deploy_and_detached_reconnect(tmp_path, seconds):
     worker = Worker(tmp_path)
     packet = worker.install()
     assert wire.parse(worker.pipe(packet)) == {"refused": "BOOTSTRAP_FAILED"}
     result = worker.rpc("hello", {})
     assert result["node"] == worker.node
     assert result["runner"] == worker.runner
-    sub = make_sub(worker.target)
+    assert result["limits"]["seconds"] is None
+    assert {"optional-deadline", "available-vram"} <= set(result["capabilities"])
+    sub = make_sub(worker.target, seconds=seconds)
     result = worker.rpc("preflight", dict(contract=sub["contract"]))
     evidence.admission(sub["contract"], result["observed"])
     answer = worker.submit(sub)
@@ -247,21 +252,23 @@ def test_deploy_and_detached_reconnect(tmp_path):
 
 
 @linux
-@pytest.mark.parametrize("mode", ["cancel", "deadline"])
+@pytest.mark.parametrize("mode", ["cancel", "unlimited-cancel", "deadline"])
 def test_signal_only_after_live_child(tmp_path, mode):
     worker = Worker(tmp_path)
     worker.install()
     source = b"import time;print('ready',flush=True);time.sleep(6)"
-    sub = make_sub(worker.target, source, seconds=1 if mode == "deadline" else 12)
+    cancel = mode != "deadline"
+    seconds = {"cancel": 12, "unlimited-cancel": 0, "deadline": 1}[mode]
+    sub = make_sub(worker.target, source, seconds=seconds)
     worker.submit(sub, source)
     first = worker.until(sub, {"RUNNING"})
     assert first["reason"] is None
-    if mode == "cancel":
+    if cancel:
         requested = worker.rpc("cancel", dict(ref=wire.reference(sub)))
         assert requested["pending"]
     terminal = worker.until(sub, evidence.TERMINAL)
-    assert terminal["execution"] == ("CANCELLED" if mode == "cancel" else "FAILED")
-    assert terminal["reason"] == ("cancel_requested" if mode == "cancel" else "deadline")
+    assert terminal["execution"] == ("CANCELLED" if cancel else "FAILED")
+    assert terminal["reason"] == ("cancel_requested" if cancel else "deadline")
     assert terminal["signal"] == "signal_sent"
     assert terminal["code"] == -15
 

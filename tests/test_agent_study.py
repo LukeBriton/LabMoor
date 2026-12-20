@@ -36,6 +36,17 @@ def review(peer):
     return peer.home, declaration(peer), 3, ["6", "30"], "validation_loss", 15
 
 
+def test_study_must_keep_its_own_finite_budget(peer):
+    path = declaration(peer)
+    original = path.read_text(encoding="utf-8")
+    path.write_text(original.replace("seconds=60", ""), encoding="utf-8")
+    assert study.setting(peer.home, path, 3, ["2"])["seconds"] == 90
+    for seconds in (0, 601, 86400):
+        path.write_text(original.replace("seconds=60", f"seconds={seconds}"), encoding="utf-8")
+        with pytest.raises(Problem, match="STUDY_SCOPE"):
+            study.setting(peer.home, path, 3, ["2"])
+
+
 def open_study(peer):
     args = review(peer)
     preview = study.review(*args, None)

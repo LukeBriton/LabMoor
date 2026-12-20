@@ -17,7 +17,7 @@ SYSTEM_AGE = 120
 SURVEY_AGE = 3600
 
 
-def device_issues(card: Record) -> list[str]:
+def device_issues(card: Record, runner: str | None = None, *, shared: bool = False) -> list[str]:
     """Only screen observations. A clean sample has not passed live admission."""
     issues = []
     if not card.get("driver"):
@@ -26,23 +26,61 @@ def device_issues(card: Record) -> list[str]:
         issues.append("GPU_CAPACITY_UNKNOWN")
     if card.get("free_mib") is None:
         issues.append("VRAM_UNKNOWN")
-    elif card.get("total_mib") and card["total_mib"] - card["free_mib"] > 1024:
-        issues.append("GPU_FOOTPRINT")
-    if card.get("utilization") is None:
+    elif (
+        runner in deployment.FROZEN
+        and card.get("total_mib")
+        and card["total_mib"] - card["free_mib"] > wire.LEGACY_USED_MIB
+    ):
+        issues.append("RUNNER_GPU_LIMIT")
+    utilization = card.get("utilization")
+    if type(utilization) is not int or not 0 <= utilization <= 100:
         issues.append("GPU_LOAD_UNKNOWN")
-    elif card["utilization"] > 5:
-        issues.append("GPU_UTILIZATION")
+    elif utilization > wire.utilization_limit(legacy=runner in deployment.FROZEN, shared=shared):
+        issue = "RUNNER_GPU_LIMIT" if runner in deployment.FROZEN else "GPU_UTILIZATION"
+        if issue not in issues:
+            issues.append(issue)
     return issues
 
 
-def screen(card: Record) -> Record:
-    issues = device_issues(card)
-    return dict(
-        card,
-        reported_free_mib=card["free_mib"],
-        issues=issues,
-        free_mib=None if issues else card["free_mib"],
-    )
+def shared_budget(card: Record, install: Record | None, holds: list[Record]) -> Record | None:
+    """Never infer permission to share from a remote observation alone."""
+    if not install or install["version"] != wire.VERSION or install["state"] != "VERIFIED":
+        return None
+    key = card["uuid"].lower()
+    matching = [h for h in holds if any(uuid.lower() == key for uuid in h["devices"])]
+    if not matching:
+        return None
+    target = digest(install["target"])
+    reserved = 0
+    capacity = card["total_mib"]
+    for hold in matching:
+        budget = hold.get("vram")
+        if (
+            not budget
+            or budget["uuid"] != key
+            or budget["deployment"] != target
+            or budget["driver"] != card["driver"]
+            or budget["total_mib"] != card["total_mib"]
+        ):
+            return None
+        reserved += budget["requested_mib"]
+        capacity = min(capacity, budget["capacity_mib"])
+    return dict(reserved_mib=reserved, capacity_mib=capacity)
+
+
+def screen(card: Record, install: Record | None, holds: list[Record]) -> Record:
+    budget = shared_budget(card, install, holds)
+    issues = device_issues(card, install["version"] if install else None, shared=budget is not None)
+    free = card["free_mib"]
+    result = dict(card, reported_free_mib=free, issues=issues)
+    result.pop("shared", None)
+    if budget:
+        result["shared"] = budget
+        if free is not None:
+            # Live free memory may already reflect some or all of these allocations.
+            free = min(free, max(0, budget["capacity_mib"] - budget["reserved_mib"]))
+    result["free_mib"] = None if issues else free
+    return result
 
 
 def explain_devices(row: Record, request: Record, holds: list[Record]) -> None:
@@ -54,17 +92,27 @@ def explain_devices(row: Record, request: Record, holds: list[Record]) -> None:
     for card in row["observed"].get("gpus") or []:
         key = card["uuid"].lower()
         issues = list(card["issues"])
-        if key in held:
+        if key in held and "shared" not in card:
             issues.append("GPU_RESERVED")
         free = card["reported_free_mib"]
         if free is not None and free < request["min_free_mib"]:
             issues.append("VRAM_LOW")
+        elif (
+            "shared" in card
+            and card["free_mib"] is not None
+            and card["free_mib"] < request["min_free_mib"]
+        ):
+            issues.append("VRAM_RESERVED")
         card["issues"] = issues
         if key in selected:
             reasons.extend(issues)
     if reasons and "VRAM_UNKNOWN" in row["waiting"]:
         keep = [r for r in row["waiting"] if r != "VRAM_UNKNOWN"]
         row["waiting"] = list(dict.fromkeys([*keep, *reasons]))
+    if "VRAM_RESERVED" in reasons:
+        row["waiting"] = [
+            "VRAM_RESERVED" if item == "VRAM_LOW" else item for item in row["waiting"]
+        ]
 
 
 def readiness(
@@ -90,15 +138,12 @@ def readiness(
     if not system or system["binding"] != bound:
         return dict(row, issue="OBSERVATION_MISSING"), detail
     data = system["body"]
-    cards = data.get("gpus")
-    if cards and settings["gpu_count"]:
-        cards = [screen(card) for card in cards]
     row.update(
         reachable=not system["error"],
         observed_at=system["at"],
         cpu=data.get("cpu"),
         memory_mib=data.get("memory_mib"),
-        gpus=cards,
+        gpus=data.get("gpus"),
         observation_id=system["id"],
     )
     if system["error"]:
@@ -263,15 +308,30 @@ def evaluate(
     holds = [] if offline else store.reservations(db, "p01-cache", exclude)
     conflicts = planner.gpu_conflicts(request, nodes)
     rows = []
+    sharing = set()
     for name in request["hosts"]:
-        row = planner.candidate(request, name, nodes[name], now, holds, conflict=name in conflicts)
+        install = details.get(name, {}).get("install")
+        node = nodes[name]
+        shareable: frozenset[str] = frozenset()
+        if request["gpu_count"] and node.get("gpus"):
+            cards = [screen(card, install, holds) for card in node["gpus"]]
+            node["gpus"] = cards
+            shareable = frozenset(c["uuid"].lower() for c in cards if "shared" in c)
+        row = planner.candidate(
+            request, name, node, now, holds, conflict=name in conflicts, shareable=shareable
+        )
+        if shareable.intersection(row["target"]["devices"]):
+            sharing.add(name)
         if offline:
             row.update(blocked=["LOCAL_DRAFT"], waiting=[])
         explain_devices(row, request, holds)
-        install = details.get(name, {}).get("install")
         if install:
             limits.apply(row, install, inputs, past)
         rows.append(row)
+    if sharing:
+        for row in rows:
+            # Honor explicit host preference first, then prefer an unreserved viable card.
+            row["rank"].insert(1, int(row["host"] in sharing))
     return planner.ranked(request, rows), details
 
 
@@ -331,6 +391,8 @@ def build(
             total_mib=card["total_mib"],
             min_free_mib=settings["min_free_mib"],
         )
+        if "shared" in card:
+            gpu["shared"] = card["shared"]
     contract = dict(
         deployment=digest(install["target"]),
         node=digest(install["node"]),
@@ -341,6 +403,8 @@ def build(
         gpu=gpu,
         placement=wire.h("placement", selected),
     )
+    if install["version"] == wire.VERSION:
+        contract["runner"] = wire.VERSION
     wire.contract(contract)
     body.update(
         contract=contract,

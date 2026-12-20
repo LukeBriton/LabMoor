@@ -42,9 +42,9 @@ def main():
                 control.prepare(home, state["input"])
         assert (home / "execution" / "ledger.sqlite3").read_bytes() == before
         return {"refused": True}
-    if step in ("launch", "multicore"):
-        # Old installations can recover only the original research-3.1 ABI.
-        peer = Local(root, legacy=step == "launch")
+    if step in ("launch", "multicore", "unlimited"):
+        # Exercise exactly the generation supported by both installations.
+        peer = Local(root, version=state["version"])
     else:
         peer = object.__new__(Local)
         peer.home = home
@@ -63,17 +63,22 @@ def main():
         "metrics.json": b'{"loss":0.125}',
     }
     with patch.object(transport, "_run", side_effect=peer.receive):
-        if step == "multicore":
+        if step in ("multicore", "unlimited"):
             peer.setup()
-            peer.input["cpu"] = 4
+            if step == "multicore":
+                peer.input["cpu"] = 4
+            else:
+                peer.input["seconds"] = 0
             plan, confirm, grant = peer.prepare()
-            assert peer.plan["version"] == "research-3.2"
+            assert peer.plan["version"] == state["version"]
             assert control.apply(home, plan["id"], confirm, grant)["held"]
             assert verification.verify(home)["ok"]
-            return dict(input=dict(peer.input, cpu=1, argv=["other"]))
+            return dict(input=dict(peer.input, cpu=1, seconds=30, argv=["other"]))
         if step == "launch":
-            assert peer.plan["version"] == "research-3.1"
+            assert peer.plan["version"] == state["version"]
             peer.setup()
+            if state["version"] == "research-3.2":
+                peer.input["cpu"] = 4
             plan, confirm, grant = peer.prepare()
             peer.mode = "lose-submit"
             with pytest.raises(Problem, match="SSH_TIMEOUT"):

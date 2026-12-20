@@ -26,7 +26,7 @@ def form(peer, **changes):
 
 
 def test_read_only_review_matches_cli_and_does_not_issue_authority(peer, tmp_path, capsys):
-    app, args = form(peer, argv=[], memory_mib=1024, seconds=90)
+    app, args = form(peer, argv=[], memory_mib=1024, seconds=0)
     file = tmp_path / "新 计划.toml"
     file.write_text(
         "project='example'\nentry='run.py'\nfiles=['run.py']\nhosts=['worker']\n"
@@ -46,6 +46,7 @@ def test_read_only_review_matches_cli_and_does_not_issue_authority(peer, tmp_pat
     stamp = info["checked"]
     result = call(capsys, peer.home, "plan", "--file", file, "--checked", stamp)["plan"]
     assert result["snapshot"] == info["snapshot"]
+    assert result["settings"]["seconds"] == 0 and result["ready"]
     file.write_text(file.read_text() + "seconds=80\n")
     outcome = call(capsys, peer.home, "plan", "--file", file, "--checked", stamp, status=3)
     assert outcome["error"]["code"] == "CHECKED_INPUT_CHANGED"

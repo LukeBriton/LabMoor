@@ -175,6 +175,11 @@ export function time(value,long=false) {
   return html`<time datetime="${value || ""}" title="${value || "无时间记录"}">${stamp(value,long)}</time>`;
 }
 
+/** @param {number} seconds */
+export function runtimeLimit(seconds) {
+  return seconds===0 ? "不限时" : seconds+" 秒";
+}
+
 /** @param {MaybeNumber} seconds @param {boolean} reversed */
 export function elapsed(seconds,reversed) {
   if (reversed) return "时序待核实";
@@ -298,7 +303,9 @@ const errors = {
   ASSOCIATION_MISSING:"请先通过 CLI 关联配置。",
   RUNNER_MISSING:"尚未部署 Runner",
   RUNNER_CHANGED:"Runner 或存储绑定已变化",
-  RUNNER_CPU_LIMIT:"该节点仍用 research-3.1，每项最多 2 核。请选择 3.2 节点或单独升级 Runner。",
+  RUNNER_CPU_LIMIT:"该节点仍用 research-3.1，每项最多 2 核。更多核数需要 3.2 或更新版本。",
+  RUNNER_TIME_LIMIT:"原 Runner 仅接受 1 至 7,200 秒。不限时或更长任务需要 research-3.3。",
+  RUNNER_GPU_LIMIT:"旧 Runner 要求已用显存不超过 1,024 MiB、利用率不超过 5% 且无计算进程。",
   RESOURCE_POLICY_CHANGED:"资源调度规则已更新。请重新评估并核对放置。",
   GPU_CONTROL_UNAVAILABLE:"缺少受支持的 GPU 进程控制",
   CPU_RESERVED:"扣除已有预留后，逻辑 CPU 数不足",
@@ -307,7 +314,8 @@ const errors = {
   MEMORY_RESERVED:"扣除已有预留后，主机内存不足",
   MEMORY_CAPACITY:"内存声明超过节点总量",
   MEMORY_UNKNOWN:"主机内存未知",
-  GPU_RESERVED:"所选显卡已有协作预留",
+  GPU_RESERVED:"已有预留暂不可共用，请先核对任务状态和 Runner 版本",
+  VRAM_RESERVED:"扣除本控制器的显存预留后，剩余额度不足",
   GPU_COUNT:"显卡数量不足",
   GPU_NOT_FOUND:"未观测到指定的物理显卡",
   GPU_CAPACITY_UNKNOWN:"显卡容量信息不完整",
@@ -317,11 +325,12 @@ const errors = {
   GPU_UNKNOWN:"显卡观测未知",
   VRAM_LOW:"空闲显存不足",
   VRAM_UNKNOWN:"未能核实可用于放置的显存",
-  GPU_FOOTPRINT:"总量与余量相差超过 1,024 MiB",
-  GPU_UTILIZATION:"观测利用率高于 5%",
+  GPU_FOOTPRINT:"旧计划受已用显存限制。使用 research-3.3 后请重新评估。",
+  GPU_UTILIZATION:"观测利用率高于 80%，没有可共用的本控制器预留",
   GPU_DRIVER_UNKNOWN:"驱动版本未知",
   GPU_LOAD_UNKNOWN:"显卡利用率未知",
-  GPU_BUSY:"现场检查发现计算占用，或显存和利用率不符合空闲条件。",
+  GPU_BUSY:"现场检查未通过。请核对 GPU 利用率和节点的 Runner 版本。",
+  RUNNER_GPU_BUSY:"现场检查未通过。请核对 GPU 利用率和节点的 Runner 版本。",
   GPU_CHANGED:"设备身份、分区模式、容量或驱动与计划不符。",
   GPU_BUDGET:"旧计划的 GPU 并发额度已满，请重新评估。",
   HOST_GPU_HELD:"旧计划受单机并发限制，请重新评估。",

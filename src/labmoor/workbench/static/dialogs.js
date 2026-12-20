@@ -1,6 +1,6 @@
 import {
   bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
-  observationError, option, pairRow, placement, short, status, time
+  observationError, option, pairRow, placement, runtimeLimit, short, status, time
 } from "./common.js";
 import {ancestry} from "./templates.js";
 
@@ -322,8 +322,9 @@ export function authorize(data,review) {
         pairRow("项目 / 入口",settings.project+" / "+settings.entry),
         pairRow("实验组",settings.group),
         pairRow("放置",plan.placement && placement(data,plan.placement)),
-        pairRow("申请资源",settings.cpu+" 核 · "+mib(settings.memory_mib)+" · "+settings.seconds+" 秒"),
-        settings.gpu_count>0 && pairRow("最低空闲显存",mib(settings.min_free_mib)),
+        pairRow("申请资源",settings.cpu+" 核 · "+mib(settings.memory_mib)+" · "+runtimeLimit(settings.seconds)),
+        settings.gpu_count>0 && pairRow("显存预算",mib(settings.min_free_mib)),
+        review.gpu_admission?.shared && pairRow("本控制器已预留",mib(review.gpu_admission.shared.reserved_mib)+" / "+mib(review.gpu_admission.shared.capacity_mib)),
         pairRow("环境",settings.environment || "系统 Python"),
         pairRow("启动导入",settings.imports.join("、") || "无"),
         pairRow("前缀动态库",settings.libraries?"启用":"未启用"),
@@ -341,6 +342,9 @@ export function authorize(data,review) {
     ${settings && html`<h3>启动参数 · argv</h3>
       <pre class="code-block">${JSON.stringify(settings.argv,null,2)}</pre>
       ${review.manifest && manifest(review.manifest)}
+      ${settings.seconds===0 && note("本次运行不限时。关闭工作台或提交许可到期都不会停止已启动的任务。","warn")}
+      ${review.gpu_admission && note((review.gpu_admission.shared?"将与本控制器的其他任务共用显卡。":"允许与其他进程共用显卡。")+
+        "启动时利用率上限为 "+review.gpu_admission.max_utilization+"%。其他进程可能继续申请显存，超出预算仍可能耗尽显存。","warn")}
       ${note("仅运行可信的单进程代码。资源和数据只读约定依赖协作，无法隔离同一用户下的其他进程。"+
         (plan?.cooperative?" 本次环境使用单独批准的协作信任。":""),"warn")}`}
     ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}

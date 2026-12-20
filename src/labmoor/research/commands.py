@@ -323,10 +323,16 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         if name == "install":
             sub.add_argument("--cooperative", action="store_true", help="review shared root risk")
-            sub.add_argument(
+            upgrade = sub.add_mutually_exclusive_group()
+            upgrade.add_argument(
                 "--upgrade-cpu",
                 action="store_true",
                 help="review a separate research-3.2 deployment for an idle research-3.1 node",
+            )
+            upgrade.add_argument(
+                "--upgrade-runner",
+                action="store_true",
+                help="review a separate research-3.3 deployment for an idle 3.1 or 3.2 node",
             )
         if name in (
             "status",
@@ -379,14 +385,21 @@ def setup(home: Path, args: argparse.Namespace) -> Record:
     )
 
 
-def upgrade_source(home: Path, name: str, profile: Record, cooperative: bool) -> Record:
+def upgrade_source(
+    home: Path, name: str, profile: Record, cooperative: bool, version: str
+) -> Record:
     """Keep the original installation intact and available for historical recovery."""
     key = profile["install"]
     require(key, "RUNNER_MISSING", 3)
     require(workspace.host_profile(home, name) == profile, "REVIEW_REQUIRED", 3)
     with records.transaction(home) as db:
         old = deployment.load(db, key)
-        require(old["version"] == deployment.LEGACY, "ALREADY_ASSOCIATED", 3)
+        require(
+            old["version"] in deployment.FROZEN
+            and (version == wire.VERSION or old["version"] == deployment.LEGACY),
+            "ALREADY_ASSOCIATED",
+            3,
+        )
         require(
             old["host"] == name
             and old["binding"] == profile["binding"]
@@ -408,12 +421,25 @@ def upgrade_source(home: Path, name: str, profile: Record, cooperative: bool) ->
         return old
 
 
-def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = False) -> Record:
+def install(
+    home: Path,
+    name: str,
+    cooperative: bool,
+    *,
+    upgrade_cpu: bool = False,
+    upgrade_runner: bool = False,
+) -> Record:
     """Install once or complete an existing handshake. Never repair by overwriting."""
     with access.writer(home):
         host = controller.target(home, name)
         profile = workspace.host_profile(home, name)
-        previous = upgrade_source(home, name, profile, cooperative) if upgrade_cpu else None
+        require(not (upgrade_cpu and upgrade_runner), "INVALID_REQUEST", 3)
+        version = deployment.MULTICORE if upgrade_cpu else wire.VERSION
+        previous = (
+            upgrade_source(home, name, profile, cooperative, version)
+            if upgrade_cpu or upgrade_runner
+            else None
+        )
         require(previous or not profile["install"], "ALREADY_ASSOCIATED", 3)
         with records.transaction(home) as db:
             observed = access.latest(db, name, "survey")
@@ -427,13 +453,27 @@ def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = Fal
                 3,
             )
             assert observed
-            saved = [
-                deployment.load(db, key)
-                for (key,) in db.execute(
-                    "SELECT id FROM research_deployments WHERE host=?", (name,)
-                )
-                if key != profile["install"]
-            ]
+            saved = []
+            for (key,) in db.execute("SELECT id FROM research_deployments WHERE host=?", (name,)):
+                if key == profile["install"]:
+                    continue
+                other = deployment.load(db, key)
+                # A completed 3.1 -> 3.2 upgrade leaves the original archive for recovery.
+                # Never skip an unconfirmed install or treat it as a fresh deployment.
+                if (
+                    previous
+                    and previous["version"] == deployment.MULTICORE
+                    and other["version"] == deployment.LEGACY
+                    and other["state"] == "VERIFIED"
+                    and other["binding"] == previous["binding"]
+                    and other["host"] == name
+                    and other["node"] == previous["node"]
+                    and other["target"]["storage"] == previous["target"]["storage"]
+                    and deployment.supported(other)
+                ):
+                    verification.archive(home, other)
+                    continue
+                saved.append(other)
         require(len(saved) <= 1, "DEPLOYMENT_REVIEW_REQUIRED", 3)
         if saved:
             item = saved[0]
@@ -455,13 +495,13 @@ def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = Fal
             scope = digest(item)
             ops = ["hello"]
         else:
-            item = deployment.preview(home, host, cooperative=cooperative)
+            item = deployment.preview(home, host, cooperative=cooperative, version=version)
             require(item["target"]["root"] == profile["target"]["root"], "ROOT_CHANGED", 3)
             scope = wire.h("install", item)
             ops = ["install", "hello"]
         if previous:
             require(
-                item["version"] == wire.VERSION
+                item["version"] == version
                 and previous["node"] == item["node"]
                 and previous["target"]["storage"] == item["target"]["storage"],
                 "DEPLOYMENT_CHANGED",
@@ -475,6 +515,7 @@ def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = Fal
             version=item["version"],
             previous=previous["target"]["runner"] if previous else None,
             upgrade_cpu=upgrade_cpu,
+            upgrade_runner=upgrade_runner,
             cooperative=cooperative,
             archive=item["target"]["runner"],
             bytes=item["bytes"],
@@ -485,13 +526,21 @@ def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = Fal
         )
         if previous:
             review["change"] = (
-                "Keep the original deployment for recovery. Use a separate 3.2 Runner for "
-                "future jobs. Older controllers cannot manage multicore jobs."
+                f"Keep the original deployment for recovery. Use {version} for future jobs."
             )
+            if upgrade_runner:
+                review["change"] += (
+                    f" GPU admission allows up to {wire.GPU_UTIL_MAX}% utilization, or"
+                    f" {wire.SHARED_GPU_UTIL_MAX}% with verified local VRAM reservations."
+                    " Budget for peak VRAM and headroom. Sharing can cause OOM."
+                    " Zero seconds means no runtime deadline. Use a compatible controller."
+                )
         operation.confirm(json.dumps(review, indent=2), "install " + scope[:12])
         if previous:
             require(
-                upgrade_source(home, name, profile, cooperative) == previous, "REVIEW_REQUIRED", 3
+                upgrade_source(home, name, profile, cooperative, version) == previous,
+                "REVIEW_REQUIRED",
+                3,
             )
         with records.transaction(home) as db:
             require(
@@ -520,7 +569,7 @@ def install(home: Path, name: str, cooperative: bool, *, upgrade_cpu: bool = Fal
             )
             if previous:
                 require(
-                    upgrade_source(home, name, profile, cooperative) == previous,
+                    upgrade_source(home, name, profile, cooperative, version) == previous,
                     "REVIEW_REQUIRED",
                     3,
                 )
@@ -674,7 +723,13 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(registration=setup(home, args))
     if op == "install":
         return dict(
-            deployment=install(home, args.host, args.cooperative, upgrade_cpu=args.upgrade_cpu)
+            deployment=install(
+                home,
+                args.host,
+                args.cooperative,
+                upgrade_cpu=args.upgrade_cpu,
+                upgrade_runner=args.upgrade_runner,
+            )
         )
     if op == "save-template":
         old, entry = control.existing(home, args.run)

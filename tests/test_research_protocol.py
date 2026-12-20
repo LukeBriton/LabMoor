@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 import zipfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from test_research_worker import make_sub
@@ -92,7 +92,6 @@ def test_wrong_reply_and_base64():
         "index",
         "duplicate",
         "mig",
-        "occupied",
         "driver",
         "total",
         "free",
@@ -114,8 +113,6 @@ def test_single_physical_selection(variant):
         cards.append(CAP)
     if variant == "mig":
         jobs[0]["physical"] = False
-    if variant == "occupied":
-        jobs[0]["occupied"] = True
     if variant == "driver":
         cards[0]["driver"] = "different"
     if variant == "total":
@@ -127,7 +124,7 @@ def test_single_physical_selection(variant):
     if variant == "util":
         cards[0]["utilization"] = 100
     if variant == "used":
-        jobs[0]["used_mib"] = 1025
+        jobs[0]["used_mib"] = 4097
     if variant == "different":
         jobs[0]["uuid"] = UUID[:-1] + "2"
     if variant == "bad":
@@ -136,16 +133,69 @@ def test_single_physical_selection(variant):
         admission.device(gpu, cards, jobs)
 
 
-def test_query_only_gpu_ids_never_pids():
-    with patch.object(admission, "command", side_effect=[UUID + ", [N/A], 10\n", UUID]) as cmd:
+@pytest.mark.parametrize("utilization", [0, 5, 6, 80, 81, 100, 101, -1, None, True])
+def test_device_load_boundary_is_bound_to_the_approved_budget(utilization):
+    for shared in (False, True):
+        card = dict(CARD)
+        if shared:
+            card["shared"] = dict(capacity_mib=4096, reserved_mib=3840)
+        observed = dict(CAP, utilization=utilization)
+        if type(utilization) is int and 0 <= utilization <= (100 if shared else 80):
+            assert admission.device(card, [observed], [IDLE])["utilization"] == utilization
+        else:
+            with pytest.raises(Problem, match="GPU_BUSY"):
+                admission.device(card, [observed], [IDLE])
+        with pytest.raises(Problem, match="VRAM_LOW"):
+            admission.device(card, [dict(observed, free_mib=255)], [IDLE])
+
+
+@pytest.mark.parametrize(
+    "budget",
+    [
+        None,
+        {},
+        {"capacity_mib": 4096, "reserved_mib": 0},
+        {"capacity_mib": 4096, "reserved_mib": True},
+        {"capacity_mib": 4096, "reserved_mib": 3841},
+        {"capacity_mib": 4097, "reserved_mib": 1},
+        {"capacity_mib": 4096, "reserved_mib": 1, "allow": True},
+    ],
+)
+def test_no_shared_override_without_a_valid_budget(budget):
+    with pytest.raises(Problem):
+        admission.device(dict(CARD, shared=budget), [dict(CAP, utilization=100)], [IDLE])
+
+
+def test_idle_compute_context_is_not_a_reservation():
+    for used in (1025, 3840):
+        row = admission.device(CARD, [CAP], [dict(IDLE, occupied=True, used_mib=used)])
+        assert row["used_mib"] == used and row["free_mib"] == CARD["min_free_mib"]
+    with patch.object(admission, "command", return_value=UUID + ", [N/A], 3840\n") as cmd:
         row = admission.occupancy()[0]
-        assert row["occupied"] and row["physical"]
-        assert cmd.call_args.args == ("--query-compute-apps=gpu_uuid",)
-    with patch.object(admission, "command", side_effect=[UUID + ", Enabled, 10\n", ""]):
+        assert row == dict(uuid=UUID, physical=True, used_mib=3840)
+        cmd.assert_called_once_with("--query-gpu=uuid,mig.mode.current,memory.used")
+    with patch.object(admission, "command", return_value=UUID + ", Enabled, 10\n"):
         assert not admission.occupancy()[0]["physical"]
-    with patch.object(admission, "command", side_effect=[UUID + ", Disabled, 10\n", "unexpected"]):
+    with patch.object(admission, "command", return_value=UUID + ", Disabled, [N/A]\n"):
         with pytest.raises(Problem):
             admission.occupancy()
+
+
+def test_unlimited_monitor_does_not_signal_after_a_simulated_two_days():
+    receipt = Mock()
+    receipt.pending.return_value = False
+    child = Mock()
+    child.poll.side_effect = [None, None, 0]
+    child.wait.return_value = 0
+    output = Mock(sent=True, started=True, failed=False)
+    with (
+        patch.object(supervision, "elapsed_clock", return_value=172800),
+        patch.object(supervision, "send_term", side_effect=AssertionError),
+        patch.object(supervision.receipts, "seal", return_value=[]),
+    ):
+        supervision.monitor(receipt, "test", child, output, None)
+    assert receipt.pending.call_count == 2
+    receipt.append.assert_called_once_with("exited", code=0, files=[], output_error=False)
 
 
 def test_gpu_actual_proof_and_environment(tmp_path):

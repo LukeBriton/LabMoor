@@ -194,10 +194,55 @@ def save(db: sqlite3.Connection, entry: Record, action: str) -> None:
     load(db, run)
 
 
-def reservation(preview: Record) -> Record:
+def vram_budget(preview: Record, entry: Record) -> Record | None:
+    """A held UUID is exclusive until both launch evidence and running state are known."""
+    contract = preview["contract"]
+    gpu = contract["gpu"]
+    status = entry["status"]
+    if (
+        not gpu
+        or contract.get("runner") != wire.VERSION
+        or entry["phase"] != "OBSERVED"
+        or not status
+        or status["phase"] != "STARTED"
+        or status["execution"] != "RUNNING"
+        or status["pending"]
+        or status["reason"]
+        or status["error"]
+        or entry["error"]
+        or entry["cancel"]
+    ):
+        return None
+    require(
+        preview["placement"]["devices"] == [gpu["uuid"]]
+        and entry["preflight"]
+        and entry["preflight"]["contract"] == wire.h("contract", contract),
+        "LEDGER_CONFLICT",
+        5,
+    )
+    checked = entry["preflight"]["observed"]
+    evidence.admission(contract, checked)
+    # replay() already verified the unique spawn event and its capacity receipt.
+    spawned = next(e["data"]["capacity"] for e in status["events"] if e["kind"] == "spawn")
+    free = min(checked["gpu"]["free_mib"], spawned["gpu"]["free_mib"])
+    prior = gpu.get("shared", {})
+    # Count existing budgets only once. Keep the original external footprint even
+    # when the first member of a group finishes before a later one.
+    capacity = min(prior.get("capacity_mib", gpu["total_mib"]), prior.get("reserved_mib", 0) + free)
+    return dict(
+        deployment=contract["deployment"],
+        uuid=gpu["uuid"],
+        driver=gpu["driver"],
+        total_mib=gpu["total_mib"],
+        requested_mib=gpu["min_free_mib"],
+        capacity_mib=capacity,
+    )
+
+
+def reservation(preview: Record, entry: Record) -> Record:
     inputs = preview["contract"]["inputs"]
     target = preview["placement"]
-    return dict(
+    hold = dict(
         host=target["host"],
         capacity_group=preview["capacity_group"],
         boot=preview["node"]["boot"],
@@ -206,6 +251,10 @@ def reservation(preview: Record) -> Record:
         cpu=inputs["cpu"],
         memory_mib=inputs["memory_mib"],
     )
+    budget = vram_budget(preview, entry)
+    if budget:
+        hold["vram"] = budget
+    return hold
 
 
 def reservations(db: sqlite3.Connection, exclude: str | None = None) -> list[Record]:
@@ -220,7 +269,7 @@ def reservations(db: sqlite3.Connection, exclude: str | None = None) -> list[Rec
         preview, entry = load(db, run)
         if entry["phase"] not in HELD:
             continue
-        holds.append(reservation(preview))
+        holds.append(reservation(preview, entry))
     return holds
 
 

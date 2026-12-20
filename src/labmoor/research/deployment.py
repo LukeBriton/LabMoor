@@ -18,7 +18,13 @@ from . import protocol as wire
 
 LEGACY = "research-3.1"
 LEGACY_SHA = "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"
-CPU_LIMITS = {LEGACY: 2, wire.VERSION: wire.CPU_MAX}
+MULTICORE = "research-3.2"
+FROZEN = {
+    LEGACY: LEGACY_SHA,
+    MULTICORE: "528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e",
+}
+CPU_LIMITS = {LEGACY: 2, MULTICORE: wire.CPU_MAX, wire.VERSION: wire.CPU_MAX}
+TIME_LIMITS = {LEGACY: wire.LEGACY_SECONDS, MULTICORE: wire.LEGACY_SECONDS, wire.VERSION: None}
 
 MODULES = (
     "private",
@@ -49,7 +55,16 @@ def archive(version: str = wire.VERSION) -> bytes:
         "entry.py": (root / "research" / "entry.py").read_text(encoding="utf-8"),
     }
     for module in MODULES:
-        files["labmoor/" + module + ".py"] = (root / (module + ".py")).read_text(encoding="utf-8")
+        path = root / (module + ".py")
+        # Read the original sources as data. Never import a historical Runner locally.
+        if version in FROZEN and module in {
+            "research/admission",
+            "research/evidence",
+            "research/protocol",
+            "research/supervision",
+        }:
+            path = path.parent / "frozen32" / (path.name + ".txt")
+        files["labmoor/" + module + ".py"] = path.read_text(encoding="utf-8")
     if version == LEGACY:
         # The complete 3.1 archive must reproduce its frozen digest, including whitespace.
         name = "labmoor/research/protocol.py"
@@ -67,15 +82,15 @@ def archive(version: str = wire.VERSION) -> bytes:
             entry.external_attr = 0o600 << 16
             bundle.writestr(entry, source.encode())
     require(data.tell() <= 524288, "BUNDLE_LIMIT", 5)
-    if version == LEGACY:
-        require(policy.hash_bytes(data.getvalue()) == LEGACY_SHA, "RECOVERY_FILES_CHANGED", 5)
+    if version in FROZEN:
+        require(policy.hash_bytes(data.getvalue()) == FROZEN[version], "RECOVERY_FILES_CHANGED", 5)
     return data.getvalue()
 
 
 def supported(install: Record, current: str | None = None) -> bool:
     version = install["version"]
-    if version == LEGACY:
-        return bool(install["target"]["runner"] == LEGACY_SHA)
+    if version in FROZEN:
+        return bool(install["target"]["runner"] == FROZEN[version])
     return bool(
         version == wire.VERSION
         and install["target"]["runner"] == (current or policy.hash_bytes(archive()))
@@ -84,10 +99,13 @@ def supported(install: Record, current: str | None = None) -> bool:
 
 def hello(install: Record) -> Record:
     expected = worker.hello(install["target"], install["proof"], install["node"])
-    if install["version"] == LEGACY:
-        expected.update(
-            version=LEGACY, capabilities=[c for c in wire.CAPABILITIES if c != "cpu-capacity"]
-        )
+    version = install["version"]
+    if version in FROZEN:
+        features = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
+        if version == MULTICORE:
+            features.append("cpu-capacity")
+        expected.update(version=version, capabilities=features)
+        expected["limits"]["seconds"] = wire.LEGACY_SECONDS
     return expected
 
 
@@ -173,6 +191,7 @@ def association(plan: Record, item: Record) -> None:
     contract = plan["contract"]
     require(
         contract["inputs"]["cpu"] <= CPU_LIMITS.get(item["version"], 0)
+        and contract.get("runner") == (None if item["version"] in FROZEN else wire.VERSION)
         and plan["node"] == item["node"]
         and plan["placement"]["host"] == item["host"]
         and plan["deployment"] == item["target"]["folder"]

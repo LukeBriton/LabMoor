@@ -36,6 +36,17 @@ def existing(home: Path, key: str) -> tuple[Record, Record]:
         return records.load(db, key)
 
 
+def check_window(contract: Record, authority: Record) -> None:
+    # For 3.3 the expiring grant is checked by access.check at each send gate.
+    if contract.get("runner") != wire.VERSION:
+        duration = contract["inputs"]["seconds"]
+        require(
+            state.now() + timedelta(seconds=duration + 30) < spec.timestamp(authority["expires"]),
+            "INSUFFICIENT_WINDOW",
+            3,
+        )
+
+
 def reservation(
     home: Path, plan_id: str, confirm: str, grant: str
 ) -> tuple[Record, Record, Record | None]:
@@ -53,12 +64,7 @@ def reservation(
         planning.verify(home, db, plan, confirm, source)
         authority = access.check(db, home, target, grant, "submit", confirm, plan["attempt"], 90)
         require({"hello", "preflight", "submit"} <= set(authority["actions"]), "NOT_AUTHORIZED", 3)
-        duration = plan["contract"]["inputs"]["seconds"]
-        require(
-            state.now() + timedelta(seconds=duration + 30) < spec.timestamp(authority["expires"]),
-            "INSUFFICIENT_WINDOW",
-            3,
-        )
+        check_window(plan["contract"], authority)
     workspace.freeze(home, plan["contract"]["inputs"], raw)
     with records.transaction(home) as db:
         planning.verify(home, db, plan, confirm, source)
@@ -179,12 +185,7 @@ def apply(home: Path, plan_id: str, confirm: str, grant: str) -> Record:
                 planning.verify(home, db, plan, confirm, source, exclude=run)
                 limits.check_cpu(plan, capacity["observed"])
                 authority = access.check(db, home, host, grant, "submit", confirm, attempt, 90)
-                require(
-                    state.now() + timedelta(seconds=contract["inputs"]["seconds"] + 30)
-                    < spec.timestamp(authority["expires"]),
-                    "INSUFFICIENT_WINDOW",
-                    3,
-                )
+                check_window(contract, authority)
                 current.update(phase="IN_FLIGHT", preflight=capacity, release_at=codec.now())
                 records.save(db, current, "send-fence")
             response = deployment.rpc(

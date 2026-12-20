@@ -28,8 +28,24 @@ def test_package_catalog_needs_no_controller_or_grant(tmp_path, capsys):
     assert info["package"] == info["controller"] == info["workbench"] == __version__
     assert not info["network"] and not info["automatic_migration"] and info["ledger"] is None
     assert info["ledger_schema"] == info["cli_schema"] == 1
-    assert info["runners"] == ["p02.1", "p03.1", "research-3.1", "research-3.2"]
-    assert info["research"]["cpu_by_runner"] == {"research-3.1": 2, "research-3.2": 2**20}
+    assert info["runners"] == ["p02.1", "p03.1", "research-3.1", "research-3.2", "research-3.3"]
+    assert info["research"]["cpu_by_runner"] == {
+        "research-3.1": 2,
+        "research-3.2": 2**20,
+        "research-3.3": 2**20,
+    }
+    assert info["research"]["max_seconds"] is None
+    assert info["research"]["unlimited_seconds"] == 0
+    assert info["research"]["seconds_by_runner"] == {
+        "research-3.1": 7200,
+        "research-3.2": 7200,
+        "research-3.3": None,
+    }
+    assert {"optional-deadline", "available-vram", "shared-vram"} <= set(
+        info["research"]["capabilities"]
+    )
+    assert info["research"]["max_gpu_utilization"] == 80
+    assert info["research"]["max_shared_gpu_utilization"] == 100
     assert info["research"]["gpu_per_run"] == 1
     assert info["research"]["gpu_jobs_total"] is info["research"]["gpu_jobs_per_host"] is None
     assert info["research"]["range_bytes"] == 32 * 1024**2

@@ -1,5 +1,5 @@
 import {
-  button, hash, html, icon, link, note, option, pairRow, short, time
+  button, hash, html, icon, link, note, option, pairRow, runtimeLimit, short, time
 } from "./common.js";
 
 /** @param {SourceRef} source @param {Settings} settings @param {string} template @returns {SourceSelection} */
@@ -33,7 +33,7 @@ function item(row) {
     <div class="recipe-name"><strong>${row.label}</strong>
       <span class="micro">${row.project} · ${row.entry} · ${row.files} 个文件</span></div>
     <div>${row.environment || "系统 Python"} · ${row.gpu_count?"单卡 GPU":"CPU"}
-      <span class="sub">${row.group} · ${row.seconds} 秒</span></div>
+      <span class="sub">${row.group} · ${runtimeLimit(row.seconds)}</span></div>
     <div><span>${origin(row.source.mode)} · ${hash(row.source.snapshot,9)}</span>
       <span class="sub">保存于 ${time(row.created)}</span></div>
     <div class="actions">

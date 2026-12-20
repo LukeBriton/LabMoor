@@ -40,6 +40,24 @@ def test_multicore_drafts_keep_original_ceiling(peer):
     assert peer.commands.count("submit") == 1
 
 
+@pytest.mark.parametrize("seconds", [0, 86400])
+def test_unlimited_is_never_a_decrease_from_a_finite_budget(peer, seconds):
+    peer.input["seconds"] = seconds
+    key = share(peer.home, [sample(peer)], prepare=True)
+    assert ask(peer, key, "validate", run=1)["budget"]["seconds"] == seconds
+    created = ask(peer, key, "create_draft", run=1, budget=dict(seconds=7201))
+    assert created["items"][0]["budget"]["seconds"] == 7201
+    if seconds:
+        for value in (0, seconds + 1):
+            denied(
+                peer.home, key, "create_draft", "BUDGET_EXCEEDED", run=1, budget=dict(seconds=value)
+            )
+    else:
+        unbounded = ask(peer, key, "create_draft", run=1, budget=dict(seconds=0))
+        assert unbounded["items"][0]["budget"]["seconds"] == 0
+    assert peer.commands.count("submit") == 1
+
+
 def test_grant_choice_and_discovery_do_not_upgrade_a_read_only_key(peer, capsys):
     run = sample(peer)
     old = share(peer.home, [run])

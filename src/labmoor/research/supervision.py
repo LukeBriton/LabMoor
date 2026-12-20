@@ -193,17 +193,22 @@ class Output:
 
 
 def monitor(
-    receipt: Receipt, claim: str, child: subprocess.Popen[bytes], output: Output, deadline: float
+    receipt: Receipt,
+    claim: str,
+    child: subprocess.Popen[bytes],
+    output: Output,
+    deadline: float | None,
 ) -> None:
     requested = False
     startup_error = False
     while child.poll() is None:
         output.pump(0.05)
-        if not requested and (elapsed_clock() >= deadline or receipt.pending()):
+        cancelled = not requested and receipt.pending()
+        if cancelled or (not requested and deadline is not None and elapsed_clock() >= deadline):
             # Process any entry acknowledgement before the control event.
             if output.sent:
                 output.proof(receipt, child, False)
-            receipt.append("cancel_requested" if receipt.pending() else "deadline")
+            receipt.append("cancel_requested" if cancelled else "deadline")
             requested = True
             sent = send_term(receipt, claim, child)
             receipt.append("signal_sent" if sent else "signal_unverified")
@@ -237,7 +242,7 @@ def supervise(receipt: Receipt, claim: str, program: str) -> None:
     folder = receipt.folder
     with ExitStack() as stack:
         try:
-            deadline = elapsed_clock() + spec["seconds"]
+            deadline = elapsed_clock() + spec["seconds"] if spec["seconds"] else None
             capacity, env = admission.check(receipt.target, contract)
             output = Output(stack, receipt)
             executable = env["executable"] if env else sys.executable
@@ -256,7 +261,8 @@ def supervise(receipt: Receipt, claim: str, program: str) -> None:
             stack.callback(os.close, channel)
             try:
                 require(
-                    receipt.sub["expires"] > codec.now() and elapsed_clock() < deadline,
+                    receipt.sub["expires"] > codec.now()
+                    and (deadline is None or elapsed_clock() < deadline),
                     "APPROVAL_EXPIRED",
                     3,
                 )

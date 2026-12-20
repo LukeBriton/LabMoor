@@ -62,6 +62,7 @@ def main() -> None:
     from test_research_gpu_choices import GPU2, gpu, hardware
     from test_research_reading import begin, finish
     from test_research_routes import register as add_route
+    from test_research_runtime import configure, observe
     from test_research_storage import component, observed_root
     from test_workbench_http import live
     from test_workbench_observations import inventory_set, receive
@@ -84,6 +85,20 @@ def main() -> None:
 
     if not project_session():
         return
+    with tempfile.TemporaryDirectory() as folder:
+        shared = Local(Path(folder))
+        with patch.object(transport, "_run", side_effect=shared.receive):
+            shared.setup()
+            configure(shared)
+            begin(shared)
+            # The first job has only allocated part of its 8192 MiB budget.
+            observe(shared, 18432, 100)
+        with patch.object(transport, "_run", side_effect=AssertionError) as network:
+            with live(shared.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return
+            network.assert_not_called()
     with tempfile.TemporaryDirectory() as folder:
         fixture = Local(Path(folder), root_observation=observed_root(), cooperative=True)
         fixture.raw = b'{"step":1,"loss":1.2}\n<script>prompt(1)</script>\n{"step":2,"loss":0.3}\n'
@@ -272,7 +287,13 @@ def main() -> None:
             profile = workspace.host_profile(fixture.home, fixture.host.id)
             assert not profile["target"]["environments"] and profile["install"]
             # Independent local placement preview. The larger synthetic device is busy.
-            hardware(fixture, [gpu(total_mib=24576, free_mib=24000, utilization=7), gpu(GPU2)])
+            hardware(
+                fixture,
+                [
+                    gpu(total_mib=24576, free_mib=24000, utilization=98),
+                    gpu(GPU2, free_mib=4096, utilization=0),
+                ],
+            )
             past = state.now() - timedelta(minutes=6)
             with (
                 patch.object(state, "now", return_value=past),

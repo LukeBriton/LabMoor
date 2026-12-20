@@ -26,10 +26,10 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 ### Windows
 
 ```powershell
-$App = Join-Path $HOME 'LabMoor-app-dev4'
-$Store = Join-Path $HOME '.labmoor-evaluation-dev4'
+$App = Join-Path $HOME 'LabMoor-app-dev5'
+$Store = Join-Path $HOME '.labmoor-evaluation-dev5'
 $Kit = Join-Path $HOME 'LabMoor-examples'
-$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev4-py3-none-any.whl').Path
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev5-py3-none-any.whl').Path
 $Digest = 'REVIEWED_SHA256'
 python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store --initialize
 if ($LASTEXITCODE) { throw 'Installation stopped' }
@@ -53,10 +53,10 @@ Invoke-LabMoor research examples --directory $Kit
 ### Linux
 
 ```sh
-app="$HOME/LabMoor-app-dev4"
-store="$HOME/.labmoor-evaluation-dev4"
+app="$HOME/LabMoor-app-dev5"
+store="$HOME/.labmoor-evaluation-dev5"
 kit="$HOME/LabMoor-examples"
-wheel=dist/labmoor-0.1.0.dev4-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev5-py3-none-any.whl
 digest=REVIEWED_SHA256
 python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store" --initialize
 # 确认安装成功后再继续
@@ -326,14 +326,40 @@ def report(record: dict) -> None:
 
 ### 多核与多项单卡实验
 
-dev4 允许同一节点上的多项实验各用一张不同的物理卡。控制器不再限制 GPU 作业总数，
-也不再因台账中有过超过 900 秒的实验而拒绝后续长任务。单项时限仍为 1–7200 秒，
-主机内存为 64–8192 MiB。每项均独立审核。仍不支持一个进程同时用多张卡或 DDP。
+dev5 配合 research-3.3 可以在同一节点上并行运行多项实验，也可按显存预算共用
+同一张物理卡。控制器没有固定的 GPU 作业总数或每主机作业数上限。每项均独立审核，
+主机内存声明为 64–8192 MiB。仍不支持一个进程同时用多张卡或 DDP。
+
+普通新任务默认 `seconds = 0`，表示没有运行截止时间。要在到期时请求停止，填写
+正整数秒数，可超过 7200 秒。例如 `seconds = 86400` 表示一天。旧模板、示例及
+已有计划的正数时限继续生效。预览、提交与启动许可仍会过期。许可到期、断线或
+关闭工作台都不会停止已启动的任务。需要停止时请在原 Attempt 上核对并请求取消。
+受托 CPU 试验保留单独的时限和许可范围。
 
 例如节点有 4 张空闲卡和 32 个可用逻辑核，可为各项分别填写 `gpu_count = 1`、
 `cpu = 8`，满足内存、显存、时限和存储条件后依次预览与批准，让已放行的任务
-并行运行。未指定 UUID 时会在合格卡中避开已有预留。预览不占卡，若两个预览
-选中了同一张卡，第一项预留后，另一项须重新评估并确认。指定卡繁忙时保持等待。
+并行运行。未指定 UUID 时在满足要求的卡中优先选择没有本控制器预留的卡。
+预览不占卡。若两个预览选中了同一张卡，第一项预留后，另一项须重新评估并确认。
+锁定 UUID 时只评估指定卡，条件不足会等待。
+
+**显存预算** `min_free_mib` 应覆盖峰值与余量。3.3 不再用已占显存的绝对值
+或是否存在 CUDA 进程筛掉显卡。启动前需要已知的整卡利用率和足够的空闲显存。
+
+| 同一卡上的本控制器预留 | 启动时 GPU 利用率 | 显存条件 |
+|---|---|---|
+| 无 | 0–80%，含 80% | 实测空闲量满足申请 |
+| 同一 3.3 部署，最近一次已确认运行，无未决取消或通信错误 | 0–100% | 实测空闲量和扣除本控制器预留后的余额都满足申请 |
+| 旧版、启动待核实、发送未决、状态不明、取消待确认或身份不符 | 暂不可共用 | 保留原预留，先核对原 Attempt |
+
+例如一张 24 GiB 卡上已有其他进程占用 4 GiB。任务 A 启动时有 20 GiB 空闲，声明
+8 GiB。任务 B 最多再申请 12 GiB。即使 A 尚未用满预算，也不会分配更多。若 A
+已经使用 8 GiB，当前空闲 12 GiB 时仍能申请 12 GiB，不会重复扣除。若实测只剩
+10 GiB，B 最多申请 10 GiB。每项结束后只释放自己的预算。只要共用任务仍在，
+预算会保留原有外部占用。工作台显示的「初筛可用」还受最新观测和身份核查约束。
+
+利用率只在选卡和启动时检查。已运行的任务即使升到 100% 也不会因此限速或停止。
+整卡采样无法区分各进程贡献。显存预算依赖协作，没有强制分区。训练峰值超出声明、
+显存碎片或其他进程继续分配仍可能造成 OOM。
 
 控制端会同时核对同一主机、地址组和启动身份，跨项目合并 CPU、内存占用，按完整
 GPU UUID 核对预留。逻辑核数来自硬件观测，扣除本机预留后用于初筛。Runner 在
@@ -353,18 +379,21 @@ Attempt。不能用新控制根绕过预留。
 文件、检查点或缓存可能比声明多或少。控制器不会按磁盘实测值重置额度，也不强制
 系统级限额。必须事先确认训练代码、缓存与检查点符合授权的实际存储预算。
 
-**已有 research-3.1 部署**可以配合 dev4 按卡并行，每项仍限 2 核。超过时该候选
-返回 `RUNNER_CPU_LIMIT`。新安装使用 3.2。若已有部署需要更多核数，先按
+**已有 research-3.1 或 3.2 部署**继续按整卡预留，并要求已用显存不超过
+1,024 MiB、利用率不超过 5%、没有计算进程、时限为 1–7200 秒。3.1 每项至多 2 核。
+不满足旧版条件时，预览可能返回 `RUNNER_GPU_LIMIT`、`RUNNER_TIME_LIMIT` 或
+`RUNNER_CPU_LIMIT`。dev5 全新安装使用 3.3。若要升级既有部署，先按
 [维护窗口清单](26-version-coexistence.md#操作员切换清单)切换控制端，确认旧客户端
 已停用、节点没有在途预留、原部署自检通过、调查有效且有权安装。在交互终端
 单独审阅下列命令。原安装使用协作存储时，须再次检查风险并加 `--cooperative`。
 
 ```powershell
-Invoke-LabMoor research install --host worker --upgrade-cpu --json
+Invoke-LabMoor research install --host worker --upgrade-runner --json
 ```
 
-它只在原根新建独立部署，握手通过才关联未来作业。历史实验继续使用原目录和
-原 Runner 恢复，两个部署都计入存储。核算实际目录占用只针对当前关联。若安装
+它只在原根新建独立部署，握手通过才关联未来作业。重新观测并为新任务生成计划。
+旧选项 `--upgrade-cpu` 仅用于从 3.1 到 3.2，不能与新选项合用。
+历史实验继续使用原目录和原 Runner 恢复，所有部署都计入存储。核算实际目录占用只针对当前关联。若安装
 回执已落盘但握手失败，再次审阅同一操作只补握手。安装本身结果不明时停止，
 保留原记录。身份、挂载变化或仍有预留时先核对原因。不要重置配置、删除旧目录。
 
@@ -446,10 +475,11 @@ argv 元素**，参数和值各占一行。无需添加 shell 引号。物理显
 以及能在该环境运行的程序。只用单个 Python 进程和一块物理卡。既有前缀按明确的
 解释器和包目录启动，默认不执行激活脚本。仅在确有需要且已核准时勾选前缀的 `lib`。
 
-候选卡的空闲显存显示原观测。总量减余量超过 1,024 MiB、利用率高于 5% 或驱动、
-利用率、显存数据不完整时，初筛不放行。也需满足所填最低显存并避开预留。
-手动锁定繁忙卡会等待，其他卡空闲也不换卡。初筛无法判断计算进程和分区状态，
-这些仍由 Runner 在预检和启动时复核。页面显示的「目标卡」仅指计划中的位置。
+候选卡的空闲显存显示原观测。可共用时还显示本控制器的预留和初筛可用量。
+实测空闲量不足时显示 `VRAM_LOW`，仅预算不足时显示 `VRAM_RESERVED`。
+驱动、利用率、容量或显存数据不完整时，初筛不放行。Runner 仍在预检、提交和启动时
+复核物理身份、分区状态和实际资源。页面显示的「目标卡」仅指计划中的位置。
+版本差异见[多核与多项单卡实验](#多核与多项单卡实验)。
 
 | 选项 | [CPU 示例](../examples/research/cpu.toml.example) | [单卡示例](../examples/research/gpu.toml.example) |
 |---|---|---|
@@ -576,8 +606,8 @@ Invoke-LabMoor research report --run RUN_ID --metric metrics.json --confirm REVI
 - `report.json` 的 SHA-256 与目录名相同。包含 Run、Attempt、时刻、申请量和来源
   摘要。`files` 按序号列出远端回执和本机核验标记。`metrics.file_index` 从 1
   开始指向实际指标文件。远端检查点不提供内容摘要，不能据此推断已经下载或核验。
-  同一版本用报告 v1 的顶层 `runner_version` 和 `runner_sha256`。同时对比 3.1 和
-  3.2 时使用 `labmoor-research-report-v2`，这两项在每个实验中分别给出。
+  同一版本用报告 v1 的顶层 `runner_version` 和 `runner_sha256`。同时对比多个
+  版本时使用 `labmoor-research-report-v2`，这两项在每个实验中分别给出。
 - `measurements.csv` 按实验序号、区段和行序号列出指标。`history` 是历史样本，
   `summary` 是单独的结果汇总。只有末行的 CSV 不会重复写成独立汇总。每份来源
   保留最近 1,024 个历史样本，超出后 `limited=true`。空值表示缺失，分数使用原值。
@@ -666,7 +696,8 @@ Attempt 和文件身份。跟踪中观测过期时先核对原状态。撤销时
 
 开始读取后停止、切换页面或关闭页签将阻止后续轮次，已发出的读请求可能返回。
 再次打开需要重新核对并批准。节点页标注观测时间和成功记录，失败后的历史数值仅供参考。
-显卡按物理卡独占，预留显存按整卡容量记账，实际使用、观测空闲、请求下限分别核对。
+可共用的 research-3.3 任务按显存预算累计，旧版和未核实的任务仍保留整卡。
+实际使用、观测空闲、已预留预算和可申请余额分别核对。
 工作台只了解本机协作预留，不能据此排除其他用户占用。身份隔离时仅用历史提交与启动
 证据说明当时选用的硬件，隐藏所有实时可调度值。
 

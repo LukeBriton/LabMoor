@@ -79,15 +79,29 @@ def admitted(cat: Catalog, plan: Record) -> Record | None:
         return None
 
 
-def screen(cat: Catalog, info: Record, holds: list[Record] | None, fresh: bool) -> list[Record]:
+def screen(
+    cat: Catalog,
+    info: Record,
+    holds: list[Record] | None,
+    fresh: bool,
+    install: Record | None = None,
+) -> list[Record]:
     result = []
     reserved = {key.lower() for hold in holds or [] for key in hold["devices"]}
     for card in info.get("gpus") or []:
         occupied = card["uuid"].lower() in reserved if holds is not None else None
-        issues = planning.device_issues(card)
+        screened = planning.screen(card, install, holds or [])
+        shared = screened.get("shared")
+        issues = screened["issues"]
+        reserved_mib = None if occupied is None else 0
         if occupied is None:
             issues.append("RESERVATIONS_UNKNOWN")
+        elif shared:
+            reserved_mib = shared["reserved_mib"]
+            if reserved_mib >= shared["capacity_mib"]:
+                issues.append("VRAM_RESERVED")
         elif occupied:
+            reserved_mib = card["total_mib"]
             issues.append("GPU_RESERVED")
         result.append(
             dict(
@@ -98,8 +112,8 @@ def screen(cat: Catalog, info: Record, holds: list[Record] | None, fresh: bool) 
                 utilization=card["utilization"],
                 issues=issues,
                 reserved=occupied,
-                reserved_mib=None if occupied is None else card["total_mib"] if occupied else 0,
-                available_mib=card["free_mib"] if fresh and not issues else None,
+                reserved_mib=reserved_mib,
+                available_mib=screened["free_mib"] if fresh and not issues else None,
             )
         )
     return result

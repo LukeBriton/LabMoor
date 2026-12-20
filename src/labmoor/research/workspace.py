@@ -224,7 +224,7 @@ def defaults(project: str, files: list[str], entry: str, hosts: list[str]) -> Re
         min_free_mib=0,
         cpu=1,
         memory_mib=1024,
-        seconds=90,
+        seconds=0,
         log_bytes=4194304,
         artifact_bytes=1048576,
         outputs=[],

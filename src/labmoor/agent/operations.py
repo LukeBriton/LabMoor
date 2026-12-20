@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from ..private import Record
-from ..research.protocol import CPU_MAX
+from ..research.protocol import CPU_MAX, SECONDS_MAX
 from . import grants, receipts
 from .contracts import FLAG, OFFSET, TIME, array, choices, fields, integer, maybe, tool
 
 RUN = integer(1, grants.MAX_RUNS)
 INDEX = integer(1, receipts.LIMIT)
 BALANCE = integer(0, receipts.LIMIT)
-LIMITS = dict(cpu=integer(1, CPU_MAX), memory_mib=integer(64, 8192), seconds=integer(1, 7200))
+LIMITS = dict(
+    cpu=integer(1, CPU_MAX), memory_mib=integer(64, 8192), seconds=integer(0, SECONDS_MAX)
+)
 BUDGET = fields(**LIMITS)
 CHANGE = fields(tuple(LIMITS), **LIMITS)
 DRAFT = fields(

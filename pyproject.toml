@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "labmoor"
-version = "0.1.0.dev4"
+version = "0.1.0.dev5"
 description = "Local research workbench for reviewed CPU and single-GPU experiments over SSH"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,6 +20,7 @@ labmoor = "labmoor.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"labmoor.research" = ["frozen32/*.py.txt"]
 "labmoor.workbench" = ["static/*.html", "static/*.svg", "static/*.css", "static/*.js"]
 
 [tool.setuptools.data-files]

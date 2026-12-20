@@ -211,14 +211,28 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
         "APPROVAL_EXPIRED",
         3,
     )
-    end = now + timedelta(seconds=req["seconds"] + 300)
+    launch = req["operation"] == "launch"
+    # 3.3 approvals cover the send and startup, independently of the optional deadline.
+    startup_only = launch and req["details"]["plan"]["contract"].get("runner") == wire.VERSION
+    duration = 0 if startup_only else req["seconds"]
+    end = now + timedelta(seconds=duration + 300)
     if approval.channel == "private-policy":
         require(approval.expires, "INVALID_WINDOW", 3)
         assert approval.expires
-        end = min(end, spec.timestamp(approval.expires))
+        cutoff = spec.timestamp(approval.expires)
+        if startup_only:
+            # A bounded mandate must still cover the entire requested runtime.
+            seconds = req["seconds"]
+            require(
+                seconds > 0 and (cutoff - now).total_seconds() > seconds + 95,
+                "INSUFFICIENT_WINDOW",
+                3,
+            )
+            cutoff -= timedelta(seconds=seconds)
+        end = min(end, cutoff)
     else:
         require(approval == approved(review, approval.channel), "APPROVAL_MISMATCH", 3)
-    require(end > now + timedelta(seconds=req["seconds"] + 95), "INSUFFICIENT_WINDOW", 3)
+    require(end > now + timedelta(seconds=duration + 95), "INSUFFICIENT_WINDOW", 3)
     codec.sha(approval.source)
     body = dict(
         review=review, channel=approval.channel, source=approval.source, until=end.isoformat()

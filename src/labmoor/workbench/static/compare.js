@@ -1,6 +1,6 @@
 import {
   button, elapsed, empty, explain, hash, html, link, metricLabel, mib, note, pairRow, percent,
-  placement, runState, short, time
+  placement, runState, runtimeLimit, short, time
 } from "./common.js";
 import {charts,latest} from "./charts.js";
 import {chooseSource,source} from "./metrics.js";
@@ -55,8 +55,8 @@ function configuration(data,details) {
   const fields=[
     ["实验组",d=>d.group],["原始放置",d=>placement(data,d.placement)],
     ["入口",d=>d.settings?.entry],["CPU / 内存",d=>d.cpu+" 核 · "+mib(d.memory_mib)],
-    ["最低空闲显存",d=>d.settings?.gpu_count?mib(d.settings.min_free_mib):"—"],
-    ["时限",d=>d.seconds+" 秒"],["启动导入",d=>d.settings?.imports.join(" · ") || "—"],
+    ["显存预算",d=>d.settings?.gpu_count?mib(d.settings.min_free_mib):"—"],
+    ["时限",d=>runtimeLimit(d.seconds)],["启动导入",d=>d.settings?.imports.join(" · ") || "—"],
     ["环境",d=>d.environment || "系统 Python"],["环境指纹",d=>hash(d.environment_sha256)],
     ["Python",d=>d.runtime?.python],["PyTorch",d=>d.runtime?.torch],["CUDA",d=>d.runtime?.cuda],
     ["快照",d=>hash(d.snapshot)],["Git HEAD",d=>hash(d.git)],

@@ -9,7 +9,17 @@ from test_research_reading import finish
 
 from labmoor import transport
 from labmoor.private import Problem, digest, encode
-from labmoor.research import access, control, planning, records, verification, views, workspace
+from labmoor.research import (
+    access,
+    actions,
+    control,
+    evidence,
+    planning,
+    records,
+    verification,
+    views,
+    workspace,
+)
 from labmoor.research.exposure import Catalog
 from labmoor.scheduling import store
 
@@ -73,8 +83,9 @@ def hardware(peer, cards):
 @pytest.mark.parametrize(
     "changes,reason",
     [
-        ({"free_mib": 7167}, "GPU_FOOTPRINT"),
-        ({"utilization": 6}, "GPU_UTILIZATION"),
+        ({"free_mib": 4095}, "VRAM_LOW"),
+        ({"utilization": 81}, "GPU_UTILIZATION"),
+        ({"utilization": 100}, "GPU_UTILIZATION"),
         ({"utilization": None}, "GPU_LOAD_UNKNOWN"),
         ({"driver": None}, "GPU_DRIVER_UNKNOWN"),
         ({"total_mib": None}, "GPU_CAPACITY_UNKNOWN"),
@@ -103,7 +114,7 @@ def test_device_observations_survive_screening(peer, changes, reason):
 
 
 def test_skip_busy_large_device_and_show_pinned_wait(peer):
-    settings = hardware(peer, [gpu(total_mib=24576, free_mib=24000, utilization=7), gpu(GPU2)])
+    settings = hardware(peer, [gpu(total_mib=24576, free_mib=24000, utilization=98), gpu(GPU2)])
     plan = control.prepare(peer.home, settings)
     assert plan["ready"] and plan["contract"]["gpu"]["uuid"] == GPU2
     view = views.preview(Catalog(peer.home), plan)
@@ -113,6 +124,74 @@ def test_skip_busy_large_device_and_show_pinned_wait(peer):
     pinned = control.prepare(peer.home, dict(settings, gpu_uuid=GPU1))
     assert not pinned["ready"] and pinned["placement"]["devices"] == [GPU1]
     assert pinned["choice"]["candidates"][0]["waiting"] == ["GPU_UTILIZATION"]
+
+
+@pytest.mark.parametrize("utilization", [0, 5, 6, 80])
+def test_vram_resident_card_passes_planning_launch_replay_and_recovery(peer, utilization):
+    settings = hardware(peer, [gpu(total_mib=24576, free_mib=4096, utilization=utilization)])
+    peer.input = dict(settings, gpu_uuid=GPU1, seconds=0)
+    peer.environment = peer.report["environments"]["Tensor"]["result"]["fingerprint"]
+    peer.device = dict(
+        uuid=GPU1,
+        driver="560.1",
+        total_mib=24576,
+        free_mib=4096,
+        used_mib=20480,
+        utilization=utilization,
+    )
+    peer.cuda = dict(
+        uuid=GPU1,
+        count=1,
+        integer_result=[4, 6],
+        torch="2.6.0",
+        cuda="12.4",
+        driver_api=12040,
+        total_mib=24576,
+    )
+    node = views.index(peer.home)["nodes"][0]
+    assert node["cards"][0]["available_mib"] == 4096
+    plan, confirm, _ = peer.prepare()
+    assert plan["contract"]["gpu"]["uuid"] == GPU1
+    review = actions.preview(peer.home, "launch", dict(plan=plan["id"], confirm=confirm))
+    shown = views.review(Catalog(peer.home), review)
+    assert shown["gpu_admission"] == dict(max_utilization=80, shared=None)
+    assert shown["runtime_limit_seconds"] is None
+    view = actions.perform(peer.home, review, actions.approved(review, "terminal"))
+    assert view["execution"] == "RUNNING" and view["held"]
+    other = control.prepare(peer.home, dict(settings, argv=["next"]))
+    assert not other["ready"] and "VRAM_RESERVED" in other["choice"]["candidates"][0]["waiting"]
+    run = plan["run"]
+    finish(peer, run)
+    assert verification.verify(peer.home)["ok"]
+    checks = views.detail(peer.home, run)["checks"]
+    assert [c["gpu"]["used_mib"] for c in checks] == [20480, 20480]
+    assert control.prepare(peer.home, settings)["ready"]
+    assert peer.commands.count("submit") == 1
+    _, entry = control.existing(peer.home, run)
+    old = dict(plan["contract"])
+    del old["runner"]
+    with pytest.raises(Problem, match="INVALID_MESSAGE"):
+        evidence.admission(old, entry["preflight"]["observed"])
+
+
+@pytest.mark.parametrize("change", [dict(utilization=81), dict(free_mib=4095), dict(used_mib=8193)])
+def test_invalid_live_sample_never_crosses_send_fence(peer, change):
+    peer.input = hardware(peer, [gpu(free_mib=4096, utilization=0)])
+    peer.environment = peer.report["environments"]["Tensor"]["result"]["fingerprint"]
+    peer.device = dict(
+        uuid=GPU1,
+        driver="560.1",
+        total_mib=8192,
+        free_mib=4096,
+        used_mib=4096,
+        utilization=0,
+    )
+    peer.device.update(change)
+    plan, confirm, grant = peer.prepare()
+    with pytest.raises(Problem, match="INVALID_MESSAGE"):
+        control.apply(peer.home, plan["id"], confirm, grant)
+    assert peer.commands[-1] == "preflight" and "submit" not in peer.commands
+    assert control.existing(peer.home, plan["run"])[1]["phase"] == "NOT_SENT"
 
 
 def test_reserved_gpu_and_no_cpu_side_effect(peer):

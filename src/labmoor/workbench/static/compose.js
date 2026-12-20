@@ -130,7 +130,7 @@ function resources(data,s) {
   const paused=data.nodes.some(n=>n.error==="IDENTITY_UNVERIFIED");
   const cards=data.nodes.flatMap(n=>n.cards.map(g=>g.key));
   return html`<section class="form-block">
-    ${heading("03","资源与候选节点","每项单进程 · 不同物理卡可并行")}
+    ${heading("03","资源与候选节点","每项单进程 · 最多一张物理卡")}
     <div class="fields">
       <label>计算设备<select name="gpu_count">
         ${option("0","CPU",String(s.gpu_count))}${option("1","单卡 GPU / CUDA",String(s.gpu_count))}
@@ -149,13 +149,15 @@ function resources(data,s) {
         ${unavailable(s.gpu_uuid,cards,"物理显卡",paused)}
         ${data.nodes.flatMap(n=>n.cards.map(g=>option(g.key,nodeName(data,n.key)+" / "+gpuName(g),s.gpu_uuid || "")))}
       </select></label>
-      ${amount("最低空闲显存","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
+      ${amount("显存预算（含余量）","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
     </div>
     <div class="fields triple">
       ${amount("CPU 核数","cpu",s.cpu,1,data.compatibility.research.max_cpu,"核")}
       ${amount("主机内存","memory_mib",s.memory_mib,64,8192,"MiB")}
-      ${amount("时限","seconds",s.seconds,1,7200,"秒")}
+      ${amount("时限","seconds",s.seconds,0,Number.MAX_SAFE_INTEGER,"秒")}
     </div>
+    <p class="micro form-foot">时限填 0 表示不限时，填正整数会在到期时请求停止。不限时或超过 7,200 秒需要 research-3.3。</p>
+    <p class="micro form-foot" ${!selected?"hidden":""} id="gpu-policy">请按显存峰值加余量填写。research-3.3 启动时要求利用率不超过 80%，与本控制器已确认运行的任务共用时可达 100%。超出预算仍可能耗尽显存。</p>
     <fieldset><legend>候选节点</legend>
       <div class="host-picks">${data.nodes.map(n=>html`<div>
         <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
@@ -166,7 +168,8 @@ function resources(data,s) {
           ${link("nodes/"+n.key,"核对连接","right","text-link small")}`:html`
           <span data-state="${n.key}">${status(n.state)}</span>
           <span class="micro">${n.cpu==null?"核数未知":n.cpu+" 逻辑核"} · ${n.cards.length?n.cards.length+" 张卡":"无显卡观测"}
-            ${n.runner?.max_cpu && n.runner.max_cpu<data.compatibility.research.max_cpu?" · 每项最多 "+n.runner.max_cpu+" 核":""}</span>
+            ${n.runner?.max_cpu && n.runner.max_cpu<data.compatibility.research.max_cpu?" · 每项最多 "+n.runner.max_cpu+" 核":""}
+            ${n.runner?.max_seconds?" · 最多 "+n.runner.max_seconds+" 秒":""}</span>
           ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}`}
       </div>`)}
       ${s.hosts.filter(key=>!hosts.includes(key)).map(key=>html`<div>
@@ -207,6 +210,7 @@ export function choices(data,rows) {
     ${c.devices.map(g=>html`<div class="candidate-device">
       <div class="spread micro"><code>${gpuName(g)}</code>
         <span>${g.selected?"目标卡 · ":""}${mib(g.free_mib)} 空闲</span></div>
+      ${g.reserved_mib!=null && html`<div class="micro">本控制器预留 ${mib(g.reserved_mib)} · 初筛可用 ${mib(g.available_mib)}</div>`}
       ${g.issues.length>0 && html`<div class="micro card-issues">
         ${g.utilization!=null?"利用率 "+g.utilization+"% · ":""}${g.issues.map(explain).join("，")}</div>`}
     </div>`)}

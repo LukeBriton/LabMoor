@@ -1,4 +1,4 @@
-"""Exercise both Runner generations. No real SSH or shared resources."""
+"""Exercise versioned Runner deployments. No real SSH or shared resources."""
 
 from copy import copy
 from unittest.mock import patch
@@ -34,15 +34,82 @@ def old(tmp_path):
         yield fixture.setup()
 
 
-def next_peer(old):
+def next_peer(old, version=deployment.MULTICORE):
     peer = copy(old)
-    peer.plan = deployment.preview(old.home, old.host)
+    peer.plan = deployment.preview(old.home, old.host, version=version)
     peer.proof = dict(old.proof, binding=digest(peer.plan["target"]), bytes=peer.plan["bytes"])
     peer.events = []
     peer.commands = []
     peer.live = True
     peer.input = dict(peer.input, cpu=4)
     return peer
+
+
+@pytest.mark.parametrize("version", [deployment.LEGACY, deployment.MULTICORE])
+def test_legacy_candidates_report_the_real_worker_limits(tmp_path, version):
+    peer = Local(tmp_path, version=version)
+    with patch.object(transport, "_run", side_effect=peer.receive):
+        peer.setup()
+        settings = hardware(peer, [gpu(free_mib=4096, utilization=0)])
+        blocked = control.prepare(peer.home, settings)
+        assert not blocked["ready"]
+        assert blocked["choice"]["candidates"][0]["waiting"] == ["RUNNER_GPU_LIMIT"]
+        node = views.index(peer.home)["nodes"][0]
+        assert node["cards"][0]["issues"] == ["RUNNER_GPU_LIMIT"]
+        assert node["runner"]["max_seconds"] == 7200
+        for seconds in (0, 7201, 86400):
+            plan = control.prepare(peer.home, dict(peer.input, seconds=seconds))
+            assert plan["contract"] is None
+            assert plan["choice"]["candidates"][0]["blocked"] == ["RUNNER_TIME_LIMIT"]
+        valid = control.prepare(peer.home, dict(peer.input, seconds=7200))
+        assert valid["ready"] and "runner" not in valid["contract"]
+        assert peer.commands == ["install", "hello"]
+
+
+@pytest.mark.parametrize("via_multicore", [False, True])
+def test_upgrade_to_available_vram_keeps_all_prior_deployments(old, capsys, via_multicore):
+    home = old.home
+    prior = [(old, begin(old))]
+    original = prior[0][1]
+    with pytest.raises(Problem, match="DEPLOYMENT_BUSY"):
+        commands.install(home, old.host.id, False, upgrade_runner=True)
+    finish(old, original)
+    versions = [wire.VERSION]
+    if via_multicore:
+        versions.insert(0, deployment.MULTICORE)
+    for version in versions:
+        previous = prior[-1][0]
+        new = next_peer(previous, version)
+        flag = "--upgrade-runner" if version == wire.VERSION else "--upgrade-cpu"
+        args = ["install", "--host", old.host.id, flag]
+        with (
+            patch.object(transport, "_run", side_effect=new.receive),
+            patch.object(deployment, "token_hex", return_value=new.plan["target"]["folder"][4:]),
+            patch("labmoor.operation.confirm"),
+        ):
+            new.mode = "incompatible"
+            assert call(capsys, home, *args, status=5)["error"]["code"] == "HANDSHAKE_MISMATCH"
+            assert (
+                workspace.host_profile(home, old.host.id)["install"]
+                == previous.plan["target"]["folder"]
+            )
+            new.mode = None
+            assert call(capsys, home, *args)["deployment"]["version"] == version
+            assert new.commands == ["install", "hello", "hello"]
+            if version == wire.VERSION:
+                new.input.update(seconds=0)
+            run = begin(new)
+            finish(new, run)
+            prior.append((new, run))
+    for peer, run in prior:
+        with patch.object(transport, "_run", side_effect=peer.receive):
+            assert (
+                control.recover(home, run, "status", peer.recovery(run))["execution"] == "SUCCEEDED"
+            )
+            assert peer.commands.count("submit") == 1
+    assert verification.verify(home)["ok"]
+    report, _, _ = reporting.capture(home, [dict(run=run, metric=None) for _, run in prior])
+    assert [r["runner_version"] for r in report["experiments"]] == [deployment.LEGACY, *versions]
 
 
 def test_legacy_honors_cpu_limit_but_allows_parallel_distinct_cards(old):

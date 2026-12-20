@@ -8,13 +8,54 @@ import pytest
 from test_research_control import peer as peer
 
 from labmoor import state
-from labmoor.private import Problem, digest
-from labmoor.research import access, actions, control, records
+from labmoor.private import Problem, decode, digest
+from labmoor.research import access, actions, control, evidence, records, verification
+from labmoor.research import protocol as wire
+from labmoor.scheduling import spec
 
 
 def approved(home, op, args):
     review = actions.preview(home, op, args)
     return actions.perform(home, review, actions.approved(review, "workbench"))
+
+
+@pytest.mark.parametrize("seconds", [0, 7201, 86400, wire.SECONDS_MAX])
+def test_runtime_is_independent_of_the_one_shot_startup_window(peer, seconds):
+    peer.input["seconds"] = seconds
+    plan, confirm, _ = peer.prepare()
+    assert plan["contract"]["runner"] == wire.VERSION
+    request = dict(plan=plan["id"], confirm=confirm)
+    result = approved(peer.home, "launch", request)
+    assert result["execution"] == "RUNNING" and peer.commands.count("submit") == 1
+    _, entry = control.existing(peer.home, plan["run"])
+    sub = entry["submission"]
+    assert sub["contract"]["inputs"]["seconds"] == seconds
+    with records.transaction(peer.home) as db:
+        raw, revoked = db.execute(
+            "SELECT body,revoked FROM research_grants WHERE id=?", (entry["approval"]["grant"],)
+        ).fetchone()
+    grant = decode(raw)
+    assert revoked and sub["expires"] <= grant["expires"]
+    assert spec.timestamp(grant["expires"]) - spec.timestamp(grant["issued"]) == timedelta(
+        minutes=5
+    )
+    if not seconds:
+        invalid = evidence.event(peer.ref, peer.events, "deadline", {})
+        with pytest.raises(Problem, match="INVALID_RECEIPT"):
+            evidence.replay(sub, [*peer.events, invalid], peer.node)
+    assert verification.verify(peer.home)["ok"]
+
+
+@pytest.mark.parametrize("seconds", [0, 86400, wire.SECONDS_MAX])
+def test_short_private_mandate_does_not_authorize_unbounded_or_long_run(peer, seconds):
+    peer.input["seconds"] = seconds
+    plan, confirm, _ = peer.prepare()
+    review = actions.preview(peer.home, "launch", dict(plan=plan["id"], confirm=confirm))
+    end = (state.now() + timedelta(hours=1)).isoformat()
+    approval = actions.Decision("private-policy", digest(review), digest("fixture"), end)
+    with pytest.raises(Problem, match="INSUFFICIENT_WINDOW"):
+        actions.perform(peer.home, review, approval)
+    assert "submit" not in peer.commands
 
 
 def test_approval_and_cursor_fences(peer):

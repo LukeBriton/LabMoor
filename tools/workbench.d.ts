@@ -54,7 +54,7 @@ type NodeRow = {
   budget: (Budget & {held:number; cpu:number; memory_mib:number; legacy:number;
     gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
-  runner: { version: string; max_cpu:MaybeNumber; state: string; verified_at: string; sha256: string;
+  runner: { version: string; max_cpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
   retention: {at: string; error: string | null; totals: Retained | null} | null;
   environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
@@ -94,6 +94,7 @@ type Candidate = {
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
   held: number; target: Placement;
   devices: (Device & {free_mib: MaybeNumber; total_mib: MaybeNumber; utilization: MaybeNumber;
+    reserved_mib:MaybeNumber; available_mib:MaybeNumber;
     issues: string[]; selected: boolean})[];
 };
 type LocalInfo = {priority:number;tags:string[];note:string;archived:boolean;stamp:TimeValue;at:TimeValue;available:boolean};
@@ -231,7 +232,7 @@ type Dashboard = {
   compatibility:{
     package:string; edition:"candidate"|"development"; controller:string; workbench:string;
     cli_schema:number; ledger_schema:number; automatic_migration:boolean; runners:string[];
-    research:{protocol:number;capabilities:string[];max_seconds:number;source_bytes:number;
+    research:{protocol:number;capabilities:string[];max_seconds:MaybeNumber;source_bytes:number;
       max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
       gpu_jobs_per_host:null;gpu_jobs_total:null;
       log_stream_bytes:number;artifact_bytes:number;read_bytes:number;object_protocol:string;
@@ -292,6 +293,8 @@ type StudyCard = {
 type Inbox = {items:AgentShare[];page:number;more:boolean;total:number;problems:number;next_change:TimeValue;
   studies:{rows:StudyCard[];total:number;more:boolean;problems:number}};
 type Review = {
+  runtime_limit_seconds?:MaybeNumber;
+  gpu_admission?:{max_utilization:number;shared:{reserved_mib:number;capacity_mib:number}|null};
   route?:Pick<RouteLink,"key"|"network"|"priority"> & {primary:string;alternate:string;deployment:string};
   agent?:AgentAction;agent_read?:{offset:number;bytes:number};
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];

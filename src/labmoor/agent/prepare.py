@@ -18,6 +18,7 @@ from ..research import (
     workspace,
 )
 from ..research.exposure import Catalog
+from ..research.protocol import SECONDS_MAX
 from . import grants, queries, receipts
 from .contracts import slice_page
 
@@ -68,9 +69,15 @@ def source(home: Path, scope: Record, run: int) -> tuple[Record, Record]:
 
 
 def resources(original: Record, change: Record) -> Record:
+    def allowed(key: str, value: int) -> bool:
+        if type(value) is not int:
+            return False
+        if key == "seconds" and original[key] == 0:
+            return 0 <= value <= SECONDS_MAX
+        return bool(0 < value <= original[key])
+
     require(
-        change.keys() <= set(BUDGET)
-        and all(type(v) is int and 0 < v <= original[k] for k, v in change.items()),
+        change.keys() <= set(BUDGET) and all(allowed(k, v) for k, v in change.items()),
         "BUDGET_EXCEEDED",
         3,
     )

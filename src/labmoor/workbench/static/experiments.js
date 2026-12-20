@@ -1,5 +1,5 @@
 import {
-  button, bytes, elapsed, explain, gpuName, hash, html, icon, link, mib, nodeName,
+  button, bytes, elapsed, explain, gpuName, hash, html, icon, link, mib, nodeName, runtimeLimit,
   note, option, pairRow, placement, projectOptions, registrationTag, runState, runTable, short, stamp, status, time, zone
 } from "./common.js";
 import {charts} from "./charts.js";
@@ -67,7 +67,7 @@ function queueItem(data,p) {
     </div></div>
     <div class="queue-meta">${variantTag(p)}
       ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>
-        <span>${p.settings.cpu} 核 · ${mib(p.settings.memory_mib)} · ${p.settings.gpu_count?"GPU ≥ "+mib(p.settings.min_free_mib):"CPU"} · ${p.settings.seconds} 秒</span>`}
+        <span>${p.settings.cpu} 核 · ${mib(p.settings.memory_mib)} · ${p.settings.gpu_count?"GPU ≥ "+mib(p.settings.min_free_mib):"CPU"} · ${runtimeLimit(p.settings.seconds)}</span>`}
       ${p.retry_of && link("detail/"+p.retry_of+"/history","重试来源 "+short(p.retry_of))}
       ${p.previous_plan && html`<span>原计划 ${short(p.previous_plan)}</span>`}
       ${p.local_source?html`<span>冻结于 ${time(p.created,true)} · 待评估</span>`:
@@ -429,7 +429,7 @@ function overview(data,d) {
     <section class="panel pad"><h3>执行记录</h3>
       <dl class="facts">
         ${pairRow("原始放置",placement(data,d.placement))}
-        ${pairRow("资源请求",d.cpu+" 核 · "+mib(d.memory_mib)+" · "+d.seconds+" 秒")}
+        ${pairRow("资源请求",d.cpu+" 核 · "+mib(d.memory_mib)+" · "+runtimeLimit(d.seconds))}
         ${pairRow("协作预留",d.held?"保留中":"已释放")}
         ${pairRow("已接收",d.accepted_at?time(d.accepted_at,true):"尚无接收回执")}
         ${pairRow("运行时核验",time(d.ready_at,true))}
