@@ -21,8 +21,9 @@
 | P05 / P06 · 日常管理增量 | candidate | [范围与复核](evidence/P06/sprint-20261219.md)。本地冻结草稿、队列、同步、配置、版本管理、实际分类头 CPU 验证与分段检查点 |
 | P07 · 本机接口 | candidate | [静态摘要和限时共享](24-local-agent.md)与[受托试验](25-reviewed-studies.md)独立授权。本机 Codex 客户端经 MCP 操作四项真实合成 CPU 任务，未调用外部模型 |
 | P08–P09 | pending | 未开放常在线服务、重启恢复、公开发布或许可变更 |
-| 本机版本共存与研究工作流 | candidate | 研究仍用 dev1。[dev2 与 dev3 记录](evidence/P06/coexistence.md)含共存、项目登记筛选和跨项目预留明细。dev3 源码为 `124c0f0`。[共存说明](26-version-coexistence.md)列明边界。后续优先处理历史报告恢复及跨登记比较 |
+| 本机版本共存与研究工作流 | candidate | 原基线为 dev1，实际使用版本以各控制器为准。[dev2 与 dev3 记录](evidence/P06/coexistence.md)含共存、项目登记筛选和跨项目预留明细。dev3 源码为 `124c0f0`。[共存说明](26-version-coexistence.md)列明边界。后续优先处理历史报告恢复及跨登记比较 |
 | P05 · 按设备与核数准入 | candidate | dev4 `33bdb39` 取消试点单机、全局 GPU 数量和长任务累计限制。原 3.1 可按卡并发，超过两核需 3.2。[本地验证](evidence/P06/coexistence.md#dev4-按可用容量调度)与[升级边界](23-research-workbench.md#多核与多项单卡实验)。未升级生产安装，真实多卡并行与现场多核仍待另行验证 |
+| P05 · 同卡预算与可选时限 | candidate | dev5 `fcdfc51` 配合 research-3.3 使用剩余显存和同卡预算，普通任务默认不限时。无可共用预留时启动利用率上限 80%，与本控制器已确认运行的任务共用时为 100%。[本地验证与限制](evidence/P06/coexistence.md#dev5-同卡显存预算与可选时限)及[操作说明](23-research-workbench.md#多核与多项单卡实验)。没有变更既有安装或部署，现场 GPU 共用和长时训练未验证 |
 
 **现场最后状态**　2026-12-19 UTC [原通道复核](evidence/P05/connection-recheck.md)、
 [分类头验证](evidence/P05/classifier-head-field.md)、[受托实验和目录核验](evidence/P05/study-field.md)。

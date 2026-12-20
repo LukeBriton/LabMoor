@@ -298,3 +298,131 @@ python -I -B -X utf8 tools/check-coexistence.py --baseline "$old" --baseline-sha
 不要用旧应用接管。dev4 未和 dev2、dev3 直接配对测试。
 没有接入生产台账、替换稳定安装、连接共享主机或发起真实任务。旧版历史报告
 在补同步后可能无法重开的问题仍存。实际部署与新版本现场启用另行审查。
+
+## dev5 同卡显存预算与可选时限
+
+2026-12-20 UTC，P05 私有候选。源码为 `fcdfc51ac4818b0a4b3948fc0de8ad7b6fd25335`。
+[ADR-0043](../../adr/0043-research-runtime.md) 仍为提案。
+[操作说明](../../23-research-workbench.md#多核与多项单卡实验)和
+[共存清单](../../26-version-coexistence.md#操作员切换清单)分别覆盖新任务和既有安装。
+
+### 变更与验证范围
+
+`git diff --name-only 984ff46 fcdfc51` 给出完整的 62 个文件。分组如下。
+
+- `FILES.md`、`README.md`、`pyproject.toml`、`examples/research/gpu.toml.example`，
+  文档 03、04、23、24、26，ADR 索引和 0043。
+- `src/labmoor` 的包版本、能力、安装检查、`scheduling/planner.py` 及
+  `agent/{operations,prepare,study}.py`。
+- `research` 下的 actions、admission、commands、control、deployment、evidence、
+  limits、monitor、planning、protocol、records、supervision、views 和 workspace，
+  另有 `frozen32` 中原 admission、evidence、protocol、supervision 四份源文本。
+- 工作台的 agent、app、common、compare、compose、dashboard、dialogs、experiments、
+  templates，界面类型、浏览器脚本、安装包互测工具及下表对应的测试与夹具。
+  另含 `test_research_inputs.py`、`test_research_composition.py` 和 `installed_peer.py`。
+- 后续证据提交只更新本页、`docs/status.md` 与 `docs/26-version-coexistence.md`。
+
+| 需求 | 用例与实际观察 |
+|---|---|
+| R13、R14 | `test_research_gpu_choices.py`、`test_research_runtime.py`。24 GiB 卡已用 20 GiB，申请 4096 MiB，在 0%、5%、6%、80% 均可放置。无可共用预留时 81% 和 100% 等待。利用率未知、物理身份冲突、分区不符或显存不足不会放行 |
+| R13、R23、R24 | 两个项目在同一物理卡上分别申请 8192、12288 MiB。第二项在 100% 通过预检、批准提交并取得启动回执。原有 4096 MiB 外部占用保留。多申请 1 MiB 会等待，已分配部分不重复扣减。先结束第一项只释放其预算。预检和创建进程两次观测取小值 |
+| R04、R07、R14、R23 | `test_research_runtime.py`、`test_research_control.py`。发送未确认、状态未知、失联或取消待确认均保留整卡。相同命令阻止重复提交，不同命令因预留变化需重审。原任务在确认前结束后不能沿用共用条件。预检余量下降时未发出第二次提交 |
+| R05、R06、R20、R28 | `test_research_protocol.py`、`test_research_worker.py` 和 `test_research_actions.py`。本机非 root Linux 通过管道启动真实 CPU 子进程，时限分别为 0、86400 秒，重连及回执重放通过。零时限和正时限独立取消，1 秒时限触发终止请求。两天跨度只用模拟时钟，没有运行两天。拒绝零时限的伪造截止事件 |
+| R13、R16、R20 | `test_capabilities.py`、`test_agent_operations.py`、`test_agent_study.py`。能力输出区分 80% 和 100%、可选时限和旧版字段上界。MCP 不得将有限预算改成无限，受托 CPU 试验保留独立限制 |
+| R04、R21、R23 | `test_research_multicore.py`。模拟 3.1 直接升级和 3.1 经 3.2 升级，非闲置时拒绝，握手失败不改变关联，重试仅补握手，旧记录可按原部署核对和生成混合版本报告 |
+| R15、R20 | `tests/browser_fixture.py` 和 `tools/workbench-browser.mjs`。Chromium 141 中实测空闲栏为 18432 MiB，已预留 8192 MiB，可再申请 12288 MiB。12289 MiB 等待，12288 MiB 可进入确认，核对共用上限、时限、指定卡等待与窄屏显示 |
+
+### 构建与安装
+
+Windows Python 3.13.7。两次从 `git archive --format=tar fcdfc51` 的独立解包目录，
+设置 `SOURCE_DATE_EPOCH` 为提交的 `%ct`，执行
+`python -I -B -X utf8 -m build --no-isolation`。两次均从 sdist 构建 wheel，
+wheel 逐字节一致。表中摘要为 SHA-256。
+
+| 文件 | 字节 | SHA-256 |
+|---|---:|---|
+| labmoor-0.1.0.dev5-py3-none-any.whl | 574468 | `d9f43516fc98d0b235b8e54d0ac3eb9451af17e11f4a351324a030fecc08fe09` |
+| research-3.1 | 122037 | `98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547` |
+| research-3.2 | 122095 | `528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e` |
+| research-3.3 | 123737 | `1e5b2924cc9cbe518a9c86bc1b2295fbd481d762bae535aa6499593da8a146cf` |
+
+Windows 在独立新目录执行 `tools/install-local.py --initialize` 并核对上述摘要。
+`workbench.py --check`、`research capabilities --controller --json`、
+`research verify --json` 通过。候选根部署、Run、开放计划、预留和核验问题均为零。
+Chromium 141.0.7390.37 实际启动安装版、配对、打开 8 个离线页面和窄屏诊断，启动器正常退出。
+
+另在一次性控制根以安装版导入本地测试夹具 `Local`、`configure`、`observe`，
+用合成应答验证同一 UUID 下 4 项各 5120 MiB，利用率依次为 80%、100%、100%、100%。
+耗尽 20480 MiB 预算后，第五项申请 1 MiB 仍等待。按第 2、4、1、3 项顺序结束，
+每步均通过离线核验且只释放 5120 MiB。独立解释器从三份实际归档加载准入函数，
+用合成显卡 CSV 核对旧版计算客户端检查、3.3 显存边界、MIG、利用率未知和 100% 共用。
+以安装版独立进程运行 `research plan --file ... --json`，使用同类临时夹具和 TOML。
+省略 `seconds` 时为 0，填写 86400 时保留原值。80% 可选、81% 等待、100% 同卡共用、
+超出 1 MiB、UUID 脱敏与台账离线核验均符合预期。
+
+### 跨版本实装验证
+
+以 dev5 为候选，Windows 与 WSL 各执行两次下列命令，分别以 dev1 和 dev4
+作为基线。两种系统上每组都在新目录安装两个实际 wheel，分别从两个
+版本开始操作。两版共享同一个临时控制器，远端为合成应答。
+
+```sh
+python -I -B -X utf8 tools/check-coexistence.py --baseline "$old" --baseline-sha256 "$oldHash" --candidate "$next" --candidate-sha256 "$nextHash"
+```
+
+| 基线 | wheel SHA-256 | 双向接管及旧写者拒绝结果 |
+|---|---|---|
+| dev1 | `9dca9157c2a0208a2a047db4b25a8b26f7e06eae3acff1e3039021a52f997330` | 3.1 通过。遇 3.2 四核、3.3 不限时预留均拒绝新规划 |
+| dev4 | `692cee924574eb2c441a4f86b35d0d9510f46cdde91de109f465539441ab48d4` | 3.2 四核通过。遇 3.3 不限时预留拒绝新规划 |
+
+R04、R07、R09、R10、R16、R20、R21、R23。四组验证均通过。未确认提交仅一次
+发送，核对同一 Attempt。512 KiB 日志与 32 MiB 对象边界续读、MCP 只读范围、
+计数和撤销均通过。仅在比较 MCP 类型时归一已知的 CPU 与时限范围差异。
+各版均拒绝未来台账版本。旧写者拒绝新预留时台账逐字节未变，dev5 仍看到原预留。
+未与 dev2、dev3 做直接配对。没有自动迁移，切换前仍应核对所有记录和实际权限。
+
+### 本地回归和证据边界
+
+在代码提交上运行 `ruff check .`、`ruff format --check .`（521 个文件）、
+`mypy src`（167 个源文件）、`npm run build`（TypeScript、18 个资源和模块图）
+及 `npm test`，均通过。Chromium 141.0.7390.37 覆盖新建、确认、等待、共享、
+窄屏、恢复及撤销路径。开发中首次验证预留不足时，测试数据也不满足实测空闲量，
+正确返回 `VRAM_LOW`。将实测空闲提高到 18432 MiB 后独立验证 `VRAM_RESERVED`。
+并发测试将相同命令和不同命令分开，分别验证 `RECONCILE_FIRST` 和 `REVIEW_REQUIRED`。
+
+Windows 和 Linux 测试均禁用外部 pytest 插件自动加载和字节码写入。
+Linux 历史清理夹具把系统解释器绝对路径纳入合成身份摘要，而独立 CLI 子进程
+需要可导入该版包的 `-I` 环境。首轮用系统解释器直接跑时有 4 个快照子进程
+找不到包。虚拟环境用含 `..` 的解释器路径又造成早期命令绑定不一致。改成绝对路径后
+通过。最终整体验证首次全用虚拟环境，触发 8 项历史清理夹具身份不符后停止。
+在系统解释器单独重跑该文件 10 项通过。按下列两组运行覆盖全部 Linux 文件，
+不改历史夹具、非 root 账号或系统环境。
+
+```sh
+# Windows, isolated dev interpreter
+python -I -B -X utf8 -m pytest -q --maxfail=8 --tb=short
+# WSL Ubuntu 24.04, Python 3.12.3, pytest on the local test path
+/usr/bin/python3.12 -B -X utf8 -m pytest -q --maxfail=8 --tb=short --ignore=tests/test_gate_e.py --ignore=tests/test_gate_f.py --ignore=tests/test_snapshot_linux.py
+# Absolute venv interpreter with only the exported src and test dependencies added via .pth
+"$testPython" -I -B -X utf8 -m pytest -q --maxfail=8 --tb=short tests/test_gate_e.py tests/test_gate_f.py tests/test_snapshot_linux.py
+```
+
+| 环境 | 通过 | 跳过 | 另计通过的子测试 | 耗时 |
+|---|---:|---:|---:|---:|
+| Windows 3.13.7，全量 | 1568 | 105 | 118 | 787.04 秒 |
+| WSL 3.12.3，系统解释器组 | 1654 | 3 | 129 | 709.19 秒 |
+| WSL 3.12.3，独立子进程组 | 16 | 0 | 0 | 106.64 秒 |
+
+三次最终命令均退出 0。每个平台覆盖 1673 项，Linux 两组合计 1670 通过、
+3 项 Windows 专用测试跳过。Windows 的跳过项为平台或夹具条件限制。
+核对 `FILES.md` 与 `git ls-files` 的 572 个路径一致，本轮变更的 Markdown
+文件中 264 个相对链接和锚点可解析。`git diff --check` 通过。代码提交后、
+证据更新前，`git status --short --branch --untracked-files=all` 仅显示
+`## main...origin/main [ahead 1]`，远端仍为 `984ff46`。
+
+**限制与后续**　未运行托管 CI，未连接计算主机、修改现有安装或其他研究项目，
+没有真实 GPU 作业、训练数据传输或生产部署。合成 GPU 不能证明显存峰值、碎片、
+外部进程竞争和现场驱动行为。预算依赖声明，启动前无法排除 OOM。利用率门槛只
+用于新任务。既有时限仍按原批准值执行。实际切换须另行核实授权和维护窗口，
+在无在途预留的目标节点单独安装 3.3，再重新观测和预览。真实同卡共用、
+长时训练和恢复须另行验证。旧报告补同步后的重开问题不在本次变更范围。
