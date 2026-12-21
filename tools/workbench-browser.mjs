@@ -429,7 +429,7 @@ try {
   await page.locator('#preview button[type="submit"]').click();
   await page.locator('#preview [data-action="launch"]:enabled').waitFor();
   const allowance=await page.locator("#preview .candidates").innerText();
-  assert.match(allowance.replace(/\s+/g," "),/拟声明 74 MiB · 剩余额度 5 GiB/);
+  assert.match(allowance.replace(/\s+/g," "),/拟声明 74 MiB · 剩余额度 100 GiB/);
   await click(page,"plan-files");
   const manifest=page.locator("dialog[open] .source-review");
   await manifest.getByText("run.py",{exact:true}).waitFor();
@@ -458,12 +458,13 @@ try {
   await page.locator(".node-runtime a").filter({hasText:"1 项预留"}).click();
   await page.locator(".budget").getByText("已计入 1 项预留").waitFor();
   await page.locator(".budget").getByText("按可用核数").waitFor();
-  assert.match(await page.locator(".budget .budget-grid").innerText(),/全部节点 GPU 实验\s*0 项/);
+  assert.match(await page.locator(".budget").innerText(),/全部节点 GPU 实验\s*0 项/);
   const held=page.locator(".reservations li");
   assert.equal(await held.count(),1);
   assert.match(await held.innerText(),/同节点/);
   assert.equal(await held.locator("a").getAttribute("href"),"#"+old);
-  assert.equal(await page.locator("#declarations").getAttribute("max"),"5368709120");
+  assert.equal(await page.locator("#declarations").getAttribute("max"),String(100*1024**3));
+  assert.match(await page.locator(".budget").innerText(),/在途存储预留\s*74 MiB/);
   assert(Number(await page.locator("#declarations").getAttribute("value"))>64*1024*1024);
   await inspect(page,"budget");
   await page.setViewportSize({width:390,height:844});

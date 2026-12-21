@@ -6,9 +6,9 @@ import sqlite3
 from dataclasses import dataclass
 
 from ..execution import codec
-from ..private import Problem, Record, require
+from ..private import Problem, Record, digest, require
 from ..scheduling import planner, spec
-from . import access, deployment, records
+from . import access, deployment, offline, records, storage_budget, usage
 from . import protocol as wire
 
 INSTALL_OVERHEAD = 65536
@@ -21,6 +21,11 @@ class Allocation:
     group: str | None
     storage: int
     active_gpu: bool = False
+    declared: int | None = None
+    held: bool = False
+    receipt: str | None = None
+    floor: int = 0
+    measurement: usage.Measurement | None = None
 
 
 def invocation(inputs: Record) -> str:
@@ -47,18 +52,30 @@ def uncertain(entry: Record, now: str) -> bool:
 
 def charge(plan: Record, entry: Record) -> Allocation:
     contract = plan["contract"]
+    held = entry["phase"] in records.HELD
+    storage, floor = records.storage_charge(plan, entry)
+    receipt = None
+    if not held and entry["phase"] != "NOT_SENT":
+        receipt = usage.reference(contract["deployment"], plan["attempt"], usage.receipt(entry))
     return Allocation(
         plan["placement"]["host"],
         plan["node"]["boot"],
         plan["capacity_group"],
-        records.cost(plan),
-        active_gpu=contract["gpu"] is not None and entry["phase"] in records.HELD,
+        storage,
+        active_gpu=contract["gpu"] is not None and held,
+        declared=records.cost(plan) if entry["phase"] != "NOT_SENT" else 0,
+        held=held,
+        receipt=receipt,
+        floor=floor,
     )
 
 
-def installed(db: sqlite3.Connection) -> list[Allocation]:
+def installed(db: sqlite3.Connection, include: set[str] | None = None) -> list[Allocation]:
     past = []
+    measured = usage.measurements(db)
     for (key,) in db.execute("SELECT id FROM research_deployments"):
+        if include is not None and key not in include:
+            continue
         item = deployment.load(db, key)
         past.append(
             Allocation(
@@ -66,16 +83,23 @@ def installed(db: sqlite3.Connection) -> list[Allocation]:
                 item["node"]["boot"],
                 item.get("capacity_group"),
                 item["bytes"] + INSTALL_OVERHEAD,
+                measurement=measured.get(digest(item["target"])),
             )
         )
     return past
 
 
 def allocations(
-    db: sqlite3.Connection, inputs: Record, now: str, exclude: str | None
+    db: sqlite3.Connection,
+    inputs: Record | None = None,
+    now: str | None = None,
+    exclude: str | None = None,
 ) -> list[Allocation]:
-    current = invocation(inputs)
-    past = []
+    """Query existing charges, optionally checking a new invocation against unknown launches."""
+    current = invocation(inputs) if inputs is not None else None
+    past = installed(db)
+    if not offline.optional(db, "research_runs", "research-reserve"):
+        return past
     for run in records.keys(db):
         if run == exclude:
             continue
@@ -83,24 +107,54 @@ def allocations(
         if entry["phase"] == "NOT_SENT":
             continue
         contract = plan["contract"]
-        if uncertain(entry, now):
-            require(invocation(contract["inputs"]) != current, "RECONCILE_FIRST", 3)
+        if current is not None:
+            assert now is not None
+            if uncertain(entry, now):
+                require(invocation(contract["inputs"]) != current, "RECONCILE_FIRST", 3)
         past.append(charge(plan, entry))
-    return past + installed(db)
+    return past
 
 
-def budget(host: str, group: str, boot: str, past: list[Allocation]) -> Record:
+def storage_totals(nearby: list[Allocation]) -> Record:
+    """Replace only a measured deployment and its exact set of immutable receipts."""
+    storage = sum(item.storage for item in nearby)
+    pending = sum(item.storage for item in nearby if item.held)
+    declared = sum(item.storage if item.declared is None else item.declared for item in nearby)
+    receipts = {item.receipt: item for item in nearby if item.receipt}
+    measured = 0
+    for install in nearby:
+        meter = install.measurement
+        if meter is None:
+            continue
+        require(meter.receipts <= receipts.keys(), "MEASUREMENT_CONFLICT", 5)
+        covered = [receipts.pop(key) for key in meter.receipts]
+        estimate = install.storage + sum(item.storage for item in covered)
+        minimum = install.storage + sum(item.floor for item in covered)
+        # A failed recheck cannot prove a saving or erase a larger known footprint.
+        storage += max(minimum if meter.allow_credit else estimate, meter.size) - estimate
+        if meter.allow_credit:
+            measured += len(covered)
+    return dict(
+        storage=storage, declared=declared, pending_bytes=pending, measured_attempts=measured
+    )
+
+
+def budget(
+    host: str, group: str, boot: str, past: list[Allocation], *, limit: int | None = None
+) -> Record:
     """Return only admission counters, never the private grouping keys."""
     nearby = [
         item
         for item in past
         if item.host.lower() == host.lower() or item.boot == boot or item.group == group
     ]
-    storage = sum(item.storage for item in nearby)
+    totals = storage_totals(nearby)
+    if limit is None:
+        limit = access.MAX_STORAGE
     return dict(
-        storage=storage,
-        remaining=max(0, access.MAX_STORAGE - storage),
-        limit=access.MAX_STORAGE,
+        **totals,
+        remaining=max(0, limit - totals["storage"]),
+        limit=limit,
         gpu_held=any(item.active_gpu for item in nearby),
         gpu_total=sum(item.active_gpu for item in past),
         gpu_limit=None,
@@ -135,13 +189,19 @@ def _reservation(host: str, group: str, boot: str, row: Record) -> Record:
 
 
 def overview(
-    host: str, group: str, boot: str, past: list[Allocation], holds: list[Record]
+    host: str,
+    group: str,
+    boot: str,
+    past: list[Allocation],
+    holds: list[Record],
+    *,
+    limit: int | None = None,
 ) -> Record:
     local = planner.local_holds(holds, host, group, boot)
     return dict(
-        **budget(host, group, boot, past),
-        # Two logs and the result budget are each at least one byte, before adding source.
-        minimum_job_bytes=records.SCRATCH_BYTES + 1024**2 + 3,
+        **budget(host, group, boot, past, limit=limit),
+        # Source, two logs and the artifact allowance each require at least one byte.
+        minimum_job_bytes=records.SCRATCH_BYTES + records.METADATA_BYTES + 4,
         held=len(local),
         cpu=sum(row["cpu"] for row in local),
         memory_mib=sum(row["memory_mib"] for row in local),
@@ -150,18 +210,14 @@ def overview(
     )
 
 
-def admit_install(db: sqlite3.Connection, plan: Record) -> None:
+def admit_install(db: sqlite3.Connection, plan: Record, authority: Record | None = None) -> None:
     """Account for prior attempts and even unconfirmed installs before the install fence."""
-    past = installed(db)
-    if db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_runs'"
-    ).fetchone():
-        for run in records.keys(db):
-            prior, entry = records.load(db, run)
-            if entry["phase"] != "NOT_SENT":
-                past.append(charge(prior, entry))
-    room = budget(plan["host"], plan["capacity_group"], plan["node"]["boot"], past)
+    past = allocations(db)
+    limit = storage_budget.effective(db, plan)
+    room = budget(plan["host"], plan["capacity_group"], plan["node"]["boot"], past, limit=limit)
     require(plan["bytes"] + INSTALL_OVERHEAD <= room["remaining"], "STORAGE_BUDGET", 3)
+    if authority is not None:
+        require(limit == authority["max_storage"], "REVIEW_REQUIRED", 3)
 
 
 def check_cpu(plan: Record, observed: Record) -> None:
@@ -171,9 +227,18 @@ def check_cpu(plan: Record, observed: Record) -> None:
     require(held + plan["contract"]["inputs"]["cpu"] <= observed["cpu"], "CPU_RESERVED", 3)
 
 
-def apply(row: Record, install: Record, inputs: Record, past: list[Allocation]) -> None:
+def apply(
+    row: Record,
+    install: Record,
+    inputs: Record,
+    past: list[Allocation],
+    *,
+    limit: int | None = None,
+) -> None:
     """Add explicit per-node reasons without promoting a blocked or stale candidate."""
-    room = budget(row["host"], row["observed"]["capacity_group"], install["node"]["boot"], past)
+    room = budget(
+        row["host"], row["observed"]["capacity_group"], install["node"]["boot"], past, limit=limit
+    )
     # UUID holds and remaining CPU/memory are checked by planner.candidate. A GPU
     # count on an unrelated host must not invalidate another reviewed decision.
     row["budget"] = dict(

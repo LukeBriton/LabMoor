@@ -10,6 +10,7 @@ from . import __version__
 from .execution import codec, layout, ledger
 from .private import Problem, Record, digest, require
 from .research import (
+    access,
     compatibility,
     deployment,
     object_reader,
@@ -17,6 +18,7 @@ from .research import (
     offline,
     protocol,
     records,
+    storage_budget,
 )
 from .snapshot import policy
 
@@ -75,6 +77,8 @@ def local() -> Record:
             gpu_by_runner=dict(deployment.GPU_LIMITS),
             gpu_jobs_per_host=None,
             gpu_jobs_total=None,
+            storage_policy=storage_budget.KIND,
+            default_storage_bytes=access.MAX_STORAGE,
             max_seconds=protocol.RUN_LIMIT,
             seconds_by_runner=dict(deployment.TIME_LIMITS),
             unlimited_seconds=0,

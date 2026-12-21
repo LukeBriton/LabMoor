@@ -58,6 +58,7 @@ type NodeRow = {
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   storage: StorageRoot | null;
   budget: (Budget & {minimum_job_bytes:number;held:number; cpu:number; memory_mib:number; legacy:number;
+    declared:number; pending_bytes:number; measured_attempts:number;
     gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
   runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
@@ -95,7 +96,7 @@ type Recipe = RecipeKey & {
   seconds: number; gpu_count: number; files: number; available: boolean;
 };
 type Candidate = {
-  budget: (Budget & {requested:number; gpu_held:boolean; gpu_total:MaybeNumber;
+  budget: (Budget & {requested:number; shortfall:number; gpu_held:boolean; gpu_total:MaybeNumber;
     gpu_limit:MaybeNumber; extended:boolean|null; short_seconds:MaybeNumber})|null;
   host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
@@ -261,6 +262,7 @@ type Dashboard = {
     research:{protocol:number;capabilities:string[];max_seconds:MaybeNumber;source_bytes:number;
       max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
       gpu_jobs_per_host:null;gpu_jobs_total:null;
+      storage_policy:"storage-budget-v1";default_storage_bytes:number;
       log_stream_bytes:number;artifact_bytes:number;read_bytes:number;object_protocol:string;
       object_bytes:number;range_bytes:number;ranges_per_review:number};
   };
@@ -327,7 +329,7 @@ type Review = {
   run: string | null; attempt: string | null; names: string[]; scope: string;
   plan: Plan | null; environments?: string[]; resources?: string[]; listings?: number;
   manifest?: SnapshotReview;
-  attempts?: number; runner?: string;
+  attempts?: number; runner?: string; accounting?: "retained-storage-v1";
   window?: {rounds: number; interval: number; seconds: number; chunk: number; bytes?:number};
   download?: {key:string;kind:"artifact"|"checkpoint";size:number;offset:number;identity:string;
     sha256:string|null;pinned:boolean;protocol:string;command:string;proof:string};

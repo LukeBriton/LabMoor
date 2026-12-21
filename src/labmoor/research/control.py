@@ -36,7 +36,13 @@ def existing(home: Path, key: str) -> tuple[Record, Record]:
         return records.load(db, key)
 
 
-def check_window(contract: Record, authority: Record) -> None:
+def check_window(plan: Record, authority: Record) -> None:
+    contract = plan["contract"]
+    require(
+        plan["choice"]["candidates"][0]["budget"]["limit"] == authority["max_storage"],
+        "APPROVAL_MISMATCH",
+        3,
+    )
     # For 3.3+ the expiring grant is checked by access.check at each send gate.
     if contract.get("runner") not in wire.BUDGET_RUNNERS:
         duration = contract["inputs"]["seconds"]
@@ -64,11 +70,12 @@ def reservation(
         planning.verify(home, db, plan, confirm, source)
         authority = access.check(db, home, target, grant, "submit", confirm, plan["attempt"], 90)
         require({"hello", "preflight", "submit"} <= set(authority["actions"]), "NOT_AUTHORIZED", 3)
-        check_window(plan["contract"], authority)
+        check_window(plan, authority)
     workspace.freeze(home, plan["contract"]["inputs"], raw)
     with records.transaction(home) as db:
         planning.verify(home, db, plan, confirm, source)
         auth = access.check(db, home, target, grant, "submit", confirm, plan["attempt"], 90)
+        check_window(plan, auth)
         stamp = codec.now()
         approval = dict(
             plan=confirm,
@@ -185,7 +192,7 @@ def apply(home: Path, plan_id: str, confirm: str, grant: str) -> Record:
                 planning.verify(home, db, plan, confirm, source, exclude=run)
                 limits.check_cpu(plan, capacity["observed"])
                 authority = access.check(db, home, host, grant, "submit", confirm, attempt, 90)
-                check_window(contract, authority)
+                check_window(plan, authority)
                 current.update(phase="IN_FLIGHT", preflight=capacity, release_at=codec.now())
                 records.save(db, current, "send-fence")
             response = deployment.rpc(

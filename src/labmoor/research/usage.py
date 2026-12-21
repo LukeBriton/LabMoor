@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 
-from ..execution import codec, controller
+from ..execution import codec, controller, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from . import access, deployment, physical, records, requalification, retained, survey, workspace
 from . import protocol as wire
+
+ACCOUNTING = "retained-storage-v1"
+
+
+@dataclass(frozen=True)
+class Measurement:
+    receipts: frozenset[str]
+    size: int
+    allow_credit: bool = True
+
+
+def receipt(entry: Record) -> list[str]:
+    return [digest(entry["submission"]), digest(entry["status"]["events"])]
+
+
+def reference(target: str, attempt: str, fingerprints: list[str]) -> str:
+    return digest([target, attempt, fingerprints])
 
 
 def command() -> str:
@@ -47,12 +66,9 @@ def selection(home: Path, name: str) -> Record:
                 3,
             )
             codec.uuid(plan["attempt"])
-            attempts[plan["attempt"]] = [
-                digest(entry["submission"]),
-                digest(entry["status"]["events"]),
-            ]
+            attempts[plan["attempt"]] = receipt(entry)
     require(len(attempts) <= 128, "MEASURE_LIMIT", 3)
-    return dict(install=saved, attempts=attempts, reader=digest(command()))
+    return dict(install=saved, attempts=attempts, reader=digest(command()), accounting=ACCOUNTING)
 
 
 def verify(raw: bytes, request: Record) -> Record:
@@ -69,6 +85,11 @@ def verify(raw: bytes, request: Record) -> Record:
         "MEASUREMENT_CONFLICT",
         5,
     )
+    return _totals(groups, data["attempts"], request["proof"]["bytes"])
+
+
+def _totals(groups: Record, attempts: int, archive_bytes: int) -> Record:
+    codec.integer(attempts, 0, 128)
     codec.fields(groups, " ".join(retained.CATEGORIES))
     fields = "files directories logical allocated"
     total = dict.fromkeys(fields.split(), 0)
@@ -80,18 +101,98 @@ def verify(raw: bytes, request: Record) -> Record:
     runner = groups["runner"]
     metadata = groups["metadata"]
     require(
-        runner["logical"] == request["proof"]["bytes"]
+        runner["logical"] == archive_bytes
         and runner["files"] == 1
         and runner["directories"] == 0
-        and metadata["directories"] == data["attempts"] + 1
-        and metadata["files"] >= data["attempts"] + 1
+        and metadata["directories"] == attempts + 1
+        and metadata["files"] >= attempts + 1
         and total["files"] + total["directories"] <= retained.LIMIT
         and total["logical"] < 2**53
         and total["allocated"] < 2**53,
         "MEASUREMENT_CONFLICT",
         5,
     )
-    return dict(attempts=data["attempts"], groups=groups, **total)
+    return dict(attempts=attempts, groups=groups, **total)
+
+
+def measurements(
+    db: sqlite3.Connection, *, verify_coverage: bool = False
+) -> dict[str, Measurement]:
+    """Only new, explicitly reviewed measurements can replace workspace estimates."""
+    latest: dict[str, Record] = {}
+    failed: set[str] = set()
+    actor = ledger.actor()
+    audit = "SELECT subject,actor,outcome FROM audit WHERE operation=? ORDER BY rowid"
+    events = db.execute(audit, ("research-retained",))
+    seals = db.execute(audit, (ACCOUNTING,))
+    for key, at, host, binding, checksum, body, error in db.execute(
+        "SELECT id,at,host,binding,digest,body,error FROM research_observations "
+        "WHERE kind='retained' ORDER BY rowid"
+    ):
+        data = decode(body, "MEASUREMENT_CONFLICT")
+        require(
+            events.fetchone() == (key, actor, error or "VERIFIED") and digest(data) == checksum,
+            "MEASUREMENT_CONFLICT",
+            5,
+        )
+        if "accounting" not in data:
+            # Earlier approvals only covered display of the totals.
+            continue
+        require(
+            data["accounting"] == ACCOUNTING
+            and seals.fetchone() == (key, actor, digest([key, at, host, binding, checksum, error])),
+            "MEASUREMENT_CONFLICT",
+            5,
+        )
+        target = data["deployment"]
+        codec.sha(target)
+        if error is not None:
+            failed.add(target)
+        else:
+            failed.discard(target)
+            latest[target] = dict(host=host, binding=binding, data=data)
+    require(events.fetchone() is None and seals.fetchone() is None, "MEASUREMENT_CONFLICT", 5)
+    result = {}
+    for target, row in latest.items():
+        data = row["data"]
+        saved = deployment.load(db, data["install"])
+        attempts = data["attempts"]
+        scope = dict(install=saved, attempts=attempts, reader=data["reader"], accounting=ACCOUNTING)
+        require(
+            saved["state"] == "VERIFIED"
+            and saved["host"] == row["host"]
+            and saved["binding"] == row["binding"]
+            and digest(saved["target"]) == target
+            and saved["proof"]["binding"] == target
+            and type(attempts) is dict
+            and wire.h("retained", scope) == data["scope"],
+            "MEASUREMENT_CONFLICT",
+            5,
+        )
+        totals = _totals(data["totals"]["groups"], len(attempts), saved["bytes"])
+        require(encode(totals) == encode(data["totals"]), "MEASUREMENT_CONFLICT", 5)
+        if verify_coverage:
+            # Admission matches these fingerprints against its own replay in storage_totals.
+            # The offline verifier has no candidate set, so replay only the named attempts.
+            for attempt, expected in attempts.items():
+                match = db.execute(
+                    "SELECT id FROM research_runs WHERE attempt=?", (attempt,)
+                ).fetchone()
+                require(match, "MEASUREMENT_CONFLICT", 5)
+                plan, entry = records.load(db, match[0])
+                require(
+                    plan["contract"]["deployment"] == target
+                    and entry["phase"] in records.DONE - {"NOT_SENT"}
+                    and receipt(entry) == expected,
+                    "MEASUREMENT_CONFLICT",
+                    5,
+                )
+        result[target] = Measurement(
+            frozenset(reference(target, k, v) for k, v in attempts.items()),
+            sum(max(g["logical"], g["allocated"]) for g in totals["groups"].values()),
+            allow_credit=target not in failed,
+        )
+    return result
 
 
 def measure(home: Path, name: str, grant: str, scope: str) -> Record:
@@ -116,9 +217,17 @@ def measure(home: Path, name: str, grant: str, scope: str) -> Record:
         totals = verify(raw, request)
         require(bound == access.endpoint(home, host), "IDENTITY_INVALIDATED", 3)
     except Problem as exc:
-        access.keep(home, host, "retained", bound, dict(deployment=saved_ref), exc.code)
+        failed = dict(deployment=saved_ref, accounting=ACCOUNTING)
+        access.keep(home, host, "retained", bound, failed, exc.code, seal=ACCOUNTING)
         raise
-    access.keep(
-        home, host, "retained", bound, dict(deployment=saved_ref, scope=scope, totals=totals)
+    body = dict(
+        accounting=ACCOUNTING,
+        deployment=saved_ref,
+        scope=scope,
+        totals=totals,
+        install=saved["target"]["folder"],
+        attempts=selected["attempts"],
+        reader=selected["reader"],
     )
+    access.keep(home, host, "retained", bound, body, seal=ACCOUNTING)
     return totals

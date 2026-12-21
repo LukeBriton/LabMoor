@@ -216,7 +216,7 @@ export function choices(data,rows) {
     <div class="micro">剩余 ${c.available.cpu ?? "—"} 核 · ${mib(c.available.memory_mib)}
       ${c.held ? " · "+c.held+" 项预留":""}</div>
     ${c.budget && html`<div class="micro">拟声明 ${bytes(c.budget.requested)} ·
-      剩余额度 ${bytes(c.budget.remaining)}</div>`}
+      剩余额度 ${bytes(c.budget.remaining)}${c.budget.shortfall ? " · 还差 "+bytes(c.budget.shortfall) : ""}</div>`}
     ${c.devices.map(g=>html`<div class="candidate-device">
       <div class="spread micro"><code>${gpuName(g)}</code>
         <span>${g.selected?"目标卡 · ":""}${mib(g.free_mib)} 空闲</span></div>

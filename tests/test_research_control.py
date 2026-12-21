@@ -477,8 +477,13 @@ def test_linux_adapted_controller_end_to_end(tmp_path):
             with records.transaction(home) as db:
                 assert not store.reservations(db, "p01-cache")
             review = actions.preview(home, "measure", dict(host=host.id))
+            before = views.index(home)["nodes"][0]["budget"]
             totals = actions.perform(home, review, actions.approved(review, "terminal"))
             assert totals["attempts"] == 1
             assert totals["groups"]["source"]["logical"] == len(SAMPLE)
             assert totals["groups"]["logs"]["logical"] == len(b"before\nafter\nerror message\n")
-            assert views.index(home)["nodes"][0]["retention"]["totals"] == totals
+            node = views.index(home)["nodes"][0]
+            assert node["retention"]["totals"] == totals
+            assert node["budget"]["measured_attempts"] == 1
+            assert node["budget"]["declared"] == before["declared"]
+            assert totals["allocated"] <= node["budget"]["storage"] < before["storage"]

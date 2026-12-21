@@ -50,3 +50,4 @@
 | [0044](0044-node-readmission.md) | proposed | 重启身份变化后的离线诊断、站点复核与独立部署 |
 | [0045](0045-dual-gpu.md) | proposed | 同机双卡放置、逐卡复核和单进程训练 |
 | [0046](0046-training-progress.md) | proposed | 实验说明、数据集标签和运行中训练追踪 |
+| [0047](0047-storage-budget.md) | proposed | 研究节点的存储预算、终态核算和留存证据 |

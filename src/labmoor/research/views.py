@@ -37,6 +37,7 @@ from . import (
     results,
     route_recovery,
     storage,
+    storage_budget,
     sync_tasks,
     telemetry,
     templates,
@@ -171,7 +172,11 @@ def node(
             row["identity_changes"] = requalification.conflicts(db, install)
             if past is not None:
                 group = spec.capacity_group(cat.nodes[idx - 1].address)
-                row["budget"] = limits.overview(name, group, install["node"]["boot"], past, holds)
+                boot = install["node"]["boot"]
+                limit = storage_budget.resolve(
+                    storage_budget.history(db), name, profile["binding"], group, {boot}
+                )
+                row["budget"] = limits.overview(name, group, boot, past, holds, limit=limit)
             stored = access.latest(db, name, "retained")
             if (
                 stored
@@ -375,6 +380,7 @@ def preview(
                     remaining=room["remaining"],
                     limit=room["limit"],
                     requested=room["requested"],
+                    shortfall=max(0, room["storage"] + room["requested"] - room["limit"]),
                     gpu_held=room["gpu_held"],
                     gpu_total=room["gpu_total"],
                     gpu_limit=room["gpu_limit"],
@@ -816,6 +822,7 @@ def review(cat: Catalog, decision: Record) -> Record:
         )
     if req["operation"] == "measure":
         shown.update(attempts=len(detail["attempts"]), runner=detail["install"]["target"]["runner"])
+        shown["accounting"] = detail["accounting"]
     if req["operation"] == "download":
         item = detail["item"]
         shown["names"] = [cat.title(item["name"])]

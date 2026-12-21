@@ -309,13 +309,13 @@ def deploy(home: Path, host: Host, plan: Record, grant: str) -> Record:
     payload = header("install", plan["target"], None) + package
     with access.transaction(home) as db:
         table(db)
-        access.check(db, home, host, grant, "install", scope, seconds=90)
+        authority = access.check(db, home, host, grant, "install", scope, seconds=90)
         require(
             not db.execute("SELECT id FROM research_deployments WHERE id=?", (key,)).fetchone(),
             "INSTALL_ALREADY_ATTEMPTED",
             3,
         )
-        limits.admit_install(db, plan)
+        limits.admit_install(db, plan, authority)
         db.execute(
             "INSERT INTO research_deployments VALUES(?,?,?,?,?)",
             (key, host.id, "IN_FLIGHT", digest(plan), encode(plan)),

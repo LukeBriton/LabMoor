@@ -112,7 +112,7 @@ function nextReview(n) {
 function capacityWarning(n) {
   const b=n.budget;
   return b && b.remaining<b.minimum_job_bytes?
-    note("累计声明仅余 "+bytes(b.remaining)+"，不足一次新作业的基础预留。请核对留存和预算，硬盘空闲量另计。","warn"):html``;
+    note("存储预算仅余 "+bytes(b.remaining)+"，不足一次新作业的基础预留。请核对留存和节点限额，硬盘空闲量另计。","warn"):html``;
 }
 
 /** @param {NodeRow} n */
@@ -406,7 +406,7 @@ function budget(data,n) {
   const reasons={host:"同节点",group:"同一资源组",boot:"同一启动身份",legacy:"旧地址待核对"};
   const runs=new Map(data.runs.map(r=>[r.run,r]));
   return html`<section class="panel pad budget" aria-label="本机资源预留">
-    <div class="spread"><h3>协作预留与声明额度</h3><span class="micro">已计入 ${b.held} 项预留${b.legacy?"，含原队列 "+b.legacy+" 项":""}</span></div>
+    <div class="spread"><h3>协作预留与存储预算</h3><span class="micro">已计入 ${b.held} 项预留${b.legacy?"，含原队列 "+b.legacy+" 项":""}</span></div>
     <div class="budget-grid">
       <div><span>本节点 CPU 与内存</span><strong>${b.cpu} 核 · ${mib(b.memory_mib)}</strong></div>
       <div><span>本节点 GPU 预留</span><strong>${b.reservations.reduce((sum,r)=>sum+r.gpu_count,0)} 项</strong></div>
@@ -427,10 +427,17 @@ function budget(data,n) {
       <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。</p>
     </details>`}
     ${capacityWarning(n)}
-    <div class="spread allowance"><label for="declarations">累计声明 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
+    <p class="micro">research-3.3 及以上允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。</p>
+    <div class="spread allowance"><label for="declarations">存储预算占用 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${bytes(b.remaining)}</strong></div>
     <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
-    <p class="micro">research-3.3 及以上允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
+    <div class="budget-grid">
+      <div><span>在途存储预留</span><strong>${bytes(b.pending_bytes)}</strong></div>
+      <div><span>部署与已结束作业</span><strong>${bytes(b.storage-b.pending_bytes)}</strong></div>
+      <div><span>累计原始声明</span><strong>${bytes(b.declared)}</strong></div>
+      <div><span>已核算目录的作业</span><strong>${b.measured_attempts} 项</strong></div>
+    </div>
+    <p class="micro">终态回执可释放未用的日志和产物预算。工作区余量需在对应部署空闲时核算留存。调整本机预算请用 research storage-budget。磁盘空闲量、账号配额和显存另计。</p>
   </section>`;
 }
 
@@ -452,7 +459,7 @@ function retention(n) {
        <tr><td><strong>合计 · ${totals.attempts} 次实验</strong></td><td>${totals.files}</td>
          <td>${totals.directories}</td><td>${bytes(totals.logical)}</td><td>${bytes(totals.allocated)}</td></tr>
        </tbody></table></div></div>`}
-    <p class="micro">只核算当前部署和已结束的实验。占用块包含目录，不含关联数据集和环境。数值反映核算时的留存，无法推算运行峰值。</p>
+    <p class="micro">只核算当前部署和已结束的实验。核验后更新这些作业的存储预算占用，不删除文件。占用块包含目录，不含关联数据集和环境。数值反映核算时的留存，无法推算运行峰值。</p>
   </section>`;
 }
 

@@ -29,6 +29,7 @@ from . import (
     planning,
     records,
     requalification,
+    storage_budget,
     verification,
     workspace,
 )
@@ -306,7 +307,7 @@ def _idle(
         5,
     )
     history = []
-    storage = sum(items[k]["bytes"] + limits.INSTALL_OVERHEAD for k in related if k != pending)
+    costs = limits.installed(db, {k for k in related if k != pending})
     if offline.optional(db, "research_runs", "research-reserve"):
         for run in records.keys(db):
             plan, entry = records.load(db, run)
@@ -321,7 +322,7 @@ def _idle(
                 verification.preflight(entry, plan["contract"])
                 if entry["phase"] != "NOT_SENT":
                     require(entry["status"]["execution"] == entry["phase"], _INVALID, 5)
-                    storage += records.cost(plan)
+                    costs.append(limits.charge(plan, entry))
                 history.append(digest(entry))
     # Earlier direct and snapshot runs need not own a queue reservation.
     names = {h.id.lower() for h in inventory(home) if spec.capacity_group(h.address) == group}
@@ -344,12 +345,16 @@ def _idle(
                 3,
             )
             history.append(digest([sub, saved]))
+    storage = limits.storage_totals(costs)["storage"]
+    policies = storage_budget.history(db)
+    limit = storage_budget.resolve(policies, name, old["binding"], group, boots)
     require(
-        storage + template["bytes"] + limits.INSTALL_OVERHEAD <= access.MAX_STORAGE,
+        storage + template["bytes"] + limits.INSTALL_OVERHEAD <= limit,
         "STORAGE_BUDGET",
         3,
     )
-    return digest([history, storage, access.MAX_STORAGE, limits.INSTALL_OVERHEAD])
+    revision = storage_budget.revision(policies, name, group, boots)
+    return digest([history, storage, limit, revision, limits.INSTALL_OVERHEAD])
 
 
 def _grant_audit(db: sqlite3.Connection, key: str, grant: Record) -> int:

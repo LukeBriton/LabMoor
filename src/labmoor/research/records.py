@@ -286,6 +286,7 @@ def reservations(db: sqlite3.Connection, exclude: str | None = None) -> list[Rec
 
 
 SCRATCH_BYTES = 64 * 1024**2
+METADATA_BYTES = 1024**2
 
 
 def allowance(inputs: Record, scratch: int = SCRATCH_BYTES) -> int:
@@ -295,12 +296,45 @@ def allowance(inputs: Record, scratch: int = SCRATCH_BYTES) -> int:
         + 2 * inputs["log_bytes"]
         + inputs["artifact_bytes"]
         + scratch
-        + 1024**2
+        + METADATA_BYTES
     )
 
 
 def cost(preview: Record) -> int:
     return allowance(preview["contract"]["inputs"], preview["scratch_bytes"])
+
+
+def storage_charge(preview: Record, entry: Record) -> tuple[int, int]:
+    """Return the current charge and its minimum after a verified directory measurement."""
+    phase = entry["phase"]
+    if phase == "NOT_SENT":
+        return 0, 0
+    if phase in HELD:
+        return cost(preview), cost(preview)
+    status = entry["status"]
+    require(
+        phase in evidence.TERMINAL and status and status["phase"] == phase == status["execution"],
+        "LEDGER_CONFLICT",
+        5,
+    )
+    inputs = preview["contract"]["inputs"]
+    base = inputs["manifest"]["bytes"] + METADATA_BYTES
+    if phase == "REJECTED":
+        # No child was launched. Publication may already have left source and a receipt.
+        return base, base
+    # records.load has replayed the terminal file list. A missing file has no retained
+    # bytes, but an unreadable or over-limit object must not be treated as empty.
+    files = status["files"]
+    sealed = sum(f["bytes"] for f in files if not f["error"] and f["kind"] != "checkpoint")
+    checkpoints = sum(f["bytes"] for f in files if not f["error"] and f["kind"] == "checkpoint")
+    floor = base + sealed + checkpoints
+    workspace = max(preview["scratch_bytes"], checkpoints)
+    if status["error"] or any(f["error"] not in (None, "MISSING") for f in files):
+        # A known large checkpoint must not absorb the allowance for unreadable files.
+        return allowance(inputs, workspace), floor
+    # The workspace allowance includes checkpoints. Only an independent measurement
+    # covers the unindexed caches and temporary files left behind by a child.
+    return base + sealed + workspace, floor
 
 
 STATUS_AGE = 60

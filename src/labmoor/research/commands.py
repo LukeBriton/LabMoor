@@ -45,6 +45,7 @@ from . import (
     route_registry,
     selection,
     source_review,
+    storage_budget,
     sync_tasks,
     templates,
     variants,
@@ -92,6 +93,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "observe",
         "refresh",
         "measure",
+        "storage-budget",
         "install",
         "readmission",
         "plan",
@@ -266,6 +268,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--brief", required=True, help="stop future local reads of this brief")
         if name in ("observe", "refresh", "measure", "configure", "install", "readmission"):
             sub.add_argument("--host", required=True)
+        if name == "storage-budget":
+            sub.add_argument("--host", required=True, help="registered research node")
+            change = sub.add_mutually_exclusive_group()
+            change.add_argument("--limit-gib", type=int, help="local budget in whole GiB")
+            change.add_argument("--reset", action="store_true", help="restore the default budget")
+            sub.add_argument("--confirm", help="exact local budget change digest")
         if name in ("configure", "register", "plan", "check-settings"):
             sub.add_argument(
                 "--file",
@@ -686,6 +694,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     op = args.operation
     if op == "capabilities":
         return dict(capabilities=capabilities.describe(home if args.controller else None))
+    if op == "storage-budget":
+        return dict(
+            budget=storage_budget.configure(
+                home, args.host, args.limit_gib, args.reset, args.confirm
+            )
+        )
     if op == "backup":
         return dict(backup=backup.prepare(home, args.confirm))
     if op == "backup-check":

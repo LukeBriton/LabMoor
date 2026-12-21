@@ -86,6 +86,7 @@ Project files, relative to the repository root.
 - `docs/adr/0044-node-readmission.md`
 - `docs/adr/0045-dual-gpu.md`
 - `docs/adr/0046-training-progress.md`
+- `docs/adr/0047-storage-budget.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -228,6 +229,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/qualification.md`
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
+- `docs/evidence/P05/storage-budget.md`
 - `docs/evidence/P05/study-field.md`
 - `docs/evidence/P05/training.md`
 - `docs/evidence/P06/coexistence.md`
@@ -405,6 +407,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/selection.py`
 - `src/labmoor/research/source_review.py`
 - `src/labmoor/research/storage.py`
+- `src/labmoor/research/storage_budget.py`
 - `src/labmoor/research/supervision.py`
 - `src/labmoor/research/survey.py`
 - `src/labmoor/research/sync_tasks.py`
@@ -558,6 +561,7 @@ Project files, relative to the repository root.
 - `tests/test_research_selection.py`
 - `tests/test_research_source_review.py`
 - `tests/test_research_storage.py`
+- `tests/test_research_storage_budget.py`
 - `tests/test_research_survey.py`
 - `tests/test_research_sync_recovery.py`
 - `tests/test_research_sync_tasks.py`

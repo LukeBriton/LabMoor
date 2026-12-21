@@ -10,7 +10,7 @@ from .. import state
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..scheduling import planner, spec, store
-from . import access, bindings, deployment, limits, provenance, records, workspace
+from . import access, bindings, deployment, limits, provenance, records, storage_budget, workspace
 from . import protocol as wire
 
 SYSTEM_AGE = 120
@@ -219,6 +219,10 @@ def readiness(
         return dict(row, issue="GPU_CONTROL_UNAVAILABLE"), detail
     detail["install"] = install
     row["boot"] = install["node"]["boot"]
+    policies = storage_budget.history(db)
+    group, boots = row["capacity_group"], {row["boot"]}
+    row["storage_limit"] = storage_budget.resolve(policies, name, bound, group, boots)
+    row["storage_policy"] = storage_budget.revision(policies, name, group, boots)
     row["binding"] = digest([bound, profile, detail, system["id"], survey["id"]])
     return row, detail
 
@@ -268,6 +272,15 @@ class Review:
                 self.seen[key] = observed(self.home, self.db, name, inputs, self.now)[0]
             current = self.seen[key]
             prior = candidate["observed"]
+            if (
+                "budget" in candidate
+                and "storage_limit" in current
+                and (
+                    candidate["budget"]["limit"] != current["storage_limit"]
+                    or prior.get("storage_policy") != current["storage_policy"]
+                )
+            ):
+                return "RESOURCE_POLICY_CHANGED"
             # Device screening also depends on holds. Full admission is still repeated at launch.
             keys = ("profile", "issue", "binding", "observation_id", "survey_id", "observed_at")
             if any(prior.get(k) != current.get(k) for k in keys):
@@ -332,7 +345,7 @@ def evaluate(
         if install:
             if request["gpu_count"] > deployment.GPU_LIMITS[install["version"]]:
                 row["blocked"].append("RUNNER_GPU_COUNT")
-            limits.apply(row, install, inputs, past)
+            limits.apply(row, install, inputs, past, limit=node["storage_limit"])
         rows.append(row)
     if sharing:
         for row in rows:

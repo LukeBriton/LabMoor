@@ -358,7 +358,7 @@ export function authorize(data,review) {
     ${review.download && note("分段证据与最终副本存放在本机，需预留约两倍文件空间。旧检查点缺少封存摘要，无法排除首次下载前发生过的同大小修改。取回后请保持私有，不要直接加载不可信模型。","warn")}
     ${op==="status" && note("只核对原节点留存的执行证据，不会重新提交。")}
     ${review.route && note("核实站点授权和独立信任后再连接。只核对原 Attempt，不切换默认路线，不重投实验。","warn")}
-    ${op==="measure" && note("只统计这个部署和已结束的实验。核对归档与回执，不读取日志、数据集或检查点内容。")}
+    ${op==="measure" && note("核对当前部署的归档和终态回执，以受管目录留存更新这批作业的存储预算占用，可能增加或减少余额。不删除文件，不读取日志、数据集或检查点内容。")}
     ${(op==="refresh" || op==="observe") && note("通过已绑定的 SSH 连接执行只读观测。不会安装软件、启动项目或修改环境。")}
   `;
   return open(title,body,"确认"+title,op==="cancel"?"danger-solid":"primary",

@@ -64,6 +64,8 @@ def test_package_catalog_needs_no_controller_or_grant(tmp_path, capsys):
     }
     assert "dual-gpu" in info["research"]["capabilities"]
     assert info["research"]["gpu_jobs_total"] is info["research"]["gpu_jobs_per_host"] is None
+    assert info["research"]["storage_policy"] == "storage-budget-v1"
+    assert info["research"]["default_storage_bytes"] == 100 * 1024**3
     assert info["research"]["range_bytes"] == 32 * 1024**2
     assert info["mcp"]["protocols"] == [stdio.MODERN, *stdio.LEGACY]
     tools = info["mcp"]["tools"]

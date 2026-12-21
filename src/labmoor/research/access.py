@@ -21,7 +21,7 @@ from ..snapshot import policy
 INSPECT = frozenset({"observe", "survey", "measure"})
 RECOVER = frozenset({"hello", "status", "read", "cancel", "download"})
 OPERATIONS = INSPECT | RECOVER | {"install", "submit", "preflight", "validate"}
-MAX_STORAGE = 5 * 1024**3
+MAX_STORAGE = 100 * 1024**3
 
 
 @contextmanager
@@ -73,20 +73,27 @@ def declaration(
             3,
         )
         alternate["via"] = via
+    binding = endpoint(home, host)
+    limit = MAX_STORAGE
+    if {"submit", "install"}.intersection(actions):
+        from . import offline, storage_budget
+
+        with offline.calls(home) as db:
+            limit = storage_budget.grant_limit(db, host, binding)
     return dict(
         **alternate,
         policy="route-status-1" if via is not None else "research-v1",
         operator=ledger.actor(),
         home=str(home.absolute()),
         host=host.id,
-        binding=endpoint(home, host),
+        binding=binding,
         actions=sorted(set(actions)),
         issued=issued,
         expires=expires,
         authority=source,
         scope=scope,
         recovery=recovery,
-        max_storage=MAX_STORAGE,
+        max_storage=limit,
     )
 
 
@@ -296,14 +303,19 @@ def keep(
     error: str | None = None,
     *,
     at: str | None = None,
+    seal: str | None = None,
 ) -> str:
     key = token_hex(16)
+    at = at or codec.now()
+    checksum = digest(body)
     with transaction(home) as db:
         db.execute(
             "INSERT INTO research_observations VALUES(?,?,?,?,?,?,?,?)",
-            (host.id, kind, key, at or codec.now(), binding, digest(body), encode(body), error),
+            (host.id, kind, key, at, binding, checksum, encode(body), error),
         )
         ledger.audit(db, key, "research-" + kind, error or "VERIFIED")
+        if seal:
+            ledger.audit(db, key, seal, digest([key, at, host.id, binding, checksum, error]))
     return key
 
 

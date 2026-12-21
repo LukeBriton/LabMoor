@@ -47,6 +47,17 @@ dev6 的 `research capabilities` 在 `research` 下列出各版的 `cpu_by_runne
 和 `short_seconds` 以 null 保留供旧版详情读取。其他节点的作业计数不参与计划摘要。
 旧试点计划要重新评估。发送前须核对 Runner 可见核数能容纳申请及同节点已知预留。
 
+支持 [ADR-0047](adr/0047-storage-budget.md) 的控制端在 `capabilities.research` 返回
+`storage_policy=storage-budget-v1` 与 `default_storage_bytes=107374182400`。
+`research storage-budget` 仅读写本机审批记录，操作见[节点存储预算](23-research-workbench.md#节点存储预算)。
+节点 `budget` 中 `declared` 为部署和历史声明总字节，`storage` 为当前计费字节，
+`pending_bytes` 为其中的在途预留，`measured_attempts` 为采用有效目录核算的尝试数。
+候选的 `remaining` 为申请前的非负余额，`requested` 为本次完整声明，投影中的
+`shortfall` 为容纳此次申请所缺的总字节。计划摘要绑定相关策略修订和生效上限。
+提交和安装依照已审阅的 `max_storage` 再核对。旧计划、授权和回执不重写。
+新留存核算的本机审阅范围含 `accounting=retained-storage-v1`，仅有效审计和对应
+终态摘要都匹配时采用。v3 帧、调查、核算请求和远端程序保持原样。
+
 3.4 的 `contract.gpu` 在双卡时为有序的两个对象，`placement.devices` 顺序相同。
 预检、`spawn` 和 `ready` 的 GPU 证据使用相同次序和数量，逐项核对。CPU 仍为
 null，单卡仍为一个对象。3.3 和 3.4 的 `contract.runner` 须与各自 Runner 版本

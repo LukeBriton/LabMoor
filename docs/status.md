@@ -25,6 +25,7 @@
 | P05 · 按设备与核数准入 | candidate | dev4 `33bdb39` 取消试点单机、全局 GPU 数量和长任务累计限制。原 3.1 可按卡并发，超过两核需 3.2。[本地验证](evidence/P06/coexistence.md#dev4-按可用容量调度)与[升级边界](23-research-workbench.md#多核与多项单卡实验)。未升级生产安装，真实多卡并行与现场多核仍待另行验证 |
 | P05 · 同卡预算与可选时限 | candidate | dev5 `fcdfc51` 配合 research-3.3 使用剩余显存和同卡预算，普通任务默认不限时。无可共用预留时启动利用率上限 80%，与本控制器已确认运行的任务共用时为 100%。[本地验证与限制](evidence/P06/coexistence.md#dev5-同卡显存预算与可选时限)及[操作说明](23-research-workbench.md#多核与多项单卡实验)。没有变更既有安装或部署，现场 GPU 共用和长时训练未验证 |
 | P05 · 重接入、同机双卡与训练追踪 | candidate | dev6 本地开发快照。新增原节点重启变化的只读诊断和独立重接入流程，research-3.4 支持单进程双卡，工作台与 CLI 可读取运行日志中的时间、进度与评测指标。[操作步骤](23-research-workbench.md#训练追踪)和[本地检查](evidence/P05/training.md)。未切换现用安装，未进行远端重接入或真实双卡训练 |
+| P05 · 节点存储预算 | candidate | [ADR-0047](adr/0047-storage-budget.md) 提议本机默认 100 GiB，按节点调整，按终态证据和另批的留存核算更新占用。[操作步骤](23-research-workbench.md#节点存储预算)与[本地检查](evidence/P05/storage-budget.md)。未切换现用控制端或更改站点配额 |
 
 **现场最后状态**　2026-12-19 UTC [原通道复核](evidence/P05/connection-recheck.md)、
 [分类头验证](evidence/P05/classifier-head-field.md)、[受托实验和目录核验](evidence/P05/study-field.md)。
