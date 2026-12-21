@@ -63,7 +63,9 @@ def make_sub(target, source=SAMPLE, seconds=10):
         gpu=None,
         references=[],
     )
-    if target.get("runner") not in deployment.FROZEN.values():
+    if target.get("runner") == deployment.FROZEN[wire.SHARING]:
+        contract["runner"] = wire.SHARING
+    elif target.get("runner") not in deployment.FROZEN.values():
         contract["runner"] = wire.VERSION
     return dict(
         run=codec.identifier(),
@@ -170,12 +172,15 @@ def read_item(name):
 
 
 @linux
-@pytest.mark.parametrize("version", ["research-3.1", "research-3.2", "research-3.3"])
+@pytest.mark.parametrize(
+    "version", ["research-3.1", "research-3.2", "research-3.3", "research-3.4"]
+)
 def test_multicore_worker_contract(tmp_path, version):
     worker = Worker(tmp_path, version=version)
     worker.install()
     hello = worker.rpc("hello", {})
     assert hello["version"] == version
+    assert ("dual-gpu" in hello["capabilities"]) == (version == wire.VERSION)
     source = (
         b"import os\n"
         b"for k in ('OMP', 'OPENBLAS', 'MKL', 'NUMEXPR'):\n"

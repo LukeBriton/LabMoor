@@ -12,7 +12,7 @@ from labmoor.snapshot import policy
 
 def test_stdlib_fit(tmp_path):
     script = Path(__file__).resolve().parents[1] / "examples" / "research" / "linear_fit.py"
-    for name in ("linear_fit.py", "spirals.py"):
+    for name in ("linear_fit.py", "spirals.py", "dual_train.py"):
         protocol.paths([name])
         policy.clean(script.with_name(name).read_bytes())
     argv = [sys.executable, "-I", "-B", "-S", str(script), "--steps", "30"]

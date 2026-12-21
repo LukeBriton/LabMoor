@@ -16,8 +16,8 @@ from ..private import Problem, Record, local_file, require
 from ..snapshot import policy
 from . import records
 
-SCRIPTS = ("linear_fit.py", "spirals.py")
-EXAMPLES = (*SCRIPTS, *(f"{k}.toml.example" for k in ("project", "host", "cpu", "gpu")))
+SCRIPTS = ("linear_fit.py", "spirals.py", "dual_train.py")
+EXAMPLES = (*SCRIPTS, *(f"{k}.toml.example" for k in ("project", "host", "cpu", "gpu", "dual")))
 
 
 def destination(path: Path) -> Path:

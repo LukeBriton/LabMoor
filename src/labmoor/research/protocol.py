@@ -14,7 +14,9 @@ from ..private import Problem, Record, decode, encode, require
 from ..snapshot import policy
 from . import physical
 
-VERSION = "research-3.3"
+SHARING = "research-3.3"
+VERSION = "research-3.4"
+BUDGET_RUNNERS = (SHARING, VERSION)
 CPU_MAX = 2**20
 SECONDS_MAX = 2**53 - 1  # Largest exact integer shared with the browser and MCP.
 LEGACY_SECONDS = 7200
@@ -25,6 +27,7 @@ SHARED_GPU_UTIL_MAX = 100
 OPS = ("hello", "preflight", "submit", "status", "read", "cancel")
 CAPABILITIES = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
 CAPABILITIES.extend(["cpu-capacity", "available-vram", "shared-vram", "optional-deadline"])
+CAPABILITIES.append("dual-gpu")
 CONTROL = 65536
 REQUEST = 12 * 1024**2
 RESPONSE = 3 * 1024**2
@@ -202,6 +205,22 @@ def utilization_limit(*, legacy: bool = False, shared: bool = False) -> int:
     return SHARED_GPU_UTIL_MAX if shared else GPU_UTIL_MAX
 
 
+def cards(value: Any) -> list[Record]:
+    """Normalize CPU, single-card and ordered dual-card wire shapes without guessing."""
+    if value is None:
+        return []
+    if type(value) is list:
+        check(len(value) == 2 and all(type(card) is dict for card in value))
+        return list(value)
+    check(type(value) is dict)
+    return [value]
+
+
+def devices(items: list[Record]) -> Record | list[Record] | None:
+    check(len(items) <= 2)
+    return items if len(items) == 2 else (items[0] if items else None)
+
+
 def device(gpu: Record | None) -> None:
     if gpu is None:
         return
@@ -268,7 +287,7 @@ def contract(value: Record) -> None:
     current = isinstance(value, dict) and "runner" in value
     fields(value, names + " runner" if current else names)
     if current:
-        check(value["runner"] == VERSION)
+        check(value["runner"] in BUDGET_RUNNERS)
     for k in ("deployment", "node", "snapshot", "placement"):
         sha(value[k])
     spec = value["inputs"]
@@ -303,8 +322,15 @@ def contract(value: Record) -> None:
         key = (ref["kind"], ref["name"].upper())
         check(key not in seen)
         seen.add(key)
-    device(value["gpu"])
-    check(current or not value["gpu"] or "shared" not in value["gpu"])
+    selected = cards(value["gpu"])
+    for card in selected:
+        device(card)
+        check(current or "shared" not in card)
+    if len(selected) == 2:
+        first, second = selected
+        check(value.get("runner") == VERSION)
+        check(first["uuid"] != second["uuid"])
+        check(first["min_free_mib"] == second["min_free_mib"])
     require(
         env is not None or (value["gpu"] is None and not spec["imports"]), "ENVIRONMENT_REQUIRED", 3
     )

@@ -84,6 +84,38 @@ function nodeState(n) {
 }
 
 /** @param {NodeRow} n */
+function nextReview(n) {
+  const item=n.readmission;
+  if (!item) return html``;
+  /** @type {Record<string,string>} */
+  const reasons={
+    SURVEY_STALE:"目录与系统观测已过期。核对站点维护信息后，审核并刷新节点和环境，再查看诊断。",
+    SURVEY_REQUIRED:"需要在原登记下刷新完整观测。只刷新显卡不足以核对目录身份。",
+    INPUT_REVIEW_REQUIRED:"原部署已登记环境、数据或别名。须另行核对输入绑定，不能直接继承或删除原登记。",
+    DEPLOYMENT_BUSY:"存在在途或待核对的任务。请先核对原尝试。",
+    INSTALL_UNCONFIRMED:"原安装结果不明。请核对安装证据，避免重复安装。",
+    STORAGE_CHANGED:"存储的物理身份或权限变化超出挂载编号，需由站点核实。",
+    MOUNT_CHAIN_CHANGED:"挂载关系发生变化，请核对原存储。",
+    NODE_REVIEW_REQUIRED:"系统差异超出可复核的重启范围。请先联系站点核实。"
+  };
+  return html`<section class="readmit" aria-label="节点重接入">
+    <div class="spread"><strong>节点重接入</strong><span class="micro">${item.version} · 独立目录</span></div>
+    ${item.mount_id_changes>0 && html`<p>检测到 ${item.mount_id_changes} 层挂载编号变化。重启可能引起编号变化，需独立确认机器和原存储延续性。</p>`}
+    ${item.eligible?html`<p>本机核对有效至 ${time(item.expires,true)}。在终端运行 <code>research readmission --host &lt;登记名&gt;</code> 复核摘要。</p>
+      <p>${item.retry?"仅可核对先前新安装的握手。":"可另行审核安装到新目录。"}请先向站点核实维护原因、账号、权限与任务状态。新部署只供未来任务使用。</p>`:
+      html`<p>${reasons[item.error || ""] || "当前证据不足。请从终端核对原登记、部署及站点维护情况。"} <code>${item.error}</code></p>`}
+    ${!n.environments.length && html`<p class="micro">尚无训练环境登记。重接入后请登记并核对 PyTorch 环境及数据引用，再做 GPU 计划。</p>`}
+  </section>`;
+}
+
+/** @param {NodeRow} n */
+function capacityWarning(n) {
+  const b=n.budget;
+  return b && b.remaining<b.minimum_job_bytes?
+    note("累计声明仅余 "+bytes(b.remaining)+"，不足一次新作业的基础预留。请核对留存和预算，硬盘空闲量另计。","warn"):html``;
+}
+
+/** @param {NodeRow} n */
 function scopeEvidence(n) {
   const names={BOOT_CHANGED:"启动身份变化",NODE_CHANGED:"系统身份变化",
     STORAGE_UNVERIFIED:"存储未核实",STORAGE_CHANGED:"存储绑定变化"};
@@ -105,6 +137,7 @@ function scopeEvidence(n) {
     ${n.transport_after_failure && note("上次硬件刷新失败后已有研究传输成功。仍需单独刷新资源，才能判断当前容量。")}
     ${n.identity_changes.length>0 && note(
       n.identity_changes.map(k=>names[k]).join("、")+"。保留原部署与实验，先核对当前系统和目录身份。不要替换旧绑定或重新提交。","bad")}
+    ${nextReview(n)}
     <p class="micro">系统巡检不含显卡与环境。传输成功不代表 Runner 已接受请求。回执只证明对应实验当次记录。</p>
   </section>`;
 }
@@ -120,7 +153,7 @@ function historical(data,n) {
   if (!run) return noDevices(n);
   return html`<div class="historical"><div class="spread"><strong>历史配置</strong>
     ${link("detail/"+run.run+"/history","原实验","right","text-link small")}</div>
-    <span>${run.model?run.model+" · "+mib(run.total_mib):"曾运行 CPU 任务"}</span>
+    <span>${run.devices?.map(g=>g.model+" · "+mib(g.total_mib)).join(" / ") || (run.model?run.model+" · "+mib(run.total_mib):"曾运行 CPU 任务")}</span>
     <span>${run.cpu ?? "—"} 核 · ${mib(run.memory_mib)} · ${age(run.at,data.at)}</span>
     <span>来自原放置记录，当前容量未知。</span></div>`;
 }
@@ -157,6 +190,7 @@ function summary(data,n) {
     <div class="device-list">
       ${n.cards.length ? n.cards.map(c=>deviceRow(c,n.state==="FRESH")):historical(data,n)}
     </div>
+    ${capacityWarning(n)}
     <div class="spread node-runtime">${runner(n)}
       <a href="#nodes/${n.key}" class="text-link small">${!n.configured?"核对节点":
         n.budget?.held?n.budget.held+" 项预留":n.environments.length+" 个环境"} ${icon("right",14)}</a>
@@ -233,7 +267,7 @@ export function diagnostics(data) {
       <summary>本机支持的协议与传输上限</summary>
       <dl class="facts">
         ${pairRow("Runner",c.runners.join(" · "))}
-        ${pairRow("研究协议","v"+research.protocol+" · 单进程 CPU 或单卡")}
+        ${pairRow("研究协议","v"+research.protocol+" · 单进程 CPU、单卡或同机双卡")}
         ${pairRow("单次运行",research.max_seconds===null?"research-3.3 默认不限时，可指定秒数":research.max_seconds+" 秒以内")}
         ${pairRow("源码快照",bytes(research.source_bytes))}
         ${pairRow("单路日志",bytes(research.log_stream_bytes)+" · 每轮 "+bytes(research.read_bytes))}
@@ -392,10 +426,11 @@ function budget(data,n) {
       })}</ul>
       <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。</p>
     </details>`}
+    ${capacityWarning(n)}
     <div class="spread allowance"><label for="declarations">累计声明 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${bytes(b.remaining)}</strong></div>
     <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
-    <p class="micro">research-3.3 允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
+    <p class="micro">research-3.3 及以上允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。存储按部署和实验声明累计，包含结束的实验与未决提交。实际占用见下方核算。</p>
   </section>`;
 }
 

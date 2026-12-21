@@ -47,3 +47,6 @@
 | [0041](0041-project-registration.md) | proposed | 项目登记历史、跨项目查看与共享准备边界 |
 | [0042](0042-resource-capacity.md) | proposed | 按物理卡并行、节点 CPU 余量和原部署恢复 |
 | [0043](0043-research-runtime.md) | proposed | 按显存预算共用物理卡、可选运行时限和原部署恢复 |
+| [0044](0044-node-readmission.md) | proposed | 重启身份变化后的离线诊断、站点复核与独立部署 |
+| [0045](0045-dual-gpu.md) | proposed | 同机双卡放置、逐卡复核和单进程训练 |
+| [0046](0046-training-progress.md) | proposed | 实验说明、数据集标签和运行中训练追踪 |

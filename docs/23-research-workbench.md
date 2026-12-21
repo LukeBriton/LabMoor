@@ -1,4 +1,4 @@
-# 研究工作台 · 从本地项目到单卡实验
+# 研究工作台 · 从本地项目到同机双卡训练
 
 LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite 台账和审批逻辑。
 运行面向受信任的单进程 Python 程序。先在本机准备，明确选择项目文件和已有环境，
@@ -26,10 +26,10 @@ LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite �
 ### Windows
 
 ```powershell
-$App = Join-Path $HOME 'LabMoor-app-dev5'
-$Store = Join-Path $HOME '.labmoor-evaluation-dev5'
+$App = Join-Path $HOME 'LabMoor-app-dev6'
+$Store = Join-Path $HOME '.labmoor-evaluation-dev6'
 $Kit = Join-Path $HOME 'LabMoor-examples'
-$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev5-py3-none-any.whl').Path
+$Wheel = (Resolve-Path 'dist/labmoor-0.1.0.dev6-py3-none-any.whl').Path
 $Digest = 'REVIEWED_SHA256'
 python -I -B -X utf8 tools/install-local.py --wheel $Wheel --sha256 $Digest --app $App --home $Store --initialize
 if ($LASTEXITCODE) { throw 'Installation stopped' }
@@ -53,10 +53,10 @@ Invoke-LabMoor research examples --directory $Kit
 ### Linux
 
 ```sh
-app="$HOME/LabMoor-app-dev5"
-store="$HOME/.labmoor-evaluation-dev5"
+app="$HOME/LabMoor-app-dev6"
+store="$HOME/.labmoor-evaluation-dev6"
 kit="$HOME/LabMoor-examples"
-wheel=dist/labmoor-0.1.0.dev5-py3-none-any.whl
+wheel=dist/labmoor-0.1.0.dev6-py3-none-any.whl
 digest=REVIEWED_SHA256
 python3 -I -B -X utf8 tools/install-local.py --wheel "$wheel" --sha256 "$digest" --app "$app" --home "$store" --initialize
 # 确认安装成功后再继续
@@ -75,7 +75,7 @@ labmoor_local research examples --directory "$kit"
 1. 独立试用不需要关闭原工作台。若要在**同一根**切换，先安排维护窗口，等操作结束后
    关闭原工作台。核对构建摘要，指定原 `--home`，将 `--initialize` 换为
    `--expect-controller` 和原控制根的 16 位指纹。不要把试用控制器拷回原处。
-2. 运行 `workbench.py --check` 核对绑定、wheel 与包文件、启动文件、示例、四版
+2. 运行 `workbench.py --check` 核对绑定、wheel 与包文件、启动文件、示例、各版
    Runner、引导命令、SQLite 结构及审计归属。成功输出只含短标识、版本、摘要、计数与
    兼容性结论。它不检查服务器。再用 `research verify --json` 单独核验历史证据。
 3. 若需区分多个已知的可信根，使用 `--home PRIVATE_CONTROLLER research check-controller --json`
@@ -207,6 +207,37 @@ Invoke-LabMoor research install --host worker
 不确定所有权、权限、链接目标、挂载或使用授权时停止。不得为通过检查更改共享目录
 权限、驱动或现有环境。
 
+### 重启后的节点复核
+
+若节点提示启动或存储身份发生变化，先在原控制根查看「计算节点」或运行只读诊断。
+诊断不发起 SSH，旧部署及历史仍按原身份核对。
+
+```powershell
+Invoke-LabMoor research readmission --host worker --json
+```
+
+`changes` 列出已核实的变化类型，`mount_id_changes` 为目录链中挂载编号发生变化的层数。
+`SURVEY_STALE` 表示缺少有效期内的调查。仅在原端点、账号、SSH 信任和权限均已复核，
+并获准执行只读调查后，用 `research refresh --host worker` 更新硬件和原范围调查，
+再读取诊断。`observe` 单独更新硬件不够。不要为了重接入删掉原环境、资源或别名登记。
+
+只有启动标识及其派生值变化、目录链各项相同且至多发生挂载编号一一重排时才可复核。
+还须核对原证据和空闲状态。本版只支持未登记环境、资源引用与路径别名的原范围。
+若有在途、提交不明、未确认安装、身份隔离或存储连续性不明，保留原记录交由站点复核。
+
+`eligible=true` 只表示本机检查通过。操作者还须通过独立渠道确认机器归属、维护原因、
+原账号与权限、原存储延续、共享风险及无在途工作。在批准的维护窗口内，核对原关联、
+最新调查、`expires` 和完整 `digest`。下列命令会在交互确认后发起安装或补握手，
+将占位符替换为本人复核的完整摘要。协作根另加 `--cooperative`。
+
+```powershell
+Invoke-LabMoor research install --host worker --site-review REVIEWED_SHA256 --json
+```
+
+新目录握手和最终核验成功后才关联未来作业。不能同时指定升级选项。原任务仍只认
+原部署。新任务使用前另行登记并复核已有环境和数据，刷新资源，重新规划与批准。
+如仅握手失败须重新诊断并独立复核，安装答复不明时不得重复安装。
+
 ### 修改已有配置
 
 已有节点可从私有控制端生成可编辑的 TOML。先把 `worker` 换成现有节点代号，
@@ -326,9 +357,9 @@ def report(record: dict) -> None:
 
 ### 多核与多项单卡实验
 
-dev5 配合 research-3.3 可以在同一节点上并行运行多项实验，也可按显存预算共用
+dev6 配合 research-3.3 或 3.4 可以在同一节点上并行运行多项实验，也可按显存预算共用
 同一张物理卡。控制器没有固定的 GPU 作业总数或每主机作业数上限。每项均独立审核，
-主机内存声明为 64–8192 MiB。仍不支持一个进程同时用多张卡或 DDP。
+主机内存声明为 64–8192 MiB。3.4 支持[同机双卡](#同机双卡训练)，多进程 DDP 未开放。
 
 普通新任务默认 `seconds = 0`，表示没有运行截止时间。要在到期时请求停止，填写
 正整数秒数，可超过 7200 秒。例如 `seconds = 86400` 表示一天。旧模板、示例及
@@ -342,13 +373,13 @@ dev5 配合 research-3.3 可以在同一节点上并行运行多项实验，也�
 预览不占卡。若两个预览选中了同一张卡，第一项预留后，另一项须重新评估并确认。
 锁定 UUID 时只评估指定卡，条件不足会等待。
 
-**显存预算** `min_free_mib` 应覆盖峰值与余量。3.3 不再用已占显存的绝对值
+**显存预算** `min_free_mib` 应覆盖峰值与余量。3.3 和 3.4 不再用已占显存的绝对值
 或是否存在 CUDA 进程筛掉显卡。启动前需要已知的整卡利用率和足够的空闲显存。
 
 | 同一卡上的本控制器预留 | 启动时 GPU 利用率 | 显存条件 |
 |---|---|---|
 | 无 | 0–80%，含 80% | 实测空闲量满足申请 |
-| 同一 3.3 部署，最近一次已确认运行，无未决取消或通信错误 | 0–100% | 实测空闲量和扣除本控制器预留后的余额都满足申请 |
+| 同一 3.3 或同一 3.4 部署，最近一次已确认运行，无未决取消或通信错误 | 0–100% | 实测空闲量和扣除本控制器预留后的余额都满足申请 |
 | 旧版、启动待核实、发送未决、状态不明、取消待确认或身份不符 | 暂不可共用 | 保留原预留，先核对原 Attempt |
 
 例如一张 24 GiB 卡上已有其他进程占用 4 GiB。任务 A 启动时有 20 GiB 空闲，声明
@@ -382,7 +413,7 @@ Attempt。不能用新控制根绕过预留。
 **已有 research-3.1 或 3.2 部署**继续按整卡预留，并要求已用显存不超过
 1,024 MiB、利用率不超过 5%、没有计算进程、时限为 1–7200 秒。3.1 每项至多 2 核。
 不满足旧版条件时，预览可能返回 `RUNNER_GPU_LIMIT`、`RUNNER_TIME_LIMIT` 或
-`RUNNER_CPU_LIMIT`。dev5 全新安装使用 3.3。若要升级既有部署，先按
+`RUNNER_CPU_LIMIT`。dev6 全新安装使用 3.4。若要升级既有 3.1 至 3.3 部署，先按
 [维护窗口清单](26-version-coexistence.md#操作员切换清单)切换控制端，确认旧客户端
 已停用、节点没有在途预留、原部署自检通过、调查有效且有权安装。在交互终端
 单独审阅下列命令。原安装使用协作存储时，须再次检查风险并加 `--cooperative`。
@@ -396,6 +427,28 @@ Invoke-LabMoor research install --host worker --upgrade-runner --json
 历史实验继续使用原目录和原 Runner 恢复，所有部署都计入存储。核算实际目录占用只针对当前关联。若安装
 回执已落盘但握手失败，再次审阅同一操作只补握手。安装本身结果不明时停止，
 保留原记录。身份、挂载变化或仍有预留时先核对原因。不要重置配置、删除旧目录。
+
+### 同机双卡训练
+
+dev6 的「新建实验」可选双卡。请先确认目标节点显示 research-3.4 和可用的 PyTorch 环境。
+旧节点遇到 `RUNNER_GPU_COUNT` 时，须在独立获批的维护窗口升级。
+已改变启动或存储身份的节点先看[重启后的节点复核](#重启后的节点复核)。
+
+- 在作业配置中填写 `gpu_count = 2` 和每卡 `min_free_mib`。默认同机自动选两张卡。
+  手动选择时用 `gpu_uuid` 提供两个不同的小写完整 UUID，顺序对应 `cuda:0`、`cuda:1`。
+  两张卡分别满足可用显存和利用率要求。若其中一张不满足要求，整项等待。
+- 一次启动只产生一个受监督的 Python 进程。LabMoor 逐卡执行同步运算并核对物理身份。
+  训练代码须使用两张卡。原有的单卡数量断言、固定设备号和模型分发逻辑要由作者复核。
+  禁止另起 `torchrun`、多进程启动器或数据加载子进程。
+- 参考[配置](../examples/research/dual.toml.example)与[示例](../examples/research/dual_train.py)。
+  导出示例后可审查 `dual.local.toml` 与 `project/dual_train.py`。示例使用
+  [PyTorch DataParallel](https://docs.pytorch.org/docs/2.9/generated/torch.nn.DataParallel.html)
+  并回传每个样本的设备序号，核对每批均分，再记录训练、验证和独立测试指标。
+  训练批量 768，每卡 384。主卡汇总输出和梯度，请为较高的峰值留余量。
+  `--device cpu` 仅用于显式本地检查。双卡模式发现设备数不符会停止。
+
+升级时原目录和历史预留仍计入存储。若累计声明余额低于工作区、元数据和新任务
+声明所需空间，即使显卡空闲也无法提交。请查看节点预算与具体计划，另行核对保留策略。
 
 ### 验证现有语音项目的分类头
 
@@ -472,7 +525,7 @@ Invoke-LabMoor research plan --file run.local.toml --checked REVIEWED_INPUT_SHA2
 「项目 → 新建实验」选择入口、实际需要的文件、环境和候选节点。参数区**每行一个
 argv 元素**，参数和值各占一行。无需添加 shell 引号。物理显卡可在界面选择，
 实际以完整 UUID 绑定。GPU 方式需要可信既有环境、至少 1 MiB 的最低空闲显存声明
-以及能在该环境运行的程序。只用单个 Python 进程和一块物理卡。既有前缀按明确的
+以及能在该环境运行的程序。单个 Python 进程可用一张卡或同机两张卡。既有前缀按明确的
 解释器和包目录启动，默认不执行激活脚本。仅在确有需要且已核准时勾选前缀的 `lib`。
 
 候选卡的空闲显存显示原观测。可共用时还显示本控制器的预留和初筛可用量。
@@ -615,6 +668,81 @@ Invoke-LabMoor research report --run RUN_ID --metric metrics.json --confirm REVI
 - 核对 JSON 中的 CSV 摘要与行数。保留冲突提示。完整传输无法保证研究结论正确。
   报告不含原始日志、参数、真实节点和私有路径，仍须按私有研究结果保管。
 
+### 训练追踪
+
+在「新建实验」填写实验说明 `description`（至多 240 字符）和数据集标签
+`dataset_label`（至多 96 字符）。两者均可省略。写明本次改动、实验目的或数据划分，
+避免私有路径、账号和密钥。作者文字随本机计划审批留存，数据集的实际绑定仍以
+登记引用为准。已启动的实验可在「整理实验」单独补充备注。
+
+从「实验记录」点击运行中的进度，或打开「实验详情 → 训练追踪」。
+页面区分从提交到上次核对的时间、脚本上报用时、已退出入口的运行时长以及日志同步时间。
+没有同步过日志时先核对原 Attempt。明确批准跟踪后才会增量读取。
+仅需查看本地副本时可运行前两条命令。第三条会请求远端读取授权。
+
+```powershell
+Invoke-LabMoor research progress --run RUN_ID --json
+Invoke-LabMoor research progress --run RUN_ID --history --json
+Invoke-LabMoor research follow --run RUN_ID --minutes 60
+```
+
+| 授权上限 | 最多轮数 | 最小间隔 |
+|---|---|---|
+| 默认 3 分钟 | 12 | 10 秒 |
+| 15 分钟 | 45 | 20 秒 |
+| 60 分钟 | 120 | 30 秒 |
+| 240 分钟 | 480 | 30 秒 |
+
+每轮按原游标仅同步 stdout、stderr，各至多 512 KiB。先到轮数或时间上限即停止。
+工作台切到后台、离开实验、主动停止、失联或状态待核对也会中断续读。下一窗口需重新批准。
+停止跟踪不会取消实验。终端不带 `--json` 时逐轮向 stderr 输出摘要。
+只有工作台与交互终端可申请长窗口。
+
+**作者接入**　无需 SDK。按固定间隔输出 UTF-8 JSON，每行至多 4096 B 并立即刷新。
+例如在每次完成验证后，使用实际计数和测量值。测试集只在已经完成测试时上报。
+
+```python
+import json
+
+print(
+    json.dumps(
+        {
+            "stage": "train",
+            "step": step,
+            "steps": total_steps,
+            "epoch": epoch,
+            "epochs": epochs,
+            "elapsed_seconds": elapsed,
+            "train": {"loss": loss.item()},
+            "lr": learning_rate,
+            "validation": {"accuracy": val_acc, "uar": val_uar},
+        },
+        allow_nan=False,
+    ),
+    flush=True,
+)
+# After test evaluation
+print(
+    json.dumps(
+        {"step": step, "stage": "test", "test": {"accuracy": test_acc, "wf1": test_wf1}},
+        allow_nan=False,
+    ),
+    flush=True,
+)
+```
+
+支持训练、验证、开发、测试和评估的指定标量，详见[字段与格式](../src/labmoor/research/training.py)。
+`elapsed_seconds` 和 `eta_seconds` 单位为秒。准确率等比例建议填 0 到 1 的小数。
+可提供含时区的 `timestamp`。只提供当前步号时不估算百分比。普通文本如
+`step 8/30 loss=0.5 val_accuracy=75%` 和少量已核实的固定列格式也可识别。
+未上报的指标保持未知。脚本仅在结束时写文件，运行中就无法展示其中的数值。
+
+stdout、stderr 和每份已核验 JSON 或 CSV 结果分开查看。日志每路最多取末尾 2 MiB、
+约 8192 行、1024 条采样。运行中缺换行的末行等下次读取，截断末行不画点。
+结果文件至多 2 MiB，JSON 用 `history` 数组记录序列，顶层汇总不追加为训练步。
+可按指标切换横轴，查看原值和指数平滑值。横轴重复或回退时分段绘制。
+平滑仅影响显示。无需启动远端 Web 服务。原有离线 TensorBoard 导出仍独立使用。
+
 ### 在本机查看 TensorBoard 曲线
 
 保存报告后，在对话框中点「预览 TensorBoard 曲线」，核对每个实验的横轴、步数、
@@ -696,7 +824,7 @@ Attempt 和文件身份。跟踪中观测过期时先核对原状态。撤销时
 
 开始读取后停止、切换页面或关闭页签将阻止后续轮次，已发出的读请求可能返回。
 再次打开需要重新核对并批准。节点页标注观测时间和成功记录，失败后的历史数值仅供参考。
-可共用的 research-3.3 任务按显存预算累计，旧版和未核实的任务仍保留整卡。
+可共用的 research-3.3 和 3.4 任务按显存预算累计，旧版和未核实的任务仍保留整卡。
 实际使用、观测空闲、已预留预算和可申请余额分别核对。
 工作台只了解本机协作预留，不能据此排除其他用户占用。身份隔离时仅用历史提交与启动
 证据说明当时选用的硬件，隐藏所有实时可调度值。
@@ -789,8 +917,8 @@ Invoke-LabMoor research download-finalize --run RUN_ID --key OBJECT_KEY --json
 2. 如需实际更新，核对网络与信任，再在原 Run 详情中选择状态核对，或使用
    `Invoke-LabMoor research status --run RUN_ID`。每次恢复重新批准，只能访问原
    Attempt。网络不可达或回执缺失时保留记录和预留。不得因此断言失败或换机重投。
-3. 选「日志」增量取回 stdout 和 stderr。运行中可批准限时跟踪，最多 12 轮、
-   每轮间隔至少 10 秒。切换到后台或离开该实验会停止后续读取。搜索仅针对已在本机
+3. 选「日志」增量取回 stdout 和 stderr。运行中可批准[限时跟踪](#训练追踪)。默认 3 分钟内最多 12 轮，
+   每轮间隔至少 10 秒，可在训练追踪页选择更长的期限。切换到后台或离开该实验会停止后续读取。搜索仅针对已在本机
    的脱敏内容。CLI 的 `follow` 在终端持续读取至条件结束，退出后不会形成后台任务。
 4. 「结果文件」中选择 1 至 3 项，每轮每项最多 512 KiB。已封存结果可选「补齐」，
    一次批准最多 16 轮、180 秒。用尽后从原游标继续。只有完整核验通过的日志或白名单

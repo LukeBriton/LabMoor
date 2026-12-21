@@ -71,23 +71,25 @@ def checks(contract: Record, entry: Record) -> list[Record]:
 
     def add(stage: str, facts: Record) -> None:
         evidence.admission(contract, facts)
-        card = facts["gpu"]
-        rows.append(
+        devices = [
             dict(
-                stage=stage,
-                cpu=facts["cpu"],
-                memory_mib=facts["memory_mib"],
-                gpu=dict(
-                    **device(card["uuid"]),
-                    total_mib=card["total_mib"],
-                    free_mib=card["free_mib"],
-                    used_mib=card["used_mib"],
-                    utilization=card["utilization"],
-                )
-                if card
-                else None,
+                **device(card["uuid"]),
+                total_mib=card["total_mib"],
+                free_mib=card["free_mib"],
+                used_mib=card["used_mib"],
+                utilization=card["utilization"],
             )
+            for card in wire.cards(facts["gpu"])
+        ]
+        row = dict(
+            stage=stage,
+            cpu=facts["cpu"],
+            memory_mib=facts["memory_mib"],
+            gpu=devices[0] if len(devices) == 1 else None,
         )
+        if len(devices) == 2:
+            row["devices"] = devices
+        rows.append(row)
 
     preflight = entry.get("preflight")
     if preflight is not None:

@@ -14,6 +14,7 @@ import {
 } from "./dialogs.js";
 import {selection} from "./templates.js";
 import {Transfers} from "./transfer.js";
+import {connectTraining,followMinutes} from "./training.js";
 import {LogPages} from "./logbook.js";
 import {inspectSample,rows as sampleRows} from "./metrics.js";
 import {experiment,experiments,filtered,filters,logText,queue} from "./experiments.js";
@@ -163,6 +164,7 @@ function render() {
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   transfers.draw();
+  if (detail && route.page==="detail") connectTraining(detail);
   const form=document.getElementById("experiment");
   if (form instanceof HTMLFormElement) {
     fileSelection(form);
@@ -266,7 +268,7 @@ async function age() {
 function currentRoute() {
   const [key,id="",panel="overview"]=location.hash.slice(1).split("/");
   const page=/** @type {Page} */ (Object.hasOwn(titles,key)?key:"home");
-  const pane=/** @type {PaneName} */ (["overview","history","outputs","logs"].includes(panel)?panel:"overview");
+  const pane=/** @type {PaneName} */ (["overview","training","history","outputs","logs"].includes(panel)?panel:"overview");
   return {page,key:id,pane};
 }
 
@@ -1012,7 +1014,9 @@ async function press(action,value) {
       Array.from(document.querySelectorAll('input[name="outputs"]:checked'),
         e=>/** @type {HTMLInputElement} */ (e).value);
     if (!names.length || names.length>3) throw new LocalError("INVALID_READ");
-    await remote(action==="follow" || action==="collect"?action:"sync",{run:detail.run,names});
+    await remote(action==="follow" || action==="collect"?action:"sync",{
+      run:detail.run,names,...(action==="follow" && followMinutes()!==3?{minutes:followMinutes()}:{})
+    });
   }
 }
 
@@ -1100,7 +1104,9 @@ document.addEventListener("input",event=>{
     if (control.id==="file-filter") { fileSelection(control.form); return; }
     invalidate();
     if (control.name==="gpu_count") {
-      const gpu=control.value==="1";
+      const gpu=control.value!=="0";
+      byId("gpu-binding-1").hidden=control.value!=="2";
+      byId("dual-policy").hidden=control.value!=="2";
       byId("gpu-fields").hidden=!gpu;
       byId("gpu-policy").hidden=!gpu;
       if (gpu) {

@@ -4,6 +4,7 @@ import {
 } from "./common.js";
 import {charts} from "./charts.js";
 import {tray} from "./compare.js";
+import {trainingPanel,experimentLabel} from "./training.js";
 import {matrix,overviewMetrics,progress,samples} from "./metrics.js";
 import {choices} from "./compose.js";
 import {objectButtons} from "./library.js";
@@ -43,7 +44,7 @@ export function filtered(data,filter,selected) {
     && (!filter.after || stamp(r.created_at,true).slice(0,10)>=filter.after)
     && (!filter.before || stamp(r.created_at,true).slice(0,10)<=filter.before)
     && [r.run,r.attempt,r.project,r.group,r.environment || "",r.snapshot,r.organization.note,
-      ...r.organization.tags].join(" ").toLowerCase().includes(query));
+      r.context.description,r.context.dataset_label,...r.context.datasets,r.context.entry,...r.organization.tags].join(" ").toLowerCase().includes(query));
   if (filter.after && filter.before && filter.before<filter.after) return note("结束日期早于开始日期，请调整范围。","warn");
   return html`<div class="filtered-count micro" role="status">匹配 ${rows.length} / ${data.runs.length} 项</div>
     ${runTable(data,rows,true,selected)}`;
@@ -67,7 +68,9 @@ function queueItem(data,p) {
     </div></div>
     <div class="queue-meta">${variantTag(p)}
       ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>
-        <span>${p.settings.cpu} 核 · ${mib(p.settings.memory_mib)} · ${p.settings.gpu_count?"GPU ≥ "+mib(p.settings.min_free_mib):"CPU"} · ${runtimeLimit(p.settings.seconds)}</span>`}
+        ${p.settings.description && html`<span>${p.settings.description}</span>`}
+        ${p.settings.dataset_label && html`<span>数据集标签 · ${p.settings.dataset_label}</span>`}
+        <span>${p.settings.cpu} 核 · ${mib(p.settings.memory_mib)} · ${p.settings.gpu_count?p.settings.gpu_count+" × GPU · 每卡 ≥ "+mib(p.settings.min_free_mib):"CPU"} · ${runtimeLimit(p.settings.seconds)}</span>`}
       ${p.retry_of && link("detail/"+p.retry_of+"/history","重试来源 "+short(p.retry_of))}
       ${p.previous_plan && html`<span>原计划 ${short(p.previous_plan)}</span>`}
       ${p.local_source?html`<span>冻结于 ${time(p.created,true)} · 待评估</span>`:
@@ -320,10 +323,10 @@ function admission(d) {
     ${d.checks.map(c=>html`<div class="launch-check">
       <strong>${c.stage==="preflight"?"提交前预检":"创建进程前复检"}</strong>
       <span>CPU ${c.cpu} 核 · 可用内存 ${mib(c.memory_mib)}</span>
-      ${c.gpu && html`<span>${gpuName(c.gpu)} · 利用率 ${c.gpu.utilization}%</span>
-        <span>显存空闲 ${mib(c.gpu.free_mib)} / ${mib(c.gpu.total_mib)} · 已用 ${mib(c.gpu.used_mib)}</span>`}
+      ${(c.devices || (c.gpu?[c.gpu]:[])).map((card,i)=>html`<span>${c.devices?"cuda:"+i+" · ":""}${gpuName(card)} · 利用率 ${card.utilization}%</span>
+        <span>显存空闲 ${mib(card.free_mib)} / ${mib(card.total_mib)} · 已用 ${mib(card.used_mib)}</span>`)}
     </div>`)}
-    <p class="micro">预检无独立时间戳。各项为检查时的容量，不能据此推算本次进程消耗。${d.checks.some(c=>c.gpu)?"空闲和已用显存分开采样。":""}</p>
+    <p class="micro">预检无独立时间戳。各项为检查时的容量，不能据此推算本次进程消耗。${d.checks.some(c=>c.gpu || c.devices)?"空闲和已用显存分开采样。":""}</p>
   </section>`;
 }
 
@@ -425,7 +428,7 @@ function diagnosis(d) {
 /** @param {Dashboard} data @param {Detail} d */
 function overview(data,d) {
   const gpu=d.runtime?.checked;
-  return html`<div class="detail-grid">
+  return html`${d.held && trainingPanel(d,true)}<div class="detail-grid">
     <section class="panel pad"><h3>执行记录</h3>
       <dl class="facts">
         ${pairRow("原始放置",placement(data,d.placement))}
@@ -442,8 +445,9 @@ function overview(data,d) {
         ${d.runtime && pairRow("运行时",["Python "+d.runtime.python,d.runtime.torch && "Torch "+d.runtime.torch,
           d.runtime.cuda && "CUDA "+d.runtime.cuda].filter(Boolean).join(" · "))}
         ${d.packages.length>0 && pairRow("导入版本",d.packages.map(p=>p.name+" "+(p.version || "未知")).join(" · "))}
-        ${gpu && pairRow("设备核验","UUID 尾号 "+gpu.suffix+" · CUDA ["+d.runtime?.result?.join(", ")+"]")}
-        ${gpu && pairRow("进程可见显存",mib(d.runtime?.device_mib))}
+        ${d.runtime?.devices?.map((card,i)=>pairRow("cuda:"+i+" 核验","UUID 尾号 "+card.suffix+" · CUDA ["+card.result.join(", ")+"] · "+mib(card.total_mib)))}
+        ${gpu && !d.runtime?.devices && pairRow("设备核验","UUID 尾号 "+gpu.suffix+" · CUDA ["+d.runtime?.result?.join(", ")+"]")}
+        ${gpu && !d.runtime?.devices && pairRow("进程可见显存",mib(d.runtime?.device_mib))}
         ${gpu && pairRow("CUDA 驱动 API 值",d.runtime?.driver_api)}
       </dl>
     </section>
@@ -500,6 +504,7 @@ export function experiment(data,d,pane,stream,query,log) {
           d.can_cancel?"核对身份并请求终止":"仅支持已验证且状态新鲜的运行中实验")}
       </div>
     </div>
+    ${experimentLabel(d)}
     <div class="run-meta">
       <span>Run ${hash(d.run)}</span><span>Attempt ${hash(d.attempt)}</span>
       <span>上次核对 ${time(d.observed_at,true)}</span>
@@ -527,10 +532,10 @@ export function experiment(data,d,pane,stream,query,log) {
     note("当前执行情况尚未核实。保留原节点与资源预留，请先核对状态，不要另行提交。","warn")}
   ${d.held && d.control==="CANCEL_REQUESTED" && note("已记录取消请求，仍需核对进程退出证据。","warn")}
   <nav class="tabs" aria-label="实验内容">
-    ${[["overview","概况与指标"],["logs","训练日志"],["outputs","结果文件"],["history","配置与证据"]].map(([key,label])=>html`
+    ${[["overview","概况与指标"],["training","训练追踪"],["logs","训练日志"],["outputs","结果文件"],["history","配置与证据"]].map(([key,label])=>html`
       <a href="#detail/${d.run}/${key}" aria-current="${pane===key?"page":"false"}">${label}</a>`)}
   </nav>
-  ${pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
+  ${pane==="training"?trainingPanel(d,false):pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
     html`${alternatives(d)}<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
       <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
       <div class="stack">${inputReview(d)}${proof(d)}</div></div>`:overview(data,d)}`;

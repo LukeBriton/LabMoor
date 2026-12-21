@@ -197,11 +197,11 @@ def save(db: sqlite3.Connection, entry: Record, action: str) -> None:
 def vram_budget(preview: Record, entry: Record) -> Record | None:
     """A held UUID is exclusive until both launch evidence and running state are known."""
     contract = preview["contract"]
-    gpu = contract["gpu"]
+    cards = wire.cards(contract["gpu"])
     status = entry["status"]
     if (
-        not gpu
-        or contract.get("runner") != wire.VERSION
+        not cards
+        or contract.get("runner") not in wire.BUDGET_RUNNERS
         or entry["phase"] != "OBSERVED"
         or not status
         or status["phase"] != "STARTED"
@@ -214,7 +214,7 @@ def vram_budget(preview: Record, entry: Record) -> Record | None:
     ):
         return None
     require(
-        preview["placement"]["devices"] == [gpu["uuid"]]
+        preview["placement"]["devices"] == [c["uuid"] for c in cards]
         and entry["preflight"]
         and entry["preflight"]["contract"] == wire.h("contract", contract),
         "LEDGER_CONFLICT",
@@ -224,7 +224,16 @@ def vram_budget(preview: Record, entry: Record) -> Record | None:
     evidence.admission(contract, checked)
     # replay() already verified the unique spawn event and its capacity receipt.
     spawned = next(e["data"]["capacity"] for e in status["events"] if e["kind"] == "spawn")
-    free = min(checked["gpu"]["free_mib"], spawned["gpu"]["free_mib"])
+    budgets = {
+        gpu["uuid"]: _budget(contract, gpu, min(before["free_mib"], after["free_mib"]))
+        for gpu, before, after in zip(
+            cards, wire.cards(checked["gpu"]), wire.cards(spawned["gpu"]), strict=True
+        )
+    }
+    return budgets
+
+
+def _budget(contract: Record, gpu: Record, free: int) -> Record:
     prior = gpu.get("shared", {})
     # Count existing budgets only once. Keep the original external footprint even
     # when the first member of a group finishes before a later one.
@@ -253,7 +262,10 @@ def reservation(preview: Record, entry: Record) -> Record:
     )
     budget = vram_budget(preview, entry)
     if budget:
-        hold["vram"] = budget
+        if len(budget) == 1:
+            hold["vram"] = next(iter(budget.values()))
+        else:
+            hold["vram_by_device"] = budget
     return hold
 
 

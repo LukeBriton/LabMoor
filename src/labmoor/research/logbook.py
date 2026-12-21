@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
-from . import diagnosis, offline, records, segments, telemetry
+from . import diagnosis, offline, progress, records, segments, telemetry, training
 from . import protocol as wire
 from .exposure import Catalog
 
@@ -21,8 +21,11 @@ def page(
     anchor: str | None = None,
     *,
     diagnose: bool = False,
+    monitor: bool = False,
 ) -> Record:
-    return _window(db, entry, stream, blocked, before, anchor, depth=1, diagnose=diagnose)[0]
+    return _window(
+        db, entry, stream, blocked, before, anchor, depth=1, diagnose=diagnose, monitor=monitor
+    )[0]
 
 
 def _window(
@@ -35,12 +38,16 @@ def _window(
     *,
     depth: int,
     diagnose: bool = False,
+    monitor: bool = False,
 ) -> list[Record]:
     """One verified chain supplies a bounded number of independently bookmarked pages."""
     require(stream in wire.LOGS, "INVALID_LOG_PAGE", 3)
     codec.integer(depth, 1, 8)
     cursor = entry["copies"].get(stream, {})
     size = cursor.get("offset", 0)
+    truncated = any(
+        f["name"] == stream and f.get("truncated") for f in (entry["status"] or {}).get("files", [])
+    )
 
     def bookmark(end: int) -> str:
         return wire.h("local-page", [entry["submission"]["run"], stream, cursor, end])
@@ -55,7 +62,7 @@ def _window(
             3,
         )
         end = before
-    floor = max(0, end - telemetry.MAX_TAIL * depth)
+    floor = max(0, end - (training.WINDOW if monitor else telemetry.MAX_TAIL * depth))
     scan = segments.inspect(db, entry, stream, start=floor, stop=end)
     pages = []
     for i in range(depth):
@@ -63,8 +70,16 @@ def _window(
         data = scan.data[start - floor : end - floor]
         latest = before is None and i == 0
         view = telemetry.tail(
-            data, bool(cursor.get("verified")), blocked, offset=start, latest=latest
+            data,
+            bool(cursor.get("verified")) and not truncated,
+            blocked,
+            offset=start,
+            latest=latest,
         )
+        if truncated and cursor.get("verified"):
+            view["pending"] = False
+        if monitor and latest:
+            view["training"] = progress.stream(entry, stream, scan.data, floor, blocked)
         next_end = view["before"]
         if diagnose and stream == "stderr" and latest:
             view["diagnosis"] = diagnosis.describe(entry, data, start)

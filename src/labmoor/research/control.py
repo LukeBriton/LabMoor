@@ -37,8 +37,8 @@ def existing(home: Path, key: str) -> tuple[Record, Record]:
 
 
 def check_window(contract: Record, authority: Record) -> None:
-    # For 3.3 the expiring grant is checked by access.check at each send gate.
-    if contract.get("runner") != wire.VERSION:
+    # For 3.3+ the expiring grant is checked by access.check at each send gate.
+    if contract.get("runner") not in wire.BUDGET_RUNNERS:
         duration = contract["inputs"]["seconds"]
         require(
             state.now() + timedelta(seconds=duration + 30) < spec.timestamp(authority["expires"]),
@@ -240,9 +240,37 @@ def read_round(
     completed: int,
 ) -> Record:
     """Continue only after this same lease completed its handshake and all previous reads."""
-    require(type(completed) is int and 0 <= completed < 16, "SERIES_CLOSED", 3)
+    require(type(completed) is int and 0 <= completed < results.MAX_ROUNDS, "SERIES_CLOSED", 3)
     with access.writer(home):
         with records.transaction(home) as db:
+            # The in-memory reader cannot enlarge the durable approval's round budget.
+            row = db.execute(
+                "SELECT digest,body FROM research_grants WHERE id=?", (grant,)
+            ).fetchone()
+            require(row, "SERIES_CLOSED", 3)
+            authority = decode(row[1])
+            require(row[0] == digest(authority), "SERIES_CLOSED", 3)
+            decision = db.execute(
+                "SELECT digest,body FROM research_decisions WHERE digest=?",
+                (authority["authority"],),
+            ).fetchone()
+            require(decision, "SERIES_CLOSED", 3)
+            body = decode(decision[1])
+            req = body["review"]["request"]
+            require(
+                digest(body) == decision[0]
+                and req["operation"] in results.SERIES
+                and req["scope"] == scope
+                and req["args"]["run"] == run
+                and (
+                    names == req["args"]["names"]
+                    if req["operation"] == "follow"
+                    else set(names) <= set(req["args"]["names"])
+                )
+                and completed < req["details"]["window"]["rounds"],
+                "SERIES_CLOSED",
+                3,
+            )
             calls = db.execute(
                 "SELECT intent,outcome FROM research_calls WHERE grant_id=? ORDER BY rowid",
                 (grant,),

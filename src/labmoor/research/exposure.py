@@ -113,12 +113,12 @@ class Catalog:
         return result
 
     def settings(self, data: Record) -> Record | None:
-        fields = workspace.defaults("", [], "", [])
-        if set(data) != set(fields):
+        if not workspace.settings_keys(data):
             return None
         names = [
             data["project"],
             data["group"],
+            *(data.get(key, "") for key in workspace.CONTEXT),
             data["entry"],
             data["environment"] or "",
             *data["files"],
@@ -136,12 +136,14 @@ class Catalog:
             data,
             hosts=[ref("node", name) for name in data["hosts"]],
             preferred_host=ref("node", preferred) if preferred else None,
-            gpu_uuid=ref("device", gpu) if gpu else None,
+            gpu_uuid=[ref("device", key) for key in gpu]
+            if isinstance(gpu, list)
+            else (ref("device", gpu) if gpu else None),
         )
 
     def private_settings(self, data: Record, db: sqlite3.Connection) -> Record:
         require(
-            type(data) is dict and data.keys() == workspace.defaults("", [], "", []).keys(),
+            workspace.settings_keys(data),
             "INVALID_REQUEST",
         )
         for key in ("hosts", "files", "argv", "outputs", "checkpoints", "imports"):
@@ -164,8 +166,9 @@ class Catalog:
         hosts = [self.host(key) for key in data["hosts"]]
         preferred = data["preferred_host"]
         selected = self.host(preferred) if preferred is not None else None
-        identity = data["gpu_uuid"]
-        if identity is not None:
+
+        def identify(identity: str) -> str:
+            require(type(identity) is str, "UNKNOWN_DEVICE", 3)
             found = {
                 card["uuid"].lower()
                 for name in hosts
@@ -174,7 +177,14 @@ class Catalog:
                 if ref("device", card["uuid"]) == identity
             }
             require(len(found) == 1, "UNKNOWN_DEVICE", 3)
-            identity = next(iter(found))
+            return str(next(iter(found)))
+
+        identity = data["gpu_uuid"]
+        if isinstance(identity, list):
+            require(len(identity) == 2, "INVALID_DEVICE")
+            identity = [identify(key) for key in identity]
+        elif identity is not None:
+            identity = identify(identity)
         private = dict(data, hosts=hosts, preferred_host=selected, gpu_uuid=identity)
         require(self.settings(private) == data, "PRIVATE_INPUT", 3)
         return private

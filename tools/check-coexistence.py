@@ -196,7 +196,10 @@ def exercise(root, args, first, second):
     print(f"{initial['version']} -> {other['version']} · bound isolated wheels", flush=True)
     prior = initial if first == "old" else other
     common = set(info["runners"]) & set(prior.get("runners", []))
-    version = "research-3.2" if "research-3.2" in common else "research-3.1"
+    version = next(
+        (v for v in ("research-3.4", "research-3.3", "research-3.2") if v in common),
+        "research-3.1",
+    )
     state = simulate(root / first, "launch", dict(version=version))
     snapshot = cli(root / "new", home, "capabilities", "--controller")["capabilities"]
     assert snapshot["ledger"]["held"] == snapshot["ledger"]["uncertain_submissions"] == 1
@@ -246,7 +249,12 @@ def main():
     for first, second in (("old", "new"), ("new", "old")):
         with tempfile.TemporaryDirectory(prefix="labmoor-") as folder:
             new_versions = exercise(Path(folder).resolve(), args, first, second)
-    for step, version in [("multicore", "research-3.2"), ("unlimited", "research-3.3")]:
+    for step, version in [
+        ("multicore", "research-3.2"),
+        ("unlimited", "research-3.3"),
+        ("bounded", "research-3.4"),
+        ("dual", "research-3.4"),
+    ]:
         if version in new_versions:
             with tempfile.TemporaryDirectory(prefix="labmoor-") as folder:
                 incompatible(Path(folder).resolve(), args, step, version)

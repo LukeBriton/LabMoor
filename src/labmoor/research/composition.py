@@ -63,6 +63,7 @@ def problems(settings: Record, manifest: Record, code: str) -> list[Record]:
     issues = []
     for group in (
         ("group",),
+        *((k,) for k in workspace.CONTEXT if k in settings),
         ("entry",),
         ("argv",),
         ("outputs",),

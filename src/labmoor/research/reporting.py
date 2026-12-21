@@ -72,7 +72,7 @@ def experiment(
     events = status["events"]
     env = contract["env"]
     inputs = contract["inputs"]
-    gpu = contract["gpu"]
+    cards = wire.cards(contract["gpu"])
     choices, report = views.reports(db, catalog, entry, item["metric"])
     if item["metric"] is None:
         require(sum(c["error"] is None for c in choices) <= 1, "CHOOSE_METRIC", 3)
@@ -90,7 +90,7 @@ def experiment(
         field: inputs[field]
         for field in ("cpu", "memory_mib", "seconds", "log_bytes", "artifact_bytes")
     }
-    settings.update(gpu_count=int(bool(gpu)), min_free_mib=gpu["min_free_mib"] if gpu else 0)
+    settings.update(gpu_count=len(cards), min_free_mib=cards[0]["min_free_mib"] if cards else 0)
     for field in ("input_identity", "origin"):
         codec.sha(plan[field])
     codec.uuid(plan["attempt"])

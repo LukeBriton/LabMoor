@@ -13,6 +13,9 @@ from . import exports, records, segments, workspace
 from . import protocol as wire
 
 SERIES = frozenset({"follow", "collect"})
+# Minutes -> (round cap, minimum interval). The short option retains the original policy.
+FOLLOW_WINDOWS = {3: (12, 10), 15: (45, 20), 60: (120, 30), 240: (480, 30)}
+MAX_ROUNDS = max(limit for limit, _ in FOLLOW_WINDOWS.values())
 
 
 def followable(entry: Record) -> bool:
@@ -28,15 +31,18 @@ def followable(entry: Record) -> bool:
     )
 
 
-def window(mode: str, entry: Record, reads: list[Record]) -> Record:
+def window(mode: str, entry: Record, reads: list[Record], *, minutes: int = 3) -> Record:
     """The server, never a client timer, limits each approved read sequence."""
     require(mode in SERIES, "INVALID_READ", 3)
     status = entry["status"]
     names = [r["name"] for r in reads]
+    require(type(minutes) is int and minutes in FOLLOW_WINDOWS, "INVALID_WINDOW", 3)
+    rounds, interval = FOLLOW_WINDOWS[minutes]
     if mode == "follow":
         require(names == list(wire.LOGS), "INVALID_READ", 3)
         require(followable(entry), "FOLLOW_UNAVAILABLE", 3)
     else:
+        require(minutes == 3, "INVALID_WINDOW", 3)
         require(status and entry["phase"] in records.DONE, "NOT_TERMINAL", 3)
         sealed = {
             r["name"]
@@ -50,9 +56,9 @@ def window(mode: str, entry: Record, reads: list[Record]) -> Record:
             3,
         )
     return dict(
-        rounds=12 if mode == "follow" else 16,
-        interval=10 if mode == "follow" else 0,
-        seconds=180,
+        rounds=rounds if mode == "follow" else 16,
+        interval=interval if mode == "follow" else 0,
+        seconds=minutes * 60,
         chunk=wire.CHUNK,
     )
 

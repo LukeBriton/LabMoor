@@ -97,7 +97,7 @@ def device(gpu: Record, cards: list[Record], usage: list[Record]) -> Record:
     )
 
 
-def capacity(spec: Record, gpu: Record | None) -> Record:
+def capacity(spec: Record, gpu: Record | list[Record] | None) -> Record:
     if hasattr(os, "sched_getaffinity"):
         try:
             cores = len(os.sched_getaffinity(0))
@@ -120,7 +120,8 @@ def capacity(spec: Record, gpu: Record | None) -> Record:
             cards = _probe.devices(raw)
         except ValueError as exc:
             raise Problem("INVALID_GPU_OBSERVATION", 5) from exc
-        actual = device(gpu, cards, occupancy())
+        samples = occupancy()
+        actual = protocol.devices([device(card, cards, samples) for card in protocol.cards(gpu)])
     return dict(cpu=cores, memory_mib=int(memory[1]) // 1024, gpu=actual)
 
 

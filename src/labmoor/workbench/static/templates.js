@@ -32,7 +32,7 @@ function item(row) {
   return html`<li class="recipe">
     <div class="recipe-name"><strong>${row.label}</strong>
       <span class="micro">${row.project} · ${row.entry} · ${row.files} 个文件</span></div>
-    <div>${row.environment || "系统 Python"} · ${row.gpu_count?"单卡 GPU":"CPU"}
+    <div>${row.environment || "系统 Python"} · ${row.gpu_count===2?"双卡 GPU":row.gpu_count?"单卡 GPU":"CPU"}
       <span class="sub">${row.group} · ${runtimeLimit(row.seconds)}</span></div>
     <div><span>${origin(row.source.mode)} · ${hash(row.source.snapshot,9)}</span>
       <span class="sub">保存于 ${time(row.created)}</span></div>

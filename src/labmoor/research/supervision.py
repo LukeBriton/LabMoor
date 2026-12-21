@@ -31,7 +31,7 @@ def elapsed_clock() -> float:
 
 
 def environment(folder: Path, contract: Record, env: Record | None) -> dict[str, str]:
-    card = contract["gpu"]
+    cards = wire.cards(contract["gpu"])
     cpu = str(contract["inputs"]["cpu"])
     values = dict(
         PATH="/usr/bin:/bin",
@@ -48,7 +48,7 @@ def environment(folder: Path, contract: Record, env: Record | None) -> dict[str,
         HF_DATASETS_OFFLINE="1",
         WANDB_MODE="disabled",
         TOKENIZERS_PARALLELISM="false",
-        CUDA_VISIBLE_DEVICES="GPU-" + card["uuid"][4:] if card else "",
+        CUDA_VISIBLE_DEVICES=",".join("GPU-" + card["uuid"][4:] for card in cards),
         OMP_NUM_THREADS=cpu,
         OPENBLAS_NUM_THREADS=cpu,
         MKL_NUM_THREADS=cpu,
@@ -252,7 +252,7 @@ def supervise(receipt: Receipt, claim: str, program: str) -> None:
             config = dict(
                 inputs=spec,
                 executable=executable,
-                gpu=bool(contract["gpu"]),
+                gpu=len(wire.cards(contract["gpu"])),
                 site=env["site"] if env else None,
                 prefix=env["prefix"]["physical"] if env else None,
                 python=env["version"] if env else None,

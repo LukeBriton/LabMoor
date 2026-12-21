@@ -10,6 +10,82 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def training_session() -> bool:
+    """Two physically distinct synthetic devices and a checked, growing stream."""
+    from test_research_control import Local
+    from test_research_dual import dual
+    from test_research_gpu_choices import GPU1, GPU2
+    from test_research_reading import begin
+    from test_research_readmission import SurveyPeer, survey
+    from test_workbench_http import live
+
+    from labmoor import transport
+    from labmoor.private import encode
+    from labmoor.research import control
+
+    with tempfile.TemporaryDirectory() as folder:
+        drifted = SurveyPeer(Path(folder), legacy=True)
+        with patch.object(transport, "_run", side_effect=drifted.receive):
+            drifted.setup()
+            survey(drifted)
+        with patch.object(transport, "_run", side_effect=AssertionError) as offline:
+            with live(drifted.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return False
+            offline.assert_not_called()
+
+    with tempfile.TemporaryDirectory() as folder:
+        peer = Local(Path(folder))
+        with patch.object(transport, "_run", side_effect=peer.receive):
+            peer.setup()
+            dual(peer, [GPU2, GPU1])
+            peer.input.update(description="对照微调 · 第三折", dataset_label="合成语音样本")
+            run = begin(peer)
+            events = [
+                dict(
+                    stage="train",
+                    epoch=2,
+                    epochs=5,
+                    step=i,
+                    steps=100,
+                    elapsed_seconds=i * 2,
+                    train=dict(
+                        loss=round(2 / (1 + i / 12) + 0.1 * (i % 4), 3),
+                        accuracy=round(0.3 + i / 150, 4),
+                    ),
+                    validation=dict(
+                        loss=round(2.4 / (1 + i / 10) + 0.03 * (i % 3), 3),
+                        uar=round(0.28 + i / 160, 4),
+                    ),
+                    lr=0.001 / (1 + i / 80),
+                    ignored="/private/input",
+                )
+                for i in range(1, 65)
+            ]
+            peer.payloads.update(stdout=b"".join(encode(e) + b"\n" for e in events), stderr=b"")
+            control.recover(peer.home, run, "read", peer.recovery(run), names=["stdout", "stderr"])
+            peer.payloads["stdout"] += (
+                encode(
+                    dict(
+                        stage="test",
+                        step=65,
+                        steps=100,
+                        elapsed_seconds=133,
+                        test=dict(accuracy=0.75, wf1=0.71),
+                    )
+                )
+                + b"\n"
+            )
+            prior = len(peer.commands)
+            with live(peer.home) as app:
+                print(app.session.launcher.as_uri(), flush=True)
+                if sys.stdin.readline().strip() != "continue":
+                    return False
+            assert peer.commands[prior:] == ["hello", "read"]
+    return True
+
+
 def project_session() -> bool:
     """Three registrations sharing one snapshot. Allow no transport from the browser."""
     from test_research_control import SAMPLE, Local
@@ -83,7 +159,7 @@ def main() -> None:
         workspace,
     )
 
-    if not project_session():
+    if not training_session() or not project_session():
         return
     with tempfile.TemporaryDirectory() as folder:
         shared = Local(Path(folder))

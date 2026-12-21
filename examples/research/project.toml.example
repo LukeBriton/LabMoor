@@ -1,4 +1,4 @@
 # Only selected files are eligible for snapshots. The controller stays separate.
 project = "fit"
 root = "PRIVATE_LOCAL_PROJECT"
-files = ["linear_fit.py", "spirals.py"]
+files = ["linear_fit.py", "spirals.py", "dual_train.py"]

@@ -9,7 +9,10 @@ type Card = Device & {
   model: string; driver: string | null; total_mib: MaybeNumber; free_mib: MaybeNumber;
   utilization: MaybeNumber; issues: string[];
 };
+type AdmissionDevice = Device & {total_mib:number;free_mib:number;used_mib:number;utilization:number};
+type AdmissionRule = {max_utilization:number;shared:{reserved_mib:number;capacity_mib:number}|null};
 type Runtime = {
+  devices?: (Device & {total_mib:number;result:number[]})[];
   python: string; torch: string | null; cuda: string | null; checked: Device | null;
   driver_api: MaybeNumber; device_mib: MaybeNumber;
   result: number[] | null;
@@ -36,11 +39,14 @@ type NodeRow = {
   failed_at: TimeValue; last_success_at: TimeValue; connection:ConnectionRow;
   inspection: {at:string;outcome:"SYSTEM_OK"|"INSPECTION_FAILED"}|null;
   last_receipt: {at:string;run:string}|null;transport_after_failure:boolean;
+  readmission: {eligible:boolean;error:string|null;changes:string[];mount_id_changes:number;
+    digest:string|null;survey_at:TimeValue;expires:TimeValue;retry:boolean;cooperative:boolean|null;
+    previous_version:string|null;version:string}|null;
   identity_changes:("BOOT_CHANGED"|"NODE_CHANGED"|"STORAGE_UNVERIFIED"|"STORAGE_CHANGED")[];
   previous:{at:string;cpu:MaybeNumber;memory_mib:MaybeNumber;
     devices:{model:string;total_mib:MaybeNumber;free_mib:MaybeNumber}[]}|null;
   past_run:{run:string;at:string;cpu:MaybeNumber;memory_mib:MaybeNumber;
-    model:string|null;total_mib:MaybeNumber}|null;
+    model:string|null;total_mib:MaybeNumber;devices?:{model:string;total_mib:number}[]}|null;
   registration: {at:string;aliases:number;catalog:number;resources:string[];
     environments:{name:string;python:string;cooperative:boolean}[]} | null;
   history: {
@@ -51,10 +57,10 @@ type NodeRow = {
   observed_at: TimeValue; cpu: MaybeNumber; memory_mib: MaybeNumber;
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   storage: StorageRoot | null;
-  budget: (Budget & {held:number; cpu:number; memory_mib:number; legacy:number;
+  budget: (Budget & {minimum_job_bytes:number;held:number; cpu:number; memory_mib:number; legacy:number;
     gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
-  runner: { version: string; max_cpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
+  runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
   retention: {at: string; error: string | null; totals: Retained | null} | null;
   environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
@@ -66,10 +72,11 @@ type ProjectGroup = {
   runs:number; held:number; needs_check:number; sync:SyncTotals;
 };
 type Settings = {
+  description?:string; dataset_label?:string;
   project: string; group: string; files: string[]; entry: string; argv: string[];
   hosts: RefKey[]; preferred_host: RefKey | null;
   environment: string | null; imports: string[]; libraries: boolean; references: Reference[];
-  gpu_count: number; gpu_uuid: RefKey | null; min_free_mib: number; cpu: number;
+  gpu_count: number; gpu_uuid: RefKey | RefKey[] | null; min_free_mib: number; cpu: number;
   memory_mib: number; seconds: number; log_bytes: number; artifact_bytes: number;
   outputs: string[]; checkpoints: string[];
 };
@@ -109,7 +116,25 @@ type Plan = {
   environment: string | null; cooperative: boolean; cost: MaybeNumber;
   references: (Reference & {identity: string})[];
 };
+type TrainingSample = {
+  step?:number; steps?:number; epoch?:number; epochs?:number; iteration?:number; iterations?:number;
+  batch?:number; batches?:number; round?:number; rounds?:number; samples?:number;
+  completed?:number;total?:number; stage?:string;split?:string; pattern?:string;
+  timestamp?:string; elapsed_seconds?:number; eta_seconds?:number; seconds?:number;elapsed?:number;
+  metrics?:Record<string,number>;
+};
+type TrainingIndex = {unit:string;value:number;total:MaybeNumber};
+type Heartbeat = {
+  source:string; synced_at:TimeValue; latest:TrainingSample; progress:TrainingIndex|null;
+  scalars:Record<string,{value:number;at:TrainingIndex|null}>;
+};
+type TrainingStream = Heartbeat & {
+  rows:TrainingSample[];kind:"log"|"report"; verified:boolean; limited:boolean; pending:boolean;
+  count:number;offset:number;available:MaybeNumber;truncated:boolean;conflict:boolean;
+};
 type RunRow = {
+  context:{description:string;dataset_label:string;datasets:string[];entry:string};
+  heartbeat?:Heartbeat|null; observed_seconds:MaybeNumber;
   project_scope:string|null;
   organization:LocalInfo;accepted_at:TimeValue;attempt_stage:string;sync:SyncTotals & {complete:boolean};
   automatic_retries:number;can_retry:boolean;retry_of:string|null;
@@ -180,12 +205,13 @@ type RouteLink = {
   at:TimeValue;same_attempt:boolean;current:"UNKNOWN";transport:string;last_ok:TimeValue;last_failed:TimeValue
 };
 type Detail = RunRow & {
+  training: TrainingStream[];
   routes:RouteLink[]|null;
   packages:{name:string;version:string|null}[];
   input_review: {registered_at:TimeValue;surveyed_at:TimeValue;
     items:{name:string;kind:string;declared:InputMatch;observed:InputMatch}[]} | null;
   checks: { stage:"preflight"|"spawn";cpu:number;memory_mib:number;
-    gpu:(Device & {total_mib:number;free_mib:number;used_mib:number;utilization:number})|null }[];
+    gpu:AdmissionDevice|null; devices?:AdmissionDevice[] }[];
   diagnosis: {hint:string|null; state:string; sha256:string|null; examined_bytes:number}|null;
   source: SourceRef; baseline: Baseline | null; variant: Variant | null;
   can_follow: boolean;
@@ -268,7 +294,7 @@ type WorkingReview = Omit<SnapshotReview,"current"> & {
 };
 type ObjectArgs = {run:string;key:string};
 type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null;metrics_matched:boolean};
-type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[]} | ObjectArgs | {route:string;run:string};
+type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[];minutes?:number} | ObjectArgs | {route:string;run:string};
 type ShareScope = {
   created:string;expires:string;hosts:number;runs:number;projects:number;
   metrics:boolean;logs:number[];prepare:boolean;request:boolean
@@ -294,7 +320,7 @@ type Inbox = {items:AgentShare[];page:number;more:boolean;total:number;problems:
   studies:{rows:StudyCard[];total:number;more:boolean;problems:number}};
 type Review = {
   runtime_limit_seconds?:MaybeNumber;
-  gpu_admission?:{max_utilization:number;shared:{reserved_mib:number;capacity_mib:number}|null};
+  gpu_admission?:AdmissionRule;gpu_admissions?:(Device & AdmissionRule)[];
   route?:Pick<RouteLink,"key"|"network"|"priority"> & {primary:string;alternate:string;deployment:string};
   agent?:AgentAction;agent_read?:{offset:number;bytes:number};
   id: string; digest: string; operation: RemoteOp; host: RefKey; expires: string; actions: string[];
@@ -398,7 +424,7 @@ type ApiMap = {
            {recorded:boolean;record:string;digest:string}];
 };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-type PaneName = "overview" | "logs" | "outputs" | "history";
+type PaneName = "overview" | "training" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare" |
   "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics";
 type NavState = {page: Page; key: string; pane: PaneName};

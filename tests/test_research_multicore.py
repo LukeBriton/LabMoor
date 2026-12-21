@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from test_research_cli import call
-from test_research_control import Local
+from test_research_control import Local, authorize
 from test_research_gpu_choices import GPU2, gpu, hardware
 from test_research_reading import begin, finish
 
@@ -110,6 +110,39 @@ def test_upgrade_to_available_vram_keeps_all_prior_deployments(old, capsys, via_
     assert verification.verify(home)["ok"]
     report, _, _ = reporting.capture(home, [dict(run=run, metric=None) for _, run in prior])
     assert [r["runner_version"] for r in report["experiments"]] == [deployment.LEGACY, *versions]
+
+
+def test_upgrade_after_previous_sharing_deployment_keeps_both_histories(old, capsys):
+    home = old.home
+    old_run = begin(old)
+    finish(old, old_run)
+    sharing = next_peer(old, wire.SHARING)
+    sharing.install_grant = authorize(
+        home, old.host, ["install", "hello"], wire.h("install", sharing.plan)
+    )
+    with patch.object(transport, "_run", side_effect=sharing.receive):
+        sharing.setup()
+        sharing.input["seconds"] = 0
+        recent_run = begin(sharing)
+        finish(sharing, recent_run)
+    new = next_peer(sharing, wire.VERSION)
+    with (
+        patch.object(transport, "_run", side_effect=new.receive),
+        patch.object(deployment, "token_hex", return_value=new.plan["target"]["folder"][4:]),
+        patch("labmoor.operation.confirm"),
+    ):
+        result = call(capsys, home, "install", "--host", old.host.id, "--upgrade-runner")
+        assert result["deployment"]["version"] == wire.VERSION
+        assert new.commands == ["install", "hello"]
+        run = begin(new)
+        finish(new, run)
+    for peer, key in ((old, old_run), (sharing, recent_run), (new, run)):
+        with patch.object(transport, "_run", side_effect=peer.receive):
+            assert (
+                control.recover(home, key, "status", peer.recovery(key))["execution"] == "SUCCEEDED"
+            )
+            assert peer.commands.count("submit") == 1
+    assert verification.verify(home)["ok"]
 
 
 def test_legacy_honors_cpu_limit_but_allows_parallel_distinct_cards(old):

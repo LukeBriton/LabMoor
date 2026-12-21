@@ -73,6 +73,7 @@ FILES = {
             "metrics",
             "compare",
             "library",
+            "training",
             "transfer",
         )
     },

@@ -31,9 +31,12 @@ from . import (
     locations,
     logbook,
     object_transfer,
+    offline,
     onboarding,
+    progress,
     provenance,
     reading,
+    readmission,
     records,
     registration,
     reporting,
@@ -90,6 +93,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "refresh",
         "measure",
         "install",
+        "readmission",
         "plan",
         "drafts",
         "replan",
@@ -107,6 +111,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "download-check",
         "download-finalize",
         "detail",
+        "progress",
         "snapshot",
         "working",
         "compare",
@@ -259,7 +264,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--confirm", help="exact short-lived preview from this controller")
         if name == "revoke-brief":
             sub.add_argument("--brief", required=True, help="stop future local reads of this brief")
-        if name in ("observe", "refresh", "measure", "configure", "install"):
+        if name in ("observe", "refresh", "measure", "configure", "install", "readmission"):
             sub.add_argument("--host", required=True)
         if name in ("configure", "register", "plan", "check-settings"):
             sub.add_argument(
@@ -325,6 +330,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--cooperative", action="store_true", help="review shared root risk")
             upgrade = sub.add_mutually_exclusive_group()
             upgrade.add_argument(
+                "--site-review",
+                metavar="SHA256",
+                help="attest independent site verification of the exact readmission review",
+            )
+            upgrade.add_argument(
                 "--upgrade-cpu",
                 action="store_true",
                 help="review a separate research-3.2 deployment for an idle research-3.1 node",
@@ -332,7 +342,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             upgrade.add_argument(
                 "--upgrade-runner",
                 action="store_true",
-                help="review a separate research-3.3 deployment for an idle 3.1 or 3.2 node",
+                help="review a separate research-3.4 deployment for an idle 3.1, 3.2 or 3.3 node",
             )
         if name in (
             "status",
@@ -343,6 +353,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "download-check",
             "download-finalize",
             "detail",
+            "progress",
             "log-page",
             "cancel",
             "export",
@@ -352,6 +363,17 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--run", required=True)
         if name in ("download", "download-check", "download-finalize"):
             sub.add_argument("--key", required=True, help="object key from research detail")
+        if name == "follow":
+            sub.add_argument(
+                "--minutes",
+                type=int,
+                choices=tuple(results.FOLLOW_WINDOWS),
+                help="approve a bounded foreground log reader (default 3)",
+            )
+        if name == "progress":
+            sub.add_argument(
+                "--history", action="store_true", help="include bounded local scalar histories"
+            )
         if name in ("sync", "collect"):
             sub.add_argument(
                 "--name",
@@ -421,6 +443,66 @@ def upgrade_source(
         return old
 
 
+def readmit(home: Path, name: str, profile: Record, cooperative: bool, site_review: str) -> Record:
+    """Caller holds the controller writer lock. This path never updates the old proof."""
+    host = controller.target(home, name)
+    review = readmission.prepare(home, name, profile, cooperative, site_review)
+    item = review.item
+    shown = dict(
+        node=ref("node", name),
+        site_review=review.summary,
+        operations=review.operations,
+        runner=item["version"],
+        archive=item["target"]["runner"],
+        bytes=item["bytes"],
+        scope=review.scope,
+        declaration=(
+            "I independently confirmed the maintenance, server and storage continuity, "
+            "original account, permissions, shared-account risk and absence of pending work. "
+            "Use a separate deployment for future plans only. Preserve the original history."
+        ),
+        risk=(
+            "Shared ancestors may be replaced. Only approved cooperative sites."
+            if cooperative
+            else "Strict existing storage checks."
+        ),
+    )
+    operation.confirm(json.dumps(shown, indent=2), "readmit " + review.scope[:12])
+    readmission.recheck(home, review)
+    now = state.now()
+    until = min(now + timedelta(minutes=5), spec.timestamp(review.summary["expires"]))
+    key = access.record(
+        home,
+        access.declaration(
+            home,
+            host,
+            review.operations,
+            now.isoformat(),
+            until.isoformat(),
+            review.authority,
+            review.scope,
+        ),
+    )
+    try:
+        readmission.consume(home, review, key)
+        result = (
+            deployment.qualify(home, host, item["target"]["folder"], key, review.scope)
+            if review.saved
+            else deployment.deploy(home, host, item, key)
+        )
+        readmission.recheck(home, review, result=result)
+        workspace.associate(home, name, profile["target"], install=result["target"]["folder"])
+        return dict(
+            state=result["state"],
+            runner=result["target"]["runner"],
+            version=result["version"],
+            readmitted=True,
+            inputs_registered=False,
+        )
+    finally:
+        access.revoke(home, key)
+
+
 def install(
     home: Path,
     name: str,
@@ -428,12 +510,17 @@ def install(
     *,
     upgrade_cpu: bool = False,
     upgrade_runner: bool = False,
+    site_review: str | None = None,
 ) -> Record:
     """Install once or complete an existing handshake. Never repair by overwriting."""
     with access.writer(home):
         host = controller.target(home, name)
         profile = workspace.host_profile(home, name)
-        require(not (upgrade_cpu and upgrade_runner), "INVALID_REQUEST", 3)
+        require(
+            sum([upgrade_cpu, upgrade_runner, site_review is not None]) <= 1, "INVALID_REQUEST", 3
+        )
+        if site_review is not None:
+            return readmit(home, name, profile, cooperative, site_review)
         version = deployment.MULTICORE if upgrade_cpu else wire.VERSION
         previous = (
             upgrade_source(home, name, profile, cooperative, version)
@@ -458,12 +545,13 @@ def install(
                 if key == profile["install"]:
                     continue
                 other = deployment.load(db, key)
-                # A completed 3.1 -> 3.2 upgrade leaves the original archive for recovery.
+                # Keep verified, older versions of this exact deployment lineage.
                 # Never skip an unconfirmed install or treat it as a fresh deployment.
                 if (
                     previous
-                    and previous["version"] == deployment.MULTICORE
-                    and other["version"] == deployment.LEGACY
+                    and other["version"] in deployment.FROZEN
+                    and list(deployment.CPU_LIMITS).index(other["version"])
+                    < list(deployment.CPU_LIMITS).index(previous["version"])
                     and other["state"] == "VERIFIED"
                     and other["binding"] == previous["binding"]
                     and other["host"] == name
@@ -533,7 +621,8 @@ def install(
                     f" GPU admission allows up to {wire.GPU_UTIL_MAX}% utilization, or"
                     f" {wire.SHARED_GPU_UTIL_MAX}% with verified local VRAM reservations."
                     " Budget for peak VRAM and headroom. Sharing can cause OOM."
-                    " Zero seconds means no runtime deadline. Use a compatible controller."
+                    " Zero seconds means no runtime deadline. Two GPUs require a single-process"
+                    " multi-GPU entry point. Use a compatible controller."
                 )
         operation.confirm(json.dumps(review, indent=2), "install " + scope[:12])
         if previous:
@@ -721,6 +810,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return drafts.change(home, op, args.plan, args.confirm)
     if op in ("configure", "register"):
         return dict(registration=setup(home, args))
+    if op == "readmission":
+        profile = workspace.host_profile(home, args.host)
+        with offline.calls(home) as db:
+            return dict(
+                readmission=readmission.diagnose(db, home, args.host, profile), network=False
+            )
     if op == "install":
         return dict(
             deployment=install(
@@ -729,6 +824,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
                 args.cooperative,
                 upgrade_cpu=args.upgrade_cpu,
                 upgrade_runner=args.upgrade_runner,
+                site_review=args.site_review,
             )
         )
     if op == "save-template":
@@ -748,7 +844,10 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op in ("plan", "check-settings"):
         require(args.file or args.template, "PROJECT_REQUIRED", 3)
         data = workspace.from_toml(home, args.file) if args.file else {}
-        require(set(data) <= set(workspace.defaults("", [], "", [])), "INVALID_REQUEST")
+        require(
+            set(data) <= set(workspace.defaults("", [], "", [])) | workspace.CONTEXT.keys(),
+            "INVALID_REQUEST",
+        )
         baseline = None
         if args.template:
             settings, baseline = templates.settings(home, args.template)
@@ -775,6 +874,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
             return dict(check=composition.inspect(home, exposed, baseline))
         result = control.prepare(home, settings, baseline=baseline, checked=args.checked)
         return dict(plan=views.preview(Catalog(home), result))
+    if op == "progress":
+        return dict(progress=progress.inspect(home, args.run, history=args.history))
     if op == "detail":
         return dict(experiment=views.detail(home, args.run, metric=args.metric))
     if op == "working":
@@ -827,6 +928,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         params = dict(run=args.run, key=args.key)
     elif op in ("sync", "collect", "follow"):
         params = dict(run=args.run, names=getattr(args, "name", None) or list(wire.LOGS))
+        if op == "follow" and args.minutes is not None:
+            params["minutes"] = args.minutes
     else:
         params = dict(run=args.run)
     review = actions.preview(home, op, params)
@@ -844,6 +947,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
                     time.sleep(step["interval"])
                 step = reader.step(step["ticket"])
                 if not args.json:
+                    if op == "follow":
+                        print(
+                            progress.line(progress.inspect(home, args.run)),
+                            file=sys.stderr,
+                            flush=True,
+                        )
                     print(
                         f"{op} {step['completed']}/{step['rounds']} · "
                         f"{step['bytes']} B · {step['outcome']}",

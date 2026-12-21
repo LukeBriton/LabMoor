@@ -232,8 +232,30 @@ def defaults(project: str, files: list[str], entry: str, hosts: list[str]) -> Re
     )
 
 
+# Keep the original field set and digest for older plans and for jobs without notes.
+CONTEXT = {"description": 240, "dataset_label": 96}
+
+
+def settings_keys(data: Record) -> bool:
+    return type(data) is dict and set(data).difference(CONTEXT) == set(defaults("", [], "", []))
+
+
+def author_fields(spec: Record) -> None:
+    for key, size in CONTEXT.items():
+        value = spec.get(key, "")
+        require(
+            type(value) is str
+            and value == value.strip()
+            and value.isprintable()
+            and len(value) <= size
+            and not any(c in value for c in ("<", ">", "/", "\\")),
+            "INVALID_DESCRIPTION",
+        )
+
+
 def job(spec: Record, manifest: Record) -> Record:
-    require(set(spec) == set(defaults("", [], "", [])), "INVALID_REQUEST")
+    require(settings_keys(spec), "INVALID_REQUEST")
+    author_fields(spec)
     for key in ("project", "group"):
         token(spec[key])
     hosts = spec["hosts"]
@@ -245,7 +267,7 @@ def job(spec: Record, manifest: Record) -> Record:
     )
     protected = spec["preferred_host"]
     require(protected is None or protected in hosts, "INVALID_HOSTS")
-    codec.integer(spec["gpu_count"], 0, 1)
+    codec.integer(spec["gpu_count"], 0, 2)
     codec.integer(spec["min_free_mib"], 0, 2**32)
     env = spec["environment"]
     require(
@@ -258,8 +280,15 @@ def job(spec: Record, manifest: Record) -> Record:
         require(not spec["imports"] and not spec["gpu_count"], "ENVIRONMENT_REQUIRED", 3)
     if spec["gpu_count"]:
         require(spec["min_free_mib"] > 0, "VRAM_REQUIRED")
-        if spec["gpu_uuid"] is not None:
-            wire.text(spec["gpu_uuid"], wire.GPU)
+        key = spec["gpu_uuid"]
+        if key is not None:
+            if spec["gpu_count"] == 1:
+                wire.text(key, wire.GPU)
+            else:
+                require(type(key) is list and len(key) == 2, "INVALID_DEVICE")
+                for item in key:
+                    wire.text(item, wire.GPU)
+                require(key[0] != key[1], "INVALID_DEVICE")
     else:
         require(spec["gpu_uuid"] is None and not spec["min_free_mib"], "INVALID_DEVICE")
     require(type(spec["references"]) is list and len(spec["references"]) <= 8, "INVALID_RESOURCES")

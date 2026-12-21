@@ -191,6 +191,8 @@ class Local:
                 answer["limits"]["seconds"] = 7200
                 if self.plan["version"] == "research-3.2":
                     answer["capabilities"].append("cpu-capacity")
+            if self.plan["version"] == "research-3.3" and wire.VERSION != "research-3.3":
+                answer.update(version=wire.SHARING, capabilities=wire.CAPABILITIES[:-1])
             if self.mode == "incompatible":
                 answer["version"] = "p03.1"
         elif op == "preflight":

@@ -26,8 +26,10 @@ from . import (
     offline,
     organization,
     planning,
+    progress,
     project_scope,
     provenance,
+    readmission,
     records,
     registration,
     requalification,
@@ -115,6 +117,7 @@ def node(
         inspection=None,
         last_receipt=None,
         identity_changes=[],
+        readmission=None,
         transport_after_failure=False,
         key=ref("node", name),
         number=idx,
@@ -154,6 +157,7 @@ def node(
             row["runner"] = dict(
                 version=install["version"],
                 max_cpu=deployment.CPU_LIMITS.get(install["version"]),
+                max_gpu=deployment.GPU_LIMITS.get(install["version"]),
                 max_seconds=deployment.TIME_LIMITS.get(install["version"]),
                 state=install["state"],
                 verified_at=install["installed_at"],
@@ -229,6 +233,7 @@ def node(
                     )
         if row["identity_changes"]:
             row["runner"]["state"] = "DRIFT"
+            row["readmission"] = readmission.diagnose(db, cat.home, name, profile)
             for card in row["cards"]:
                 card["available_mib"] = None
                 card["issues"].append("DEPLOYMENT_DRIFT")
@@ -257,8 +262,9 @@ def node(
 
 
 def runtime(ready: Record) -> Record:
-    gpu = ready["gpu"]
-    return dict(
+    cards = wire.cards(ready["gpu"])
+    gpu = cards[0] if cards else None
+    result = dict(
         python=".".join(str(v) for v in ready["python"]),
         torch=version(gpu["torch"])
         if gpu
@@ -269,6 +275,12 @@ def runtime(ready: Record) -> Record:
         checked=device(gpu["uuid"]) if gpu else None,
         result=gpu["integer_result"] if gpu else None,
     )
+    if len(cards) == 2:
+        result["devices"] = [
+            dict(**device(c["uuid"]), total_mib=c["total_mib"], result=c["integer_result"])
+            for c in cards
+        ]
+    return result
 
 
 def recovery_error(
@@ -311,6 +323,8 @@ def summary(
     submitted = entry["phase"] not in ("PREPARING", "NOT_SENT")
     problem = recovery_error(db, cat.home, plan, checked) if submitted else None
     row.update(
+        context=progress.context(cat, plan),
+        observed_seconds=progress.duration(row),
         cpu=settings["cpu"],
         memory_mib=settings["memory_mib"],
         seconds=settings["seconds"],
@@ -453,6 +467,8 @@ def next_change(
             add(host["observed_at"], planning.SYSTEM_AGE)
         if host["survey_fresh"]:
             add(host["survey_at"], planning.SURVEY_AGE)
+        if (host.get("readmission") or {}).get("eligible"):
+            limits.append(host["readmission"]["expires"])
     for row in runs:
         if row["held"] and row["observation"] == "FRESH":
             add(row["observed_at"], records.STATUS_AGE)
@@ -633,6 +649,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
                 if entry["phase"] in records.HELD:
                     holds.append(records.reservation(plan, entry))
             rows.append(summary(db, cat, plan, entry, checked))
+            rows[-1]["heartbeat"] = progress.heartbeat(db, cat, entry)
             resource_book.remember(uses, plan, rows[-1])
             observed = rows[-1]["observed_at"]
             if observed and observed > receipts.get(plan["deployment"], {}).get("at", ""):
@@ -766,12 +783,22 @@ def review(cat: Catalog, decision: Record) -> Record:
     if req["operation"] == "launch":
         contract = detail["plan"]["contract"]
         shown["runtime_limit_seconds"] = contract["inputs"]["seconds"] or None
-        if contract["gpu"] and contract.get("runner") == wire.VERSION:
-            budget = contract["gpu"].get("shared")
-            shown["gpu_admission"] = dict(
-                max_utilization=wire.utilization_limit(shared=budget is not None),
-                shared=budget,
-            )
+        if contract["gpu"] and contract.get("runner") in wire.BUDGET_RUNNERS:
+            cards = wire.cards(contract["gpu"])
+            policies = [
+                dict(
+                    max_utilization=wire.utilization_limit(shared="shared" in card),
+                    shared=card.get("shared"),
+                )
+                for card in cards
+            ]
+            if len(cards) == 1:
+                shown["gpu_admission"] = policies[0]
+            else:
+                shown["gpu_admissions"] = [
+                    dict(**device(card["uuid"]), **policy)
+                    for card, policy in zip(cards, policies, strict=True)
+                ]
     if "via" in detail:
         via = detail["via"]
         shown.update(
@@ -814,7 +841,11 @@ def outputs(cat: Catalog, entry: Record) -> list[Record]:
 
 
 def reports(
-    db: sqlite3.Connection, cat: Catalog, entry: Record, selected: str | None
+    db: sqlite3.Connection,
+    cat: Catalog,
+    entry: Record,
+    selected: str | None,
+    traces: list[Record] | None = None,
 ) -> tuple[list[Record], Record | None]:
     """Keep sources independent. Never splice log rows into a verified result."""
     names = entry["submission"]["contract"]["inputs"]["outputs"]
@@ -831,7 +862,10 @@ def reports(
         report = None
         large = cursor["offset"] > measurement.LIMIT
         if not large:
-            report = telemetry.metric(results.content(db, entry, name), csv=name.endswith(".csv"))
+            raw = results.content(db, entry, name)
+            report = telemetry.metric(raw, csv=name.endswith(".csv"))
+            if traces is not None and (trace := progress.artifact(entry, name, raw, cat.blocked)):
+                traces.append(trace)
         choices.append(
             dict(
                 source=name,
@@ -862,9 +896,11 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             for item in files:
                 item.update(can_read=False, can_collect=False, can_download=False)
         logs = {}
-        sources, metrics = reports(db, cat, entry, metric)
+        traces: list[Record] = []
         for name in wire.LOGS:
-            logs[name] = logbook.page(db, entry, name, cat.blocked, diagnose=True)
+            logs[name] = logbook.page(db, entry, name, cat.blocked, diagnose=True, monitor=True)
+            traces.append(logs[name].pop("training"))
+        sources, metrics = reports(db, cat, entry, metric, traces)
         diagnosis = logs["stderr"].pop("diagnosis", None)
         stages = []
         if metrics:
@@ -887,6 +923,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
             and view["observation"] == "FRESH",
             files=files,
             logs=logs,
+            training=traces,
             diagnosis=diagnosis,
             events=events,
             metrics=metrics,

@@ -62,15 +62,22 @@ def test_packaged_examples_can_be_planned_without_submission(peer, tmp_path, cap
     call(capsys, home, "examples", "--directory", dest)
     args = ["register", "--file", dest / "project.local.toml"]
     review = call(capsys, home, *args)["registration"]
-    assert review["files"] == 2
+    assert review["files"] == 3
     call(capsys, home, *args, "--confirm", review["confirm"])
-    for label, script in [("cpu", "linear_fit.py"), ("gpu", "spirals.py")]:
+    for label, script in [
+        ("cpu", "linear_fit.py"),
+        ("gpu", "spirals.py"),
+        ("dual", "dual_train.py"),
+    ]:
         plan = call(capsys, home, "plan", "--file", dest / (label + ".local.toml"))["plan"]
         assert plan["settings"]["files"] == [script]
         assert plan["settings"]["entry"] == script and plan["settings"]["outputs"] == [
             "metrics.json"
         ]
         assert plan["ready"] == (label == "cpu")
+        if label == "dual":
+            assert plan["settings"]["gpu_count"] == 2
+            assert plan["settings"]["dataset_label"] == "合成四分类样本"
         if label == "gpu":
             assert plan["settings"]["gpu_count"] == 1 and plan["choices"][0]["blocked"]
             assert plan["settings"]["checkpoints"] == ["epoch.pt"]

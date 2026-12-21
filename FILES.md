@@ -83,6 +83,9 @@ Project files, relative to the repository root.
 - `docs/adr/0041-project-registration.md`
 - `docs/adr/0042-resource-capacity.md`
 - `docs/adr/0043-research-runtime.md`
+- `docs/adr/0044-node-readmission.md`
+- `docs/adr/0045-dual-gpu.md`
+- `docs/adr/0046-training-progress.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -226,6 +229,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
 - `docs/evidence/P05/study-field.md`
+- `docs/evidence/P05/training.md`
 - `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
@@ -247,6 +251,8 @@ Project files, relative to the repository root.
 - `examples/queue.synthetic.json`
 - `examples/queue.toml`
 - `examples/research/cpu.toml.example`
+- `examples/research/dual.toml.example`
+- `examples/research/dual_train.py`
 - `examples/research/gpu.toml.example`
 - `examples/research/host.toml.example`
 - `examples/research/linear_fit.py`
@@ -352,6 +358,11 @@ Project files, relative to the repository root.
 - `src/labmoor/research/frozen32/evidence.py.txt`
 - `src/labmoor/research/frozen32/protocol.py.txt`
 - `src/labmoor/research/frozen32/supervision.py.txt`
+- `src/labmoor/research/frozen33/admission.py.txt`
+- `src/labmoor/research/frozen33/entry.py.txt`
+- `src/labmoor/research/frozen33/evidence.py.txt`
+- `src/labmoor/research/frozen33/protocol.py.txt`
+- `src/labmoor/research/frozen33/supervision.py.txt`
 - `src/labmoor/research/head_check.py`
 - `src/labmoor/research/head_probe.py`
 - `src/labmoor/research/input_review.py`
@@ -373,10 +384,12 @@ Project files, relative to the repository root.
 - `src/labmoor/research/physical.py`
 - `src/labmoor/research/planning.py`
 - `src/labmoor/research/process_context.py`
+- `src/labmoor/research/progress.py`
 - `src/labmoor/research/project_scope.py`
 - `src/labmoor/research/protocol.py`
 - `src/labmoor/research/provenance.py`
 - `src/labmoor/research/reading.py`
+- `src/labmoor/research/readmission.py`
 - `src/labmoor/research/receipts.py`
 - `src/labmoor/research/records.py`
 - `src/labmoor/research/registration.py`
@@ -397,6 +410,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/sync_tasks.py`
 - `src/labmoor/research/telemetry.py`
 - `src/labmoor/research/templates.py`
+- `src/labmoor/research/training.py`
 - `src/labmoor/research/usage.py`
 - `src/labmoor/research/variants.py`
 - `src/labmoor/research/verification.py`
@@ -449,6 +463,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/metrics.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
+- `src/labmoor/workbench/static/training.js`
 - `src/labmoor/workbench/static/transfer.js`
 - `tests/browser_fixture.py`
 - `tests/installed_peer.py`
@@ -503,6 +518,7 @@ Project files, relative to the repository root.
 - `tests/test_research_download.py`
 - `tests/test_research_download_linux.py`
 - `tests/test_research_drafts.py`
+- `tests/test_research_dual.py`
 - `tests/test_research_examples.py`
 - `tests/test_research_expiry.py`
 - `tests/test_research_exports.py`
@@ -529,6 +545,8 @@ Project files, relative to the repository root.
 - `tests/test_research_provenance.py`
 - `tests/test_research_queue_counts.py`
 - `tests/test_research_reading.py`
+- `tests/test_research_readmission.py`
+- `tests/test_research_readmission_cli.py`
 - `tests/test_research_recovery.py`
 - `tests/test_research_registration.py`
 - `tests/test_research_reporting.py`
@@ -545,6 +563,7 @@ Project files, relative to the repository root.
 - `tests/test_research_sync_tasks.py`
 - `tests/test_research_templates.py`
 - `tests/test_research_tensorboard.py`
+- `tests/test_research_training.py`
 - `tests/test_research_trust.py`
 - `tests/test_research_usage.py`
 - `tests/test_research_verification.py`

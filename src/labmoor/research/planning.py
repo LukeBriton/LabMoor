@@ -27,7 +27,7 @@ def device_issues(card: Record, runner: str | None = None, *, shared: bool = Fal
     if card.get("free_mib") is None:
         issues.append("VRAM_UNKNOWN")
     elif (
-        runner in deployment.FROZEN
+        runner in deployment.BOUNDED
         and card.get("total_mib")
         and card["total_mib"] - card["free_mib"] > wire.LEGACY_USED_MIB
     ):
@@ -35,8 +35,8 @@ def device_issues(card: Record, runner: str | None = None, *, shared: bool = Fal
     utilization = card.get("utilization")
     if type(utilization) is not int or not 0 <= utilization <= 100:
         issues.append("GPU_LOAD_UNKNOWN")
-    elif utilization > wire.utilization_limit(legacy=runner in deployment.FROZEN, shared=shared):
-        issue = "RUNNER_GPU_LIMIT" if runner in deployment.FROZEN else "GPU_UTILIZATION"
+    elif utilization > wire.utilization_limit(legacy=runner in deployment.BOUNDED, shared=shared):
+        issue = "RUNNER_GPU_LIMIT" if runner in deployment.BOUNDED else "GPU_UTILIZATION"
         if issue not in issues:
             issues.append(issue)
     return issues
@@ -44,7 +44,11 @@ def device_issues(card: Record, runner: str | None = None, *, shared: bool = Fal
 
 def shared_budget(card: Record, install: Record | None, holds: list[Record]) -> Record | None:
     """Never infer permission to share from a remote observation alone."""
-    if not install or install["version"] != wire.VERSION or install["state"] != "VERIFIED":
+    if (
+        not install
+        or install["version"] not in wire.BUDGET_RUNNERS
+        or install["state"] != "VERIFIED"
+    ):
         return None
     key = card["uuid"].lower()
     matching = [h for h in holds if any(uuid.lower() == key for uuid in h["devices"])]
@@ -54,7 +58,7 @@ def shared_budget(card: Record, install: Record | None, holds: list[Record]) -> 
     reserved = 0
     capacity = card["total_mib"]
     for hold in matching:
-        budget = hold.get("vram")
+        budget = hold.get("vram") or hold.get("vram_by_device", {}).get(key)
         if (
             not budget
             or budget["uuid"] != key
@@ -297,7 +301,7 @@ def evaluate(
         hosts=settings["hosts"],
         preferred_hosts=[preferred] if preferred else [],
         gpu_count=settings["gpu_count"],
-        gpu_uuids=[key] if key else [],
+        gpu_uuids=key if isinstance(key, list) else ([key] if key else []),
         cpu=settings["cpu"],
         memory_mib=settings["memory_mib"],
         min_free_mib=settings["min_free_mib"],
@@ -326,6 +330,8 @@ def evaluate(
             row.update(blocked=["LOCAL_DRAFT"], waiting=[])
         explain_devices(row, request, holds)
         if install:
+            if request["gpu_count"] > deployment.GPU_LIMITS[install["version"]]:
+                row["blocked"].append("RUNNER_GPU_COUNT")
             limits.apply(row, install, inputs, past)
         rows.append(row)
     if sharing:
@@ -345,6 +351,11 @@ def build(
     exclude: str | None = None,
 ) -> Record:
     inputs = workspace.job(settings, source["manifest"])
+    if workspace.CONTEXT.keys() & settings.keys():
+        from .exposure import Catalog
+
+        cat = Catalog(home)
+        require(all(cat.clean(settings.get(k, "")) for k in workspace.CONTEXT), "PRIVATE_INPUT", 3)
     offline = ids.get("draft_version") == 1
     choice, details = evaluate(home, db, settings, inputs, now, exclude, offline=offline)
     require(not offline or choice["selected"] is None, "LOCAL_DRAFT", 3)
@@ -381,9 +392,9 @@ def build(
     detail = details[host]
     install = detail["install"]
     row = choice["candidates"][0]["observed"]
-    gpu = None
-    if settings["gpu_count"]:
-        key = selected["devices"][0]
+    selected_cards = []
+    require(len(selected["devices"]) == settings["gpu_count"], "INVALID_DEVICE")
+    for key in selected["devices"]:
         card = next(x for x in row["gpus"] if x["uuid"].lower() == key)
         gpu = dict(
             uuid=key,
@@ -393,6 +404,7 @@ def build(
         )
         if "shared" in card:
             gpu["shared"] = card["shared"]
+        selected_cards.append(gpu)
     contract = dict(
         deployment=digest(install["target"]),
         node=digest(install["node"]),
@@ -400,11 +412,11 @@ def build(
         inputs=inputs,
         env=detail["env"],
         references=detail["refs"],
-        gpu=gpu,
+        gpu=wire.devices(selected_cards),
         placement=wire.h("placement", selected),
     )
-    if install["version"] == wire.VERSION:
-        contract["runner"] = wire.VERSION
+    if install["version"] in wire.BUDGET_RUNNERS:
+        contract["runner"] = install["version"]
     wire.contract(contract)
     body.update(
         contract=contract,

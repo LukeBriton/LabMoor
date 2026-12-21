@@ -303,8 +303,11 @@ const errors = {
   ASSOCIATION_MISSING:"请先通过 CLI 关联配置。",
   RUNNER_MISSING:"尚未部署 Runner",
   RUNNER_CHANGED:"Runner 或存储绑定已变化",
+  INVALID_DESCRIPTION:"说明和标签请使用简短的可打印文字，不能包含路径、尖括号或斜杠。",
+  PAIR_REQUIRED:"请选择同一节点两张不同的物理卡，或将两项都设为由控制端选择。",
+  RUNNER_GPU_COUNT:"该节点的 Runner 只支持单卡。双卡需要在空闲节点单独部署 research-3.4。",
   RUNNER_CPU_LIMIT:"该节点仍用 research-3.1，每项最多 2 核。更多核数需要 3.2 或更新版本。",
-  RUNNER_TIME_LIMIT:"原 Runner 仅接受 1 至 7,200 秒。不限时或更长任务需要 research-3.3。",
+  RUNNER_TIME_LIMIT:"原 Runner 仅接受 1 至 7,200 秒。不限时或更长任务需要 research-3.3 或更新版本。",
   RUNNER_GPU_LIMIT:"旧 Runner 要求已用显存不超过 1,024 MiB、利用率不超过 5% 且无计算进程。",
   RESOURCE_POLICY_CHANGED:"资源调度规则已更新。请重新评估并核对放置。",
   GPU_CONTROL_UNAVAILABLE:"缺少受支持的 GPU 进程控制",
@@ -489,29 +492,45 @@ export function pairRow(label,value) {
   return html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
 }
 
+/** @param {Heartbeat|null|undefined} sample */
+function heartbeat(sample) {
+  if (!sample) return "查看训练追踪";
+  const p=sample.progress;
+  const entry=Object.entries(sample.latest.metrics || {}).find(([k])=>k.endsWith("loss")) ||
+    Object.entries(sample.latest.metrics || {})[0];
+  const label=p?p.unit+" "+p.value+(p.total?" / "+p.total:""):"";
+  const title=[label,entry && entry[0]+" "+metricLabel(entry[1])].filter(Boolean).join(" · ");
+  return html`${title || "查看训练追踪"}<span class="sub">日志同步于 ${time(sample.synced_at)}</span>`;
+}
+
 /** @param {Dashboard} data @param {RunRow[]} rows @param {boolean} [compare]
  * @param {string[]} [selected] */
 export function runTable(data,rows,compare=false,selected=[]) {
   if (!rows.length) return empty("暂无匹配的实验","可以从已注册的项目新建实验，或调整筛选条件。","flask");
   return html`<div class="table-wrap"><table class="runs-table">
     <thead><tr>${compare && html`<th>对比</th>`}<th>实验 / Run</th><th>执行状态</th>
-    <th>原始放置</th><th>环境</th><th>已验证文件</th><th>创建时间</th><th>放行至退出</th><th></th></tr></thead>
+    <th>原始放置</th><th>环境</th><th>已验证文件</th><th>创建时间</th><th>用时</th><th></th></tr></thead>
     <tbody>${rows.map(r => html`<tr>
       ${compare && html`<td><input type="checkbox" name="compare" value="${r.run}"
         aria-label="对比 ${short(r.run)}" ${selected.includes(r.run)?"checked":""}></td>`}
       <td><a class="run-link" href="#detail/${r.run}"><strong>${r.project}</strong>
         <code>${short(r.run,12)}</code></a>
-        ${registrationTag(data,r.project_scope)}
+        ${r.context && html`<div class="run-caption">
+            ${(r.context.description || r.organization.note) && html`<span>${r.context.description || r.organization.note}</span>`}
+            ${(r.context.dataset_label || r.context.datasets.length>0) && html`<span class="sub">数据 · ${r.context.dataset_label || r.context.datasets.join("、")}</span>`}
+          </div>`}
+          ${registrationTag(data,r.project_scope)}
         ${r.organization.archived && status("ARCHIVED")}
         ${r.organization.tags.length>0 && html`<span class="sub tag-text">${r.organization.tags.join(" · ")}</span>`}</td>
       <td data-name="执行状态">${runState(r)}${r.needs_check ?
-          html`<span class="sub">上次 · ${r.execution}</span>` : ""}</td>
+          html`<span class="sub">上次 · ${r.execution}</span>` : ""}
+            ${r.held && html`<a href="#detail/${r.run}/training" class="sub heartbeat">${heartbeat(r.heartbeat)}</a>`}</td>
       <td data-name="原始放置">${nodeName(data,r.placement.host)}
         <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>
       <td data-name="环境">${r.environment || "系统 Python"}</td><td class="num" data-name="核验副本">
         <a class="text-link" href="#detail/${r.run}/outputs">${r.sync.verified} / ${r.sync.total}</a>
         ${r.sync.indexed>0 && html`<span class="sub">另 ${r.sync.indexed} 份索引</span>`}</td>
-      <td data-name="创建时间">${time(r.created_at)}</td><td data-name="入口时长">${elapsed(r.entry_seconds,r.clock_reversed)}</td>
+      <td data-name="创建时间">${time(r.created_at)}</td><td data-name="入口时长">${r.held?html`${elapsed(r.observed_seconds,false)}<span class="sub">提交至上次核对</span>`:elapsed(r.entry_seconds,r.clock_reversed)}</td>
       <td><a class="icon-link" href="#detail/${r.run}" aria-label="打开 ${short(r.run)}">${icon("right")}</a></td>
     </tr>`)}</tbody></table></div>`;
 }

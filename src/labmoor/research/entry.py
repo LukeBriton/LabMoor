@@ -26,16 +26,24 @@ def version(value: object) -> str | None:
     return None
 
 
-def cuda() -> dict[str, Any]:
-    """Query the actual current CUDA context after a synchronized CUDA kernel."""
+def cuda(count: int = 1) -> dict[str, Any] | list[dict[str, Any]]:
+    """Prove every selected CUDA context before opening the user's entry point."""
+    expected = os.environ["CUDA_VISIBLE_DEVICES"].lower().split(",")
+    ensure(count in (1, 2) and len(expected) == len(set(expected)) == count)
     torch = importlib.import_module("torch")
-    ensure(torch.cuda.is_available() and torch.cuda.device_count() == 1)
+    ensure(torch.cuda.is_available() and torch.cuda.device_count() == count)
+    proof = [kernel(torch, i, key, count) for i, key in enumerate(expected)]
     torch.cuda.set_device(0)
-    left = torch.tensor([1, 2], dtype=torch.int32, device="cuda:0")
-    right = torch.tensor([3, 4], dtype=torch.int32, device="cuda:0")
+    return proof if count == 2 else proof[0]
+
+
+def kernel(torch: Any, index: int, expected: str, count: int) -> dict[str, Any]:
+    torch.cuda.set_device(index)
+    left = torch.tensor([1, 2], dtype=torch.int32, device=f"cuda:{index}")
+    right = torch.tensor([3, 4], dtype=torch.int32, device=f"cuda:{index}")
     output = left + right
     torch.cuda.synchronize()
-    ensure(output.is_cuda and output.device.index == 0)
+    ensure(output.is_cuda and output.device.index == index)
     values = output.cpu().tolist()
     ensure(values == [4, 6])
     driver = ctypes.CDLL("libcuda.so.1")
@@ -46,11 +54,11 @@ def cuda() -> dict[str, Any]:
     ensure(driver.cuDeviceGetUuid(ctypes.byref(actual), device) == 0)
     ensure(driver.cuDriverGetVersion(ctypes.byref(number)) == 0)
     physical = "gpu-" + str(uuid.UUID(bytes=bytes(actual)))
-    ensure(physical == os.environ["CUDA_VISIBLE_DEVICES"].lower())
-    props = torch.cuda.get_device_properties(0)
+    ensure(physical == expected)
+    props = torch.cuda.get_device_properties(index)
     return dict(
         uuid=physical,
-        count=1,
+        count=count,
         integer_result=values,
         torch=version(torch.__version__),
         cuda=version(torch.version.cuda),
@@ -93,7 +101,7 @@ def main() -> None:
     for name in spec["imports"]:
         module = importlib.import_module(name)
         versions.append(dict(name=name, version=version(getattr(module, "__version__", None))))
-    result = cuda() if config["gpu"] else None
+    result = cuda(config["gpu"]) if config["gpu"] else None
     sources(spec)
     info = os.stat("/proc/self/exe")
     receipt = dict(

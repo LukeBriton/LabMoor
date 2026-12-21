@@ -8,12 +8,24 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 ## Research Pilot · 本机研究工作台
 
 The [coexistence guide](docs/26-version-coexistence.md) separates the operational
-0.1.0.dev1 installation from the dev2–dev5 candidates. Use `research capabilities --json`
+0.1.0.dev1 installation from the dev2–dev6 candidates. Use `research capabilities --json`
 on the new package to inspect supported versions and limits without opening a ledger.
 Use a separate empty controller for development. Keep the original launcher for active work.
 
 现有实验请继续使用原安装及原控制根。开发和试用使用全新的隔离目录。
 [版本兼容表和切换步骤](docs/26-version-coexistence.md)区分软件能力、实际授权和现场证据。
+
+The dev6 candidate adds [live training history](docs/23-research-workbench.md#训练追踪)
+and [reviewed node readmission](docs/23-research-workbench.md#重启后的节点复核).
+One Python process can use two GPUs on a single research-3.4 node. The
+[example](examples/research/dual_train.py) checks how the batch is split across devices.
+The controller does not convert a single-GPU program into parallel training.
+
+dev6 候选版可在「实验详情 → 训练追踪」查看作者说明、数据集、训练用时、进度、
+训练和评测曲线。用 `research progress --run RUN_ID --json` 离线读取已同步的记录。
+[同机双卡](docs/23-research-workbench.md#同机双卡训练)需 research-3.4 及能分配两张卡的单进程脚本。
+[重启后的节点复核](docs/23-research-workbench.md#重启后的节点复核)保留原部署和历史，
+仅在独立核对并批准后才能建立新关联。
 
 With dev5 and research-3.3, ordinary jobs default to no runtime deadline (`seconds = 0`).
 GPU placement checks free memory and accepts utilization up to 80%. Jobs confirmed running
@@ -23,7 +35,7 @@ to the expected peak plus headroom. These cooperative budgets cannot prevent all
 dev5 配合 [research-3.3](docs/23-research-workbench.md#多核与多项单卡实验) 时，普通任务
 默认不限时。每项仍最多用一张卡，同一控制器可以按显存预算把多个任务放在同一张卡上。
 没有可共用预留时，启动利用率上限为 80%，同卡共用时可达 100%。运行中不按利用率停机。
-dev4 已取消每节点与控制端 GPU 作业数上限，超过 2 个逻辑核需用 3.2 或 3.3。
+dev4 已取消每节点与控制端 GPU 作业数上限，超过 2 个逻辑核需用 3.2 或更新版本。
 既有安装与运行中的任务不会随仓库更新而改变。
 
 In dev3, open a current or historical project registration to see its Runs and files.

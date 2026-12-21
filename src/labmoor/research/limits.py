@@ -140,6 +140,8 @@ def overview(
     local = planner.local_holds(holds, host, group, boot)
     return dict(
         **budget(host, group, boot, past),
+        # Two logs and the result budget are each at least one byte, before adding source.
+        minimum_job_bytes=records.SCRATCH_BYTES + 1024**2 + 3,
         held=len(local),
         cpu=sum(row["cpu"] for row in local),
         memory_mib=sum(row["memory_mib"] for row in local),

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "labmoor"
-version = "0.1.0.dev5"
-description = "Local research workbench for reviewed CPU and single-GPU experiments over SSH"
+version = "0.1.0.dev6"
+description = "Local research workbench for reviewed CPU, single-GPU and dual-GPU experiments over SSH"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
@@ -20,13 +20,15 @@ labmoor = "labmoor.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"labmoor.research" = ["frozen32/*.py.txt"]
+"labmoor.research" = ["frozen32/*.py.txt", "frozen33/*.py.txt"]
 "labmoor.workbench" = ["static/*.html", "static/*.svg", "static/*.css", "static/*.js"]
 
 [tool.setuptools.data-files]
 "share/labmoor/research" = [
   "examples/research/linear_fit.py",
   "examples/research/spirals.py",
+  "examples/research/dual_train.py",
+  "examples/research/dual.toml.example",
   "examples/research/project.toml.example",
   "examples/research/host.toml.example",
   "examples/research/cpu.toml.example",

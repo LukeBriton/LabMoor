@@ -14,6 +14,7 @@ from . import __version__, capabilities
 from .execution import bundle, codec
 from .private import Record, decode, local_file, require
 from .research import compatibility, deployment, onboarding
+from .research import protocol as wire
 from .snapshot import policy
 
 LIMIT = 16 * 1024**2
@@ -23,6 +24,7 @@ RUNNERS = (
     (122037, "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"),
     (122095, "528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e"),
     (123737, "1e5b2924cc9cbe518a9c86bc1b2295fbd481d762bae535aa6499593da8a146cf"),
+    (125403, "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc"),
     (9030, "1f4eeb58bdb26811675efb91c22948cea2e259d8c680a15905fce434ac201f1b"),
 )
 
@@ -33,6 +35,7 @@ def frozen() -> None:
         bundle.archive(snapshot=True),
         deployment.archive(deployment.LEGACY),
         deployment.archive(deployment.MULTICORE),
+        deployment.archive(wire.SHARING),
         deployment.archive(),
         deployment.command().encode(),
     )

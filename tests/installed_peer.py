@@ -42,7 +42,7 @@ def main():
                 control.prepare(home, state["input"])
         assert (home / "execution" / "ledger.sqlite3").read_bytes() == before
         return {"refused": True}
-    if step in ("launch", "multicore", "unlimited"):
+    if step in ("launch", "multicore", "unlimited", "bounded", "dual"):
         # Exercise exactly the generation supported by both installations.
         peer = Local(root, version=state["version"])
     else:
@@ -63,22 +63,38 @@ def main():
         "metrics.json": b'{"loss":0.125}',
     }
     with patch.object(transport, "_run", side_effect=peer.receive):
-        if step in ("multicore", "unlimited"):
+        if step in ("multicore", "unlimited", "bounded", "dual"):
             peer.setup()
             if step == "multicore":
                 peer.input["cpu"] = 4
-            else:
+            elif step == "dual":
+                from test_research_dual import dual
+
+                dual(peer)
+            elif step == "unlimited":
                 peer.input["seconds"] = 0
             plan, confirm, grant = peer.prepare()
             assert peer.plan["version"] == state["version"]
             assert control.apply(home, plan["id"], confirm, grant)["held"]
             assert verification.verify(home)["ok"]
-            return dict(input=dict(peer.input, cpu=1, seconds=30, argv=["other"]))
+            return dict(
+                input=dict(
+                    peer.input,
+                    cpu=1,
+                    seconds=30,
+                    argv=["other"],
+                    gpu_count=0,
+                    min_free_mib=0,
+                    environment=None,
+                )
+            )
         if step == "launch":
             assert peer.plan["version"] == state["version"]
             peer.setup()
-            if state["version"] == "research-3.2":
+            if state["version"] != "research-3.1":
                 peer.input["cpu"] = 4
+            if state["version"] in ("research-3.3", "research-3.4"):
+                peer.input["seconds"] = 0
             plan, confirm, grant = peer.prepare()
             peer.mode = "lose-submit"
             with pytest.raises(Problem, match="SSH_TIMEOUT"):

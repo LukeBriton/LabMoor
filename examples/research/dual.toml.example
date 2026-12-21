@@ -1,0 +1,21 @@
+# Requires a separately verified research-3.4 Runner and a compatible PyTorch prefix.
+project = "fit"
+group = "dual"
+description = "检查同机双卡分批、训练损失与独立测试集准确率"
+dataset_label = "合成四分类样本"
+files = ["dual_train.py"]
+entry = "dual_train.py"
+argv = ["--device", "cuda", "--steps", "120", "--seed", "17"]
+hosts = ["worker"]
+environment = "training"
+imports = ["torch"]
+gpu_count = 2
+# The minimum applies to each GPU. Omit gpu_uuid for automatic placement.
+# gpu_uuid = ["gpu-11111111-2222-3333-4444-555555555555", "gpu-11111111-2222-3333-4444-666666666666"]
+min_free_mib = 2048
+cpu = 2
+memory_mib = 4096
+seconds = 0
+log_bytes = 1048576
+artifact_bytes = 1048576
+outputs = ["metrics.json"]

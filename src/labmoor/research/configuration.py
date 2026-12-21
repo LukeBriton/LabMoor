@@ -127,8 +127,8 @@ def copy(home: Path, *, host: str | None, project: str | None, run: str | None) 
             require(workspace.job(settings, spec["manifest"]) == spec, "LEDGER_CONFLICT", 5)
             data = {
                 key: settings[key]
-                for key in workspace.defaults("", [], "", [])
-                if settings[key] is not None
+                for key in (*workspace.defaults("", [], "", []), *workspace.CONTEXT)
+                if settings.get(key) is not None
             }
         raw = render(kind, data)
         folder = policy.folder(home, "research", "configs")

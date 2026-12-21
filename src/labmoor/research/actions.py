@@ -96,7 +96,10 @@ def request(home: Path, op: str, args: Record) -> Record:
     elif op in RECOVERY or op == "route-status":
         alternate = op == "route-status"
         reading = RECOVERY.get(op) == "read"
-        codec.fields(args, "run route" if alternate else "run names" if reading else "run")
+        fields = "run route" if alternate else "run names" if reading else "run"
+        if op == "follow" and "minutes" in args:
+            fields += " minutes"
+        codec.fields(args, fields)
         codec.uuid(args["run"])
         with records.transaction(home) as db:
             plan, entry = records.load(db, args["run"])
@@ -118,7 +121,9 @@ def request(home: Path, op: str, args: Record) -> Record:
                 )
                 details["reads"] = results.requests(db, entry, names)
                 if op in results.SERIES:
-                    details["window"] = results.window(op, entry, details["reads"])
+                    details["window"] = results.window(
+                        op, entry, details["reads"], minutes=args.get("minutes", 3)
+                    )
                     if op == "follow":
                         require(
                             records.describe(plan, entry)["observation"] == "FRESH",
@@ -212,10 +217,17 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
         3,
     )
     launch = req["operation"] == "launch"
-    # 3.3 approvals cover the send and startup, independently of the optional deadline.
-    startup_only = launch and req["details"]["plan"]["contract"].get("runner") == wire.VERSION
+    # 3.3+ approvals cover the send and startup, independently of the optional deadline.
+    startup_only = (
+        launch and req["details"]["plan"]["contract"].get("runner") in wire.BUDGET_RUNNERS
+    )
     duration = 0 if startup_only else req["seconds"]
     end = now + timedelta(seconds=duration + 300)
+    if req["operation"] == "follow" and req["details"]["window"]["seconds"] > 180:
+        require(approval.channel in ("workbench", "terminal"), "OPERATOR_REQUIRED", 3)
+        duration = req["details"]["window"]["seconds"]
+        # The last read must have room for its transport timeout before the grant expires.
+        end = now + timedelta(seconds=duration + 120)
     if approval.channel == "private-policy":
         require(approval.expires, "INVALID_WINDOW", 3)
         assert approval.expires

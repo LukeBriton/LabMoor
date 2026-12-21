@@ -50,7 +50,7 @@ _PREFIX = re.compile(r"^(\[)?(" + _TIMESTAMP + r")(?(1)\])[ \t]+")
 _DATE = re.compile(r"^\[?[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]")
 
 
-def _clock(value: object) -> str | None:
+def clock(value: object) -> str | None:
     if (
         not isinstance(value, str)
         or not re.fullmatch(_TIMESTAMP, value)
@@ -144,13 +144,13 @@ def line(raw: bytes) -> tuple[str | None, Record | None]:
         except Problem:
             return None, None
         if fields:
-            return (_clock(event.get("timestamp")) or "") + encode(fields).decode(), fields
+            return (clock(event.get("timestamp")) or "") + encode(fields).decode(), fields
         return None, None
     text = raw.decode(errors="replace").strip()
     stamp = ""
     if _DATE.match(text):
         match = _PREFIX.match(text)
-        if match is None or not (stamp := _clock(match[2]) or ""):
+        if match is None or not (stamp := clock(match[2]) or ""):
             return None, None
         text = text[match.end() :]
     if not TEXT.fullmatch(text) or ".." in text or re.search(r"\d+\.\d+\.\d+", text):

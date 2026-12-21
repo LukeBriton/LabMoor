@@ -9,6 +9,7 @@ from ..execution import ledger
 from ..private import Problem, Record, decode, digest, require
 from ..scheduling import spec
 from . import planning
+from . import protocol as wire
 from .exposure import Catalog, device
 
 _INVALID = (OSError, Problem, KeyError, TypeError, AttributeError, ValueError, IndexError)
@@ -56,25 +57,26 @@ def admitted(cat: Catalog, plan: Record) -> Record | None:
         require(
             selection["target"] == target and facts["host"] == target["host"], "INVALID_OBSERVATION"
         )
-        card = contract["gpu"]
-        model, memory = None, None
-        if card:
+        devices = []
+        for card in wire.cards(contract["gpu"]):
             found = [g for g in facts["gpus"] if g["uuid"].lower() == card["uuid"].lower()]
             require(
                 len(found) == 1 and found[0]["total_mib"] == card["total_mib"],
                 "INVALID_OBSERVATION",
             )
-            model = cat.title(found[0]["model"])
-            memory = card["total_mib"]
+            devices.append(dict(model=cat.title(found[0]["model"]), total_mib=card["total_mib"]))
         spec.timestamp(facts["observed_at"])
-        return dict(
+        result = dict(
             at=facts["observed_at"],
             run=plan["run"],
             cpu=facts.get("cpu"),
             memory_mib=facts.get("memory_mib"),
-            model=model,
-            total_mib=memory,
+            model=devices[0]["model"] if devices else None,
+            total_mib=devices[0]["total_mib"] if devices else None,
         )
+        if len(devices) == 2:
+            result["devices"] = devices
+        return result
     except _INVALID:
         return None
 

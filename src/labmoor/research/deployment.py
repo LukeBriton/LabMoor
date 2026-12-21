@@ -19,12 +19,25 @@ from . import protocol as wire
 LEGACY = "research-3.1"
 LEGACY_SHA = "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"
 MULTICORE = "research-3.2"
+BOUNDED = (LEGACY, MULTICORE)
 FROZEN = {
+    wire.SHARING: "1e5b2924cc9cbe518a9c86bc1b2295fbd481d762bae535aa6499593da8a146cf",
     LEGACY: LEGACY_SHA,
     MULTICORE: "528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e",
 }
-CPU_LIMITS = {LEGACY: 2, MULTICORE: wire.CPU_MAX, wire.VERSION: wire.CPU_MAX}
-TIME_LIMITS = {LEGACY: wire.LEGACY_SECONDS, MULTICORE: wire.LEGACY_SECONDS, wire.VERSION: None}
+CPU_LIMITS = {
+    LEGACY: 2,
+    MULTICORE: wire.CPU_MAX,
+    wire.SHARING: wire.CPU_MAX,
+    wire.VERSION: wire.CPU_MAX,
+}
+GPU_LIMITS = {version: 2 if version == wire.VERSION else 1 for version in CPU_LIMITS}
+TIME_LIMITS = {
+    LEGACY: wire.LEGACY_SECONDS,
+    MULTICORE: wire.LEGACY_SECONDS,
+    wire.SHARING: None,
+    wire.VERSION: None,
+}
 
 MODULES = (
     "private",
@@ -46,13 +59,14 @@ MODULES = (
 def archive(version: str = wire.VERSION) -> bytes:
     require(version in CPU_LIMITS, "RUNNER_CHANGED", 3)
     root = Path(__file__).parent.parent
+    child = root / "research" / ("frozen33/entry.py.txt" if version in FROZEN else "entry.py")
     files = {
         "__main__.py": "from labmoor.research.supervision import main\nmain()\n",
         "labmoor/__init__.py": "",
         "labmoor/execution/__init__.py": "",
         "labmoor/snapshot/__init__.py": "",
         "labmoor/research/__init__.py": "",
-        "entry.py": (root / "research" / "entry.py").read_text(encoding="utf-8"),
+        "entry.py": child.read_text(encoding="utf-8"),
     }
     for module in MODULES:
         path = root / (module + ".py")
@@ -63,7 +77,8 @@ def archive(version: str = wire.VERSION) -> bytes:
             "research/protocol",
             "research/supervision",
         }:
-            path = path.parent / "frozen32" / (path.name + ".txt")
+            frozen = "frozen32" if version in BOUNDED else "frozen33"
+            path = path.parent / frozen / (path.name + ".txt")
         files["labmoor/" + module + ".py"] = path.read_text(encoding="utf-8")
     if version == LEGACY:
         # The complete 3.1 archive must reproduce its frozen digest, including whitespace.
@@ -100,7 +115,9 @@ def supported(install: Record, current: str | None = None) -> bool:
 def hello(install: Record) -> Record:
     expected = worker.hello(install["target"], install["proof"], install["node"])
     version = install["version"]
-    if version in FROZEN:
+    if version == wire.SHARING:
+        expected.update(version=version, capabilities=wire.CAPABILITIES[:-1])
+    if version in BOUNDED:
         features = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
         if version == MULTICORE:
             features.append("cpu-capacity")
@@ -191,7 +208,9 @@ def association(plan: Record, item: Record) -> None:
     contract = plan["contract"]
     require(
         contract["inputs"]["cpu"] <= CPU_LIMITS.get(item["version"], 0)
-        and contract.get("runner") == (None if item["version"] in FROZEN else wire.VERSION)
+        and contract.get("runner") == (None if item["version"] in BOUNDED else item["version"])
+        and plan["placement"]["devices"] == [card["uuid"] for card in wire.cards(contract["gpu"])]
+        and len(plan["placement"]["devices"]) <= GPU_LIMITS[item["version"]]
         and plan["node"] == item["node"]
         and plan["placement"]["host"] == item["host"]
         and plan["deployment"] == item["target"]["folder"]

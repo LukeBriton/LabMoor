@@ -52,18 +52,18 @@ def startup(contract: Record, ready: Record, child: Record, executable: list[int
                 and len(item["version"]) <= 60
             )
         )
-    card = contract["gpu"]
-    if card is None:
-        valid(ready["gpu"] is None)
-    else:
-        actual = ready["gpu"]
+    selected = wire.cards(contract["gpu"])
+    observed = wire.cards(ready["gpu"])
+    valid(len(observed) == len(selected))
+    for card, actual in zip(selected, observed, strict=True):
         fields(actual, "uuid count integer_result torch cuda driver_api total_mib")
-        integer(actual["count"], 1, 1)
+        integer(actual["count"], len(selected), len(selected))
         integer(actual["total_mib"], max(1, card["total_mib"] - 512), card["total_mib"] + 512)
         integer(actual["driver_api"], 1, 10**7)
         valid(
             actual["uuid"] == card["uuid"]
             and actual["integer_result"] == [4, 6]
+            and all(type(x) is int for x in actual["integer_result"])
             and all(
                 isinstance(actual[k], str) and 1 <= len(actual[k]) <= 60 for k in ("torch", "cuda")
             )
@@ -80,18 +80,17 @@ def admission(contract: Record, result: Record) -> None:
         result["environment"] == (env["fingerprint"] if env else None)
         and result["references"] == [r["identity"] for r in contract["references"]]
     )
-    card = contract["gpu"]
-    if card:
-        actual = result["gpu"]
+    selected = wire.cards(contract["gpu"])
+    observed = wire.cards(result["gpu"])
+    valid(len(observed) == len(selected))
+    for card, actual in zip(selected, observed, strict=True):
         fields(actual, "uuid driver total_mib free_mib used_mib utilization")
         valid(all(actual[k] == card[k] for k in ("uuid", "driver", "total_mib")))
         integer(actual["free_mib"], card["min_free_mib"], card["total_mib"])
-        legacy = contract.get("runner") != wire.VERSION
+        legacy = contract.get("runner") not in wire.BUDGET_RUNNERS
         integer(actual["used_mib"], 0, wire.LEGACY_USED_MIB if legacy else card["total_mib"])
         limit = wire.utilization_limit(legacy=legacy, shared="shared" in card)
         integer(actual["utilization"], 0, limit)
-    else:
-        valid(result["gpu"] is None)
 
 
 def files(spec: Record, items: Any) -> None:

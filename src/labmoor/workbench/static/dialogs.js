@@ -321,9 +321,13 @@ export function authorize(data,review) {
       ${settings && plan && [
         pairRow("项目 / 入口",settings.project+" / "+settings.entry),
         pairRow("实验组",settings.group),
+        settings.description && pairRow("实验说明",settings.description),
+        settings.dataset_label && pairRow("数据集标签",settings.dataset_label),
         pairRow("放置",plan.placement && placement(data,plan.placement)),
         pairRow("申请资源",settings.cpu+" 核 · "+mib(settings.memory_mib)+" · "+runtimeLimit(settings.seconds)),
-        settings.gpu_count>0 && pairRow("显存预算",mib(settings.min_free_mib)),
+        settings.gpu_count>0 && pairRow(settings.gpu_count===2?"每卡显存预算":"显存预算",mib(settings.min_free_mib)),
+        review.gpu_admissions?.map((card,i)=>pairRow("cuda:"+i+" · 尾号 "+card.suffix,
+          "启动时利用率 ≤ "+card.max_utilization+"%"+(card.shared?" · 已预留 "+mib(card.shared.reserved_mib)+" / "+mib(card.shared.capacity_mib):""))),
         review.gpu_admission?.shared && pairRow("本控制器已预留",mib(review.gpu_admission.shared.reserved_mib)+" / "+mib(review.gpu_admission.shared.capacity_mib)),
         pairRow("环境",settings.environment || "系统 Python"),
         pairRow("启动导入",settings.imports.join("、") || "无"),
@@ -343,6 +347,7 @@ export function authorize(data,review) {
       <pre class="code-block">${JSON.stringify(settings.argv,null,2)}</pre>
       ${review.manifest && manifest(review.manifest)}
       ${settings.seconds===0 && note("本次运行不限时。关闭工作台或提交许可到期都不会停止已启动的任务。","warn")}
+      ${review.gpu_admissions && note("请确认入口代码支持单进程双卡训练。两张卡可分别与其他进程共享，显存超出预算仍可能耗尽。","warn")}
       ${review.gpu_admission && note((review.gpu_admission.shared?"将与本控制器的其他任务共用显卡。":"允许与其他进程共用显卡。")+
         "启动时利用率上限为 "+review.gpu_admission.max_utilization+"%。其他进程可能继续申请显存，超出预算仍可能耗尽显存。","warn")}
       ${note("仅运行可信的单进程代码。资源和数据只读约定依赖协作，无法隔离同一用户下的其他进程。"+
