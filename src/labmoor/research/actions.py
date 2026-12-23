@@ -87,6 +87,15 @@ def request(home: Path, op: str, args: Record) -> Record:
         seconds = plan["settings"]["seconds"]
         actions = ["hello", "preflight", "submit"]
         details = dict(plan=plan)
+    elif op == "inspect-absence":
+        from . import absence
+
+        codec.fields(args, "run")
+        install, details = absence.review(home, args["run"])
+        name, original_binding = install["host"], install["binding"]
+        recovery = details["attempt"]
+        actions = ["absence"]
+        scope = wire.h("inspect-absence", details)
     elif op == "download":
         install, details = object_transfer.review(home, args)
         name, original_binding = install["host"], install["binding"]
@@ -205,6 +214,8 @@ def consume(home: Path, review: Record, approval: Decision) -> str:
         3,
     )
     req = review["request"]
+    if req["operation"] == "inspect-absence":
+        require(approval.channel == "terminal", "OPERATOR_REQUIRED", 3)
     fresh = request(home, req["operation"], req["args"])
     require(encode(fresh) == encode(req), "REVIEW_REQUIRED", 3)
     now = state.now()
@@ -295,6 +306,11 @@ def perform(home: Path, review: Record, approval: Decision) -> Record:
                 if op == "refresh":
                     survey.inspect(home, host, key, req["details"]["target"])
                 return dict(updated=True)
+        if op == "inspect-absence":
+            from . import absence
+
+            with access.writer(home):
+                return absence.inspect(home, req, key)
         if op == "measure":
             with access.writer(home):
                 return usage.measure(home, req["host"], key, req["scope"])

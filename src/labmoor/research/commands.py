@@ -126,6 +126,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "locate",
         "release-unsent",
         "reconcile-refusal",
+        "inspect-absence",
+        "reconcile-absence",
     ):
         sub = choices.add_parser(name)
         sub.add_argument("--json", action="store_true")
@@ -270,6 +272,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             sub.add_argument("--brief", required=True, help="stop future local reads of this brief")
         if name in ("observe", "refresh", "measure", "configure", "install", "readmission"):
             sub.add_argument("--host", required=True)
+        if name == "reconcile-absence":
+            sub.add_argument("--confirm", help="apply the exact local handshake and site proof")
         if name == "reconcile-refusal":
             sub.add_argument("--confirm", help="apply the exact local negative submit proof")
         if name == "storage-budget":
@@ -372,6 +376,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "locate",
             "release-unsent",
             "reconcile-refusal",
+            "inspect-absence",
+            "reconcile-absence",
         ):
             sub.add_argument("--run", required=True)
         if name in ("download", "download-check", "download-finalize"):
@@ -699,6 +705,10 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     op = args.operation
     if op == "capabilities":
         return dict(capabilities=capabilities.describe(home if args.controller else None))
+    if op == "reconcile-absence":
+        from . import absence
+
+        return dict(absence=absence.reconcile(home, args.run, args.confirm))
     if op == "reconcile-refusal":
         return dict(refusal=refusals.reconcile(home, args.run, args.confirm))
     if op == "storage-budget":
@@ -984,6 +994,6 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         finally:
             reader.close()
     response = actions.perform(home, review, actions.approved(review, "terminal"))
-    if op in ("observe", "refresh", "measure"):
+    if op in ("observe", "refresh", "measure", "inspect-absence"):
         return response
     return dict(experiment=views.detail(home, response["run"]))

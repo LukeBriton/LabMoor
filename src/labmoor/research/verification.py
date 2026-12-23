@@ -221,7 +221,13 @@ def attempt(
             check(issues, "APPROVAL_RECORD", lambda: approval(db, home, entry, item))
         check(issues, "SEND_FENCE", lambda: preflight(entry, plan["contract"]))
         check(issues, "SNAPSHOT_UNAVAILABLE", lambda: source(home, plan))
-        if "refusal" in entry:
+        if "refusal" in entry and entry["refusal"]["version"] == refusals.ABSENCE:
+            from . import absence
+
+            check(
+                issues, absence.INVALID, lambda: absence.prove(home, db, plan, entry, archived=True)
+            )
+        elif "refusal" in entry:
             check(
                 issues,
                 refusals.INVALID,

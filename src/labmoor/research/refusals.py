@@ -19,20 +19,38 @@ from . import protocol as wire
 RUNNER = "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc"
 CODES = frozenset({"RUNNER_VRAM_LOW", "RUNNER_GPU_BUSY"})
 FORMAT = "submit-refusal-v1"
+ABSENCE = "handshake-absence-v1"
+NOT_SENT = "SUBMIT_NOT_DELIVERED"
+HANDSHAKE = "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"
 INVALID = "REFUSAL_UNPROVEN"
 LIMIT = 16384
 
 
 def before(entry: Record) -> Record:
     proof = entry["refusal"]
-    codec.fields(proof, "version code prior_error prior_state call journal envelope response")
+    fields = "version code prior_error prior_state call journal envelope response"
+    absent = proof["version"] == ABSENCE
+    codec.fields(proof, fields + (" journals" if absent else ""))
+    if absent:
+        require(
+            proof["code"] == NOT_SENT
+            and proof["prior_error"] == "RUNNER_UNAVAILABLE"
+            and type(proof["journals"]) is list
+            and 6 <= len(proof["journals"]) <= 64
+            and proof["journals"][2] == proof["journal"]
+            and len(set(proof["journals"])) == len(proof["journals"]),
+            INVALID,
+            5,
+        )
+        for key in proof["journals"]:
+            codec.uuid(key)
+    else:
+        require(proof["version"] == FORMAT and proof["code"] in CODES, INVALID, 5)
     codec.uuid(proof["journal"])
     for k in ("prior_state", "call", "envelope", "response"):
         codec.sha(proof[k])
     require(
-        proof["version"] == FORMAT
-        and proof["code"] in CODES
-        and proof["code"] == entry["error"]
+        proof["code"] == entry["error"]
         and entry["phase"] == "REJECTED"
         and entry["status"] is None
         and entry["cancel"] is None
@@ -52,6 +70,7 @@ def history(db: sqlite3.Connection, entry: Record, code: str, *, final: bool) ->
     actor = ledger.actor()
     prior = before(entry) if final else entry
     run = prior["submission"]["run"]
+    first = HANDSHAKE if code == NOT_SENT else code
     rows = list(
         db.execute(
             "SELECT actor,operation,outcome FROM audit WHERE subject=? AND operation IN "
@@ -69,7 +88,7 @@ def history(db: sqlite3.Connection, entry: Record, code: str, *, final: bool) ->
         (actor, "research-state", digest(reserved)),
         (actor, "research-state", digest(dict(prior, phase="IN_FLIGHT", error=None))),
         (actor, "research-submit-uncertain", "AMBIGUOUS"),
-        (actor, "research-state", digest(dict(prior, error=code))),
+        (actor, "research-state", digest(dict(prior, error=first))),
     ]
     rest = len(rows) - len(expected) - (2 if final else 0)
     require(rest >= 0 and rest % 2 == 0, INVALID, 5)

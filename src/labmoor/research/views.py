@@ -820,6 +820,16 @@ def review(cat: Catalog, decision: Record) -> Record:
             environments=[cat.title(k) for k in target["environments"]],
             listings=len(target["catalog"]),
         )
+    if req["operation"] == "inspect-absence":
+        shown.update(
+            submit_expires=detail["submit_expires"],
+            launch_revoked=detail["launch_revoked"],
+            status_checked=detail["status_checked"],
+            runner=detail["runner"],
+            evidence=detail["evidence"],
+            access="one-expired-attempt-read-only",
+            releases=False,
+        )
     if req["operation"] == "measure":
         shown.update(attempts=len(detail["attempts"]), runner=detail["install"]["target"]["runner"])
         shown["accounting"] = detail["accounting"]

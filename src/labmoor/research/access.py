@@ -19,7 +19,7 @@ from ..scheduling import spec, store
 from ..snapshot import policy
 
 INSPECT = frozenset({"observe", "survey", "measure"})
-RECOVER = frozenset({"hello", "status", "read", "cancel", "download"})
+RECOVER = frozenset({"hello", "status", "read", "cancel", "download", "absence"})
 OPERATIONS = INSPECT | RECOVER | {"install", "submit", "preflight", "validate"}
 MAX_STORAGE = 100 * 1024**3
 
@@ -54,7 +54,10 @@ def declaration(
     codec.sha(source)
     start, end = spec.timestamp(issued), spec.timestamp(expires)
     require(start < end <= start + timedelta(hours=8), "INVALID_WINDOW", 3)
-    if "download" in actions:
+    if "absence" in actions:
+        require(actions == ["absence"] and recovery is not None, "RECOVERY_ONLY", 3)
+        codec.uuid(recovery)
+    elif "download" in actions:
         require(actions == ["download"] and recovery is not None, "RECOVERY_ONLY", 3)
         codec.uuid(recovery)
     elif recovery is not None:
@@ -211,6 +214,10 @@ def exchange(
     key = token_hex(16)
     with transaction(home) as db:
         grant = check(db, home, host, grant_id, action, scope, attempt, timeout)
+        if action == "absence":
+            from . import absence
+
+            absence.authorize(db, grant, grant_id, attempt, command, payload)
         destination = host
         channel = host.id
         if "via" in grant:
