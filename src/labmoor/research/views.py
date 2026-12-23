@@ -325,7 +325,7 @@ def summary(
     settings = plan["settings"]
     status = entry["status"] or {}
     events = status.get("events", [])
-    submitted = entry["phase"] not in ("PREPARING", "NOT_SENT")
+    submitted = records.addressable(entry)
     problem = recovery_error(db, cat.home, plan, checked) if submitted else None
     row.update(
         context=progress.context(cat, plan),

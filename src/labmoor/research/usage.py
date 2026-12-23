@@ -56,7 +56,7 @@ def selection(home: Path, name: str) -> Record:
         requalification.require_original(db, saved)
         for run in records.keys(db):
             plan, entry = records.load(db, run)
-            if plan["deployment"] != key or entry["phase"] == "NOT_SENT":
+            if plan["deployment"] != key or entry["phase"] == "NOT_SENT" or "refusal" in entry:
                 continue
             require(entry["phase"] in records.DONE, "DEPLOYMENT_BUSY", 3)
             require(
@@ -182,7 +182,8 @@ def measurements(
                 plan, entry = records.load(db, match[0])
                 require(
                     plan["contract"]["deployment"] == target
-                    and entry["phase"] in records.DONE - {"NOT_SENT"}
+                    and entry["phase"] in records.DONE
+                    and records.addressable(entry)
                     and receipt(entry) == expected,
                     "MEASUREMENT_CONFLICT",
                     5,

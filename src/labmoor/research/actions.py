@@ -103,7 +103,7 @@ def request(home: Path, op: str, args: Record) -> Record:
         codec.uuid(args["run"])
         with records.transaction(home) as db:
             plan, entry = records.load(db, args["run"])
-            require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
+            require(records.addressable(entry), "NOT_SUBMITTED", 3)
             install = deployment.load(db, plan["deployment"])
             deployment.association(plan, install)
             deployment.recovery_target(home, db, install)

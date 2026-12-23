@@ -55,7 +55,7 @@ def charge(plan: Record, entry: Record) -> Allocation:
     held = entry["phase"] in records.HELD
     storage, floor = records.storage_charge(plan, entry)
     receipt = None
-    if not held and entry["phase"] != "NOT_SENT":
+    if not held and records.addressable(entry):
         receipt = usage.reference(contract["deployment"], plan["attempt"], usage.receipt(entry))
     return Allocation(
         plan["placement"]["host"],

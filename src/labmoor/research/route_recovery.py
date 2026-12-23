@@ -197,7 +197,7 @@ def selection(
     home: Path, db: sqlite3.Connection, key: str, plan: Record, entry: Record, install: Record
 ) -> Record:
     codec.sha(key)
-    require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
+    require(records.addressable(entry), "NOT_SUBMITTED", 3)
     deployment.association(plan, install)
     verification.archive(home, install)
     route_registry.resolve(home, db, key, install)

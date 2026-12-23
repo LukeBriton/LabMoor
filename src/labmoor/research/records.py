@@ -10,7 +10,7 @@ from pathlib import Path
 from ..execution import ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
-from . import access, deployment, evidence, fences, offline
+from . import access, deployment, evidence, fences, offline, refusals
 from . import protocol as wire
 
 DONE = evidence.TERMINAL | {"NOT_SENT"}
@@ -152,7 +152,9 @@ def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
     status = entry["status"]
     phase = entry["phase"]
     require(phase in HELD | DONE, "LEDGER_CONFLICT", 5)
-    if status is not None:
+    if "refusal" in entry:
+        refusals.before(entry)
+    elif status is not None:
         facts = evidence.replay(sub, status["events"], preview["node"])
         require(
             all(facts[k] == status[k] for k in facts)
@@ -171,6 +173,8 @@ def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
 
 def history(db: sqlite3.Connection, preview: Record, entry: Record) -> None:
     fences.state(db, preview["run"], entry)
+    if "refusal" in entry:
+        refusals.history(db, entry, entry["error"], final=True)
 
 
 def load(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
@@ -304,6 +308,10 @@ def cost(preview: Record) -> int:
     return allowance(preview["contract"]["inputs"], preview["scratch_bytes"])
 
 
+def addressable(entry: Record) -> bool:
+    return entry["phase"] not in ("PREPARING", "NOT_SENT") and "refusal" not in entry
+
+
 def storage_charge(preview: Record, entry: Record) -> tuple[int, int]:
     """Return the current charge and its minimum after a verified directory measurement."""
     phase = entry["phase"]
@@ -311,6 +319,10 @@ def storage_charge(preview: Record, entry: Record) -> tuple[int, int]:
         return 0, 0
     if phase in HELD:
         return cost(preview), cost(preview)
+    if "refusal" in entry:
+        refusals.before(entry)
+        charge = preview["contract"]["inputs"]["manifest"]["bytes"] + METADATA_BYTES
+        return charge, charge
     status = entry["status"]
     require(
         phase in evidence.TERMINAL and status and status["phase"] == phase == status["execution"],
@@ -358,7 +370,7 @@ def describe(preview: Record, entry: Record) -> Record:
         observed_at=observed,
         execution=status["execution"]
         if status
-        else ("NOT_SENT" if entry["phase"] == "NOT_SENT" else "UNKNOWN"),
+        else (entry["phase"] if entry["phase"] in DONE else "UNKNOWN"),
         observation="UNREACHABLE"
         if (entry["error"] or "").startswith("SSH_")
         else "FRESH"

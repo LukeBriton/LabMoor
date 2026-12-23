@@ -18,6 +18,7 @@ from . import (
     planning,
     provenance,
     records,
+    refusals,
     results,
     workspace,
 )
@@ -136,7 +137,7 @@ def record(
 ) -> Record:
     with records.transaction(home) as db:
         plan, entry = records.load(db, run)
-        require(entry["phase"] not in ("NOT_SENT", "PREPARING"), "NOT_SUBMITTED", 3)
+        require(records.addressable(entry), "NOT_SUBMITTED", 3)
         current = evidence.reconcile(
             entry["submission"], plan["node"], entry["status"], observation
         )
@@ -202,6 +203,7 @@ def apply(home: Path, plan_id: str, confirm: str, grant: str) -> Record:
         except (Problem, OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
             error = exc.code if isinstance(exc, Problem) else "CLIENT_ERROR"
             fail(home, run, "submit", error)
+            refusals.automatic(home, run, error)
             raise Problem(error, 5) from exc
 
 
@@ -314,7 +316,7 @@ def _recover(
     require(not continuing or (op == "read" and series_scope and expected), "RECOVERY_ONLY", 3)
     with records.transaction(home) as db:
         plan, entry = records.load(db, run)
-        require(entry["phase"] not in ("PREPARING", "NOT_SENT"), "NOT_SUBMITTED", 3)
+        require(records.addressable(entry), "NOT_SUBMITTED", 3)
         require(expected is None or expected == digest(entry), "REVIEW_REQUIRED", 3)
         sub = entry["submission"]
         attempt = sub["attempt"]

@@ -47,12 +47,13 @@ def state(db: sqlite3.Connection, run: str, entry: Record) -> None:
     phase = None
     counts = {"research-reserve": 0, "research-send-fence": 0, "research-cancel-intent": 0}
     latest = None
+    resolved = 0
     for owner, action, outcome in db.execute(
         "SELECT actor,operation,outcome FROM audit WHERE subject=? AND operation IN ("
         "'research-reserve','research-send-fence','research-cancel-intent','research-state',"
         "'research-submit','research-submit-uncertain','research-status','research-status-uncertain',"
         "'research-read','research-read-uncertain','research-cancel','research-cancel-uncertain',"
-        "'research-abandon-preparation') "
+        "'research-abandon-preparation','research-reconcile-refusal') "
         "ORDER BY rowid",
         (run,),
     ):
@@ -61,6 +62,8 @@ def state(db: sqlite3.Connection, run: str, entry: Record) -> None:
             latest = outcome
             continue
         phase = outcome
+        if action == "research-reconcile-refusal":
+            resolved += 1
         if action in counts:
             counts[action] += 1
         if action == "research-reserve":
@@ -70,6 +73,7 @@ def state(db: sqlite3.Connection, run: str, entry: Record) -> None:
     sent = entry["phase"] not in ("NOT_SENT", "PREPARING")
     require(
         phase == entry["phase"]
+        and resolved == int("refusal" in entry)
         and counts["research-reserve"] == 1
         and counts["research-send-fence"] == int(sent)
         and counts["research-cancel-intent"] == int(entry["cancel"] is not None)

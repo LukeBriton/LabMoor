@@ -51,3 +51,4 @@
 | [0045](0045-dual-gpu.md) | proposed | 同机双卡放置、逐卡复核和单进程训练 |
 | [0046](0046-training-progress.md) | proposed | 实验说明、数据集标签和运行中训练追踪 |
 | [0047](0047-storage-budget.md) | proposed | 研究节点的存储预算、终态核算和留存证据 |
+| [0048](0048-submit-refusal.md) | proposed | 从原提交的准入拒绝回包核对未决预留 |

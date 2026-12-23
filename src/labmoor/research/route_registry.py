@@ -193,7 +193,7 @@ def register(
     with access.writer(home) if confirm is not None else nullcontext():
         with offline.view(home) as db:
             plan, entry = records.load(db, run)
-            require(entry["phase"] not in ("NOT_SENT", "PREPARING"), "NOT_SUBMITTED", 3)
+            require(records.addressable(entry), "NOT_SUBMITTED", 3)
             install = deployment.load(db, plan["deployment"])
             deployment.association(plan, install)
             original = deployment.original(home, install)

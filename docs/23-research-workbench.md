@@ -1078,6 +1078,28 @@ Invoke-LabMoor research withdraw --plan OTHER_PLAN_ID --confirm OTHER_DIGEST --j
 | 本机身份、Runner、快照或结果校验冲突 | 停止相应操作，保全控制端和远端原件。核对安装版本、原账号、信任与指纹，不能直接覆盖或重建 |
 | 过期审批、观测漂移 | 重新检查具体输入和权限，按需更新观测。还未提交的预览可以重新生成 |
 
+### 复核实际提交时的显卡准入拒绝
+
+此项只在含 [ADR-0048 提案](adr/0048-submit-refusal.md) 实现的控制端可用。切换时先遵守
+[原控制根核对流程](26-version-coexistence.md#操作员切换清单)。旧应用无法管理附有拒绝凭据的记录。
+
+预检通过后，实际提交仍可能因显存或负载变化被拒绝。只有对照过的 research-3.4 归档、
+原计划、冻结源码、授权、发送和审计记录与完整的否定回包完全一致，才能确认
+`RUNNER_VRAM_LOW` 或 `RUNNER_GPU_BUSY` 发生在创建尝试目录之前。新提交会自动做这项核验。
+历史未决项仅支持原控制端的本机命令。看到同名错误、空事件、超时或远端无目录都不足以释放预留。
+
+```powershell
+Invoke-LabMoor research reconcile-refusal --run RUN_ID --json
+# 核对原 run、attempt、计划、拒绝码、卡数、证据摘要和释放范围，再填入本次预览的 confirm
+Invoke-LabMoor research reconcile-refusal --run RUN_ID --confirm REVIEWED_DIGEST --json
+Invoke-LabMoor research verify --run RUN_ID --json
+```
+
+预览不写账。确认时再次核验，成功后原实验记作 `REJECTED`，保留历史，只释放计算预留。
+源码与元数据仍计入存储预算。不会发送远端指令，也不会生成远端事件、重试或取消。
+保留原始传输凭据以便随后核验，常规升级备份不能替代原控制根。证据不完整或有冲突时，
+保留原预留，按原尝试核对站点。另一次实验必须重新预览与批准。
+
 ### 核对连接和时间
 
 在「工作台总览」的节点卡片下展开「研究 SSH 记录」，或在「节点与环境」查看

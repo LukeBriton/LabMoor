@@ -321,7 +321,11 @@ def _idle(
                 verification.approval(db, home, entry, item)
                 verification.preflight(entry, plan["contract"])
                 if entry["phase"] != "NOT_SENT":
-                    require(entry["status"]["execution"] == entry["phase"], _INVALID, 5)
+                    require(
+                        "refusal" in entry or entry["status"]["execution"] == entry["phase"],
+                        _INVALID,
+                        5,
+                    )
                     costs.append(limits.charge(plan, entry))
                 history.append(digest(entry))
     # Earlier direct and snapshot runs need not own a queue reservation.

@@ -21,6 +21,7 @@ from . import (
     organization,
     physical,
     records,
+    refusals,
     segments,
     storage_budget,
     sync_tasks,
@@ -220,6 +221,12 @@ def attempt(
             check(issues, "APPROVAL_RECORD", lambda: approval(db, home, entry, item))
         check(issues, "SEND_FENCE", lambda: preflight(entry, plan["contract"]))
         check(issues, "SNAPSHOT_UNAVAILABLE", lambda: source(home, plan))
+        if "refusal" in entry:
+            check(
+                issues,
+                refusals.INVALID,
+                lambda: refusals.prove(home, db, plan, entry, archived=True),
+            )
         check(issues, "OUTPUT_CHANGED", lambda: outputs(db, entry, row))
     except DAMAGED:
         issues.append("LEDGER_CONFLICT")
