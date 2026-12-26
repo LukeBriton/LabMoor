@@ -10,8 +10,8 @@ import {
 } from "./planner.js";
 import {
   archiveDetail, archiveList, archiveSeries, basket, cancellation, continuationReasons, detail,
-  diagnosticReview, events, exportReceipt, exportReview, mode, overview, results, sample, saveReview, serviceReview,
-  settings, taskRows
+  diagnosticReview, events, exportReceipt, exportReview, hasArchive, mode, overview, queueStats, results,
+  sample, saveReview, scheduleReview, serviceReview, settings, stateFilter, taskRows
 } from "./monitor.js";
 
 const routes={
@@ -25,6 +25,8 @@ const rows=12;
 const maxSelection=16;
 const request=()=>crypto.randomUUID().replaceAll("-","");
 let page="home", taskKey="", scope="";
+/** @type {LocalTaskState|"HELD"|""} */
+let taskState="";
 let reportKey="", seriesKey="", archiveError="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
 let comparisonError="";
@@ -62,7 +64,7 @@ let seed=null;
 
 const tracking=()=>followUntil>performance.now();
 const trackable=()=>page==="tasks" || page==="task";
-const archival=()=>health.schema===8002;
+const archival=()=>hasArchive(health);
 const title=()=>page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
@@ -93,14 +95,18 @@ function menu() {
 
 function paginated() {
   const eventPage=page==="events";
-  return html`<div class="spread local-filters">
-    ${projectFilter(projects,scope)}
+  const queue=page==="tasks" && health.queue;
+  return html`${queue && queueStats(queue)}
+  <div class="spread local-filters">
+    ${queue?html`<div class="inline local-criteria">
+      ${projectFilter(projects,scope)}${stateFilter(taskState)}
+    </div>`:projectFilter(projects,scope)}
     ${eventPage && html`<div class="actions">
       <label class="check"><input type="checkbox" id="milestones" ${milestones?"checked":""}>仅看关键事件</label>
       ${button("recent-events","最近 20 项","clock","small","",latest)}
       ${button("first-events","从头读取","back","small","",!latest && cursors.length===1)}
     </div>`}
-    ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected)}</div>`}
+    ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected,tasks)}</div>`}
   </div>
   ${page==="plans"?proposals(projects,plans):page==="reports"?archiveList(projects,archived):
     eventPage?events(projects,records):html`<section class="panel">${taskRows(projects,tasks,selected)}</section>`}
@@ -155,6 +161,7 @@ function headline() {
 
 /** @param {boolean} navigate */
 function render(navigate) {
+  const helpOpen=!navigate && !!shell.querySelector("#queue-help[open]");
   const active=document.activeElement;
   const focus=active instanceof HTMLElement && shell.contains(active)?active:null;
   const action=focus?.dataset.action;
@@ -185,6 +192,7 @@ function render(navigate) {
       </p>`}
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
+  if (helpOpen) shell.querySelector("#queue-help")?.setAttribute("open","");
   const grid=document.getElementById("local-grid");
   if (grid instanceof HTMLFormElement) mount(byId("grid-summary"),gridSummary(grid,projects));
   if (navigate) {
@@ -261,7 +269,7 @@ async function load(navigate=false) {
       (health && (health.controller!==info.controller || health.instance!==info.instance))) {
     throw new LocalError("CONTROLLER_CHANGED");
   }
-  if (info.schema!==8002 && (page==="reports" || page==="report")) page="home";
+  if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
@@ -303,7 +311,8 @@ async function load(navigate=false) {
       break;
     }
     case "tasks": {
-      const result=await control("tasks",query);
+      const result=await control("tasks",!info.queue || !taskState?query:
+        taskState==="HELD"?{...query,state:"QUEUED",held:true}:{...query,state:taskState});
       tasks=result.items;
       next=result.next;
       if (!info.counts.RUNNING && !info.counts.QUEUED && !info.counts.CANCEL_REQUESTED &&
@@ -347,6 +356,9 @@ async function load(navigate=false) {
 /** @type {Record<string,string>} */
 const messages={
   ...continuationReasons,
+  SCHEDULE_CHANGED:"调度记录与事件核对失败，请在原控制器检查台账。",
+  SCHEDULE_LIMIT:"每项任务最多可调整 128 次。最后一次必须保持未暂缓，或解除现有暂缓。",
+  SCHEDULE_UNCHANGED:"优先级和暂缓状态与当前记录一致，未写入调整。",
   UNKNOWN_REPORT:"找不到这份历史报告，请返回列表核对。",
   DIAGNOSTICS_CHANGED:"诊断记录与当前服务构建不一致，请重新读取控制器。",
   PERMISSION_DENIED:"当前会话没有执行此操作的权限。",
@@ -420,7 +432,7 @@ async function showError(error) {
   }
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
-    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED"].includes(code) || stale) {
+    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
@@ -492,7 +504,7 @@ function schedule() {
 
 /** @param {string} project */
 function chooseScope(project) {
-  if (scope!==project) selected=[];
+  if (project && selected.some(t=>t.project!==project)) selected=[];
   scope=project;
   cursors=[0];
 }
@@ -551,6 +563,7 @@ async function inspect(plan) {
     const result=await control("enqueue",{...target,request:once()});
     written(result.tasks.length+" 项任务已入队");
     chooseScope(plan.project);
+    taskState="";
     await go("tasks",true);
   }
 }
@@ -585,6 +598,26 @@ async function exportReport(saved) {
   await exportReceipt(result);
 }
 
+/** @param {LocalTask} task */
+async function adjustSchedule(task) {
+  const adjustment=await scheduleReview(task,projects);
+  if (!adjustment) return;
+  try {
+    await control("schedule",{...adjustment,request:once()});
+  } catch (error) {
+    if (!(error instanceof LocalError) || error.code!=="SCHEDULE_CONFLICT") throw error;
+    writing=false;
+    await load();
+    await open("调度记录已变化",html`
+      ${note("任务可能已被领取或由其他客户端调整。本次未写入，已重新读取当前页面。","warn")}
+      <p>请核对任务 ${short(task.id)} 的最新状态。若任务不在列表中，请取消筛选后再查看。</p>
+      <code>${error.code}</code>`);
+    return;
+  }
+  written("已调整任务 "+short(task.id)+" 的调度");
+  await load();
+}
+
 /** @param {string} action @param {string} value */
 async function act(action,value) {
   if (!connected) return;
@@ -608,6 +641,7 @@ async function act(action,value) {
   } else if (action==="new-in" || action==="view-plans" || action==="view-tasks") {
     chooseScope(value);
     seed=null;
+    if (action==="view-tasks") taskState="";
     await go(action==="new-in"?"new":action==="view-plans"?"plans":"tasks");
   } else if (action==="inspect-plan" || action==="clone") {
     const plan=plans.find(p=>p.id===value);
@@ -651,6 +685,9 @@ async function act(action,value) {
     writing=false;
     if (action==="stop") locked("STOPPING");
     else await load();
+  } else if (action==="schedule" && health.queue) {
+    const task=page==="task"?trace?.task:tasks.find(item=>item.id===value);
+    if (task?.id===value) await adjustSchedule(task);
   } else if (action==="cancel") {
     const t=page==="task"?trace?.task:tasks.find(item=>item.id===value);
     if (t?.id!==value || !await cancellation(t,projects)) return;
@@ -727,7 +764,7 @@ function selectTask(box) {
     box.checked=false;
     notice(selected.length>=maxSelection?"最多选择 16 项任务":"请先清空原项目的选择，再比较其他项目");
   } else selected=[...selected,task];
-  mount(byId("basket"),basket(selected));
+  mount(byId("basket"),basket(selected,tasks));
 }
 
 document.addEventListener("click",event=>{
@@ -794,6 +831,11 @@ shell.addEventListener("change",event=>{
   if (field instanceof HTMLSelectElement && field.id==="local-project") {
     if (busy) {field.value=scope;return;}
     chooseScope(field.value);
+    void perform(()=>load());
+  } else if (field instanceof HTMLSelectElement && field.id==="task-state") {
+    if (busy) {field.value=taskState;return;}
+    taskState=/** @type {typeof taskState} */(field.value);
+    cursors=[0];
     void perform(()=>load());
   } else if (field instanceof HTMLInputElement && field.name==="compare-local") {
     if (busy) {field.checked=selected.some(t=>t.id===field.value);return;}

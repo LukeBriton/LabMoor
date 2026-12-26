@@ -163,3 +163,21 @@ Windows 2168 通过，WSL 两组共 2273 通过，未计另列的子测试。
 安装版、合成截图和完整压缩包保存在各自独立目录。12:17 UTC 再次只读同步，
 origin/main 为 `75906a4`，本地在其上 12 提交，远端仍公开。继续在
 `candidate/p08-local` 集成 dev9 的调度、进程隔离和跨版验证。
+
+## 12 · dev9 独立进程和逐项调度
+
+[0061](../../adr/0061-local-executor.md) 与 [0062](../../adr/0062-controller-scheduling.md)
+覆盖 G1/G5 和 S2–S4、S6。任务按轮收取指标和检查点，控制器仍是唯一写者。
+[真实直接子进程与故障验证](local-executor.md)在两系统通过，不能确认退出时
+保留中断状态。排程审计不改动审批参数。测试发现最后一次调整若仍允许暂缓，
+会无法释放，已限制并在[浏览器和 CLI](scheduling-browser.md)验证完整的 128 次。
+每第 8 次领取优先最早合格任务，包括原先第一项在领取前检查未通过的情况。
+旧根离线导出至[新暂停根](../../30-controller-backup.md)。历史原始字节不回写。
+
+Windows 开发树 pytest 的 controller_scheduling 和 controller_decisions 两文件
+63 通过，7.72 s。首次新增断言误将 UTC 尾缀限定为 Z，按原协议更正为 +00:00。
+WSL 非 root 在相同两文件上加入 diagnostics、backup、lifecycle 和 upgrade_history，
+109 通过，33.39 s。最后在 Windows 重跑 scheduling、manifest 和 candidate_package
+共 53 通过，5.80 s。Ruff 全树检查和格式核验 637 文件，mypy src 198 模块，
+npm run build 22 项均通过。固定执行程序未变。下一步从本提交单独导出和安装，
+核对前两代、CLI 与多客户端、浏览器、精确存储、发行工件和全量测试。

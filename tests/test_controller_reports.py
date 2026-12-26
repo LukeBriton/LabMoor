@@ -53,6 +53,7 @@ def test_terminal_report_all_inputs_and_recovery_without_training(service, root)
     with pytest.raises(Problem, match="REPORT_REQUIRES_TERMINAL"):
         save(service, *tasks)
     assert not worker.persist(service, partial, *next(stream))
+    worker.settle(service, partial)
     complete(service)
     selected = [task["id"] for task in tasks]
     comparison = read(service, "compare", tasks=selected)["report"]

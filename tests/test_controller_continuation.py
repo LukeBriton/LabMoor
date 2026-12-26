@@ -61,6 +61,7 @@ def test_exact_continuation_no_hidden_retrain_and_new_attempt(root, monkeypatch,
             decision = write(active, "cancel", task=parent["id"])
             assert decision["task"]["state"] == "CANCEL_REQUESTED"
             assert not worker.persist(active, parent, *direct[3])
+            worker.settle(active, parent)
         if state == "FAILED":
             with active.transaction(write=True) as db:
                 worker.transition(db, parent, "FAILED", "TIME_LIMIT")
@@ -92,13 +93,13 @@ def test_exact_continuation_no_hidden_retrain_and_new_attempt(root, monkeypatch,
         assert child["epoch"] == 0 and not read(active, child["id"])["points"]
     with store.authority(root) as active:
         calls = []
-        implementation = training._update
+        implementation = worker.persist
 
-        def observed(data, weights, seed, epoch, lr):
-            calls.append(epoch)
-            return implementation(data, weights, seed, epoch, lr)
+        def observed(service, task, point, frame):
+            calls.append(point["epoch"])
+            return implementation(service, task, point, frame)
 
-        monkeypatch.setattr(training, "_update", observed)
+        monkeypatch.setattr(worker, "persist", observed)
         after = finish(active, child)
         assert calls == [4, 5, 6, 7, 8]
         assert read(active, parent["id"]) == before

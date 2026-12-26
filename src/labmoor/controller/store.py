@@ -203,7 +203,7 @@ def mark_interrupted(db: DB) -> None:
 
 @contextmanager
 def authority(root: Root) -> Iterator[Store]:
-    """Old in-process workers cannot outlive this OS process. Never reissue a claimed attempt."""
+    """Only the service writes the ledger. Never reissue a claimed attempt."""
     require(root.schema == SCHEMA, "INCOMPATIBLE", 3)
     with (
         access.local_lock(root.home, "writer"),

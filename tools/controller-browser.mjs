@@ -2,8 +2,10 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7 only for the original 8001 candidate with no report archive.
+ * Add --dev7 for 8001 without report archives, or --dev8 for 8002 without queue controls.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
+ * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
+ * Use matching interpreter builds and bundled training source for the dev8 case.
  */
 import {strict as assert} from "node:assert";
 import {execFileSync} from "node:child_process";
@@ -15,12 +17,19 @@ import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
 const legacy=process.argv.includes("--dev7");
-const upgrade=process.argv.includes("--restore-dev7");
-const entryArg=process.argv.slice(2).find(arg=>!["--dev7","--restore-dev7"].includes(arg));
+const dev8=process.argv.includes("--dev8");
+assert(!(legacy && dev8));
+const schema=legacy?8001:dev8?8002:8003;
+const fromDev8=process.argv.includes("--restore-dev8");
+const fromDev7=process.argv.includes("--restore-dev7");
+assert(!(fromDev8 && fromDev7));
+const upgrade=fromDev8 || fromDev7;
+const previous=fromDev8?process.env.LABMOOR_TEST_DEV8_PYTHON:process.env.LABMOOR_TEST_DEV7_PYTHON;
+const entryArg=process.argv.slice(2).find(arg=>!["--dev7","--dev8","--restore-dev7","--restore-dev8"].includes(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;
-if (upgrade) assert(managed && !legacy && isAbsolute(process.env.LABMOOR_TEST_DEV7_PYTHON || ""));
+if (upgrade) assert(managed && !legacy && (!fromDev8 || !dev8) && isAbsolute(previous || ""));
 const python=process.env.LABMOOR_TEST_PYTHON ||
   (source && existsSync(".venv/p00q-dev/Scripts/python.exe")?
     resolve(".venv/p00q-dev/Scripts/python.exe"):"python");
@@ -130,6 +139,138 @@ async function exportData(page,action) {
     assert.equal(item.suggestedFilename(),"labmoor-diagnostics-"+preview.sha256.slice(0,16)+".json");
   }
   return action==="export-csv"?raw:JSON.parse(raw);
+}
+
+async function filterTasks(page,value) {
+  await page.locator("#task-state").selectOption(value);
+  await ready(page);
+  assert.equal(await page.locator("#task-state").inputValue(),value);
+  assert(await page.locator('[data-action="previous"]').isDisabled());
+  await width(page);
+}
+
+async function queueCounts(page,running,ready,waiting,held) {
+  for (const [key,count] of Object.entries({running,ready,waiting,held})) {
+    assert.equal(await page.locator('[data-queue="'+key+'"]').innerText(),String(count));
+  }
+  const pending=running+ready+waiting+held;
+  assert.equal(await page.locator(".local-load progress").getAttribute("value"),String(pending));
+}
+
+async function adjust(page,id,oldRank,oldHold,newRank,newHold) {
+  await page.locator('button[data-action="schedule"][data-value="'+id+'"]').click();
+  const rank=page.locator("dialog[open] #schedule-priority");
+  const hold=page.locator("dialog[open] #schedule-held");
+  assert.equal(await rank.inputValue(),String(oldRank));
+  assert.equal(await hold.isChecked(),oldHold);
+  assert(await page.locator("#dialog-approve").isDisabled());
+  await rank.selectOption(String(newRank));
+  await hold.setChecked(newHold);
+  await confirm(page);
+  await page.locator("dialog[open] #dialog-title").getByText("核对单项调度").waitFor();
+  assert(await page.locator("#dialog-approve").isDisabled());
+  const detail=await page.locator("dialog[open] .facts").innerText();
+  assert(detail.includes(id));
+  assert(detail.includes(oldRank+" → "+newRank));
+  assert(detail.includes((oldHold?"是":"否")+" → "+(newHold?"是":"否")));
+}
+
+async function scheduleQueue(page) {
+  step("filter by project and state, preserve selections across cursor pages");
+  const project=await page.locator("#local-project option").nth(1).getAttribute("value");
+  await page.locator("#local-project").selectOption(project);
+  await ready(page);
+  await queueCounts(page,0,15,0,0);
+  await page.locator("#queue-help summary").click();
+  assert.match(await page.locator("#queue-help").innerText(),/第 8 次/);
+  await filterTasks(page,"CANCELLED");
+  assert.equal(await page.locator("[data-job]").count(),1);
+  assert.equal(await page.locator('[data-action="schedule"]').count(),0);
+  await filterTasks(page,"QUEUED");
+  assert.equal(await page.locator('[data-dispatch="PAUSED"]').count(),12);
+  await page.locator('[name="compare-local"]').first().check();
+  await act(page,"next");
+  await ready(page);
+  assert.equal(await page.locator('[data-dispatch="PAUSED"]').count(),3);
+  await page.locator('[name="compare-local"]').last().check();
+  assert.match(await page.locator("#basket").innerText(),/本页外已选 1 项/);
+  const key=await page.locator("[data-job]").last().getAttribute("data-job");
+  const row=page.locator('[data-job="'+key+'"]');
+  let writes=0;
+  const count=request=>{
+    if (request.url().endsWith("/v1/action") && request.postDataJSON()?.action==="schedule") writes++;
+  };
+  page.on("request",count);
+  step("cancel review without writes, hold one task and change effective priority");
+  await adjust(page,key,5,false,9,true);
+  await page.locator("#dialog-close").click();
+  await ready(page);
+  assert.equal(writes,0);
+  await page.setViewportSize({width:390,height:844});
+  await adjust(page,key,5,false,9,true);
+  await shot(page,"schedule-review-mobile");
+  await confirm(page,true);
+  await ready(page);
+  assert.equal(writes,1);
+  await queueCounts(page,0,14,0,1);
+  await filterTasks(page,"HELD");
+  assert.equal(await page.locator("[data-job]").count(),1);
+  assert(await row.locator('[name="compare-local"]').isChecked());
+  assert.match(await row.innerText(),/单项暂缓/);
+  assert.match(await row.innerText(),/调度 9（审批 5）/);
+  await page.locator("#queue-help summary").click();
+  await shot(page,"held-mobile");
+  for (const w of [320,768,930,1024,1440]) {
+    await page.setViewportSize({width:w,height:980});
+    await width(page);
+  }
+  await shot(page,"held");
+  if (canReopen) {
+    step("second local client changes priority while GUI is reviewing stale revision");
+    const queued=cli("tasks","--project",project,"--state","QUEUED","--held").items;
+    assert.equal(queued.length,1);
+    assert.equal(queued[0].id,key);
+    assert.equal(queued[0].priority,5);
+    assert.equal(queued[0].dispatch.revision,1);
+    await adjust(page,key,9,true,9,false);
+    const newer=cli("schedule","--task",key,"--revision","1","--priority","8","--hold").task;
+    assert.equal(newer.dispatch.revision,2);
+    await confirm(page,true);
+    await page.locator("dialog[open] code").getByText("SCHEDULE_CONFLICT",{exact:true}).waitFor();
+    await shot(page,"schedule-conflict");
+    await page.locator("#dialog-close").click();
+    await ready(page);
+    assert.match(await row.innerText(),/调度 8（审批 5）/);
+    assert.equal(writes,2);
+    assert.deepEqual(cli("task","--task",key).task,newer);
+  }
+  step("release from detail while globally paused, keep the approved priority");
+  await row.locator(".run-link").click();
+  await show(page,"任务详情");
+  await ready(page);
+  await adjust(page,key,canReopen?8:9,true,7,false);
+  await confirm(page,true);
+  await ready(page);
+  assert.equal(writes,canReopen?3:2);
+  page.off("request",count);
+  assert.equal(await page.locator('[data-dispatch="PAUSED"]').count(),1);
+  assert.match(await page.locator("main").innerText(),/审批 5 · 调度 7/);
+  if (canReopen) {
+    const released=cli("task","--task",key).task;
+    assert.equal(released.priority,5);
+    assert.equal(released.dispatch.priority,7);
+    assert.equal(released.dispatch.held,false);
+    assert.equal(released.dispatch.revision,3);
+    assert.equal(released.dispatch.status,"PAUSED");
+  }
+  await navigate(page,"tasks","任务中心");
+  assert.equal(await page.locator("[data-job]").count(),0);
+  assert.match(await page.locator("#basket").innerText(),/本页外已选 2 项/);
+  await queueCounts(page,0,15,0,0);
+  await filterTasks(page,"");
+  assert.equal(await page.locator('[name="compare-local"]:checked').count(),1);
+  await act(page,"clear-selection");
+  await ready(page);
 }
 
 async function rejectActiveReport(page) {
@@ -338,9 +479,148 @@ async function continueStudy(page,original,reportId) {
   assert.equal(source.checkpoint,original.checkpoint);
 }
 
+async function prepareDependency(page) {
+  step("pause and hold a prerequisite before restarting the same controller");
+  assert.equal(cli("pause").mode,"PAUSED");
+  const project=cli("register","--name","单项调度与前置任务").project.id;
+  const enqueue=(seed,after)=>{
+    const p=cli("draft","--project",project,"--seeds",String(seed),"--rates","50",
+      "--epochs","15","--priority","4",...(after?["--after",after]:[])).plan;
+    const consent=["--plan",p.id,"--digest",p.digest];
+    cli("approve",...consent);
+    return cli("enqueue",...consent).tasks[0].id;
+  };
+  const parent=enqueue(81);
+  const child=enqueue(82,parent);
+  const other=enqueue(83);
+  await navigate(page,"tasks","任务中心");
+  await page.locator("#local-project").selectOption(project);
+  await ready(page);
+  await filterTasks(page,"QUEUED");
+  await queueCounts(page,0,2,1,0);
+  await adjust(page,parent,4,false,0,true);
+  await confirm(page,true);
+  await ready(page);
+  await queueCounts(page,0,1,1,1);
+  await shot(page,"dependency");
+  return {project,parent,child,other,prior:cli("task","--task",parent).task};
+}
+
+async function lastAdjustment(page,key) {
+  // Amortize Python startup only. Every command still uses the public CLI,
+  // its own request key and a real transaction on the disposable controller.
+  step("exercise the final release after 127 audited scheduling changes");
+  assert(managed);
+  const program=`
+import sys
+if sys.argv[1]:
+    sys.path.insert(0, sys.argv[1])
+from labmoor.cli import main
+for revision in range(1, 127):
+    rc = main(["controller", "--home", sys.argv[2], "schedule", "--task", sys.argv[3],
+               "--revision", str(revision), "--priority", str(revision % 2), "--hold"])
+    if rc:
+        sys.exit(rc)
+`;
+  execFileSync(python,["-I","-B","-c",program,source?resolve("src"):"",home,key],{
+    windowsHide:true,timeout:90000,stdio:"ignore"
+  });
+  assert.equal(cli("task","--task",key).task.dispatch.revision,127);
+  await act(page,"reload");
+  await ready(page);
+  const button=page.locator('button[data-action="schedule"][data-value="'+key+'"]');
+  await button.click();
+  assert.match(await page.locator("dialog[open]").innerText(),/最后一次调整必须解除暂缓/);
+  assert(await page.locator("#schedule-held").isChecked());
+  await page.locator("#schedule-priority").selectOption("1");
+  assert(await page.locator("#dialog-approve").isDisabled());
+  await width(page);
+  await shot(page,"last-adjustment-mobile");
+  await page.locator("#dialog-close").click();
+  await ready(page);
+  await adjust(page,key,0,true,0,false);
+  assert.match(await page.locator("dialog[open]").innerText(),/调度只读/);
+  await confirm(page,true);
+  await ready(page);
+  assert.equal(await button.innerText(),"调度只读");
+  assert(await button.isDisabled());
+}
+
+async function verifyDependency(page,{project,parent,child,other,prior}) {
+  step("drain independent work, preserve held task and its successor across restart");
+  assert.equal(cli("status").mode,"PAUSED");
+  assert.deepEqual(cli("task","--task",parent).task,prior);
+  await navigate(page,"home","总览");
+  assert.match(await page.locator(".local-overview").innerText(),/1 项单独暂缓/);
+  await act(page,"resume");
+  await confirm(page);
+  await ready(page);
+  await act(page,"drain");
+  assert.match(await page.locator("dialog[open]").innerText(),/目前暂缓 1 项，等待前置任务 1 项/);
+  await confirm(page);
+  await ready(page);
+  const until=Date.now()+40000;
+  while (Date.now()<until && cli("status").mode==="DRAINING") {
+    await new Promise(resolve=>setTimeout(resolve,250));
+  }
+  assert.equal(cli("status").mode,"PAUSED");
+  assert.equal(cli("task","--task",other).task.state,"SUCCEEDED");
+  await navigate(page,"tasks","任务中心");
+  await page.locator("#local-project").selectOption(project);
+  await ready(page);
+  await filterTasks(page,"QUEUED");
+  await queueCounts(page,0,0,1,1);
+  assert.equal(await page.locator("[data-job]").count(),2);
+  assert.equal(await page.locator('[data-job="'+child+'"] [data-dispatch="DEPENDENCY"]').count(),1);
+  assert.equal(await page.locator('[data-job="'+parent+'"] [data-dispatch="HELD"]').count(),1);
+  await page.setViewportSize({width:390,height:844});
+  await width(page);
+  await shot(page,"drained-mobile");
+  await lastAdjustment(page,parent);
+  await queueCounts(page,0,1,1,0);
+  assert.equal(await page.locator('[data-job="'+parent+'"] [data-dispatch="PAUSED"]').count(),1);
+  step("explicitly resume service and verify approved parameters after execution");
+  await navigate(page,"home","总览");
+  await act(page,"resume");
+  await confirm(page);
+  await ready(page);
+  await navigate(page,"tasks","任务中心");
+  await page.locator("#local-project").selectOption(project);
+  await ready(page);
+  await filterTasks(page,"");
+  await act(page,"follow");
+  await page.locator('[data-job="'+child+'"] [title="SUCCEEDED"]').waitFor({timeout:45000});
+  await ready(page);
+  await act(page,"reload");
+  await ready(page);
+  await queueCounts(page,0,0,0,0);
+  assert.equal(await page.locator('[data-action="schedule"]').count(),0);
+  assert.equal(await page.locator('[data-job] [title="SUCCEEDED"]').count(),3);
+  await page.locator('[data-job="'+parent+'"] .run-link').click();
+  await show(page,"任务详情");
+  await ready(page);
+  assert.match(await page.locator("main").innerText(),/审批 4 · 调度 0/);
+  const trace=await exportData(page,"export-trace");
+  assert.equal(trace.task.priority,4);
+  assert.equal(trace.task.plan,prior.plan);
+  assert.equal(trace.task.run,prior.run);
+  assert.equal(trace.task.attempt,prior.attempt);
+  assert.equal(trace.task.dispatch.priority,0);
+  assert.equal(trace.task.dispatch.revision,128);
+  assert.equal(trace.task.dispatch.status,"TERMINAL");
+  await act(page,"continue-task");
+  assert.equal(await page.locator("#continue-priority").inputValue(),"4");
+  await page.locator("#dialog-close").click();
+  await ready(page);
+  await act(page,"clone-task");
+  await show(page,"新建实验");
+  assert.equal(await page.locator('#local-grid [name="priority"]').inputValue(),"4");
+}
+
 async function restartAndPage(page,reportId,summary) {
   step("page through CLI and browser archives after a service restart");
   for (const t of summary.tasks.slice(0,11)) cli("report-save","--tasks",t.id);
+  const dependency=schema===8003?await prepareDependency(page):null;
   const before=cli("status");
   await page.close();
   assert.equal(cli("stop").service,"STOPPED");
@@ -359,19 +639,21 @@ async function restartAndPage(page,reportId,summary) {
   await show(page,"报告详情");
   await ready(page);
   assert.equal(await page.locator("[data-record]").count(),12);
+  if (dependency) await verifyDependency(page,dependency);
   return page;
 }
 
 async function restoredController() {
-  step("exercise the installed dev7 CPU runner in a new isolated root");
+  const oldSchema=fromDev8?8002:8001;
+  step("exercise installed schema "+oldSchema+" CPU runner in a new isolated root");
   const prior=join(container,"旧根");
   const bundle=join(container,"旧账本.lmb");
-  const old=(...args)=>command(process.env.LABMOOR_TEST_DEV7_PYTHON,false,prior,...args);
-  assert.equal(old("init").schema,8001);
+  const old=(...args)=>command(previous,false,prior,...args);
+  assert.equal(old("init").schema,oldSchema);
   const service=old("start");
-  let approved,draft,finished,waiting;
+  let approved,draft,finished,waiting,history;
   try {
-    assert.equal(service.version,"0.1.0.dev7");
+    assert.equal(service.version,fromDev8?"0.1.0.dev8":"0.1.0.dev7");
     const project=old("register","--name","迁移复核").project.id;
     const prepare=seed=>old("draft","--project",project,"--seeds",String(seed),"--rates","50","--epochs","55").plan;
     const approve=p=>old("approve","--plan",p.id,"--digest",p.digest).plan;
@@ -382,6 +664,11 @@ async function restoredController() {
       finished=old("task","--task",first.id);
     } while (Date.now()<deadline && ["QUEUED","RUNNING"].includes(finished.task.state));
     assert.equal(finished.task.state,"SUCCEEDED");
+    if (fromDev8) {
+      const saved=old("report-save","--tasks",first.id).report;
+      history=old("report","--report",saved.id);
+      assert.equal(history.report.rows,55);
+    }
     assert.equal(old("pause").mode,"PAUSED");
     waiting=enqueue(approve(prepare(18)));
     assert.equal(waiting.state,"QUEUED");
@@ -393,7 +680,7 @@ async function restoredController() {
   }
   step("offline backup and dry-run before restoring into a different root");
   const backup=command(python,source,prior,"backup","--output",bundle);
-  assert.equal(backup.schema,8001);
+  assert.equal(backup.schema,oldSchema);
   const pin=createHash("sha256").update(readFileSync(bundle)).digest("hex");
   assert.equal(backup.sha256,pin);
   const args=["--file",bundle,"--sha256",pin];
@@ -401,7 +688,7 @@ async function restoredController() {
   assert(cli("restore",...args,"--dry-run").dry_run);
   assert(!existsSync(home));
   const restored=cli("restore",...args);
-  assert.equal(restored.schema,8002);
+  assert.equal(restored.schema,schema);
   assert.equal(restored.mode,"PAUSED");
   assert.equal(restored.reset_approvals,1);
   assert.equal(restored.revoked,1);
@@ -413,36 +700,60 @@ async function restoredController() {
   assert.equal(info.mode,"PAUSED");
   browser=await chromium.launch({headless:true,executablePath:process.env.LABMOOR_CHROMIUM});
   const page=await paired(launcher());
-  step("restored plans are view-only, historical task keeps its original evidence");
+  step("old approvals reset, historical tasks retain original evidence");
   await navigate(page,"plans","草稿与审批");
   for (const p of [approved,draft]) {
     const inspect=page.locator('[data-action="inspect-plan"][data-value="'+p.id+'"]');
-    assert.equal(await inspect.innerText(),"查看原因");
+    assert.equal(await inspect.innerText(),fromDev8?"审阅计划":"查看原因");
     await inspect.click();
     assert.equal(await page.locator("dialog .confirm-digest").innerText(),p.digest);
-    assert.equal(await page.locator("#dialog-approve").count(),0);
-    assert.match(await page.locator("dialog").innerText(),/复制参数重建/);
+    if (fromDev8) {
+      assert.equal(await page.locator("#dialog-approve").innerText(),"批准一次");
+      assert(await page.locator("#dialog-approve").isDisabled());
+    } else {
+      assert.equal(await page.locator("#dialog-approve").count(),0);
+      assert.match(await page.locator("dialog").innerText(),/复制参数重建/);
+    }
     await page.locator("#dialog-close").click();
     await ready(page);
   }
   await shot(page,"restored-plans");
   await page.setViewportSize({width:390,height:844});
   await navigate(page,"tasks","任务中心");
+  if (schema===8003) {
+    await queueCounts(page,0,0,0,0);
+    assert.equal(await page.locator('[data-action="schedule"]').count(),0);
+    await filterTasks(page,"BLOCKED");
+    assert.equal(await page.locator("[data-job]").count(),1);
+    await filterTasks(page,"");
+  }
   assert.match(await page.locator('[data-job="'+waiting.id+'"]').innerText(),/恢复后需要重新审阅/);
   await page.locator('[data-job="'+finished.task.id+'"] .run-link').click();
   await show(page,"任务详情");
   await ready(page);
-  assert(await page.locator('[data-action="continue-task"]').isDisabled());
-  assert.match(await page.locator(".local-resume").innerText(),/复制参数/);
+  assert.equal(await page.locator('[data-action="continue-task"]').isEnabled(),fromDev8);
+  if (!fromDev8) assert.match(await page.locator(".local-resume").innerText(),/复制参数/);
   const trace=await exportData(page,"export-trace");
-  assert.equal(trace.continuation_reason,"RUNTIME_UNVERIFIED");
+  assert.equal(trace.continuation_reason,fromDev8?null:"RUNTIME_UNVERIFIED");
   assert.equal(trace.checkpoint,finished.checkpoint);
   assert.equal(trace.points.length,55);
   assert.deepEqual(trace.points.slice(0,finished.points.length),finished.points);
   await width(page);
   await shot(page,"restored-task-mobile");
-  await saveArchive(page,"save-task");
-  assert.match(await page.locator(".local-warnings").innerText(),/部分旧记录/);
+  if (fromDev8) {
+    step("reopen exact archived dev8 report on the new controller");
+    assert.deepEqual(cli("report","--report",history.report.id),history);
+    await navigate(page,"reports","历史报告");
+    assert.equal(await page.locator("[data-report]").count(),1);
+    await page.locator('[data-report="'+history.report.id+'"] a').click();
+    await show(page,"报告详情");
+    await ready(page);
+    assert.equal(await page.locator('[data-record="'+finished.task.id+'"]').count(),1);
+    assert.doesNotMatch(await page.locator(".local-warnings").innerText(),/部分旧记录/);
+  } else {
+    await saveArchive(page,"save-task");
+    assert.match(await page.locator(".local-warnings").innerText(),/部分旧记录/);
+  }
   await shot(page,"restored-report-mobile");
   step("copy parameters into a new ordinary draft and review without enqueuing");
   await navigate(page,"plans","草稿与审批");
@@ -462,7 +773,9 @@ async function restoredController() {
   assert.equal(current.filter(p=>p.state==="APPROVED").length,1);
   assert.equal(current[0].review_blocker,null);
   assert.match(current[0].runtime,/^[a-f0-9]{64}$/);
-  assert.equal(current.find(p=>p.id===approved.id).review_blocker,"RUNTIME_UNVERIFIED");
+  const priorPlan=current.find(p=>p.id===approved.id);
+  assert.equal(priorPlan.review_blocker,fromDev8?null:"RUNTIME_UNVERIFIED");
+  assert.equal(priorPlan.state,"DRAFT");
   assert.equal(cli("tasks").items.length,2);
   assert(cli("grants").grants.every(g=>g.revoked));
   assert.equal(cli("status").mode,"PAUSED");
@@ -471,7 +784,8 @@ async function restoredController() {
   stopped=cli("stop").service==="STOPPED";
   assert(stopped);
   assert.deepEqual(errors,[]);
-  console.log("Chromium %s · verified restored 8001 history, 8002 review guards and fresh approval.",browser.version());
+  console.log("Chromium %s · verified restored %d history, %d review guards and fresh approval.",
+    browser.version(),oldSchema,schema);
 }
 async function run() {
   let path;
@@ -575,6 +889,7 @@ async function run() {
   assert.equal(await page.locator('[data-job] [title="CANCELLED_BY_OPERATOR"]').innerText(),"操作员取消");
   await shot(page,"paused");
   if (!legacy) await rejectActiveReport(page);
+  if (schema===8003) await scheduleQueue(page);
   step("narrow screen and keyboard navigation");
   await page.setViewportSize({width:390,height:844});
   await width(page);
@@ -603,7 +918,7 @@ async function run() {
     step("preview and download aggregate diagnostics on narrow screen");
     const snapshot=await exportData(page,"diagnostics");
     assert.equal(snapshot.diagnostics.format,"local-diagnostics-1");
-    assert.equal(snapshot.diagnostics.schema,8002);
+    assert.equal(snapshot.diagnostics.schema,schema);
     assert.deepEqual(snapshot.diagnostics.active_grants,{read:0,prepare:0,execute:0,UNKNOWN:0});
     assert(snapshot.diagnostics.storage.ledger_bytes>0);
     assert.equal(snapshot.diagnostics.queue.states.QUEUED,15);
@@ -677,7 +992,7 @@ async function run() {
   await ready(page);
   await navigate(page,"tasks","任务中心");
   await act(page,"follow");
-  await page.locator('[data-job] [title="SUCCEEDED"]').nth(10).waitFor({timeout:75000});
+  await page.locator('[data-job] [title="SUCCEEDED"]').nth(10).waitFor({timeout:105000});
   await ready(page);
   await shot(page,"completed");
   for (const item of await page.locator("[name=compare-local]").all()) await item.check();
@@ -760,6 +1075,7 @@ async function run() {
   assert.deepEqual(errors,[]);
   console.log("Verified %d pairing(s), 16 grid tasks, 55 epochs, 12 comparisons, 390px + desktop.",pages);
   if (reportId) console.log("Verified independent 200-epoch continuation, immutable reports and export.");
+  if (schema===8003 && managed) console.log("Verified queue filters, hold, CLI conflict, restart, drain and release.");
 }
 
 try {

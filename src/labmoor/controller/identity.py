@@ -13,7 +13,7 @@ from secrets import token_hex
 from ..execution import ledger
 from ..private import Problem, Record, decode, digest, encode, local_file, require
 from ..snapshot import policy
-from . import API, PREVIOUS, SCHEMA, TARGET
+from . import API, PREVIOUS, READABLE, SCHEMA, TARGET
 
 OPERATOR = "operator"
 
@@ -111,7 +111,7 @@ def load(home: Path, *, accept_previous: bool = False) -> Root:
     require(
         data.get("api") == API
         and type(version) is int
-        and (version == SCHEMA or (accept_previous and version == PREVIOUS)),
+        and (version == SCHEMA or (accept_previous and version in READABLE)),
         "INCOMPATIBLE",
         3,
     )

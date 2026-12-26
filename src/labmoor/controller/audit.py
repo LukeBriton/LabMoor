@@ -8,7 +8,7 @@ import re
 from ..execution import codec
 from ..private import Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import SCHEMA, TARGET, records, training
+from . import REPORT_SCHEMA, SCHEMA, TARGET, records, training
 from .identity import OPERATOR, identifier, number
 from .records import Scope, plan_info, task_info
 from .store import DB
@@ -110,6 +110,7 @@ def _requests(db: DB) -> None:
         "draft": "plan",
         "continuation": "plan",
         "approve": "plan",
+        "schedule": "task",
         "enqueue": "tasks",
         "cancel": "task",
         "grant": "grant",
@@ -150,7 +151,7 @@ def _plan(db: DB, key: str, version: int) -> None:
         ).fetchone()
         require(dependency and dependency[0] == project["id"], "DEPENDENCY_MISMATCH", 5)
     if "runtime" in plan:
-        require(version == SCHEMA, "INCOMPATIBLE", 5)
+        require(version >= REPORT_SCHEMA, "INCOMPATIBLE", 5)
         _hash(plan["runtime"])
     if "continuation" in plan:
         from . import continuation
@@ -258,7 +259,11 @@ def check(db: DB, version: int) -> None:
         _plan(db, key, version)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
-    if version == SCHEMA and (
+    if version == SCHEMA:
+        from . import scheduling
+
+        scheduling.verify(db)
+    if version >= REPORT_SCHEMA and (
         db.execute("SELECT 1 FROM reports LIMIT 1").fetchone()
         or db.execute("SELECT 1 FROM events WHERE kind='REPORT' LIMIT 1").fetchone()
     ):

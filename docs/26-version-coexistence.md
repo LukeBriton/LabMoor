@@ -1,7 +1,7 @@
 # 版本共存、核对与切换
 
-**dev8 的本机根与 dev7 分开安装。** [安装器](27-local-controller.md) 的
-`--local-cpu` 建立 controller/1 根。SQLite user_version 为 8002。仅由同根服务
+**dev9 的本机根与 dev7、dev8 分开安装。** [安装器](27-local-controller.md) 的
+`--local-cpu` 建立 controller/1 根。SQLite user_version 为 8003。仅由同根服务
 消费内置 CPU 任务。旧式研究根仍为 v1，不能用旧版或 `research` 直接写合成根。
 合成服务不导入 v1、不扫描生产配置、不经 SSH 领取工作。
 完整身份见 `controller capabilities` 的 build、安装器 `--check` 的 wheel_sha256
@@ -9,8 +9,9 @@
 
 | 版本与证据 | 读取和写入 | 离线迁移与限制 |
 |---|---|---|
-| [dev7 55f5638](evidence/P09/dev7.md) | 原应用只启动 8001 服务 | 由 dev8 检查和导出，旧审批与共享不转移 |
-| dev8 | 只启动 8002 服务，允许在本机运行内置合成任务、另批续算、存历史报告 | [预演和恢复](30-controller-backup.md)限原先不存在的新目录，保留原库 |
+| [dev7 55f5638](evidence/P09/dev7.md) | 原应用只启动 8001 服务 | 由 dev8 或 dev9 检查和导出，旧审批与共享不转移 |
+| [dev8 cbab8b8](evidence/P09/dev8.md) | 只启动 8002 服务，支持另批续算、存历史报告 | dev9 可离线导出，保留报告与原始指标 |
+| dev9 | 只启动 8003 服务，内置合成程序改为独立进程执行，允许逐项暂缓和调整优先级 | 8001、8002、8003 的[预演和恢复](30-controller-backup.md)限原先不存在的新目录，保留原库 |
 | research v1 研究模式 | 原工作台和既有 3.1 至 3.4 合同 | 不经此流程导入。新多实验比较报告使用 v3，旧应用可能无法读回。v1/v2 保留历史口径 |
 
 只试用空根无需生产停机。转移合成历史时用原应用停机，确认 STOPPED，再单独导出。

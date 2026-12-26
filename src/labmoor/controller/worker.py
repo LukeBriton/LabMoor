@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from ..execution import codec
 from ..private import Problem, Record, digest, encode, require
-from . import continuation, operations, records, store, training
+from . import continuation, executor, operations, records, scheduling, store
 from .records import Scope, task_info
 from .store import DB, Store, event
 
@@ -42,6 +41,7 @@ def claim(service: Store) -> Record | None:
         for row in rows:
             if row["dependency"] is not None:
                 parent = task_info(db, Scope(), row["dependency"])
+                records.check_transitions(db, parent)
                 require(parent["project"] == row["project"], "DEPENDENCY_MISMATCH", 5)
                 if parent["state"] != "SUCCEEDED":
                     if parent["state"] not in records.PENDING:
@@ -49,9 +49,12 @@ def claim(service: Store) -> Record | None:
                     else:
                         waiting.append(row)
                     continue
-            ready.append(row)
-        for row in sorted(ready, key=lambda r: -r["priority"]):
+            choice = scheduling.current(db, dict(row))
+            if not choice["held"]:
+                ready.append(dict(row, priority=choice["priority"]))
+        for row in scheduling.order(db, ready):
             item = task_info(db, Scope(), row["id"])
+            records.check_transitions(db, item)
             evidence = db.execute(
                 "SELECT evidence FROM events WHERE task=? AND kind='TASK' AND state='QUEUED'",
                 (item["id"],),
@@ -79,7 +82,7 @@ def claim(service: Store) -> Record | None:
         if (
             mode == "DRAINING"
             and not db.execute(
-                "SELECT 1 FROM tasks WHERE state IN (?,?,?) LIMIT 1", records.PENDING
+                "SELECT 1 FROM tasks WHERE state IN (?,?) LIMIT 1", scheduling.ACTIVE
             ).fetchone()
         ):
             db.execute("UPDATE controller SET mode='PAUSED'")
@@ -93,7 +96,6 @@ def persist(service: Store, item: Record, point: Record, checkpoint: Record) -> 
         key = item["id"]
         row = db.execute("SELECT state,epoch FROM tasks WHERE id=?", (key,)).fetchone()
         if row["state"] == "CANCEL_REQUESTED":
-            transition(db, item, "CANCELLED", "CANCELLED_BY_OPERATOR")
             return False
         require(
             row["state"] == "RUNNING" and point["epoch"] == row["epoch"] + 1, "STALE_ATTEMPT", 5
@@ -114,29 +116,42 @@ def persist(service: Store, item: Record, point: Record, checkpoint: Record) -> 
         return True
 
 
+def settle(service: Store, item: Record, failure: str | None = None) -> None:
+    """Confirm cancellation only when no child is left for this attempt."""
+    with service.transaction(write=True) as db:
+        state = db.execute("SELECT state FROM tasks WHERE id=?", (item["id"],)).fetchone()[0]
+        if state == "CANCEL_REQUESTED":
+            transition(db, item, "CANCELLED", "CANCELLED_BY_OPERATOR")
+        else:
+            require(state == "RUNNING" and failure is not None, "STALE_ATTEMPT", 5)
+            transition(db, item, "FAILED", failure)
+
+
 def execute(service: Store, item: Record) -> None:
-    deadline = time.monotonic() + TIME_LIMIT
+    with service.transaction() as db:
+        state = db.execute("SELECT state FROM tasks WHERE id=?", (item["id"],)).fetchone()[0]
+        require(state in scheduling.ACTIVE, "STALE_ATTEMPT", 5)
+        frame = continuation.frame_for(db, item) if "continuation" in item else None
+    if state == "CANCEL_REQUESTED":
+        settle(service, item)
+        return
     try:
-        frame = None
-        if "continuation" in item:
-            with service.transaction() as db:
-                frame = continuation.frame_for(db, item)
-        for point, checkpoint in training.train(
-            item["seed"],
-            item["rate"],
-            item["epochs"],
-            checkpoint=frame,
-        ):
-            if time.monotonic() >= deadline:
-                with service.transaction(write=True) as db:
-                    transition(db, item, "FAILED", "TIME_LIMIT")
-                return
-            if not persist(service, item, point, checkpoint):
-                return
-        raise Problem("INCOMPLETE_SERIES", 5)
-    except (ValueError, ArithmeticError, Problem, TypeError, KeyError):
-        with service.transaction(write=True) as db:
-            transition(db, item, "FAILED", "TRAINING_FAILED")
+        with executor.classifier(item, frame, timeout=TIME_LIMIT) as stream:
+            for point, checkpoint in stream:
+                if not persist(service, item, point, checkpoint):
+                    break
+            else:
+                raise Problem(executor.INVALID, 5)
+    except Problem as exc:
+        # An unconfirmed exit or a storage error requires service recovery, not a verdict.
+        if exc.code not in (executor.INVALID, executor.TIMEOUT, executor.EXIT, executor.CHANGED):
+            raise
+        settle(service, item, exc.code)
+        return
+    with service.transaction() as db:
+        state = db.execute("SELECT state FROM tasks WHERE id=?", (item["id"],)).fetchone()[0]
+    if state != "SUCCEEDED":
+        settle(service, item)
 
 
 def consume(service: Store) -> None:

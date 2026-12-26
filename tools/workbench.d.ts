@@ -452,7 +452,13 @@ type LocalRole = "read"|"prepare"|"execute";
 type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
 type LocalTaskState = "QUEUED"|"RUNNING"|"CANCEL_REQUESTED"|"CANCELLED"|"SUCCEEDED"|
   "FAILED"|"INTERRUPTED"|"BLOCKED";
+type LocalQueue = {pending:number;running:number;held:number;ready:number;waiting:number;limit:number};
+type LocalDispatch = {
+  priority:number;held:boolean;revision:number;
+  status:"READY"|"PAUSED"|"HELD"|"DEPENDENCY"|"ACTIVE"|"TERMINAL";changed:string|null;
+};
 type LocalHealth = {
+  queue?:LocalQueue;
   api:string; version:string; schema?:number; build:string; controller:string; instance:string; target:string;
   mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
   at:string; role:"operator"|LocalRole; project:string|null; expires:string|null;
@@ -472,6 +478,7 @@ type LocalPoint = {
   epoch:number;loss:number;val_loss:number;accuracy:number;f1:number;uar:number;lr:number;samples:number;
 };
 type LocalTask = {
+  dispatch?:LocalDispatch;
   id:string;project:string;plan:string;run:string;attempt:string;seed:number;rate:number;
   source:string;
   epochs:number;priority:number;after:string|null;created:string;updated:string;epoch:number;
@@ -536,7 +543,8 @@ type ControllerMap = {
   plans:[LocalQuery,LocalPage<LocalPlan>];
   approve:[LocalDecision,{plan:LocalPlan}];
   enqueue:[LocalDecision,{tasks:LocalTask[]}];
-  tasks:[LocalQuery,LocalPage<LocalTask>];
+  tasks:[LocalQuery & {state?:LocalTaskState;held?:true},LocalPage<LocalTask>];
+  schedule:[LocalRequest & {task:string;revision:number;priority:number;held:boolean},{task:LocalTask}];
   task:[{task:string;after?:number;limit?:number},LocalTrace];
   cancel:[LocalRequest & {task:string},{task:LocalTask}];
   events:[{project?:string;after?:number;limit?:number;latest?:boolean;milestones?:boolean},LocalEvents];

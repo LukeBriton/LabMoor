@@ -1,6 +1,6 @@
 # 保存和复核本机实验报告
 
-适用 dev8 的 `controller/1`、`local-cpu`、schema 8002。需要本机操作者权限。
+适用 dev8 和 dev9 的 `controller/1`、`local-cpu`、schema 8002 或 8003。需要本机操作者权限。
 只保存[内置分类实验](29-local-experiment.md)的数据。报告中包含私有标识、模型权重
 和逐轮测量值，请保存在操作者独享的本地目录。合成数据结果不能证明真实语料上的效果。
 

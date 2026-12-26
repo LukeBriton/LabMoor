@@ -152,6 +152,8 @@ def test_previous_schema_only_upgraded_in_staged_database(tmp_path):
     previous = replace(x.root, schema=PREVIOUS)
     with closing(store.connect(x.root.db)) as db:
         db.execute("DROP TABLE reports")
+        db.execute("DROP INDEX claim_count")
+        db.execute("DROP TABLE schedules")
         db.execute(f"PRAGMA user_version={PREVIOUS}")
         db.execute("UPDATE controller SET identity=?", (digest(previous.config()),))
     (x.root.home / "controller.json").write_bytes(encode(previous.config()))

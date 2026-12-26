@@ -77,7 +77,7 @@ import labmoor
 source=json.load(sys.stdin)
 file=Path(labmoor.__file__).resolve()
 edition=capabilities.edition()
-assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==8002
+assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==8003
 if source:
     assert file==(Path(source)/"labmoor"/"__init__.py").resolve() and edition=="development"
 else:
@@ -113,10 +113,11 @@ for action,args in [
     ("report",dict(report=report)),("reports",{}),("report-export",dict(report=report)),
     ("report-series",dict(report=report,task=child)),("report-save",dict(tasks=[child])),
     ("continuation",dict(task=child,epochs=150)),("approve",review),("resume",{}),("open",{}),
+    ("schedule",dict(task=child,revision=0,priority=2,held=True)),
 ]:
     try:
         call(action,dict(args,request=identity.new_id()) if action in
-             ("report-save","continuation","approve","resume") else args)
+             ("report-save","continuation","approve","resume","schedule") else args)
     except Problem as exc:
         assert exc.code=="PERMISSION_DENIED"
     else:
@@ -125,7 +126,7 @@ for action,args in [("plans",{}),("tasks",{}),("task",dict(task=child)),("events
     value=call(action,args)
     raw=json.dumps(value)
     assert report not in raw and all('"'+name+'"' not in raw for name in
-        ("continuation","runtime","continuation_reason","can_continue"))
+        ("continuation","runtime","continuation_reason","can_continue","dispatch"))
 print(json.dumps(True))
 `,[home,key,child,report,review]);
   assert(result);
@@ -466,7 +467,7 @@ async function runCheck() {
   const code=identity();
   assert.match(code.build,/^[0-9a-f]{64}$/);
   assert.equal(code.edition,wheel?"candidate":"development");
-  assert.equal(cli("init").schema,8002);
+  assert.equal(cli("init").schema,8003);
   opening=true;
   const current=cli("start");
   started=true;

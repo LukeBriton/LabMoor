@@ -276,15 +276,19 @@ def task_detail(db: DB, scope: Scope, args: Record) -> Record:
         task=task, points=points, next=end if end < task["epoch"] else None, checkpoint=stamp
     )
     if scope.actor == OPERATOR:
-        from . import continuation
+        from . import continuation, scheduling
 
+        result["task"] = scheduling.project(db, task)
         reason = continuation.reason(db, task)
         result.update(can_continue=reason is None, continuation_reason=reason)
     return result
 
 
 def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
-    fields(args, "", "project before limit")
+    from . import scheduling
+
+    operator_tasks = table == "tasks" and scope.actor == OPERATOR
+    fields(args, "", "project before limit" + (" state held" if operator_tasks else ""))
     project = scope.select(args.get("project"))
     before = number(args.get("before", 2**53 - 1), 1, 2**53 - 1)
     limit = number(args.get("limit", 20), 1, 50)
@@ -294,9 +298,19 @@ def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
     if project:
         query += " AND project=?"
         params.append(project)
+    if "state" in args:
+        require(args["state"] in STATES, "INVALID_REQUEST")
+        query += " AND state=?"
+        params.append(args["state"])
+    if "held" in args:
+        require(args["held"] is True and args.get("state", "QUEUED") == "QUEUED", "INVALID_REQUEST")
+        query += " AND " + scheduling.HELD_QUERY
     rows = db.execute(query + " ORDER BY rowid DESC LIMIT ?", (*params, limit + 1)).fetchall()
+    items = [read(db, scope, row["id"]) for row in rows[:limit]]
+    if operator_tasks:
+        items = [scheduling.project(db, item) for item in items]
     return dict(
-        items=[read(db, scope, row["id"]) for row in rows[:limit]],
+        items=items,
         next=rows[limit - 1]["rowid"] if len(rows) > limit else None,
     )
 
@@ -318,7 +332,7 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
         query += " AND project=?"
         params.append(project)
     if scope.actor != OPERATOR:
-        query += " AND kind NOT IN ('REPORT','INHERITED')"
+        query += " AND kind NOT IN ('REPORT','INHERITED','SCHEDULE')"
     if milestones:
         query += " AND kind != 'PROGRESS'"
     if latest:
@@ -346,7 +360,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
                 )
             )
         )
-        return dict(
+        health: Record = dict(
             api=API,
             schema=service.root.schema,
             version=__version__,
@@ -362,6 +376,11 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             project=scope.project,
             expires=scope.expires,
         )
+        if scope.actor == OPERATOR:
+            from . import operations, scheduling
+
+            health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
+        return health
     if action == "projects":
         fields(args)
         rows = db.execute(

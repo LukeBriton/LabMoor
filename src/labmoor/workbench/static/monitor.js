@@ -1,5 +1,5 @@
 import {
-  button, bytes, empty, hash, html, icon, link, metricLabel, note, pairRow, percent, short, status, time, zone
+  button, bytes, empty, hash, html, icon, link, metricLabel, note, option, pairRow, percent, short, status, time, zone
 } from "./common.js";
 import {chart} from "./charts.js";
 import {open} from "./dialogs.js";
@@ -11,6 +11,7 @@ const modes={RUNNING:"正常调度",PAUSED:"调度已暂停",DRAINING:"正在排
 const reasons={
   CANCELLED_BY_OPERATOR:"操作员取消",DEPENDENCY_FAILED:"前置任务未成功",
   SERVICE_INTERRUPTED:"控制器中断",TIME_LIMIT:"超过时限",
+  EXECUTOR_EXIT:"计算进程提前退出",EXECUTOR_TIMEOUT:"计算进程超时",EXECUTOR_INVALID:"计算结果校验失败",
   TRAINING_FAILED:"训练失败",INPUT_CHANGED:"输入已改变",
   RESTORED_REVIEW_REQUIRED:"恢复后需要重新审阅",
   CHECKPOINT_CHANGED:"检查点校验失败",RUNTIME_CHANGED:"运行环境已更换"
@@ -34,16 +35,19 @@ function reason(code) {
 const stateNotes={
   RUNNING:"关闭页面后，已入队任务仍按本机计划执行。",
   PAUSED:"已开始的任务仍会执行，排队任务等待恢复调度。",
-  DRAINING:"不再接受入队。处理完原有队列后暂停调度。",
+  DRAINING:"不再接受入队。完成可执行的任务后暂停调度。",
   STOPPING:"等待当前任务结束。重新启动后再核对队列。"
 };
 /** @type {Record<ServiceOperation,[string,string]>} */
 const decisions={
   pause:["暂停调度","暂停领取新任务，正在执行的任务将继续运行。"],
   resume:["恢复调度","控制器将继续领取已批准的本机任务。"],
-  drain:["排空队列","拒绝新入队请求。继续执行已有队列，完成后暂停调度。"],
+  drain:["排空队列","拒绝新入队请求。完成可执行的任务后暂停调度。"],
   stop:["停止服务","等待正在执行的本机任务结束，保留未开始的队列。所有客户端将断开。"]
 };
+
+/** @param {LocalHealth} health */
+export const hasArchive=health=>health.schema===8002 || health.schema===8003;
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -73,6 +77,9 @@ export function serviceReview(health,operation) {
       ${pairRow("读取时间",time(health.at,true))}
     </dl>
     ${note(message,"warn")}
+    ${health.queue && operation==="drain" && html`<p>暂缓的任务和等待它们的后续任务将保留。
+      目前暂缓 ${health.queue.held} 项，等待前置任务 ${health.queue.waiting} 项。</p>`}
+    ${health.queue && operation==="resume" && html`<p>单独暂缓的 ${health.queue.held} 项不会随服务恢复。</p>`}
     <p>不会更改独立研究控制器，也不会取消远端实验。</p>
   `,"确认"+title,operation==="stop"?"danger-solid":"primary");
 }
@@ -106,7 +113,7 @@ labmoor controller --home ROOT open</pre>
       <pre class="code-block">labmoor controller --home ROOT start</pre>
       <p>重新配对会撤销原标签页的访问。控制器和 MCP 客户端独立运行，关闭浏览器不会终止它们。</p>
       <p>此根只运行随包的合成 CPU 程序。原项目请继续从原启动器进入，勿复制活动台账。</p>
-      ${health.schema===8002 && html`<div class="local-client">
+      ${hasArchive(health) && html`<div class="local-client">
         <h3>本机诊断</h3>
         <p>读取构建、组件版本、队列和存储计数、采样时间。下载前可核对全部内容，请私下保管。</p>
         <div class="actions">${button("diagnostics","预览诊断","pulse","small")}</div>
@@ -137,6 +144,119 @@ export function diagnosticReview(receipt) {
     </details>
     ${note("包含本机运行时间、版本和活动计数。下载后请保存在私有目录，分享前再次核对。","warn")}
   `,"下载诊断 JSON");
+}
+
+/** @type {Record<LocalTaskState|"HELD"|"",string>} */
+const states={
+  "":"全部状态",QUEUED:"排队中",HELD:"仅看暂缓",RUNNING:"运行中",CANCEL_REQUESTED:"取消待确认",
+  SUCCEEDED:"已完成",FAILED:"失败",INTERRUPTED:"已中断",BLOCKED:"已阻塞",CANCELLED:"已取消"
+};
+
+/** @param {keyof typeof states} current */
+export function stateFilter(current) {
+  return html`<label class="local-filter">状态
+    <select id="task-state" aria-label="筛选任务状态">
+      ${Object.entries(states).map(([key,label])=>option(key,label,current))}
+    </select>
+  </label>`;
+}
+
+/** @param {LocalQueue} q */
+export function queueStats(q) {
+  return html`<section class="panel local-queue" aria-label="全部项目的队列占用">
+    <div class="local-load">
+      <header class="spread"><h2>队列占用</h2><span class="micro">全部项目</span></header>
+      <div class="local-progress">
+        <progress max="${q.limit}" value="${q.pending}" aria-label="队列占用">${q.pending} / ${q.limit}</progress>
+        <span data-queue="pending">${q.pending} / ${q.limit}</span>
+      </div>
+    </div>
+    <dl>
+      <div><dt>执行中</dt><dd class="blue" data-queue="running">${q.running}</dd></div>
+      <div><dt>已就绪</dt><dd data-queue="ready">${q.ready}</dd></div>
+      <div><dt>等前置</dt><dd data-queue="waiting">${q.waiting}</dd></div>
+      <div><dt>已暂缓</dt><dd class="${q.held?"warn":""}" data-queue="held">${q.held}</dd></div>
+    </dl>
+    <details id="queue-help">
+      <summary>队列计数与领取顺序</summary>
+      <p>执行中含取消待确认。全局暂停时，就绪任务也会等待。单项暂缓仍占名额，同时等待前置任务时只计入暂缓。</p>
+      <p>列表按入队时间从新到旧排列。领取时优先级高的先执行，同级按入队顺序。每 8 次领取中，第 8 次优先选择最早入队的就绪任务。</p>
+    </details>
+  </section>`;
+}
+
+/** @type {Record<LocalDispatch["status"],string>} */
+const dispatchLabel={
+  READY:"已就绪",PAUSED:"全局暂停",HELD:"单项暂缓",DEPENDENCY:"等待前置任务",
+  ACTIVE:"已领取",TERMINAL:"已结束"
+};
+const scheduleLimit=128;
+
+/** @param {LocalTask} task */
+function order(task) {
+  const d=task.dispatch;
+  return d && d.priority!==task.priority?
+    html`<span class="local-origin">调度 ${d.priority}</span>（审批 ${task.priority}）`:
+    "优先级 "+task.priority;
+}
+
+/** @param {LocalTask} task */
+function scheduleButton(task) {
+  if (task.state!=="QUEUED" || !task.dispatch) return "";
+  const full=task.dispatch.revision>=scheduleLimit;
+  return button("schedule",full?"调度只读":"调度","","small",task.id,full,
+    full?"已达到调度调整上限":"调整本项优先级或暂缓状态");
+}
+
+/** @param {LocalTask} task @param {LocalProject[]} projects */
+export async function scheduleReview(task,projects) {
+  const d=task.dispatch;
+  if (task.state!=="QUEUED" || !d || d.revision>=scheduleLimit) return null;
+  const left=scheduleLimit-d.revision;
+  const identity=html`
+    ${pairRow("项目",projectName(projects,task.project))}
+    ${pairRow("任务",html`<code>${task.id.slice(0,16)}<wbr>${task.id.slice(16)}</code>`)}
+    ${pairRow("参数","种子 "+task.seed+" · 学习率 "+rate(task.rate)+" · "+task.epochs+" 轮")}
+    ${task.after && pairRow("前置任务",html`<code>${task.after.slice(0,16)}<wbr>${task.after.slice(16)}</code>`)}
+    ${pairRow("审批优先级",task.priority)}
+    ${pairRow("当前调度",dispatchLabel[d.status]+" · 版本 "+d.revision+" · 还可调整 "+left+" 次")}
+  `;
+  const edit=open("调整单项调度",html`
+    <dl class="facts">${identity}</dl>
+    <div class="local-dispatch">
+      <label>调度优先级
+        <select id="schedule-priority">${Array.from({length:10},(_,i)=>
+          option(String(i),String(i)+(i===9?" · 最高":i===0?" · 最低":""),String(d.priority)))}</select>
+      </label>
+      <label class="check"><input type="checkbox" id="schedule-held"
+        ${d.held?"checked":""} ${left===1 && !d.held?"disabled":""}>单独暂缓此项</label>
+    </div>
+    ${left===1 && note(d.held?"最后一次调整必须解除暂缓。请取消勾选，确认是否同时修改优先级。":
+      "最后一次调整只能更改优先级。提交后本项调度只读。","warn")}
+    <p>仅限尚未领取的任务。数字越大越优先，同级按入队顺序。暂缓仍占队列名额。</p>`,"核对调整");
+  const rank=document.getElementById("schedule-priority");
+  const hold=document.getElementById("schedule-held");
+  const submit=document.getElementById("dialog-approve");
+  if (!(rank instanceof HTMLSelectElement && hold instanceof HTMLInputElement &&
+      submit instanceof HTMLButtonElement)) return null;
+  const invalid=()=> (left===1 && hold.checked) ||
+    (Number(rank.value)===d.priority && hold.checked===d.held);
+  const check=()=>{submit.disabled=invalid();};
+  rank.onchange=hold.onchange=check;
+  check();
+  if (!await edit || invalid()) return null;
+  const priority=Number(rank.value), held=hold.checked;
+  const effect=held?"暂缓期间不会领取此项，依赖它的任务仍需等待。":
+    "调度开启且前置条件满足时，此项可能立即被领取。解除暂缓不会恢复已暂停的服务。";
+  if (!await open("核对单项调度",html`
+    <dl class="facts">${identity}
+      ${pairRow("调度优先级",d.priority+" → "+priority)}
+      ${pairRow("单项暂缓",(d.held?"是":"否")+" → "+(held?"是":"否"))}
+    </dl>
+    ${note(effect,"warn")}
+    ${left===1 && html`<p>这是最后一次调整。提交后本项调度只读。</p>`}
+  `,"确认调整","primary","仅调整这一项，保留已审批的实验参数和原优先级")) return null;
+  return {task:task.id,revision:d.revision,priority,held};
 }
 
 /** @param {LocalTask} task */
@@ -176,7 +296,8 @@ export function cancellation(task,projects) {
 
 /** @param {LocalProject[]} projects @param {LocalTask[]} tasks @param {LocalTask[]|null} selected */
 export function taskRows(projects,tasks,selected) {
-  if (!tasks.length) return empty("没有匹配的任务","批准计划并入队后，可在此查看各项进度和训练曲线。","list");
+  if (!tasks.length) return empty("没有匹配的任务",selected?"请调整筛选条件或返回上一页。":
+    "批准计划并入队后，可在此查看各项进度和训练曲线。","list");
   return html`<ul class="local-tasks">
     ${tasks.map(t=>html`<li data-job="${t.id}">
       <div class="local-job">
@@ -184,16 +305,19 @@ export function taskRows(projects,tasks,selected) {
           aria-label="选择任务 ${short(t.id)} 比较" ${selected.some(s=>s.id===t.id)?"checked":""}>`}
         <div>
           <a class="run-link" href="#task/${t.id}">${projectName(projects,t.project)} · ${short(t.id,8)}</a>
-          <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · 优先级 ${t.priority}</p>
+          <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · ${order(t)}</p>
           ${t.continuation && html`<span class="sub local-origin">从第 ${t.continuation.epoch} 轮检查点续训</span>`}
         </div>
       </div>
       <div class="local-condition">${taskStatus(t)}
-        <span class="sub">${t.reason?reason(t.reason):(t.after?"依赖 "+short(t.after):time(t.updated))}</span>
+        ${t.state==="QUEUED" && t.dispatch?
+          html`<span class="sub" data-dispatch="${t.dispatch.status}">${dispatchLabel[t.dispatch.status]}</span>`:
+          html`<span class="sub">${t.reason?reason(t.reason):(t.after?"依赖 "+short(t.after):time(t.updated))}</span>`}
       </div>
       ${progress(t)}
       <div class="local-score"><strong>${percent(t.metrics?.accuracy)}</strong><span class="sub">验证准确率</span></div>
       <div class="actions end">
+        ${selected && scheduleButton(t)}
         ${selected && cancellable(t) && button("cancel","取消","","small danger",t.id)}
         ${link("task/"+t.id,"详情","right","btn small")}
       </div>
@@ -218,6 +342,8 @@ export function overview(h,projects,tasks,plans) {
     <div class="stats">${counters.map(([key,label,tone])=>html`<div class="stat">
       <span class="stat-label">${label}</span><strong class="${tone}">${h.counts[key] ?? 0}</strong>
     </div>`)}</div>
+    ${h.queue && h.queue.held>0 && html`<footer class="micro">
+      排队中有 ${h.queue.held} 项单独暂缓。可在${link("tasks","任务中心")}筛选并解除暂缓。</footer>`}
     ${(h.counts.CANCEL_REQUESTED || h.counts.CANCELLED)?html`
       <footer class="micro">另有 ${h.counts.CANCEL_REQUESTED ?? 0} 项取消待确认，${h.counts.CANCELLED ?? 0} 项已取消。</footer>`:""}
   </section>
@@ -260,10 +386,12 @@ function registrar() {
   </section>`;
 }
 
-/** @param {LocalTask[]} selected */
-export function basket(selected) {
+/** @param {LocalTask[]} selected @param {LocalTask[]} tasks */
+export function basket(selected,tasks) {
   if (!selected.length) return html`<span class="micro">勾选同一项目的任务比较，最多 16 项。</span>`;
+  const outside=selected.filter(t=>!tasks.some(row=>row.id===t.id)).length;
   return html`<div class="actions">
+    ${outside>0 && html`<span class="micro">本页外已选 ${outside} 项</span>`}
     ${button("compare-local","比较 "+selected.length+" 项","compare","primary small")}
     ${button("clear-selection","清空选择","","small subtle")}
   </div>`;
@@ -335,9 +463,10 @@ export function detail(projects,trace,archival) {
     <div class="spread">
       <div>
         <div class="inline"><h2>${projectName(projects,t.project)}</h2>${taskStatus(t)}</div>
-        <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · 优先级 ${t.priority}</p>
+        <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · ${order(t)}</p>
       </div>
       <div class="actions">
+        ${scheduleButton(t)}
         ${button("clone-task","复制参数","copy","small","",false,"复制参数，从第 1 轮开始训练")}
         ${button("depend","设为前置任务","plus","small")}
         ${archival && !cancellable(t) && t.state!=="CANCEL_REQUESTED" &&
@@ -367,6 +496,12 @@ export function detail(projects,trace,archival) {
       <dl class="facts">
         ${pairRow("入队",time(t.created,true))}
         ${pairRow("最后更新",time(t.updated,true))}
+        ${t.dispatch && html`
+          ${pairRow("调度状态",html`<span data-dispatch="${t.dispatch.status}">${dispatchLabel[t.dispatch.status]}</span>`)}
+          ${pairRow("优先级","审批 "+t.priority+" · 调度 "+t.dispatch.priority)}
+          ${pairRow("调度调整",t.dispatch.changed?
+            html`${t.dispatch.revision} 次 · ${time(t.dispatch.changed,true)}`:"无")}
+        `}
         ${pairRow("前置任务",t.after?link("task/"+t.after,short(t.after),"right"):"无")}
         ${pairRow("检查点 SHA-256",trace.checkpoint?hash(trace.checkpoint):"暂无封存摘要")}
       </dl>

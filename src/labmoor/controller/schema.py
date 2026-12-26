@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from ..private import require
-from . import PREVIOUS, SCHEMA
+from . import PREVIOUS, READABLE, REPORT_SCHEMA, SCHEMA
 
 TABLES = {
     "controller": """(
@@ -77,9 +77,21 @@ TABLES["reports"] = """(
 DDL["reports"] = f"CREATE TABLE reports {TABLES['reports']}"
 
 
+REPORT_DDL = DDL.copy()
+TABLES["schedules"] = """(
+        task TEXT NOT NULL REFERENCES tasks,
+        revision INTEGER NOT NULL CHECK(revision BETWEEN 1 AND 128),
+        priority INTEGER NOT NULL CHECK(priority BETWEEN 0 AND 9),
+        held INTEGER NOT NULL CHECK(held IN (0,1)), changed TEXT NOT NULL,
+        stamp TEXT NOT NULL, PRIMARY KEY(task,revision)
+    )"""
+DDL["schedules"] = f"CREATE TABLE schedules {TABLES['schedules']}"
+DDL["claim_count"] = "CREATE INDEX claim_count ON events(kind,state)"
+
+
 def layout(version: int) -> dict[str, str]:
-    require(version in (PREVIOUS, SCHEMA), "INCOMPATIBLE", 3)
-    return OLD_DDL if version == PREVIOUS else DDL
+    require(version in READABLE, "INCOMPATIBLE", 3)
+    return {PREVIOUS: OLD_DDL, REPORT_SCHEMA: REPORT_DDL, SCHEMA: DDL}[version]
 
 
 def tables(version: int) -> tuple[str, ...]:
@@ -97,7 +109,9 @@ def upgrade(db: sqlite3.Connection, version: int) -> None:
     """Apply only inside the transaction building an unpublished restore target."""
     require(db.in_transaction, "TRANSACTION_REQUIRED", 5)
     check(db, version)
-    if version == PREVIOUS:
-        db.execute(DDL["reports"])
+    if version != SCHEMA:
+        for name, sql in DDL.items():
+            if name not in layout(version):
+                db.execute(sql)
         db.execute(f"PRAGMA user_version={SCHEMA}")
     check(db)

@@ -12,7 +12,7 @@ from typing import TypeVar
 
 from .. import __version__
 from ..private import Problem, Record, encode, require
-from . import API, PREVIOUS, SCHEMA, TARGET, client, identity, lifecycle, operations, store
+from . import API, READABLE, SCHEMA, TARGET, client, identity, lifecycle, operations, records, store
 
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
@@ -57,6 +57,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "events",
         "compare",
         "cancel",
+        "schedule",
         "grants",
         "grant",
         "revoke",
@@ -74,7 +75,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name == "restore":
             op.add_argument("--dry-run", action="store_true")
         if name == "init":
-            op.add_argument("--capacity", type=int, default=1, help="1–4 local consumer threads")
+            op.add_argument(
+                "--capacity", type=int, default=1, help="1–4 concurrent local CPU processes"
+            )
         if name == "open":
             op.add_argument("--no-browser", action="store_true")
         if name == "register":
@@ -103,7 +106,16 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--digest", required=True, help="exact reviewed grid digest")
         if name in ("report", "report-series", "report-export"):
             op.add_argument("--report", required=True)
-        if name in ("task", "cancel", "report-series", "continuation"):
+        if name == "tasks":
+            op.add_argument("--state", choices=records.STATES)
+            op.add_argument("--held", action="store_true", default=None)
+        if name == "schedule":
+            op.add_argument("--revision", type=int, required=True)
+            op.add_argument("--priority", type=int, required=True)
+            disposition = op.add_mutually_exclusive_group(required=True)
+            disposition.add_argument("--hold", action="store_true", dest="held")
+            disposition.add_argument("--release", action="store_false", dest="held")
+        if name in ("task", "cancel", "report-series", "continuation", "schedule"):
             op.add_argument("--task", required=True)
         if name in ("compare", "report-save"):
             op.add_argument("--tasks", nargs="+", required=True)
@@ -128,12 +140,13 @@ def capabilities() -> Record:
         build=identity.build(),
         source=training.source(),
         automatic_migration=False,
-        offline_backup_schemas=[PREVIOUS, SCHEMA],
+        offline_backup_schemas=list(READABLE),
         operator_features=[
             "continuation",
             "local-report-1",
             "local-backup-1",
             "local-diagnostics-1",
+            "local-schedule-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,

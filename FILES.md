@@ -105,6 +105,8 @@ Project files, relative to the repository root.
 - `docs/adr/0058-registration-comparison.md`
 - `docs/adr/0059-offline-maintenance.md`
 - `docs/adr/0060-storage-numbers.md`
+- `docs/adr/0061-local-executor.md`
+- `docs/adr/0062-controller-scheduling.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -274,8 +276,10 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/controller-browser.md`
 - `docs/evidence/P08/controller-scale.md`
 - `docs/evidence/P08/journal.md`
+- `docs/evidence/P08/local-executor.md`
 - `docs/evidence/P08/local-transfer.md`
 - `docs/evidence/P08/mixed-clients.md`
+- `docs/evidence/P08/scheduling-browser.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
 - `docs/evidence/README.md`
@@ -347,11 +351,13 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/commands.py`
 - `src/labmoor/controller/continuation.py`
 - `src/labmoor/controller/diagnostics.py`
+- `src/labmoor/controller/executor.py`
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/lifecycle.py`
 - `src/labmoor/controller/operations.py`
 - `src/labmoor/controller/records.py`
 - `src/labmoor/controller/reports.py`
+- `src/labmoor/controller/scheduling.py`
 - `src/labmoor/controller/schema.py`
 - `src/labmoor/controller/server.py`
 - `src/labmoor/controller/store.py`
@@ -557,9 +563,12 @@ Project files, relative to the repository root.
 - `tests/test_controller_continuation.py`
 - `tests/test_controller_decisions.py`
 - `tests/test_controller_diagnostics.py`
+- `tests/test_controller_executor.py`
 - `tests/test_controller_lifecycle.py`
 - `tests/test_controller_reports.py`
+- `tests/test_controller_scheduling.py`
 - `tests/test_controller_training.py`
+- `tests/test_controller_upgrade_history.py`
 - `tests/test_dispatch.py`
 - `tests/test_environments.py`
 - `tests/test_execution.py`

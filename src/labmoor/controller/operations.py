@@ -26,6 +26,7 @@ WRITES = {
     "revoke",
     "continuation",
     "report-save",
+    "schedule",
 } | records.MANAGE
 MAX_QUEUE = 128
 APPROVAL_SECONDS = 300
@@ -294,6 +295,10 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
 
 
 def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action == "schedule":
+        from . import scheduling
+
+        return scheduling.change(db, scope, args)
     if action == "continuation":
         require(scope == Scope(), "PERMISSION_DENIED", 3)
         settings, lineage = continuation.prepare(db, args)

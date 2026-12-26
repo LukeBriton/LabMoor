@@ -64,3 +64,5 @@
 | [0058](0058-registration-comparison.md) | proposed | 同名项目登记、比较可比性和历史报告 v3 |
 | [0059](0059-offline-maintenance.md) | proposed | 本机控制器的离线恢复、独立续算与可复核报告 |
 | [0060](0060-storage-numbers.md) | proposed | 超出 JavaScript 安全整数范围的研究存储及传输字节 |
+| [0061](0061-local-executor.md) | proposed | 单项本机计算的直接子进程、校验与退出证据 |
+| [0062](0062-controller-scheduling.md) | proposed | 逐项暂缓、调整优先级和公平领取，合成根 8003 |

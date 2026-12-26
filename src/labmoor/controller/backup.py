@@ -17,7 +17,7 @@ from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..research import access
 from ..snapshot import policy
-from . import API, PREVIOUS, SCHEMA, TARGET, identity, schema, store
+from . import API, READABLE, REPORT_SCHEMA, SCHEMA, TARGET, identity, schema, store
 from .identity import OPERATOR, Root
 
 FORMAT = "local-backup-1"
@@ -104,7 +104,7 @@ def _file(path: Path) -> BinaryIO:
 def _identity(controller: str, capacity: int, version: int, at: str, build: str) -> Record:
     codec.timestamp(at)
     _pin(build)
-    require(type(version) is int and version in (PREVIOUS, SCHEMA), "INCOMPATIBLE", 3)
+    require(type(version) is int and version in READABLE, "INCOMPATIBLE", 3)
     return dict(
         format=FORMAT,
         complete=True,
@@ -132,7 +132,7 @@ def _statistics(db: store.DB) -> Record:
         shared=db.execute("SELECT count(*) FROM grants WHERE revoked IS NULL").fetchone()[0],
         reports=(
             db.execute("SELECT count(*) FROM reports").fetchone()[0]
-            if db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA
+            if db.execute("PRAGMA user_version").fetchone()[0] >= REPORT_SCHEMA
             else 0
         ),
     )

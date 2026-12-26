@@ -25,6 +25,7 @@ include tools/controller-browser.mjs
 include tools/check-controller-mcp.py
 include tools/check-controller-mixed.mjs
 include tools/check-controller-upgrade.py
+include tools/check-storage-numbers.mjs
 include tools/measure-controller.py
 include tools/build-candidate.py
 include tools/candidate-start.html

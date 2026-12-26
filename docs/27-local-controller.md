@@ -1,6 +1,6 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev8，controller/1，schema 8002。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev9，controller/1，schema 8003。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 仅在本机使用合成数据和 CPU。与已有 SSH 研究模式独立。
@@ -21,7 +21,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev8-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev9-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -49,7 +49,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev8-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev9-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -102,9 +102,11 @@ Invoke-LabMoorCandidate approve --plan $d.id --digest $d.digest
 Invoke-LabMoorCandidate enqueue --plan $d.id --digest $d.digest
 ```
 
-- `pause` 仅暂停领取。`resume` 恢复领取。`drain` 拒绝新入队，现有队列处理完后暂停。
+- `pause` 仅暂停领取。`resume` 恢复领取。`drain` 拒绝新入队，完成所有仍可执行的任务后暂停。
+  暂缓项和等待其完成的任务留在队列。
   `stop` 停机，`restart` 重开。暂停状态持久化。`serve` 在前台持锁，Ctrl+C 优雅停止。
-  单根默认一个工作线程。新根可用 `init --capacity 2` 选择 1–4 个线程，不能保证多核加速。
+  每个已领取的任务在独立的本机 Python 进程运行，只有父服务写账本。
+  每根默认同时执行一项。新根可用 `init --capacity 2` 选择 1–4 个位置。
   使用 `init` 的空根与安装器 `--initialize` 二选一。
 - `tasks --before N` 向前翻页。`task --task ID --after N` 查看该轮后的指标。
   `events --after N` 补读。`compare --tasks ID1 ID2` 比较。
@@ -117,6 +119,39 @@ Invoke-LabMoorCandidate enqueue --plan $d.id --digest $d.digest
   标记 INTERRUPTED。未领取的已批准任务按原调度状态处理。不要按发现文件中的 PID 杀进程。
 - 此版不支持真实服务器派发、用户脚本、自动重启、跨根资源仲裁或外部通知。
   同一登录账号下的其他进程具有同等文件访问能力。本地授权仅约束应用通道。
+
+## 暂缓单项和调整顺序
+
+在「任务中心」筛选排队项，打开调度调整。可改优先级、单独暂缓，或取消暂缓。
+暂缓仍计入队列上限 128 项，依赖它的后续任务需要等待。取消前置任务会阻断后续任务。
+任务详情分开显示审批优先级和当前调度选择，原始参数和审批摘要不变。
+已领取的任务无法抢占。优先级越高越早领取，同级按入队顺序。每第 8 次领取优先
+选择最早入队且已满足条件的任务。任务最多调整 128 次，最后一次须解除或保持不暂缓。
+
+以下命令只读取队列。选择任务时核对项目、种子、学习率和当前调度版本。
+
+```powershell
+Invoke-LabMoorCandidate tasks --state QUEUED --limit 20
+Invoke-LabMoorCandidate tasks --held
+```
+
+将 `ID` 和 `N` 分别替换为任务 ID 和最新的 `dispatch.revision`。下例暂缓一项，
+并将调度优先级设为 7。命令需要操作员身份。每个新决定都创建自己的请求键。
+
+```powershell
+$Request = [guid]::NewGuid().ToString('N')
+Invoke-LabMoorCandidate schedule --task ID --revision N --priority 7 --hold --request $Request
+```
+
+解除时重新读取版本，将 `--hold` 改为 `--release` 并使用**新的**请求键。
+服务已经暂停时还需另行恢复。服务运行时，解除后任务可能立即被领取。
+遇到 `SCHEDULE_CONFLICT` 先刷新核对，旧请求回执只表示当时的结果。
+
+服务在子进程退出后确认取消。未取得退出证据时服务会停止派发。恢复原服务后按
+INTERRUPTED 处理，核对已有检查点再决定是否另批续算。单项最多运行 120 秒。
+`EXECUTOR_TIMEOUT` 表示超时，`EXECUTOR_EXIT` 表示无法启动或异常退出，
+`EXECUTOR_INVALID` 表示数据校验未通过。不要向历史 PID 发送信号。
+这些限制只适用于随包合成程序。没有操作系统级的内存、网络或 CPU 配额。
 
 ## 诊断和交接
 
@@ -134,7 +169,7 @@ Invoke-LabMoorCandidate enqueue --plan $d.id --digest $d.digest
 `reports_bytes` 只统计库内保存的 JSON。上限不是剩余磁盘空间。
 报告是当前只读快照，不能代替完整性校验。
 `doctor` 另做全库核验，含控制器标识，结果仅留在本机。发现不一致时保留原根，
-勿改数据库或自动重试。dev7 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
+勿改数据库或自动重试。dev7 和 dev8 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
 
 ## 并存与移除
 

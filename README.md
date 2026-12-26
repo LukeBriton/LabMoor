@@ -7,16 +7,18 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev8 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev9 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
-use the same queue. A reviewed checkpoint can start an independent run. Keep an
+use the same queue. Operators can hold or reprioritize individual queued jobs. Each
+claimed job runs in a separate Python process. A reviewed checkpoint can start an independent run. Keep an
 [immutable report](docs/31-controller-reports.md) or [restore stopped history](docs/30-controller-backup.md)
 into a fresh, paused controller. This mode accepts the built-in classifier only and has no remote dispatch.
 Keep the original installation and controller for ongoing research.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev8。工作台、CLI 和 MCP
-共用持久任务与审批。可复核[多种子分类实验](docs/29-local-experiment.md)的逐轮曲线、
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev9。工作台、CLI 和 MCP
+共用持久任务与审批。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
+可复核[多种子分类实验](docs/29-local-experiment.md)的逐轮曲线、
 检查点和对比数据。支持另行审阅续算、保存[历史报告](docs/31-controller-reports.md)以及
 [停机备份和异地恢复](docs/30-controller-backup.md)。新根只运行本机合成任务。
 原 SSH 研究工作流继续使用原安装和原根。

@@ -181,7 +181,8 @@ export async function continueDraft(projects,trace) {
       </label>
       <label>队列优先级
         <input id="continue-priority" type="number" min="0" max="9" required value="${t.priority}">
-        <span class="micro">0–9，数值越高越优先</span>
+        <span class="micro">${t.dispatch && t.priority!==t.dispatch.priority?
+          "默认沿用审批值 "+t.priority+"，原任务调度为 "+t.dispatch.priority:"0–9，数值越高越优先"}</span>
       </label>
     </div>
     <output id="continue-total" for="continue-epochs" class="local-remainder"></output>
