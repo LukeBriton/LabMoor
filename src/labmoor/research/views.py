@@ -371,13 +371,18 @@ def preview(
     for row in plan["choice"]["candidates"]:
         obs = row["observed"]
         room = row.get("budget")
+        # An actionable plan retains the original blocked alternatives for exact
+        # approval replay. Without a surveyed boot, their holds may miss aliases.
+        available = row["available"]
+        if plan["ready"] and row["status"] == "BLOCKED" and "SURVEY_STALE" in row["blocked"]:
+            available = dict(cpu=None, memory_mib=None)
         choices.append(
             dict(
                 host=ref("node", row["host"]),
                 status=row["status"],
                 blocked=[code(k) for k in row["blocked"]],
                 waiting=[code(k) for k in row["waiting"]],
-                available=row["available"],
+                available=available,
                 observed_at=row["observed_at"],
                 fresh_until=row["fresh_until"],
                 held=len(row["reservations"]),

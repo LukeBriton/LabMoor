@@ -209,12 +209,22 @@ function resources(data,s) {
   </section>`;
 }
 
+/** @param {Candidate} c */
+function capacity(c) {
+  const stale=c.blocked.includes("SURVEY_STALE");
+  const remaining=stale && c.available.cpu==null && c.available.memory_mib==null?
+    "CPU 和内存余量待核对":"剩余 "+(c.available.cpu ?? "—")+" 核 · "+mib(c.available.memory_mib);
+  return html`<div class="micro">${remaining}${stale?" · 计划记录 "+c.held+" 项预留":
+    c.held?" · "+c.held+" 项预留":""}</div>
+    ${stale && html`<div class="micro">预留和余量按本计划估算，可能漏计同机其他入口。
+      ${link("nodes/"+c.host,"核对节点","right","text-link small")}，另行批准刷新环境和存储后再预览。</div>`}`;
+}
+
 /** @param {Dashboard} data @param {Candidate[]} rows */
 export function choices(data,rows) {
   return html`<ul class="candidates">${rows.map(c=>html`<li>
     <div class="spread"><strong>${nodeName(data,c.host)}</strong>${status(c.status)}</div>
-    <div class="micro">剩余 ${c.available.cpu ?? "—"} 核 · ${mib(c.available.memory_mib)}
-      ${c.held ? " · "+c.held+" 项预留":""}</div>
+    ${capacity(c)}
     ${c.budget && html`<div class="micro">拟声明 ${budgetBytes(c.budget.requested,c.budget.remaining)} ·
       剩余额度 ${budgetBytes(c.budget.remaining,c.budget.requested)}${c.budget.shortfall ? " · 还差 "+budgetBytes(c.budget.shortfall) : ""}</div>`}
     ${c.devices.map(g=>html`<div class="candidate-device">

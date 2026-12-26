@@ -731,6 +731,7 @@ Project files, relative to the repository root.
 - `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
 - `tools/check-routes.py`
+- `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`

@@ -4,9 +4,11 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from test_research_budget import alias
+from test_research_budget import alias, launch
+from test_research_cli import call as cli
 from test_research_control import capacity
 from test_research_control import peer as peer
+from test_workbench_http import action, auth, live
 
 from labmoor import state, transport
 from labmoor.execution import codec
@@ -181,3 +183,46 @@ def test_mixed_ready_plan_preserves_original_review_and_non_executable_offline_d
             row["blocked"] == ["LOCAL_DRAFT"] and not row["reservations"]
             for row in draft["choice"]["candidates"]
         )
+
+
+@pytest.mark.parametrize("same,extra", [(True, False), (False, False), (True, True)])
+def test_ready_plan_masks_only_the_stale_alternative_in_cli_and_workbench(
+    peer, tmp_path, capsys, same, extra
+):
+    other = prepare(peer, same=same)
+    if extra:
+        other.input.update(cpu=1, memory_mib=64)
+        launch(other)
+    observations(other)
+    path = tmp_path / "plan.toml"
+    path.write_text(
+        "project='example'\nentry='run.py'\nfiles=['run.py']\nhosts=['worker','alt']\n"
+        "cpu=1\nmemory_mib=64\nargv=['other-job']\n",
+        encoding="utf-8",
+    )
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        shown = cli(capsys, peer.home, "plan", "--file", path)["plan"]
+        assert shown["ready"]
+        selected, stale = shown["choices"]
+        assert selected["status"] == "ELIGIBLE" and selected["held"] == 1 + int(extra)
+        assert selected["available"] == dict(cpu=2 - int(extra), memory_mib=8192 - 64 * int(extra))
+        assert stale["status"] == "BLOCKED" and stale["blocked"] == ["SURVEY_STALE"]
+        assert stale["available"] == dict(cpu=None, memory_mib=None)
+        assert stale["held"] == int(extra)
+        with records.transaction(peer.home) as db:
+            original = records.plan(db, shown["id"])
+        private = original["choice"]["candidates"][1]
+        assert private["available"] == dict(cpu=4 - int(extra), memory_mib=12288 - 64 * int(extra))
+        assert len(private["reservations"]) == stale["held"]
+        assert shown["confirm"] == records.plan_digest(original)
+        with live(peer.home) as app:
+            key = auth(app)
+            index = action(app, key, "index", focus=shown["id"])
+            saved = next(p for p in index["plans"] if p["id"] == shown["id"])
+            assert saved["choices"] == shown["choices"] and saved["confirm"] == shown["confirm"]
+            created = action(app, key, "plan", settings=shown["settings"])
+            assert created["choices"] == shown["choices"]
+        source, _ = provenance.select(peer.home, original["settings"], provenance.choice(original))
+        with records.transaction(peer.home) as db:
+            assert encode(records.plan(db, shown["id"])) == encode(original)
+            planning.verify(peer.home, db, original, shown["confirm"], source)
