@@ -33,3 +33,15 @@
 | science | 有界 CPU 训练、比较和确定性测试 | 开发 |
 
 仅集成人操作 Git 索引。合成测试按进程隔离根。旧版协议和既有资格记录独立。
+
+## 01 · 本机队列与实验
+
+从 `64a09ae` 开始，集成、science 完成 schema 8001、操作事务、审批、跨项目
+队列容量、项目范围、事件与合成分类器。固定内置源码按字节入库。任务在本机线程
+完成，未开放用户程序。Windows 实验用 3 个种子、2 档学习率、40 轮，六项在进程内
+完成需 3.081 秒，WSL 非 root 需 2.307 秒。重开结果一致，仅用于验证流程。
+R01、R04、R06、R13–R17、R20、R21、R23、R28–R30 的本机子集见
+`test_controller_decisions.py`、`test_controller_training.py`、`test_controller_analysis.py`。
+与 `test_agent_controller_service.py` 合跑 Windows 67 passed，6.16s，退出 0。
+其中两项依赖下一笔服务适配。WSL 单独测试训练与比较 38 passed。尚未安装。
+并行中的 GUI、CLI、MCP 和旧报告修复单独集成。分支未推送，origin/main 仍为起点。

@@ -1,0 +1,339 @@
+"""Review, consume, and enqueue exact local grids within one authority transaction."""
+
+from __future__ import annotations
+
+import itertools
+import re
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from secrets import token_bytes
+
+from ..execution import codec
+from ..private import Problem, Record, decode, digest, encode, require
+from ..snapshot import policy
+from . import TARGET, records, store, training
+from .identity import OPERATOR, fields, identifier, new_id, number
+from .records import Scope, plan_info, project_info, task_info
+from .store import DB, Store, event
+
+WRITES = {"register", "draft", "approve", "enqueue", "cancel", "grant", "revoke"} | records.MANAGE
+MAX_QUEUE = 128
+APPROVAL_SECONDS = 300
+
+
+def expiry(seconds: int) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def register(db: DB, args: Record) -> Record:
+    fields(args, "name")
+    name = args["name"]
+    require(
+        isinstance(name, str)
+        and name.strip() == name
+        and re.fullmatch(r"[a-zA-Z0-9\u4e00-\u9fff_. -]{1,48}", name)
+        and any(c.isalnum() for c in name)
+        and not policy.SECRET.search(name.encode()),
+        "INVALID_NAME",
+    )
+    require(
+        not db.execute("SELECT 1 FROM projects WHERE name=?", (name,)).fetchone(),
+        "PROJECT_EXISTS",
+        3,
+    )
+    require(db.execute("SELECT count(*) FROM projects").fetchone()[0] < 128, "PROJECT_LIMIT")
+    raw = policy.stable(Path(training.__file__).absolute(), 128 * 1024)
+    source = training.source()
+    require(policy.hash_bytes(raw) == source, "INPUT_CHANGED", 3)
+    db.execute("INSERT OR IGNORE INTO sources VALUES(?,?)", (source, raw))
+    check_source(db, source)
+    key = new_id()
+    db.execute("INSERT INTO projects VALUES(?,?,?,?)", (key, name, source, codec.now()))
+    project = project_info(db, Scope(), key)
+    event(db, OPERATOR, "PROJECT", project=key, evidence=digest(project))
+    return dict(project=project)
+
+
+def check_source(db: DB, source: str) -> None:
+    row = db.execute("SELECT content FROM sources WHERE id=?", (source,)).fetchone()
+    require(row and policy.hash_bytes(row[0]) == source == training.source(), "INPUT_CHANGED", 3)
+
+
+def draft(db: DB, scope: Scope, args: Record) -> Record:
+    fields(args, "project seeds rates epochs", "priority after")
+    project = project_info(db, scope, args["project"])
+    check_source(db, project["source"])
+    seeds, rates, epochs = args["seeds"], args["rates"], args["epochs"]
+    require(
+        type(seeds) is list
+        and 1 <= len(seeds) <= 8
+        and type(rates) is list
+        and 1 <= len(rates) <= 4
+        and len(seeds) * len(rates) <= 16
+        and all(type(v) is int for v in seeds + rates)
+        and len(set(seeds)) == len(seeds)
+        and len(set(rates)) == len(rates),
+        "INVALID_GRID",
+    )
+    for seed, rate in itertools.product(seeds, rates):
+        training.parameters(seed, rate, epochs)
+    priority = number(args.get("priority", 5), 0, 9)
+    after = args.get("after")
+    if after is not None:
+        parent = task_info(db, scope, after)
+        require(parent["project"] == project["id"], "DEPENDENCY_MISMATCH", 3)
+    if scope.project:
+        count = db.execute(
+            "SELECT count(*) FROM requests WHERE actor=? AND action='draft'", (scope.actor,)
+        ).fetchone()[0]
+        require(count < 64, "DRAFT_LIMIT", 3)
+    key = new_id()
+    body = dict(
+        id=key,
+        project=project["id"],
+        source=project["source"],
+        created=codec.now(),
+        actor=scope.actor,
+        seeds=seeds,
+        rates=rates,
+        epochs=epochs,
+        priority=priority,
+        after=after,
+        target=TARGET,
+    )
+    stamp = digest(body)
+    db.execute(
+        "INSERT INTO plans VALUES(?,?,?,?,'DRAFT',NULL)", (key, project["id"], encode(body), stamp)
+    )
+    event(
+        db, scope.actor, "DRAFT", project=project["id"], subject=key, state="DRAFT", evidence=stamp
+    )
+    return dict(plan=plan_info(db, scope, key))
+
+
+def reviewed(db: DB, scope: Scope, args: Record) -> Record:
+    fields(args, "plan digest")
+    plan = plan_info(db, scope, args["plan"])
+    require(args["digest"] == plan["digest"], "INPUT_CHANGED", 3)
+    require(plan["state"] != "CONSUMED", "ALREADY_CONSUMED", 3)
+    require(
+        not db.execute(
+            "SELECT 1 FROM events WHERE kind='CONSUMED' AND subject=?", (plan["id"],)
+        ).fetchone(),
+        "ALREADY_CONSUMED",
+        3,
+    )
+    project = project_info(db, scope, plan["project"])
+    require(project["source"] == plan["source"], "INPUT_CHANGED", 3)
+    check_source(db, plan["source"])
+    return plan
+
+
+def approve(db: DB, scope: Scope, args: Record) -> Record:
+    plan = reviewed(db, scope, args)
+    require(plan["state"] == "DRAFT" or plan["expires"] <= codec.now(), "ALREADY_APPROVED", 3)
+    expires = expiry(APPROVAL_SECONDS)
+    db.execute("UPDATE plans SET state='APPROVED',expires=? WHERE id=?", (expires, plan["id"]))
+    event(
+        db,
+        scope.actor,
+        "APPROVED",
+        project=plan["project"],
+        state="APPROVED",
+        subject=plan["id"],
+        evidence=digest([plan["digest"], expires]),
+    )
+    return dict(plan=plan_info(db, scope, plan["id"]))
+
+
+def enqueue(db: DB, scope: Scope, args: Record) -> Record:
+    plan = reviewed(db, scope, args)
+    key, project = plan["id"], plan["project"]
+    require(plan["state"] == "APPROVED", "APPROVAL_REQUIRED", 3)
+    proof = db.execute(
+        "SELECT actor,evidence FROM events WHERE kind='APPROVED' AND subject=? "
+        "AND project=? ORDER BY seq DESC LIMIT 1",
+        (key, project),
+    ).fetchone()
+    require(
+        proof
+        and proof["actor"] == OPERATOR
+        and proof["evidence"] == digest([plan["digest"], plan["expires"]]),
+        "APPROVAL_REQUIRED",
+        3,
+    )
+    require(plan["expires"] > codec.now(), "APPROVAL_EXPIRED", 3)
+    require(store.mode(db) != "DRAINING", "DRAINING", 3)
+    pending = db.execute(
+        "SELECT count(*) FROM tasks WHERE state IN (?,?,?)", records.PENDING
+    ).fetchone()[0]
+    require(pending + len(plan["seeds"]) * len(plan["rates"]) <= MAX_QUEUE, "QUEUE_FULL", 3)
+    timestamp = codec.now()
+    consumed = db.execute(
+        "UPDATE plans SET state='CONSUMED' WHERE id=? AND state='APPROVED' AND expires>?",
+        (key, timestamp),
+    )
+    require(consumed.rowcount == 1, "APPROVAL_EXPIRED", 3)
+    event(
+        db,
+        scope.actor,
+        "CONSUMED",
+        project=project,
+        state="CONSUMED",
+        subject=key,
+        evidence=plan["digest"],
+    )
+    tasks = []
+    for seed, rate in itertools.product(plan["seeds"], plan["rates"]):
+        task = new_id()
+        db.execute(
+            "INSERT INTO tasks(id,project,plan,run,attempt,seed,rate,epochs,priority,dependency,"
+            "created,updated,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'QUEUED')",
+            (
+                task,
+                project,
+                key,
+                new_id(),
+                new_id(),
+                seed,
+                rate,
+                plan["epochs"],
+                plan["priority"],
+                plan["after"],
+                timestamp,
+                timestamp,
+            ),
+        )
+        item = task_info(db, scope, task)
+        event(
+            db,
+            scope.actor,
+            "TASK",
+            project=project,
+            task=task,
+            state="QUEUED",
+            subject=key,
+            evidence=digest(item),
+        )
+        tasks.append(item)
+    return dict(tasks=tasks)
+
+
+def cancel(db: DB, scope: Scope, args: Record) -> Record:
+    fields(args, "task")
+    task = task_info(db, scope, args["task"])
+    state = task["state"]
+    require(state in records.PENDING, "TASK_TERMINAL", 3)
+    if state != "CANCEL_REQUESTED":
+        next_state = "CANCELLED" if state == "QUEUED" else "CANCEL_REQUESTED"
+        reason = "CANCELLED_BY_OPERATOR" if state == "QUEUED" else None
+        db.execute(
+            "UPDATE tasks SET state=?,reason=?,updated=? WHERE id=?",
+            (next_state, reason, codec.now(), task["id"]),
+        )
+        event(db, scope.actor, "TASK", project=task["project"], task=task["id"], state=next_state)
+    return dict(task=task_info(db, scope, task["id"]))
+
+
+def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
+    if action == "grant":
+        fields(args, "project role seconds")
+        project = project_info(db, Scope(), args["project"])["id"]
+        role = args["role"]
+        require(role in ("read", "prepare", "execute"), "INVALID_REQUEST")
+        seconds = number(args["seconds"], 60, 86400)
+        require(db.execute("SELECT count(*) FROM grants").fetchone()[0] < 512, "GRANT_LIMIT")
+        key, secret = new_id(), token_bytes(32)
+        path = service.root.credential(key)
+        policy.publish(path, secret)
+        db.execute(
+            "INSERT INTO grants VALUES(?,?,?,?,NULL,?)",
+            (key, project, role, expiry(seconds), policy.hash_bytes(secret)),
+        )
+    else:
+        fields(args, "grant")
+        key = identifier(args["grant"])
+        updated = db.execute(
+            "UPDATE grants SET revoked=? WHERE id=? AND revoked IS NULL", (codec.now(), key)
+        )
+        require(updated.rowcount == 1, "GRANT_DENIED", 3)
+    data = dict(
+        db.execute(
+            "SELECT id,project,role,expires,revoked FROM grants WHERE id=?", (key,)
+        ).fetchone()
+    )
+    event(
+        db,
+        OPERATOR,
+        "GRANT" if action == "grant" else "REVOKED",
+        project=data["project"],
+        subject=key,
+        evidence=digest(data),
+    )
+    return dict(grant=data)
+
+
+def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action == "register":
+        return register(db, args)
+    if action == "draft":
+        return draft(db, scope, args)
+    if action == "approve":
+        return approve(db, scope, args)
+    if action == "enqueue":
+        return enqueue(db, scope, args)
+    if action == "cancel":
+        return cancel(db, scope, args)
+    if action in ("grant", "revoke"):
+        return delegate(db, service, args, action)
+    if action in records.MANAGE:
+        fields(args)
+        mode = {"pause": "PAUSED", "resume": "RUNNING", "drain": "DRAINING", "stop": "STOPPING"}[
+            action
+        ]
+        if action != "stop":
+            db.execute("UPDATE controller SET mode=?", (mode,))
+        event(db, scope.actor, "SERVICE", state=mode, subject=service.instance)
+        return dict(mode=mode)
+    raise Problem("UNSUPPORTED_OPERATION")
+
+
+def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> Record:
+    require(type(action) is str and type(args) is dict, "INVALID_REQUEST")
+    mutation = action in WRITES
+    with service.lock:
+        with service.transaction(write=mutation) as db:
+            scope = records.authorize(db, service, actor, action)
+            if not mutation:
+                return records.read(db, service, scope, action, args)
+            params = args.copy()
+            request = identifier(params.pop("request", None))
+            stamp = digest([action, params])
+            row = db.execute(
+                "SELECT * FROM requests WHERE actor=? AND request=?", (actor, request)
+            ).fetchone()
+            if row:
+                require(stamp == row["args_digest"], "REQUEST_CONFLICT", 3)
+                result = decode(row["response"])
+                require(
+                    row["stamp"] == digest([actor, request, stamp, result]), "REQUEST_CHANGED", 5
+                )
+                return result
+            require(not service.stopping.is_set(), "SERVICE_STOPPING", 4)
+            result = write(db, service, scope, action, params)
+            db.execute(
+                "INSERT INTO requests VALUES(?,?,?,?,?,?)",
+                (
+                    actor,
+                    request,
+                    action,
+                    stamp,
+                    encode(result),
+                    digest([actor, request, stamp, result]),
+                ),
+            )
+        if action == "stop":
+            service.shutdown()
+        else:
+            service.ready.notify_all()
+        return result

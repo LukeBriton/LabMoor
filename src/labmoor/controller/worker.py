@@ -1,0 +1,159 @@
+"""Bounded local execution. Each consumer commits the claim before evaluating the first batch."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from ..execution import codec
+from ..private import Problem, Record, digest, encode, require
+from . import operations, records, store, training
+from .records import Scope, task_info
+from .store import DB, Store, event
+
+TIME_LIMIT = 120
+
+
+def transition(db: DB, item: Record, state: str, reason: str | None = None) -> None:
+    db.execute(
+        "UPDATE tasks SET state=?,reason=?,updated=? WHERE id=?",
+        (state, reason, codec.now(), item["id"]),
+    )
+    event(
+        db, "worker", "TASK", project=item["project"], task=item["id"], state=state, evidence=reason
+    )
+
+
+def claim(service: Store) -> Record | None:
+    """Skip unsatisfied dependencies. Priority falls back to original insertion order."""
+    with service.transaction(write=True) as db:
+        mode = store.mode(db)
+        if service.stopping.is_set() or mode == "PAUSED":
+            return None
+        # A dependency must predate its dependent. Sweep in insertion order to propagate
+        # failure through an arbitrarily deep chain even if no other work wakes the queue.
+        rows = db.execute(
+            "SELECT id,project,dependency,priority FROM tasks WHERE state='QUEUED' ORDER BY rowid"
+        ).fetchall()
+        ready = []
+        for row in rows:
+            if row["dependency"] is not None:
+                parent = task_info(db, Scope(), row["dependency"])
+                require(parent["project"] == row["project"], "DEPENDENCY_MISMATCH", 5)
+                if parent["state"] != "SUCCEEDED":
+                    if parent["state"] not in records.PENDING:
+                        transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
+                    continue
+            ready.append(row)
+        for row in sorted(ready, key=lambda r: -r["priority"]):
+            item = task_info(db, Scope(), row["id"])
+            evidence = db.execute(
+                "SELECT evidence FROM events WHERE task=? AND kind='TASK' AND state='QUEUED'",
+                (item["id"],),
+            ).fetchall()
+            require(len(evidence) == 1 and evidence[0][0] == digest(item), "INPUT_CHANGED", 3)
+            try:
+                operations.check_source(db, item["source"])
+            except Problem:
+                transition(db, item, "BLOCKED", "INPUT_CHANGED")
+                continue
+            transition(db, item, "RUNNING")
+            return item
+        if (
+            mode == "DRAINING"
+            and not db.execute(
+                "SELECT 1 FROM tasks WHERE state IN (?,?,?) LIMIT 1", records.PENDING
+            ).fetchone()
+        ):
+            db.execute("UPDATE controller SET mode='PAUSED'")
+            event(db, "worker", "SERVICE", state="PAUSED", subject=service.instance)
+        return None
+
+
+def persist(service: Store, item: Record, point: Record, checkpoint: Record) -> bool:
+    """Seal the point and checkpoint together. A cancel request wins before publication."""
+    with service.transaction(write=True) as db:
+        key = item["id"]
+        row = db.execute("SELECT state,epoch FROM tasks WHERE id=?", (key,)).fetchone()
+        if row["state"] == "CANCEL_REQUESTED":
+            transition(db, item, "CANCELLED", "CANCELLED_BY_OPERATOR")
+            return False
+        require(
+            row["state"] == "RUNNING" and point["epoch"] == row["epoch"] + 1, "STALE_ATTEMPT", 5
+        )
+        require(
+            checkpoint["source"] == item["source"] and checkpoint["epoch"] == point["epoch"],
+            "CHECKPOINT_CHANGED",
+            5,
+        )
+        stamp = digest([key, point])
+        db.execute(
+            "INSERT INTO points VALUES(?,?,?,?)", (key, point["epoch"], encode(point), stamp)
+        )
+        db.execute(
+            "UPDATE tasks SET epoch=?,updated=?,checkpoint=?,stamp=? WHERE id=?",
+            (point["epoch"], codec.now(), encode(checkpoint), digest(checkpoint), key),
+        )
+        event(
+            db,
+            "worker",
+            "PROGRESS",
+            project=item["project"],
+            task=key,
+            state="RUNNING",
+            evidence=digest([stamp, digest(checkpoint)]),
+        )
+        if point["epoch"] == item["epochs"]:
+            transition(db, item, "SUCCEEDED")
+            return False
+        return True
+
+
+def execute(service: Store, item: Record) -> None:
+    deadline = time.monotonic() + TIME_LIMIT
+    try:
+        for point, checkpoint in training.train(item["seed"], item["rate"], item["epochs"]):
+            if time.monotonic() >= deadline:
+                with service.transaction(write=True) as db:
+                    transition(db, item, "FAILED", "TIME_LIMIT")
+                return
+            if not persist(service, item, point, checkpoint):
+                return
+        raise Problem("INCOMPLETE_SERIES", 5)
+    except (ValueError, ArithmeticError, Problem, TypeError, KeyError):
+        with service.transaction(write=True) as db:
+            transition(db, item, "FAILED", "TRAINING_FAILED")
+
+
+def consume(service: Store) -> None:
+    try:
+        while not service.stopping.is_set():
+            with service.ready:
+                item = claim(service)
+                if item is None:
+                    if not service.stopping.is_set():
+                        service.ready.wait()
+                    continue
+            execute(service, item)
+            with service.ready:
+                service.ready.notify_all()
+    except Exception:
+        # Failure to commit a result is not proof of task failure. Preserve it for recovery.
+        service.shutdown(failed=True)
+
+
+@contextmanager
+def running(service: Store) -> Iterator[None]:
+    threads: list[threading.Thread] = []
+    try:
+        for index in range(service.root.capacity):
+            thread = threading.Thread(target=consume, args=(service,), name=f"local-cpu-{index}")
+            thread.start()
+            threads.append(thread)
+        yield
+    finally:
+        service.shutdown()
+        for thread in threads:
+            thread.join()
