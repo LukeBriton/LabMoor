@@ -154,3 +154,12 @@ controller_diagnostics、controller_lifecycle、candidate_package、controller_b
 [CLI、MCP 与 390/1440 像素浏览器实测](../P06/storage-numbers.md)记录复现与回归，
 118 项通过，102.57 s。授权、精确准入和 16 GiB 传输上限不变。
 旧 Runner 和生产状态不受影响。安装版复验另记。
+
+## 11 · dev8 发行核验完成
+
+[cbab8b8 离线包及双系统证据](../P09/dev8.md)已齐。
+Windows 2168 通过，WSL 两组共 2273 通过，未计另列的子测试。
+实装复验覆盖浏览器、三客户端并发、CLI、离线升级与历史 research-3.4。
+安装版、合成截图和完整压缩包保存在各自独立目录。12:17 UTC 再次只读同步，
+origin/main 为 `75906a4`，本地在其上 12 提交，远端仍公开。继续在
+`candidate/p08-local` 集成 dev9 的调度、进程隔离和跨版验证。

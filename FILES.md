@@ -277,6 +277,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/local-transfer.md`
 - `docs/evidence/P08/mixed-clients.md`
 - `docs/evidence/P09/dev7.md`
+- `docs/evidence/P09/dev8.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
