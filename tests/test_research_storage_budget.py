@@ -1,6 +1,7 @@
 """Local controller evidence only. No real endpoints, credentials or quota changes."""
 
 import json
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -9,10 +10,10 @@ from test_research_cli import call
 from test_research_control import Local, authorize
 from test_research_control import peer as peer
 from test_research_reading import begin, finish
-from test_research_readmission import diagnose, prepare, survey
+from test_research_readmission import diagnose, future, perform, prepare, survey
 from test_research_readmission import old as old
 
-from labmoor import transport
+from labmoor import inventory, transport
 from labmoor.private import Problem, decode, digest, encode
 from labmoor.research import (
     access,
@@ -233,6 +234,149 @@ def test_install_and_readmission_use_reviewed_limit(old):
     change(old, 5)
     with pytest.raises(Problem, match="SITE_REVIEW_REQUIRED"):
         readmission.recheck(old.home, review)
+
+
+def test_readmission_keeps_prior_boot_alias_limit_and_measured_storage(old):
+    other = alias(old)
+    # The alias uses the current Runner while the original installation is still 3.1.
+    other.proof["bytes"] = other.plan["bytes"]
+    with patch.object(transport, "_run", side_effect=other.receive):
+        other.setup()
+        finish(other, begin(other))
+    change(other, 3)
+    measure(other, 3 * GIB - 32 * MIB)
+    before = room(old)
+    assert before["limit"] == 3 * GIB and before["measured_attempts"] == 1
+    assert not control.prepare(old.home, old.input)["ready"]
+
+    survey(old)
+    review = prepare(old, diagnose(old))
+    new = future(old, review)
+    result = perform(old, review, new)
+    workspace.associate(old.home, old.host.id, old.profile, install=result["target"]["folder"])
+
+    # Only the new installation is added. The alias still points to the previous boot.
+    expected = before["storage"] + result["bytes"] + limits.INSTALL_OVERHEAD
+    for node in views.index(old.home)["nodes"]:
+        budget = node["budget"]
+        assert (budget["limit"], budget["storage"], budget["measured_attempts"]) == (
+            3 * GIB,
+            expected,
+            1,
+        )
+    info = storage_budget.configure(old.home, old.host.id, None, False, None)
+    assert info["limit_bytes"] == 3 * GIB and info["charged_bytes"] == expected
+    with offline.calls(old.home) as db:
+        assert storage_budget.grant_limit(db, new.host, new.binding) == 3 * GIB
+    plan = control.prepare(new.home, new.input)
+    assert not plan["ready"] and "STORAGE_BUDGET" in plan["choice"]["candidates"][0]["blocked"]
+    # Raising one endpoint cannot erase the lower alias limit or transfer the increase.
+    assert change(new, 250)["next_limit_bytes"] == 3 * GIB
+    assert change(other, None)["next_limit_bytes"] == 100 * GIB
+    assert storage_budget.configure(old.home, old.host.id, None, False, None)["limit_bytes"] == (
+        250 * GIB
+    )
+    after = control.prepare(new.home, new.input)
+    assert after["ready"] and after["choice"]["candidates"][0]["budget"]["storage"] == expected
+    preview = storage_budget.configure(old.home, old.host.id, 200, False, None)
+    change(other, 3)
+    change(other, None)
+    with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+        storage_budget.configure(old.home, old.host.id, 200, False, preview["confirm"])
+    assert verification.verify(old.home)["ok"]
+
+
+def test_cycles_join_storage_once_without_combining_live_gpu_or_unrelated_nodes():
+    # The path between the oldest and newest alias may span several consecutive reboots.
+    places = [
+        ("one", "a", "first"),
+        ("two", None, "first"),
+        ("TWO", "b", "second"),
+        ("three", "b", "third"),
+        ("three", "c", "fourth"),
+        ("four", "c", "fourth"),
+        ("four", "d", "fifth"),
+    ]
+    installs = [limits.Allocation(name, boot, group, 2) for name, group, boot in places]
+    unrelated = limits.Allocation("a", "d", "fifth", 777)
+    task = limits.Allocation("one", "first", "a", 6, active_gpu=True, declared=6, held=True)
+    rows = [*reversed(installs), task, unrelated]
+    for name, group, boot in places:
+        result = limits.budget(name, group or "unmapped", boot, rows)
+        assert result["storage"] == 2 * len(places) + 6 == result["declared"]
+        assert result["pending_bytes"] == 6
+        assert result["gpu_held"] == (boot == "first")
+    assert limits.budget("a", "fifth", "d", rows)["storage"] == 777
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+def test_early_31_deployment_connects_new_address_alias_even_without_a_survey(old, reviewed):
+    # 3.1 initially recorded the address group in approved plans only.
+    home = old.home
+    if reviewed:
+        assert control.prepare(home, old.input)["ready"]
+    key = old.plan["target"]["folder"]
+    with records.transaction(home) as db:
+        original = deployment.load(db, key)
+        del original["capacity_group"], original["state"]
+        db.execute(
+            "UPDATE research_deployments SET digest=?,body=? WHERE id=?",
+            (digest(original), encode(original), key),
+        )
+    second = alias(old)
+    second.proof["bytes"] = second.plan["bytes"]
+    with patch.object(transport, "_run", side_effect=second.receive):
+        second.setup()
+    change(second, 2)
+    third = replace(old.host, id="new", alias="new", name="New registration")
+    inventory.save(home, third, third.profile)
+    workspace.associate(home, third.id, old.profile)
+    binding = access.endpoint(home, third)
+    expected = original["bytes"] + second.plan["bytes"] + 2 * limits.INSTALL_OVERHEAD
+    if reviewed:
+        # The original endpoint need not be available for a frozen plan to identify storage.
+        def bound(root, host):
+            if host.id == old.host.id:
+                raise Problem("IDENTITY_UNVERIFIED")
+            return original_endpoint(root, host)
+    else:
+        bound = access.endpoint
+    original_endpoint = access.endpoint
+    with patch.object(access, "endpoint", side_effect=bound):
+        preview = storage_budget.configure(home, third.id, 250, False, None)
+        assert preview["charged_bytes"] == expected
+        assert preview["limit_bytes"] == preview["next_limit_bytes"] == 2 * GIB
+        with offline.calls(home) as db:
+            assert storage_budget.grant_limit(db, third, binding, home=home) == 2 * GIB
+        with patch.object(transport, "_run", side_effect=second.receive):
+            assert launch(second)["ready"]
+        with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+            storage_budget.configure(home, third.id, 250, False, preview["confirm"])
+
+
+@pytest.mark.parametrize("fault", ["lost", "moved", "missing-audit", "extra-audit", "actor"])
+def test_missing_alias_installation_cannot_drop_its_storage_cost(peer, fault):
+    other = alias(peer)
+    with patch.object(transport, "_run", side_effect=other.receive):
+        other.setup()
+    key = other.plan["target"]["folder"]
+    with records.transaction(peer.home) as db:
+        match = " WHERE subject=? AND operation='research-install' AND outcome='IN_FLIGHT'"
+        if fault == "lost":
+            db.execute("DELETE FROM research_deployments WHERE id=?", (key,))
+        elif fault == "moved":
+            db.execute("UPDATE research_deployments SET host='other' WHERE id=?", (key,))
+        elif fault == "missing-audit":
+            db.execute("DELETE FROM audit" + match, (key,))
+        elif fault == "extra-audit":
+            db.execute("INSERT INTO audit SELECT * FROM audit" + match, (key,))
+        else:
+            db.execute("UPDATE audit SET actor=?" + match, (digest("other"), key))
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        with pytest.raises(Problem, match="DEPLOYMENT_CHANGED"):
+            storage_budget.configure(peer.home, peer.host.id, None, False, None)
+        assert "DEPLOYMENT_CHANGED" in verification.verify(peer.home)["issues"]
+        assert room(peer) is None
 
 
 @pytest.mark.parametrize("phase", ["SUCCEEDED", "FAILED", "CANCELLED"])

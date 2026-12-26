@@ -5,14 +5,27 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from test_research_budget import alias
 from test_research_cli import call
 from test_research_control import peer as peer
 from test_research_local_drafts import freeze
+from test_research_storage_budget import GIB, change, measure
 
-from labmoor import inventory, state
+from labmoor import inventory, state, transport
 from labmoor.execution import codec
 from labmoor.private import Problem, write
-from labmoor.research import access, actions, control, drafts, planning, records, views, workspace
+from labmoor.research import (
+    access,
+    actions,
+    control,
+    drafts,
+    limits,
+    planning,
+    records,
+    storage_budget,
+    views,
+    workspace,
+)
 from labmoor.workbench.service import Service
 
 
@@ -113,6 +126,74 @@ def test_unmodified_ineligible_candidate_does_not_block_ready_host(peer):
     assert views.index(peer.home)["plans"][0]["can_launch"]
     args = dict(plan=plan["id"], confirm=records.plan_digest(plan))
     assert actions.preview(peer.home, "launch", args)["request"]["host"] == peer.host.id
+
+
+@pytest.mark.parametrize("scratch,blocked", [(2**20, False), (GIB, True)])
+def test_new_measurement_invalidates_the_reviewed_storage_balance(peer, scratch, blocked):
+    home = peer.home
+    change(peer, 1)
+    plan, confirm, _ = peer.prepare()
+    args = dict(plan=plan["id"], confirm=confirm)
+    old = actions.preview(home, "launch", args)
+    measure(peer, scratch)
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        index = views.index(home)
+        assert index["queue"]["ready"] == 0 and index["queue"]["recheck"] == 1
+        for saved in (index["plans"][0], drafts.listing(home)["plans"][0]):
+            assert saved["ready"] and not saved["can_launch"]
+            assert saved["review_error"] == "REVIEW_REQUIRED" and saved["confirm"] == confirm
+        with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+            actions.preview(home, "launch", args)
+        with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+            actions.perform(home, old, actions.approved(old, "workbench"))
+        with records.browse(home) as db:
+            assert not records.keys(db) and records.plan(db, plan["id"]) == plan
+        fresh = control.prepare(home, peer.input)
+        candidate = fresh["choice"]["candidates"][0]
+        assert candidate["budget"]["remaining"] == index["nodes"][0]["budget"]["remaining"]
+        assert ("STORAGE_BUDGET" in candidate["blocked"]) is blocked
+        assert fresh["ready"] is not blocked
+
+
+def test_review_reuses_only_the_current_snapshot_and_rejects_unknown_costs(peer):
+    home = peer.home
+    one = control.prepare(home, peer.input)
+    two = control.prepare(home, dict(peer.input, log_bytes=4096))
+    with (
+        records.browse(home) as db,
+        patch.object(limits, "allocations", wraps=limits.allocations) as rows,
+        patch.object(limits, "budget", wraps=limits.budget) as budget,
+        patch.object(storage_budget, "history", wraps=storage_budget.history) as policies,
+    ):
+        review = planning.Review(home, db, codec.now())
+        assert review.issue(one) is None and review.issue(two) is None
+        assert rows.call_count == budget.call_count == policies.call_count == 1
+        rows.assert_called_once_with(db, home=home)
+        policies.assert_called_once_with(db, home=home)
+        supplied = limits.installed(db, home=home)
+        assert planning.Review(home, db, codec.now(), past=supplied).issue(one) is None
+        assert planning.Review(home, db, codec.now(), past=None).issue(one) == "REVIEW_REQUIRED"
+        assert rows.call_count == 1
+        rows.side_effect = Problem("MEASUREMENT_CONFLICT")
+        damaged = planning.Review(home, db, codec.now())
+        assert damaged.issue(one) == damaged.issue(two) == "REVIEW_REQUIRED"
+        assert rows.call_count == 2
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_another_nodes_measurement_only_invalidates_shared_storage(peer, shared):
+    other = alias(peer, same=shared)
+    with patch.object(transport, "_run", side_effect=other.receive):
+        other.setup()
+    plan, confirm, _ = peer.prepare()
+    measure(other, GIB)
+    assert views.index(peer.home)["plans"][0]["can_launch"] is not shared
+    args = dict(plan=plan["id"], confirm=confirm)
+    if shared:
+        with pytest.raises(Problem, match="REVIEW_REQUIRED"):
+            actions.preview(peer.home, "launch", args)
+    else:
+        assert actions.preview(peer.home, "launch", args)["request"]["host"] == peer.host.id
 
 
 def test_expired_plans_do_not_hide_valid_plans_or_count_as_waiting(peer):

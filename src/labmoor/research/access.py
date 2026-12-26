@@ -82,7 +82,7 @@ def declaration(
         from . import offline, storage_budget
 
         with offline.calls(home) as db:
-            limit = storage_budget.grant_limit(db, host, binding)
+            limit = storage_budget.grant_limit(db, host, binding, home=home)
     return dict(
         **alternate,
         policy="route-status-1" if via is not None else "research-v1",

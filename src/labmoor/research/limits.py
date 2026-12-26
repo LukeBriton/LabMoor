@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..execution import codec
 from ..private import Problem, Record, digest, require
@@ -70,18 +71,19 @@ def charge(plan: Record, entry: Record) -> Allocation:
     )
 
 
-def installed(db: sqlite3.Connection, include: set[str] | None = None) -> list[Allocation]:
+def installed(
+    db: sqlite3.Connection, include: set[str] | None = None, *, home: Path | None = None
+) -> list[Allocation]:
     past = []
     measured = usage.measurements(db)
-    for (key,) in db.execute("SELECT id FROM research_deployments"):
+    for key, item, group in storage_budget.sites(db, home):
         if include is not None and key not in include:
             continue
-        item = deployment.load(db, key)
         past.append(
             Allocation(
                 item["host"],
                 item["node"]["boot"],
-                item.get("capacity_group"),
+                group,
                 item["bytes"] + INSTALL_OVERHEAD,
                 measurement=measured.get(digest(item["target"])),
             )
@@ -94,10 +96,12 @@ def allocations(
     inputs: Record | None = None,
     now: str | None = None,
     exclude: str | None = None,
+    *,
+    home: Path | None = None,
 ) -> list[Allocation]:
     """Query existing charges, optionally checking a new invocation against unknown launches."""
     current = invocation(inputs) if inputs is not None else None
-    past = installed(db)
+    past = installed(db, home=home)
     if not offline.optional(db, "research_runs", "research-reserve"):
         return past
     for run in records.keys(db):
@@ -143,11 +147,13 @@ def budget(
     host: str, group: str, boot: str, past: list[Allocation], *, limit: int | None = None
 ) -> Record:
     """Return only admission counters, never the private grouping keys."""
-    nearby = [
-        item
-        for item in past
-        if item.host.lower() == host.lower() or item.boot == boot or item.group == group
-    ]
+    # Installation rows have no job declaration. Each allocation is counted once even
+    # when multiple names, boots or capacity groups connect it to the same storage.
+    sites = storage_budget.Locations(
+        (item.host, item.group, item.boot) for item in past if item.declared is None
+    )
+    related = sites.related(host, group, {boot})
+    nearby = [a for a in past if storage_budget.matches(related, a.host, a.group, a.boot)]
     totals = storage_totals(nearby)
     if limit is None:
         limit = access.MAX_STORAGE
@@ -155,7 +161,11 @@ def budget(
         **totals,
         remaining=max(0, limit - totals["storage"]),
         limit=limit,
-        gpu_held=any(item.active_gpu for item in nearby),
+        gpu_held=any(
+            item.active_gpu
+            and (item.host.lower() == host.lower() or item.boot == boot or item.group == group)
+            for item in nearby
+        ),
         gpu_total=sum(item.active_gpu for item in past),
         gpu_limit=None,
     )
@@ -210,10 +220,16 @@ def overview(
     )
 
 
-def admit_install(db: sqlite3.Connection, plan: Record, authority: Record | None = None) -> None:
+def admit_install(
+    db: sqlite3.Connection,
+    plan: Record,
+    authority: Record | None = None,
+    *,
+    home: Path | None = None,
+) -> None:
     """Account for prior attempts and even unconfirmed installs before the install fence."""
-    past = allocations(db)
-    limit = storage_budget.effective(db, plan)
+    past = allocations(db, home=home)
+    limit = storage_budget.effective(db, plan, home=home)
     room = budget(plan["host"], plan["capacity_group"], plan["node"]["boot"], past, limit=limit)
     require(plan["bytes"] + INSTALL_OVERHEAD <= room["remaining"], "STORAGE_BUDGET", 3)
     if authority is not None:

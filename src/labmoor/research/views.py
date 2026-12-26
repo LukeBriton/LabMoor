@@ -111,6 +111,7 @@ def node(
     past: list[limits.Allocation] | None,
     holds: list[Record],
     *,
+    assessment: planning.Review | None = None,
     operator_check: tuple[Record, Record] | None = None,
     receipts: dict[str, Record] | None = None,
 ) -> Record:
@@ -173,9 +174,12 @@ def node(
             if past is not None:
                 group = spec.capacity_group(cat.nodes[idx - 1].address)
                 boot = install["node"]["boot"]
-                limit = storage_budget.resolve(
-                    storage_budget.history(db), name, profile["binding"], group, {boot}
+                policies = (
+                    assessment.storage.policies
+                    if assessment is not None
+                    else storage_budget.history(db, home=cat.home)
                 )
+                limit = storage_budget.resolve(policies, name, profile["binding"], group, {boot})
                 row["budget"] = limits.overview(name, group, boot, past, holds, limit=limit)
             stored = access.latest(db, name, "retained")
             if (
@@ -494,6 +498,7 @@ def plan_counts(
     query: Record | None,
     focus: str | None,
     notes: organization.Index | None,
+    review: planning.Review,
 ) -> Record:
     if focus is not None:
         codec.uuid(focus)
@@ -517,7 +522,6 @@ def plan_counts(
     ranked: list[tuple[int, str, str | None]] = []
     pinned = None
     next_at = None
-    review = planning.Review(cat.home, db, at)
     for plan in records.open_plans(db):
         issue = None
         recheck = False
@@ -642,7 +646,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
     with records.browse(home) as db:
         past: list[limits.Allocation] | None
         try:
-            past = limits.installed(db)
+            past = limits.installed(db, home=home)
             holds = store.queue_holds(db, "p01-cache")
         except (Problem, OSError, ValueError, KeyError, TypeError, AttributeError):
             # Never substitute zero historical usage when part of the ledger cannot be checked.
@@ -686,6 +690,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
                     ),
                 )
         checks = requalification.recent(db, home)
+        assessment = planning.Review(cat.home, db, at, past=past)
         nodes = [
             node(
                 db,
@@ -695,6 +700,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
                 previous,
                 past,
                 holds,
+                assessment=assessment,
                 operator_check=checks.get(h.id),
                 receipts=receipts,
             )
@@ -713,7 +719,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         saved_templates = templates.listing(db, cat)
         imports = registration.listing(db, cat, at)
         projects = project_scope.visible(db, cat)
-        window = plan_counts(db, cat, at, queue, focus, notes)
+        window = plan_counts(db, cat, at, queue, focus, notes, assessment)
         plans, totals, next_draft = window["plans"], window["counts"], window["next_at"]
     counts = dict(
         running=0,

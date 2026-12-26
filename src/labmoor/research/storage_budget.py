@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from ..execution import codec, controller, ledger
@@ -18,8 +19,80 @@ KIND = "storage-budget-v1"
 ACTION = "research-" + KIND
 HISTORY = "STORAGE_BUDGET_HISTORY"
 
+Location = tuple[str, str | None, str]
+Tag = tuple[str, str]
 
-def history(db: sqlite3.Connection) -> dict[str, Record]:
+
+def _tags(name: str, group: str | None, boot: str | None) -> set[Tag]:
+    tags = {("host", name.lower())}
+    if group:
+        tags.add(("group", group))
+    if boot:
+        tags.add(("boot", boot))
+    return tags
+
+
+class Locations:
+    """Only recorded deployments link aliases across boots. Never reuse these links for SSH."""
+
+    def __init__(self, deployments: Iterable[Location]) -> None:
+        self.links: dict[Tag, set[Tag]] = {}
+        for location in deployments:
+            tags = _tags(*location)
+            for tag in tags:
+                self.links.setdefault(tag, set()).update(tags)
+
+    def related(self, name: str, group: str, boots: set[str]) -> set[Tag]:
+        pending = _tags(name, group, None) | {("boot", boot) for boot in boots if boot}
+        seen: set[Tag] = set()
+        while pending:
+            tag = pending.pop()
+            seen.add(tag)
+            pending.update(self.links.get(tag, set()) - seen)
+        return seen
+
+
+def matches(related: set[Tag], name: str, group: str | None, boot: str) -> bool:
+    return not related.isdisjoint(_tags(name, group, boot))
+
+
+def sites(db: sqlite3.Connection, home: Path | None) -> Iterator[tuple[str, Record, str]]:
+    """Recover a missing 3.1 group without rewriting the approved deployment."""
+    items = deployment.installations(db)
+    known: dict[tuple[str, str], str] = {}
+    for item in items.values():
+        if "capacity_group" in item:
+            identity = item["host"], item["binding"]
+            group = item["capacity_group"]
+            require(known.setdefault(identity, group) == group, "DEPLOYMENT_CHANGED", 5)
+    for key, item in items.items():
+        identity = item["host"], item["binding"]
+        if identity not in known:
+            known[identity] = _legacy_group(home, db, key, item)
+        yield key, item, known[identity]
+
+
+def _legacy_group(home: Path | None, db: sqlite3.Connection, key: str, item: Record) -> str:
+    from . import records
+
+    # A reviewed plan can still identify the original group while the route is unavailable.
+    if offline.optional(db, "research_plans", "research-plan"):
+        for (ident,) in db.execute(
+            "SELECT id FROM research_plans WHERE instr(body,?)>0 ORDER BY rowid",
+            (key.encode("ascii"),),
+        ):
+            plan = records.plan(db, ident)
+            if plan.get("deployment") != key or "capacity_group" not in plan:
+                continue
+            deployment.association(plan, item)
+            codec.sha(plan["capacity_group"])
+            return str(plan["capacity_group"])
+    require(home is not None, "DEPLOYMENT_CHANGED", 3)
+    assert home is not None
+    return deployment.bound_group(home, item)
+
+
+def policies(db: sqlite3.Connection) -> dict[str, Record]:
     """Validate both sides of the append-only history, including resets."""
     actor = ledger.actor()
     audits = db.execute(
@@ -54,25 +127,25 @@ def history(db: sqlite3.Connection) -> dict[str, Record]:
         )
         current[ident] = dict(row, stamp=stamp)
     require(audits.fetchone() is None, HISTORY, 5)
-    # A host may acquire its first verified boot identity after the policy was saved.
-    # Include subsequent deployments so a shared boot cannot evade a lower limit.
+    return current
+
+
+def history(db: sqlite3.Connection, *, home: Path | None = None) -> dict[str, Record]:
+    current = policies(db)
+    # Include resets in revision checks even when the effective amount stays the same.
     if current and offline.optional(db, "research_deployments", "research-install"):
-        for key, name in db.execute("SELECT id,host FROM research_deployments"):
-            rule = current.get(name.lower())
-            if rule and rule["limit_gib"] is not None:
-                item = deployment.load(db, key)
-                if item["binding"] == rule["binding"]:
-                    rule.setdefault("boots", set()).add(item["node"]["boot"])
+        links = Locations(
+            (item["host"], group, item["node"]["boot"]) for _, item, group in sites(db, home)
+        )
+        for rule in current.values():
+            boots = {rule["boot"]} if rule["boot"] else set()
+            rule["related"] = links.related(rule["host"], rule["group"], boots)
     return current
 
 
 def _matches(row: Record, name: str, group: str, boots: set[str]) -> bool:
-    return (
-        row["host"].lower() == name.lower()
-        or row["group"] == group
-        or row["boot"] in boots
-        or not boots.isdisjoint(row.get("boots", ()))
-    )
+    related = row.get("related") or _tags(row["host"], row["group"], row["boot"])
+    return matches(related, name, group, "") or any(("boot", boot) in related for boot in boots)
 
 
 def revision(policies: dict[str, Record], name: str, group: str, boots: set[str]) -> str:
@@ -95,9 +168,13 @@ def resolve(
     return limit
 
 
-def effective(db: sqlite3.Connection, item: Record) -> int:
+def effective(db: sqlite3.Connection, item: Record, *, home: Path | None = None) -> int:
     return resolve(
-        history(db), item["host"], item["binding"], item["capacity_group"], {item["node"]["boot"]}
+        history(db, home=home),
+        item["host"],
+        item["binding"],
+        item["capacity_group"],
+        {item["node"]["boot"]},
     )
 
 
@@ -110,8 +187,10 @@ def _survey_boot(db: sqlite3.Connection, host: Host, binding: str) -> str | None
     return None
 
 
-def grant_limit(db: sqlite3.Connection, host: Host, binding: str) -> int:
-    policies = history(db)
+def grant_limit(
+    db: sqlite3.Connection, host: Host, binding: str, *, home: Path | None = None
+) -> int:
+    policies = history(db, home=home)
     if not policies:
         return access.MAX_STORAGE
     boot = _survey_boot(db, host, binding)
@@ -161,7 +240,7 @@ def _review(
         boot = item["node"]["boot"]
     else:
         boot = _survey_boot(db, host, binding)
-    policies = history(db)
+    policies = history(db, home=home)
     previous = policies.get(name.lower(), {})
     boots = {boot} if boot else set()
     result: Record = dict(
@@ -171,11 +250,11 @@ def _review(
         limit_bytes=resolve(policies, name, binding, group, boots),
         saved=False,
     )
-    if boot is not None and offline.optional(db, "research_deployments", "research-install"):
+    if offline.optional(db, "research_deployments", "research-install"):
         from . import limits
 
         usage = limits.budget(
-            name, group, boot, limits.allocations(db), limit=result["limit_bytes"]
+            name, group, boot or "", limits.allocations(db, home=home), limit=result["limit_bytes"]
         )
         result.update(
             charged_bytes=usage["storage"],

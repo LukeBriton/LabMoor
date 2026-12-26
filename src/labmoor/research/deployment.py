@@ -204,6 +204,55 @@ def load(db: sqlite3.Connection, key: str) -> Record:
     return dict(data, state=row[0])
 
 
+def installations(db: sqlite3.Connection) -> dict[str, Record]:
+    """Check the host column against the stored plan before filtering by capacity."""
+    items = {}
+    for key, host, phase, stamp, raw in db.execute(
+        "SELECT id,host,state,digest,body FROM research_deployments ORDER BY rowid"
+    ):
+        item = decode(raw, "DEPLOYMENT_CHANGED")
+        wire.text(key, wire.TARGET)
+        if "capacity_group" in item:
+            codec.sha(item["capacity_group"])
+        else:
+            require(item["version"] == LEGACY, "DEPLOYMENT_CHANGED", 5)
+        codec.uuid(item["node"]["boot"])
+        codec.integer(item["bytes"], 1, 524288)
+        require(
+            item["host"] == host
+            and phase in ("IN_FLIGHT", "INSTALLED", "VERIFIED")
+            and item["target"]["folder"] == key
+            and digest(item) == stamp
+            and encode(item) == raw
+            and "state" not in item,
+            "DEPLOYMENT_CHANGED",
+            3,
+        )
+        items[key] = dict(item, state=phase)
+    # Transport intents share the install operation name but have a call id as subject.
+    audited = db.execute(
+        "SELECT subject,actor FROM audit WHERE operation='research-install' AND outcome='IN_FLIGHT'"
+    ).fetchall()
+    actor = ledger.actor()
+    require(
+        len(audited) == len(items) and set(audited) == {(key, actor) for key in items},
+        "DEPLOYMENT_CHANGED",
+        5,
+    )
+    return items
+
+
+def bound_group(home: Path, item: Record) -> str:
+    """Resolve the capacity group of the original account and endpoint, without SSH."""
+    host = controller.target(home, item["host"])
+    require(
+        item["binding"] == access.endpoint(home, host) and item["target"]["account"] == host.user,
+        "IDENTITY_INVALIDATED",
+        3,
+    )
+    return spec.capacity_group(host.address)
+
+
 def association(plan: Record, item: Record) -> None:
     contract = plan["contract"]
     require(
@@ -315,7 +364,7 @@ def deploy(home: Path, host: Host, plan: Record, grant: str) -> Record:
             "INSTALL_ALREADY_ATTEMPTED",
             3,
         )
-        limits.admit_install(db, plan, authority)
+        limits.admit_install(db, plan, authority, home=home)
         db.execute(
             "INSERT INTO research_deployments VALUES(?,?,?,?,?)",
             (key, host.id, "IN_FLIGHT", digest(plan), encode(plan)),

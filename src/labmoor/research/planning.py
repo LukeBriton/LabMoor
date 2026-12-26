@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import timedelta
+from functools import cached_property
 from pathlib import Path
+from types import EllipsisType
 
 from .. import state
 from ..execution import codec, controller, ledger
@@ -15,6 +17,44 @@ from . import protocol as wire
 
 SYSTEM_AGE = 120
 SURVEY_AGE = 3600
+
+
+class _Storage:
+    """Share policy and occupancy reads only within one ledger snapshot."""
+
+    def __init__(self, home: Path, db: sqlite3.Connection) -> None:
+        self.home = home
+        self.db = db
+        self.past: list[limits.Allocation] | None | EllipsisType = ...
+        self.rooms: dict[str, Record | None] = {}
+
+    @cached_property
+    def policies(self) -> dict[str, Record]:
+        return storage_budget.history(self.db, home=self.home)
+
+    def matches(self, current: Record, budget: Record) -> bool:
+        # An omitted snapshot can be loaded lazily. Explicit None means it already failed.
+        if self.past is ...:
+            try:
+                self.past = limits.allocations(self.db, home=self.home)
+            except (Problem, OSError, KeyError, TypeError, ValueError, AttributeError, IndexError):
+                self.past = None
+        if self.past is None:
+            return False
+        name = current["host"]
+        if name not in self.rooms:
+            try:
+                self.rooms[name] = limits.budget(
+                    name,
+                    current["capacity_group"],
+                    current["boot"],
+                    self.past,
+                    limit=current["storage_limit"],
+                )
+            except Problem:
+                self.rooms[name] = None
+        room = self.rooms[name]
+        return room is not None and all(room[k] == budget.get(k) for k in ("storage", "remaining"))
 
 
 def device_issues(card: Record, runner: str | None = None, *, shared: bool = False) -> list[str]:
@@ -120,7 +160,13 @@ def explain_devices(row: Record, request: Record, holds: list[Record]) -> None:
 
 
 def readiness(
-    home: Path, db: sqlite3.Connection, name: str, settings: Record, now: str
+    home: Path,
+    db: sqlite3.Connection,
+    name: str,
+    settings: Record,
+    now: str,
+    *,
+    snapshot: _Storage | None = None,
 ) -> tuple[Record, Record]:
     host = controller.target(home, name)
     profile = workspace.host_profile(home, name)
@@ -219,7 +265,7 @@ def readiness(
         return dict(row, issue="GPU_CONTROL_UNAVAILABLE"), detail
     detail["install"] = install
     row["boot"] = install["node"]["boot"]
-    policies = storage_budget.history(db)
+    policies = (snapshot or _Storage(home, db)).policies
     group, boots = row["capacity_group"], {row["boot"]}
     row["storage_limit"] = storage_budget.resolve(policies, name, bound, group, boots)
     row["storage_policy"] = storage_budget.revision(policies, name, group, boots)
@@ -228,11 +274,17 @@ def readiness(
 
 
 def observed(
-    home: Path, db: sqlite3.Connection, name: str, settings: Record, now: str
+    home: Path,
+    db: sqlite3.Connection,
+    name: str,
+    settings: Record,
+    now: str,
+    *,
+    snapshot: _Storage | None = None,
 ) -> tuple[Record, Record]:
     """Keep one unavailable candidate independent of all the others."""
     try:
-        return readiness(home, db, name, settings, now)
+        return readiness(home, db, name, settings, now, snapshot=snapshot)
     except (Problem, OSError) as exc:
         return dict(host=name, issue=exc.code if isinstance(exc, Problem) else "UNAVAILABLE"), {}
     except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError):
@@ -242,11 +294,20 @@ def observed(
 class Review:
     """Compare saved observations within one local transaction, without selecting a placement."""
 
-    def __init__(self, home: Path, db: sqlite3.Connection, now: str):
+    def __init__(
+        self,
+        home: Path,
+        db: sqlite3.Connection,
+        now: str,
+        *,
+        past: list[limits.Allocation] | None | EllipsisType = ...,
+    ) -> None:
         self.home = home
         self.db = db
         self.now = now
         self.seen: dict[tuple[str, str], Record] = {}
+        self.storage = _Storage(home, db)
+        self.storage.past = past
 
     def issue(self, plan: Record) -> str | None:
         if not plan["ready"] or not plan["created"] <= self.now < review_until(plan):
@@ -269,24 +330,35 @@ class Review:
             name = candidate["host"]
             key = (name, signature)
             if key not in self.seen:
-                self.seen[key] = observed(self.home, self.db, name, inputs, self.now)[0]
+                self.seen[key] = observed(
+                    self.home, self.db, name, inputs, self.now, snapshot=self.storage
+                )[0]
             current = self.seen[key]
             prior = candidate["observed"]
-            if (
-                "budget" in candidate
-                and "storage_limit" in current
-                and (
+            if "budget" in candidate and "storage_limit" in current:
+                if (
                     candidate["budget"]["limit"] != current["storage_limit"]
                     or prior.get("storage_policy") != current["storage_policy"]
-                )
-            ):
-                return "RESOURCE_POLICY_CHANGED"
+                ):
+                    return "RESOURCE_POLICY_CHANGED"
+                if not reason and not self.storage.matches(current, candidate["budget"]):
+                    reason = "REVIEW_REQUIRED"
             # Device screening also depends on holds. Full admission is still repeated at launch.
             keys = ("profile", "issue", "binding", "observation_id", "survey_id", "observed_at")
             if any(prior.get(k) != current.get(k) for k in keys):
                 if current.get("issue") == "IDENTITY_UNVERIFIED":
                     return "IDENTITY_UNVERIFIED"
                 reason = "OBSERVATION_REPLACED"
+        # A recorded attempt already owns its charge. Reopening that exact plan can
+        # only return its existing state through control.reservation, never resubmit.
+        if (
+            reason == "REVIEW_REQUIRED"
+            and self.db.execute(
+                "SELECT 1 FROM research_runs WHERE id=? AND plan=? AND attempt=?",
+                (plan["run"], plan["id"], plan["attempt"]),
+            ).fetchone()
+        ):
+            return None
         return reason
 
 
@@ -300,14 +372,15 @@ def evaluate(
     *,
     offline: bool = False,
 ) -> tuple[Record, dict[str, Record]]:
-    past = [] if offline else limits.allocations(db, inputs, now, exclude)
+    past = [] if offline else limits.allocations(db, inputs, now, exclude, home=home)
+    snapshot = _Storage(home, db)
     nodes = {}
     details = {}
     for name in settings["hosts"]:
         if offline:
             nodes[name] = dict(host=name, issue="LOCAL_DRAFT")
         else:
-            nodes[name], details[name] = observed(home, db, name, settings, now)
+            nodes[name], details[name] = observed(home, db, name, settings, now, snapshot=snapshot)
     preferred = settings["preferred_host"]
     key = settings["gpu_uuid"]
     request = dict(

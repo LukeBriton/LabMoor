@@ -55,3 +55,4 @@
 | [0049](0049-handshake-absence.md) | proposed | 原提交握手失败、批准过期与原站点未受理的联合核验 |
 | [0050](0050-reconciliation-evidence.md) | proposed | 核销前后复核完整状态查询、撤销时序和原始证据 |
 | [0051](0051-offline-settlement.md) | proposed | 导出恢复记录前复核本机许可、调用及关闭审计 |
+| [0052](0052-storage-identity.md) | proposed | 重启及别名变更后统一核算旧部署和存储上限 |

@@ -192,52 +192,12 @@ def _compare(before: Record, after: Record, target: Record, old: Record, out: Re
     require(reboot, "NODE_REVIEW_REQUIRED", 3)
 
 
-def _installations(db: sqlite3.Connection) -> dict[str, Record]:
-    """Check the host column against the stored plan before filtering by capacity."""
-    items = {}
-    for key, host, phase, stamp, raw in db.execute(
-        "SELECT id,host,state,digest,body FROM research_deployments ORDER BY rowid"
-    ):
-        item = decode(raw, _INVALID)
-        wire.text(key, wire.TARGET)
-        if "capacity_group" in item:
-            codec.sha(item["capacity_group"])
-        else:
-            require(item["version"] == deployment.LEGACY, _INVALID, 5)
-        codec.uuid(item["node"]["boot"])
-        require(
-            item["host"] == host
-            and item["target"]["folder"] == key
-            and digest(item) == stamp
-            and encode(item) == raw
-            and "state" not in item,
-            "DEPLOYMENT_CHANGED",
-            3,
-        )
-        items[key] = dict(item, state=phase)
-    # Transport intents share the install operation name but have a call id as subject.
-    audited = [
-        row[0]
-        for row in db.execute(
-            "SELECT subject FROM audit WHERE operation='research-install' AND outcome='IN_FLIGHT'"
-        )
-    ]
-    require(len(audited) == len(items) and set(audited) == items.keys(), _INVALID, 5)
-    return items
-
-
 def _group(home: Path, item: Record) -> str:
-    """Early 3.1 installs predate capacity_group. Resolve only the original bound endpoint."""
+    """Re-admission always checks the original endpoint for pre-capacity 3.1 records."""
     if "capacity_group" in item:
         return str(item["capacity_group"])
     require(item["version"] == deployment.LEGACY, _INVALID, 5)
-    host = controller.target(home, item["host"])
-    require(
-        item["binding"] == access.endpoint(home, host) and item["target"]["account"] == host.user,
-        "IDENTITY_INVALIDATED",
-        3,
-    )
-    return spec.capacity_group(host.address)
+    return deployment.bound_group(home, item)
 
 
 def _proof(db: sqlite3.Connection, home: Path, item: Record) -> tuple[int, int]:
@@ -307,7 +267,7 @@ def _idle(
         5,
     )
     history = []
-    costs = limits.installed(db, {k for k in related if k != pending})
+    costs = limits.installed(db, {k for k in related if k != pending}, home=home)
     if offline.optional(db, "research_runs", "research-reserve"):
         for run in records.keys(db):
             plan, entry = records.load(db, run)
@@ -354,7 +314,7 @@ def _idle(
             )
             history.append(digest([sub, saved]))
     storage = limits.storage_totals(costs)["storage"]
-    policies = storage_budget.history(db)
+    policies = storage_budget.history(db, home=home)
     limit = storage_budget.resolve(policies, name, old["binding"], group, boots)
     require(
         storage + template["bytes"] + limits.INSTALL_OVERHEAD <= limit,
@@ -573,7 +533,7 @@ def _assess(
         "ASSOCIATION_CHANGED",
         3,
     )
-    items = _installations(db)
+    items = deployment.installations(db)
     key = profile["install"]
     require(key in items, "DEPLOYMENT_MISSING", 3)
     old = items[key]
@@ -635,13 +595,9 @@ def _assess(
             storage=digest(report["storage"]["result"]["path"]),
         ),
     )
-    related = {
-        k
-        for k, v in items.items()
-        if v["host"].lower() == name.lower()
-        or _group(home, v) == group
-        or v["node"]["boot"] in boots
-    }
+    locations = {k: (v["host"], _group(home, v), v["node"]["boot"]) for k, v in items.items()}
+    scope = storage_budget.Locations(locations.values()).related(name, group, boots)
+    related = {k for k, location in locations.items() if storage_budget.matches(scope, *location)}
     pending = None
     uses = _uses(db, old, registration[0])
     for k in sorted(related - {key}):

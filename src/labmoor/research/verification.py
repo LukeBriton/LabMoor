@@ -318,7 +318,8 @@ def verify(home: Path, run: str | None = None) -> Record:
                 issues.append("ANNOTATION_HISTORY")
             if sync_tasks.inventory(db) is None:
                 issues.append("SYNC_HISTORY")
-            check(issues, "STORAGE_BUDGET_HISTORY", lambda: storage_budget.history(db))
+            check(issues, "STORAGE_BUDGET_HISTORY", lambda: storage_budget.policies(db))
+            check(issues, "DEPLOYMENT_CHANGED", lambda: deployment.installations(db))
             check(
                 issues,
                 "MEASUREMENT_CONFLICT",
