@@ -98,6 +98,7 @@ Project files, relative to the repository root.
 - `docs/adr/0053-storage-breakdown.md`
 - `docs/adr/0054-measurement-scope.md`
 - `docs/adr/0055-local-controller.md`
+- `docs/adr/0056-historical-report.md`
 - `docs/adr/0057-candidate-install.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
@@ -255,6 +256,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/submit-refusal.md`
 - `docs/evidence/P05/training.md`
 - `docs/evidence/P06/coexistence.md`
+- `docs/evidence/P06/historical-report.md`
 - `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
@@ -408,6 +410,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/frozen33/supervision.py.txt`
 - `src/labmoor/research/head_check.py`
 - `src/labmoor/research/head_probe.py`
+- `src/labmoor/research/historical_report.py`
 - `src/labmoor/research/input_review.py`
 - `src/labmoor/research/launch_view.py`
 - `src/labmoor/research/limits.py`
@@ -582,6 +585,7 @@ Project files, relative to the repository root.
 - `tests/test_research_fences.py`
 - `tests/test_research_gpu_choices.py`
 - `tests/test_research_head_check.py`
+- `tests/test_research_historical_report.py`
 - `tests/test_research_input_review.py`
 - `tests/test_research_inputs.py`
 - `tests/test_research_known_drift.py`

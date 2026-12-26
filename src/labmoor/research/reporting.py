@@ -17,6 +17,7 @@ from . import (
     comparison,
     deployment,
     evidence,
+    historical_report,
     offline,
     records,
     telemetry,
@@ -62,10 +63,14 @@ def file_records(entry: Record) -> list[Record]:
     return result
 
 
-def experiment(
-    db: sqlite3.Connection, catalog: Catalog, item: Record, index: int
+def _experiment(
+    db: sqlite3.Connection,
+    catalog: Catalog,
+    plan: Record,
+    entry: Record,
+    metric: str | None,
+    index: int,
 ) -> tuple[Record, Record]:
-    plan, entry = records.load(db, item["run"])
     require(entry["phase"] in evidence.TERMINAL, "REPORT_REQUIRES_TERMINAL", 3)
     contract = plan["contract"]
     status = entry["status"]
@@ -73,8 +78,8 @@ def experiment(
     env = contract["env"]
     inputs = contract["inputs"]
     cards = wire.cards(contract["gpu"])
-    choices, report = views.reports(db, catalog, entry, item["metric"])
-    if item["metric"] is None:
+    choices, report = views.reports(db, catalog, entry, metric)
+    if metric is None:
         require(sum(c["error"] is None for c in choices) <= 1, "CHOOSE_METRIC", 3)
     metrics = None
     if report:
@@ -151,6 +156,13 @@ def series(reports: list[Record]) -> tuple[bytes, int]:
 
 
 def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
+    """Live review always uses the latest verified inputs, including on confirmation."""
+    return _capture(home, items, None)
+
+
+def _capture(
+    home: Path, items: list[Record], saved: list[Record] | None
+) -> tuple[Record, bytes, bytes]:
     select(items)
     experiments = []
     runners = []
@@ -161,8 +173,10 @@ def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
         bootstrap = digest(deployment.command())
         catalog = Catalog(home)
         installs: dict[str, tuple[Record | None, Record]] = {}
-        for i, item in enumerate(items, 1):
-            plan, _ = records.load(db, item["run"])
+        plans = []
+        entries = []
+        for item in items:
+            plan, entry = records.load(db, item["run"])
             key = plan["deployment"]
             if key not in installs:
                 installs[key] = verification.runner(home, db, key, current, bootstrap)
@@ -170,7 +184,21 @@ def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
             require(not checked["issues"], "LOCAL_CHECK_FAILED", 5)
             runner = installs[key][1]
             runners.append(dict(runner_version=runner["version"], runner_sha256=runner["sha256"]))
-            data, row = experiment(db, catalog, item, i)
+            require(entry["phase"] in evidence.TERMINAL, "REPORT_REQUIRES_TERMINAL", 3)
+            plans.append(plan)
+            entries.append(entry)
+        if saved is not None:
+            entries = historical_report.project(
+                db, entries, saved, [file_records(entry) for entry in entries]
+            )
+        for i, (plan, entry, item) in enumerate(zip(plans, entries, items, strict=True), 1):
+            metric = item["metric"]
+            if saved is not None and saved[i - 1]["metrics"] is not None:
+                files = entry["status"]["files"]
+                index = saved[i - 1]["metrics"]["file_index"]
+                codec.integer(index, 1, len(files))
+                metric = files[index - 1]["name"]
+            data, row = _experiment(db, catalog, plan, entry, metric, i)
             experiments.append(data)
             context.append(row)
     table, count = series(context)
@@ -204,20 +232,8 @@ def restore(home: Path, key: str) -> tuple[Record, bytes]:
         require(saved["schema"] in (SCHEMA, MIXED_SCHEMA), failure, 3)
         values = saved["experiments"]
         require(type(values) is list and 1 <= len(values) <= 4, failure, 3)
-        selected = []
-        with offline.view(home) as db:
-            for row in values:
-                run = row["run"]
-                codec.uuid(run)
-                _, entry = records.load(db, run)
-                name = None
-                if row["metrics"] is not None:
-                    files = entry["status"]["files"]
-                    index = row["metrics"]["file_index"]
-                    codec.integer(index, 1, len(files))
-                    name = files[index - 1]["name"]
-                selected.append(dict(run=run, metric=name))
-        report, expected, table = capture(home, selected)
+        selected = [dict(run=row["run"], metric=None) for row in values]
+        report, expected, table = _capture(home, selected, values)
         require(document == expected, "REPORT_CHANGED", 3)
         require(policy.stable(root / CSV_NAME, MAX_REPORT) == table, failure, 3)
         return report, table
