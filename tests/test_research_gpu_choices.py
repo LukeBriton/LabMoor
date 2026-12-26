@@ -197,7 +197,7 @@ def test_invalid_live_sample_never_crosses_send_fence(peer, change):
 def test_reserved_gpu_and_no_cpu_side_effect(peer):
     settings = hardware(peer, [gpu(), gpu(GPU2)])
     hold = dict(host=peer.host.id, run_id="held", devices=[GPU1], cpu=1, memory_mib=1024)
-    with patch.object(store, "reservations", return_value=[hold]):
+    with patch.object(store, "queue_holds", return_value=[hold]):
         plan = control.prepare(peer.home, settings)
     assert plan["ready"] and plan["placement"]["devices"] == [GPU2]
     assert views.preview(Catalog(peer.home), plan)["choices"][0]["devices"][0]["issues"] == [

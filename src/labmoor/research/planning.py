@@ -372,7 +372,8 @@ def evaluate(
     *,
     offline: bool = False,
 ) -> tuple[Record, dict[str, Record]]:
-    past = [] if offline else limits.allocations(db, inputs, now, exclude, home=home)
+    holds: list[Record] = []
+    past = [] if offline else limits.allocations(db, inputs, now, exclude, home=home, holds=holds)
     snapshot = _Storage(home, db)
     nodes = {}
     details = {}
@@ -395,7 +396,9 @@ def evaluate(
         environment=None,
         resources=[],
     )
-    holds = [] if offline else store.reservations(db, "p01-cache", exclude)
+    if not offline:
+        # Preserve the original ordering of research reservations before queue holds.
+        holds.extend(store.queue_holds(db, "p01-cache", exclude))
     conflicts = planner.gpu_conflicts(request, nodes)
     rows = []
     sharing = set()

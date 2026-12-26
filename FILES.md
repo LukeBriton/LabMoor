@@ -236,6 +236,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/measurement-scope.md`
 - `docs/evidence/P05/offline-settlement.md`
 - `docs/evidence/P05/p05-b.md`
+- `docs/evidence/P05/plan-replay.md`
 - `docs/evidence/P05/qualification.md`
 - `docs/evidence/P05/reconciliation-evidence.md`
 - `docs/evidence/P05/research-pilot.md`
@@ -566,6 +567,7 @@ Project files, relative to the repository root.
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
 - `tests/test_research_organization.py`
+- `tests/test_research_plan_replay.py`
 - `tests/test_research_project_scope.py`
 - `tests/test_research_protocol.py`
 - `tests/test_research_provenance.py`

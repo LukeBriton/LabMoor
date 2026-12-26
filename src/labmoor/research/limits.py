@@ -103,12 +103,14 @@ def allocations(
     exclude: str | None = None,
     *,
     home: Path | None = None,
+    holds: list[Record] | None = None,
 ) -> list[Allocation]:
-    """Query existing charges, optionally checking a new invocation against unknown launches."""
+    """Replay each attempt once for charges and, when planning, its compute reservation."""
     current = invocation(inputs) if inputs is not None else None
     past = installed(db, home=home)
     if not offline.optional(db, "research_runs", "research-reserve"):
         return past
+    pending = []
     for run in records.keys(db):
         if run == exclude:
             continue
@@ -120,7 +122,12 @@ def allocations(
             assert now is not None
             if uncertain(entry, now):
                 require(invocation(contract["inputs"]) != current, "RECONCILE_FIRST", 3)
-        past.append(charge(plan, entry))
+        item = charge(plan, entry)
+        past.append(item)
+        if holds is not None and item.held:
+            pending.append(records.reservation(plan, entry))
+    if holds is not None:
+        holds.extend(pending)
     return past
 
 
