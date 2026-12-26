@@ -111,6 +111,7 @@ Project files, relative to the repository root.
 - `docs/adr/0063-paired-report.md`
 - `docs/adr/0064-approved-plan-grant.md`
 - `docs/adr/0065-local-measurements.md`
+- `docs/adr/0066-local-maintenance-center.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -285,9 +286,11 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/journal.md`
 - `docs/evidence/P08/local-executor.md`
 - `docs/evidence/P08/local-transfer.md`
+- `docs/evidence/P08/maintenance-desktop.md`
 - `docs/evidence/P08/mixed-clients.md`
 - `docs/evidence/P08/paired-browser.md`
 - `docs/evidence/P08/paired.md`
+- `docs/evidence/P08/same-schema.md`
 - `docs/evidence/P08/scheduling-browser.md`
 - `docs/evidence/P08/series-browser.md`
 - `docs/evidence/P08/series-cli.md`
@@ -368,10 +371,13 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/client.py`
 - `src/labmoor/controller/commands.py`
 - `src/labmoor/controller/continuation.py`
+- `src/labmoor/controller/desktop.py`
 - `src/labmoor/controller/diagnostics.py`
 - `src/labmoor/controller/executor.py`
 - `src/labmoor/controller/identity.py`
+- `src/labmoor/controller/launcher.py`
 - `src/labmoor/controller/lifecycle.py`
+- `src/labmoor/controller/maintenance.py`
 - `src/labmoor/controller/operations.py`
 - `src/labmoor/controller/paired.py`
 - `src/labmoor/controller/permits.py`
@@ -587,12 +593,15 @@ Project files, relative to the repository root.
 - `tests/test_coexistence_numbers.py`
 - `tests/test_controller_analysis.py`
 - `tests/test_controller_backup.py`
+- `tests/test_controller_bound_launcher.py`
 - `tests/test_controller_compatibility.py`
 - `tests/test_controller_continuation.py`
 - `tests/test_controller_decisions.py`
+- `tests/test_controller_desktop.py`
 - `tests/test_controller_diagnostics.py`
 - `tests/test_controller_executor.py`
 - `tests/test_controller_lifecycle.py`
+- `tests/test_controller_maintenance.py`
 - `tests/test_controller_paired.py`
 - `tests/test_controller_permits.py`
 - `tests/test_controller_reports.py`
@@ -725,6 +734,7 @@ Project files, relative to the repository root.
 - `tools/candidate-start.html`
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
+- `tools/check-controller-desktop.py`
 - `tools/check-controller-mcp.py`
 - `tools/check-controller-mixed.mjs`
 - `tools/check-controller-series.py`

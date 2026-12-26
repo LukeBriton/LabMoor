@@ -338,7 +338,9 @@ def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Re
     if action in ("grant", "revoke"):
         return delegate(db, service, args, action)
     if action in records.MANAGE:
-        fields(args)
+        fields(args, "", "expected_mode")
+        if "expected_mode" in args:
+            require(store.mode(db) == args["expected_mode"], "REVIEW_REQUIRED", 3)
         mode = {"pause": "PAUSED", "resume": "RUNNING", "drain": "DRAINING", "stop": "STOPPING"}[
             action
         ]

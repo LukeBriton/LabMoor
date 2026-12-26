@@ -91,9 +91,12 @@ def binding(app: Path, pin: str) -> Record:
     raw = policy.stable(app / "controller.local.json", 65536)
     require(policy.hash_bytes(raw) == pin, "BINDING_CHANGED", 3)
     link = decode(raw)
-    codec.fields(link, "format version home controller wheel sha256 launcher entry")
+    fields = "format version home controller wheel sha256 launcher entry"
+    managed = link.get("format") == "local-cpu-2"
+    codec.fields(link, fields + (" manager" if managed else ""))
     require(
-        link["format"] in ("local-2", "local-cpu-1") and link["version"] == __version__,
+        link["format"] in ("local-2", "local-cpu-1", "local-cpu-2")
+        and link["version"] == __version__,
         "APP_VERSION",
         3,
     )
@@ -113,21 +116,27 @@ def binding(app: Path, pin: str) -> Record:
         "LAUNCHER_CHANGED",
         3,
     )
+    if managed:
+        path = app / ("Manage-LabMoor.cmd" if os.name == "nt" else "Manage-LabMoor")
+        require(
+            policy.hash_bytes(policy.stable(path, 65536)) == link["manager"], "LAUNCHER_CHANGED", 3
+        )
     return link
 
 
-def check(app: Path, pin: str) -> tuple[Path, Record]:
+def audit(app: Path, pin: str) -> tuple[Path, Record, Record, Record | None]:
+    """Return internal binding and verified launch state separately from the public summary."""
     app = local_file(app).absolute()
     link = binding(app, pin)
     package(app, link["wheel"], link["sha256"])
     home = Path(link["home"])
-    if link["format"] == "local-cpu-1":
+    if link["format"] in ("local-cpu-1", "local-cpu-2"):
         from .controller import API, TARGET, identity, store
 
         root = identity.load(home)
         require(root.id == link["controller"], "CONTROLLER_CHANGED", 3)
-        local = store.offline(root)
-        return home, dict(
+        local = store.offline(root, reviewed=True)
+        report = dict(
             ok=True,
             version=__version__,
             edition=capabilities.edition(),
@@ -141,9 +150,10 @@ def check(app: Path, pin: str) -> tuple[Path, Record]:
             migration=False,
             network=False,
         )
+        return home, report, link, local
     facts = compatibility.review(home)
     require(facts["controller"] == link["controller"], "CONTROLLER_CHANGED", 3)
-    return home, dict(
+    report = dict(
         ok=True,
         version=__version__,
         edition=capabilities.edition(),
@@ -156,3 +166,9 @@ def check(app: Path, pin: str) -> tuple[Path, Record]:
         migration=False,
         network=False,
     )
+    return home, report, link, None
+
+
+def check(app: Path, pin: str) -> tuple[Path, Record]:
+    home, report, _, _ = audit(app, pin)
+    return home, report

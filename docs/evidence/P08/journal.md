@@ -272,3 +272,18 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
   保守扣减，不赋予授权。旧混合计划保持原始字节。后续处理其过期备选的显示。
 - 13:49 UTC `origin/main` 为 `75906a4`，领先 22、落后 0。GitHub 仍为
   public，未推送。下一步仅限独立控制根的桌面维护、同结构兼容、停机复核与安装测试。
+
+## 18 · dev12 维护窗口与混合预览
+
+- `candidate/p08-local` 从 `8d53a54` 起。agentclient 的混合计划修正合入
+  [3f2e94d](../P06/stale-holds.md)。过期备选的 CPU 和内存不再显示未核实余量。
+  Windows、非 root WSL 各 47 项通过，Chromium 两种宽度核对。未改审批字节。
+- 主集成负责[维护契约](../../adr/0066-local-maintenance-center.md)、受控启动、
+  同实例与模式核对、停机导出、安装绑定与版本。workbench 完成[桌面窗口](maintenance-desktop.md)，
+  science 完成[同结构切换](same-schema.md)。各自使用分离目录，文件归属不重叠。
+  启动、备份与授权的开发副本在 Windows 通过 76 项、跳过 1 项，WSL 通过 77 项。
+  另一份含绑定与界面的开发副本在 Windows 通过 55 项、跳过 1 项，WSL 通过 51 项、
+  跳过 5 项。窗口调整后重跑 Windows Tk 真实控件、Ruff、mypy 和前端构建通过。
+  这些结果与发行核验分开。无头 WSL 不具备 Tk，保留可用的命令行入口。
+- 13:58 UTC `origin/main` 仍为 `75906a4`，公开，未推送。下一步冻结 dev12，
+  用实际安装核验入口、旧版切换和恢复。保持合成目标，不接触实验室或现用根。

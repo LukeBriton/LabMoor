@@ -26,6 +26,7 @@ include tools/check-controller-mcp.py
 include tools/check-controller-mixed.mjs
 include tools/check-controller-upgrade.py
 include tools/check-storage-numbers.mjs
+include tools/check-stale-holds.mjs
 include tools/measure-controller.py
 include tools/measure-series.py
 include tools/build-candidate.py
@@ -38,6 +39,7 @@ include docs/31-controller-reports.md
 include docs/32-local-measurements.md
 include examples/metrics.synthetic.csv
 include tools/check-controller-series.py
+include tools/check-controller-desktop.py
 include tools/measurements-browser.mjs
 include tests/browser_fixture.py
 include tests/installed_peer.py

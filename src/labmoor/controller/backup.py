@@ -358,7 +358,41 @@ def _closed(root: Root) -> tuple[int, ...]:
     return policy.identity(info)
 
 
-def export(home: Path, output: Path) -> Record:
+def _source(db: store.DB, root: Root) -> Record:
+    db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 4 * BLOCK)
+    db.execute("PRAGMA query_only=ON")
+    db.execute("BEGIN")
+    store.check(db, root)
+    _stopped(db, root.schema)
+    active = db.execute("SELECT id,fingerprint FROM grants WHERE revoked IS NULL")
+    for key, stamp in active:
+        require(policy.hash_bytes(root.key(key)) == stamp, "GRANT_DENIED", 5)
+    return _statistics(db)
+
+
+def _ticket(db: store.DB, root: Root, counts: Record) -> str:
+    return digest(["local-export-1", store.review(db, root), counts])
+
+
+def inspect(home: Path) -> Record:
+    """Read-only backup preflight. Never open a lock file or request a running service."""
+    with _errors():
+        root = identity.load(home, accept_previous=True)
+        before = _closed(root)
+        with closing(store.connect(root.db, readonly=True)) as db:
+            counts = _source(db, root)
+            ticket = _ticket(db, root, counts)
+            require(before == _closed(root), "CONTROLLER_CHANGED", 5)
+        return dict(
+            controller_tag=root.id[:16],
+            schema=root.schema,
+            capacity=root.capacity,
+            counts=counts,
+            ticket=ticket,
+        )
+
+
+def export(home: Path, output: Path, *, expected: str | None = None) -> Record:
     """Export a stopped controller. No discovery, service requests or automatic stop."""
     with _errors():
         root = identity.load(home, accept_previous=True)
@@ -371,15 +405,9 @@ def export(home: Path, output: Path) -> Record:
             copy, package = Path(temp) / "copy.sqlite3", Path(temp) / "history"
             meta = _identity(root.id, root.capacity, root.schema, codec.now(), identity.build())
             with closing(store.connect(root.db, readonly=True)) as db:
-                db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 4 * BLOCK)
-                db.execute("PRAGMA query_only=ON")
-                db.execute("BEGIN")
-                store.check(db, root)
-                _stopped(db, root.schema)
-                active = db.execute("SELECT id,fingerprint FROM grants WHERE revoked IS NULL")
-                for key, stamp in active:
-                    require(policy.hash_bytes(root.key(key)) == stamp, "GRANT_DENIED", 5)
-                counts = _statistics(db)
+                counts = _source(db, root)
+                if expected is not None:
+                    require(expected == _ticket(db, root, counts), "REVIEW_REQUIRED", 3)
                 _snapshot(db, copy, meta)
             checksum = _pack(copy, package, meta, counts)
             summary = verify(package, checksum)

@@ -1,6 +1,6 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev11，controller/1，schema 8005。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev12，controller/1，schema 8005。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)。与已有 SSH 研究模式独立。
@@ -21,12 +21,12 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev11-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev12-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
 
-安装一次后可从解压目录执行下列操作。最后一行用于停止服务，按需单独执行。
+安装一次后可从解压目录执行下列操作。
 
 ```powershell
 $Python = (Resolve-Path .\App\Scripts\python.exe).Path
@@ -49,11 +49,28 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev11-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev12-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
 ```
+
+## 从桌面维护服务
+
+Windows 双击 `App\Manage-LabMoor.cmd`。Linux 可运行 `App/Manage-LabMoor`，
+或用安装内的 Python 执行 `-I -B App/workbench.py --manage`。需要 Python 自带的
+可选 Tk 和本地图形显示。若提示 `MAINTENANCE_UI_UNAVAILABLE`，请使用上述命令和
+[备份 CLI](30-controller-backup.md)。关闭维护窗口不停止服务。
+
+1. 「服务与安装」先核对控制器标识、包摘要和调度模式。启动后再选择打开工作台。
+   仅控制这份安装绑定的根。切换版本先用原应用停机，看到 `DIFFERENT_BUILD` 时
+   返回运行中的那份应用。服务或调度模式变化会使旧确认失效，请刷新再决定。
+   未证实停机时，普通启动器不会自动恢复。核对原服务确已退出后才可选「核对并恢复服务」。
+2. 「离线备份」选择已停机的合成控制根，先核对身份和计数，再导出到新文件。
+   可选旧根，不会更改应用绑定。私下保留成功时给出的完整 SHA-256。
+3. 「校验与恢复」选择备份，输入独立记录的摘要，先校验再预演。恢复目标须不存在。
+   确认恢复后，新根保持停机并暂停派发。将新应用绑定到已核对的新标识，复核历史和
+   权限后再启动。详见[同根切换与新根恢复的区别](30-controller-backup.md)。
 
 ## 第一次实验
 
@@ -123,7 +140,7 @@ Invoke-LabMoorCandidate enqueue --plan $d.id --digest $d.digest
   `--request`。同一操作者对完全相同的决定重用该值。重放返回原始回执。
   超时后先核对计划、任务和事件。不能把网络不可达、失联或关闭页面解释为失败。
 - 服务异常中断后先查看 `status` 和 `doctor`。`UNCONFIRMED` 不证明服务死亡。
-  用原应用和原根 `start`，锁冲突时不强制解除。已领取的未完成任务保留原记录并
+  核实原服务已经退出后用原应用和原根 `start`，锁冲突时不强制解除。已领取的未完成任务保留原记录并
   标记 INTERRUPTED。未领取的已批准任务按原调度状态处理。不要按发现文件中的 PID 杀进程。
 - 此版不支持真实服务器派发、用户脚本、自动重启、跨根资源仲裁或外部通知。
   同一登录账号下的其他进程具有同等文件访问能力。本地授权仅约束应用通道。

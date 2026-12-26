@@ -69,6 +69,19 @@ if __name__ == "__main__":
     raise SystemExit(main(["--home", str(root), "workbench", *sys.argv[1:]]))
 '''
 
+MANAGED_ENTRY = '''"""Local CPU application, including the optional maintenance center."""
+
+import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    try:
+        from labmoor.controller import launcher
+    except Exception:
+        raise SystemExit("Invalid installation.") from None
+    raise SystemExit(launcher.run(Path(__file__).parent, "PIN_SHA", sys.argv[1:]))
+'''
+
 # Run these with the newly installed interpreter, with no development tree on sys.path.
 VERIFY = """
 from pathlib import Path
@@ -231,7 +244,9 @@ def bind(
     sha256: str,
     *,
     local_cpu: bool = False,
+    managed: bool = False,
 ) -> None:
+    check(not managed or local_cpu, "CPU_ROOT_REQUIRED")
     length = 32 if local_cpu else 64
     check(
         len(controller) == length and re.fullmatch(r"[0-9a-f]+", controller), "INVALID_CONTROLLER"
@@ -239,18 +254,27 @@ def bind(
     windows = os.name == "nt"
     launcher = app / ("Open-LabMoor.cmd" if windows else "Open-LabMoor")
     body = (WINDOWS.replace("\n", "\r\n") if windows else POSIX).encode("ascii")
+    template = MANAGED_ENTRY if managed else ENTRY
     link = dict(
-        format="local-cpu-1" if local_cpu else "local-2",
+        format="local-cpu-2" if managed else ("local-cpu-1" if local_cpu else "local-2"),
         home=str(home),
         controller=controller,
         version=version,
         wheel=wheel,
         sha256=sha256.lower(),
         launcher=hashlib.sha256(body).hexdigest(),
-        entry=hashlib.sha256(ENTRY.encode("ascii")).hexdigest(),
+        entry=hashlib.sha256(template.encode("ascii")).hexdigest(),
     )
+    if managed:
+        manager = app / ("Manage-LabMoor.cmd" if windows else "Manage-LabMoor")
+        script = body.replace(b'workbench.py"', b'workbench.py" --manage')
+        check(script.count(b" --manage") == 1, "INVALID_LAUNCHER")
+        link["manager"] = hashlib.sha256(script).hexdigest()
+        create(manager, script)
+        if not windows:
+            manager.chmod(0o700)
     raw = json.dumps(link, sort_keys=True).encode("ascii")
-    entry = ENTRY.replace("PIN_SHA", hashlib.sha256(raw).hexdigest())
+    entry = template.replace("PIN_SHA", hashlib.sha256(raw).hexdigest())
     create(app / "controller.local.json", raw)
     create(app / "workbench.py", entry.encode("ascii"))
     create(launcher, body)
@@ -316,7 +340,14 @@ def install(
     controller = command(python, ["-c", review, str(home)], "CONTROLLER_UNAVAILABLE")
     if expect_controller is not None:
         check(controller[:16] == expect_controller, "CONTROLLER_CHANGED")
-    bind(app, home, controller, version, wheel.name, sha256, local_cpu=local_cpu)
+    managed = False
+    if local_cpu:
+        info = command(
+            python, ["-m", "labmoor", "controller", "capabilities"], "CAPABILITIES_UNAVAILABLE"
+        )
+        features = json.loads(info)["capabilities"].get("operator_features", [])
+        managed = "local-maintenance-1" in features
+    bind(app, home, controller, version, wheel.name, sha256, local_cpu=local_cpu, managed=managed)
     raw = command(python, [str(app / "workbench.py"), "--check"], "APP_CHECK_FAILED")
     report = json.loads(raw)
     check(

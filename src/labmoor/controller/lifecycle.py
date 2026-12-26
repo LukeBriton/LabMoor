@@ -26,7 +26,8 @@ def serve(home: Path) -> None:
     root = identity.load(home)
     path = home / "runtime.json"
     build = identity.build()
-    with store.authority(root) as service, server.listening(service) as listener:
+    expected = os.environ.get("LABMOOR_START_REVIEW")
+    with store.authority(root, expected=expected) as service, server.listening(service) as listener:
         data = dict(
             api=API,
             controller=root.id,
@@ -72,11 +73,12 @@ def status(home: Path) -> Record:
         return store.offline(root)
 
 
-def start(home: Path) -> Record:
+def start(home: Path, *, expected: str | None = None) -> Record:
     root = identity.load(home)
     if os.path.lexists(root.home / "runtime.json"):
         current = status(home)
         if current["service"] == "ONLINE":
+            require(expected is None, "REVIEW_REQUIRED", 3)
             return dict(already=True, **current)
     # Start the exact same checkout or installed distribution, even with other versions on PATH.
     entry = (
@@ -110,6 +112,9 @@ def start(home: Path) -> Record:
     }
     launch = identity.new_id()
     env.update(USERPROFILE=str(root.home), HOME=str(root.home), LABMOOR_START_ID=launch)
+    if expected is not None:
+        codec.sha(expected)
+        env["LABMOOR_START_REVIEW"] = expected
     child = subprocess.Popen(
         argv,
         cwd=root.home,
@@ -124,6 +129,8 @@ def start(home: Path) -> Record:
     deadline = time.monotonic() + START_TIMEOUT
     while time.monotonic() < deadline:
         if child.poll() is not None:
+            if child.returncode == 3 and expected is not None:
+                raise Problem("REVIEW_REQUIRED", 3)
             raise Problem("CONTROLLER_BUSY" if child.returncode == 3 else "START_FAILED", 4)
         try:
             address = client.endpoint(root)
@@ -142,10 +149,14 @@ def start(home: Path) -> Record:
     raise Problem("START_UNCONFIRMED", 4)
 
 
-def stop(home: Path) -> Record:
+def stop(home: Path, *, expected: Record | None = None) -> Record:
     root = identity.load(home)
     address = client.endpoint(root)
-    client.exchange(root, address, OPERATOR, "stop", dict(request=identity.new_id()))
+    params = dict(request=identity.new_id())
+    if expected is not None:
+        _same_service(root, address, expected)
+        params["expected_mode"] = expected["mode"]
+    client.exchange(root, address, OPERATOR, "stop", params)
     deadline = time.monotonic() + STOP_TIMEOUT
     while time.monotonic() < deadline:
         with closing(store.connect(root.db, readonly=True)) as db:
@@ -165,8 +176,30 @@ def stop(home: Path) -> Record:
     raise Problem("STOP_UNCONFIRMED", 4)
 
 
-def open_page(home: Path, *, browser: bool) -> Record:
-    result = client.call(home, "open", {})
+def _same_service(root: identity.Root, address: Record, expected: Record) -> None:
+    require(
+        root.id == expected["controller"]
+        and address["instance"] == expected["instance"]
+        and address["build"] == expected["build"] == identity.build(),
+        "REVIEW_REQUIRED",
+        3,
+    )
+
+
+def reviewed(home: Path, action: str, expected: Record) -> Record:
+    """Send only to the reviewed instance. Recheck the mode at the service decision."""
+    require(action in ("pause", "resume", "drain", "open"), "INVALID_REQUEST")
+    root = identity.load(home)
+    address = client.endpoint(root)
+    _same_service(root, address, expected)
+    args = dict(expected_mode=expected["mode"])
+    if action != "open":
+        args["request"] = identity.new_id()
+    return client.exchange(root, address, OPERATOR, action, args)
+
+
+def open_page(home: Path, *, browser: bool, expected: Record | None = None) -> Record:
+    result = client.call(home, "open", {}) if expected is None else reviewed(home, "open", expected)
     name = result["launcher"]
     require(re.fullmatch(r"research/sessions/open-[a-f0-9]{16}\.html", name), "INVALID_RESPONSE", 3)
     path = home.absolute() / name

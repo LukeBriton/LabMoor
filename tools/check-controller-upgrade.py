@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev10 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev11 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -27,17 +27,42 @@ OLD_PIN = "f5d839dac04642d8e3d8eedc145e8ba685d51ec59c277578327b683ae4851d9c"
 DEV8_PIN = "b4d57648ed6f7cb33a7e55cfa1c3bb66d86a9b9969018d2f37415345d993bddd"
 DEV9_PIN = "e1129cdeae9fc5e79522d0d968eff377d86e2ce673be2bdf725e8ab9fa39d9c5"
 DEV10_PIN = "de3693638bfa6e9d352ad1b130c327c0752ed99e6107de9ea1ddd2e2e7b02a2b"
-VERSIONS = {
-    8001: "0.1.0.dev7",
-    8002: "0.1.0.dev8",
-    8003: "0.1.0.dev9",
-    8004: "0.1.0.dev10",
-    8005: "0.1.0.dev11",
-}
+DEV11_PIN = "950c99dc76302f79d0849072b82094a8b7022d516b445598ae5d8e1282ce20d4"
+PINS = {7: OLD_PIN, 8: DEV8_PIN, 9: DEV9_PIN, 10: DEV10_PIN, 11: DEV11_PIN}
+SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
 PYTHON = [sys.executable, "-I", "-B", "-X", "utf8"]
+# Run the same Center code in the tested interpreter. Keep reviews inside that process.
+CENTER = """
+import json, sys
+from pathlib import Path
+checkout, path, checked, expected = sys.argv[1:]
+if checkout:
+    sys.path.insert(0, checkout)
+from labmoor import __version__
+from labmoor.controller import API, SCHEMA, TARGET, identity, maintenance
+from labmoor.private import Problem
+root = identity.load(Path(path))
+report = json.loads(checked) if not checkout else dict(
+    ok=True, api=API, target=TARGET, schema=SCHEMA, version=__version__,
+    controller_tag=root.id[:16], build=identity.build(), wheel_sha256="0" * 64,
+)
+center = maintenance.Center(root.home, root.id, report)
+review = center.overview()
+assert review["service"] == expected and review["mode"] == "PAUSED"
+if expected == "DIFFERENT_BUILD":
+    assert review["actions"] == []
+else:
+    assert "stop" in review["actions"] and center.overview()["ticket"] != review["ticket"]
+try:
+    center.control("stop", review["ticket"])
+except Problem as exc:
+    assert exc.code == "REVIEW_REQUIRED" and exc.status == 3
+else:
+    raise AssertionError
+"""
 
 
 def run(base, args, timeout=45):
@@ -294,7 +319,19 @@ def measurement_counts(counts, version, fixtures, *, restoring):
     )
 
 
-def migrate(current, previous, old, target, archive, versions, decisions, *, retired, fixtures=()):
+def migrate(
+    current,
+    previous,
+    old,
+    target,
+    archive,
+    versions,
+    decisions,
+    *,
+    retired,
+    compatible,
+    fixtures=(),
+):
     """Check independent verification and both refusal directions without editing either root."""
     before, after = versions
     original = fingerprints(old)
@@ -339,7 +376,10 @@ def migrate(current, previous, old, target, archive, versions, decisions, *, ret
     verify_rows(old, target, before, after, fixtures)
     assert cli(current, target, "status")["mode"] == "PAUSED"
     pristine = fingerprints(target)
-    cli(previous, target, "start", refused={"INCOMPATIBLE"})
+    if compatible:
+        assert cli(previous, target, "status")["service"] == "STOPPED"
+    else:
+        cli(previous, target, "start", refused={"INCOMPATIBLE"})
     for extra in ([], ["--dry-run"]):
         cli(current, target, "restore", *source, *extra, refused={"ROOT_EXISTS"})
     assert fingerprints(target) == pristine and fingerprints(old) == original
@@ -584,27 +624,105 @@ def restored_measurements(program, home, fixtures):
     series_budget(program, home, fixtures, 16384)
 
 
-def check(base, args, old_version, wheel, pin, version):
+def entry(program, home, flag):
+    assert program[-2:] == ["-m", "labmoor"]
+    path = Path(program[0]).parents[1] / "workbench.py"
+    return run(home.parent, [*program[:-2], path, flag])
+
+
+def stale_entry(program, home, *, stop):
+    # Never open a browser. Only the new launcher is expected to guard --stop.
+    folder = home / "research" / "sessions"
+    before = set(folder.glob("open-*.html"))
+    for flag in ("--no-open", "--stop") if stop else ("--no-open",):
+        result = entry(program, home, flag)
+        assert result.returncode and any(
+            code in result.stderr
+            for code in (b"DIFFERENT_BUILD", b"Different service build", b"REVIEW_REQUIRED")
+        )
+        assert set(folder.glob("open-*.html")) == before
+
+
+def check_center(program, home, live, *, foreign):
+    """Only an actual installation can supply the pinned report and launcher checks."""
+    # Live writer locks need not be readable. Compare the signed event head and health instead.
+    head = ["events", "--latest", "--limit", 1]
+    before = cli(program, home, *head)
+    checkout = program[-1] if program[-2] == SOURCE else ""
+    checked = ""
+    if not checkout:
+        result = entry(program, home, "--check")
+        assert not result.returncode
+        checked = result.stdout.decode("utf-8")
+        status = entry(program, home, "--status")
+        assert not status.returncode and json.loads(status.stdout)["instance"] == live["instance"]
+        if foreign:
+            stale_entry(program, home, stop=True)
+    expected = "DIFFERENT_BUILD" if foreign else "ONLINE"
+    command = [*program[: len(PYTHON)], "-c", CENTER, checkout, home, checked, expected]
+    assert not run(home.parent, command).returncode
+    after = cli(program, home, "health")
+    assert after == dict(live, at=after["at"]) and after["mode"] == "PAUSED"
+    assert cli(program, home, *head) == before
+
+
+def handoff(previous, current, home, build, history, fixtures, grants, replay, pending):
+    """Back up before a stopped handoff. A direct switch retains live decisions."""
+    archive = home.parent / "原版备份.lmb"
+    before = fingerprints(home)
+    summary = cli(previous, home, "backup", "--output", archive)
+    with archive.open("rb") as stream:
+        pin = hashlib.file_digest(stream, "sha256").hexdigest()
+    assert cli(current, home, "verify-backup", "--file", archive, "--sha256", pin) == summary
+    assert fingerprints(home) == before
+    with online(current, home):
+        live = cli(current, home, "health")
+        assert live["build"] == build and live["mode"] == "PAUSED"
+        assert live["queue"]["held"] == 1 and live["counts"]["BLOCKED"] == 0
+        stale_entry(previous, home, stop=False)
+        check_center(current, home, live, foreign=False)
+        unchanged(current, home, history, 8005)
+        assert cli(current, home, *replay)["task"] == pending
+        assert cli(current, home, "grants")["grants"] == grants[::-1]
+        series_budget(current, home, fixtures, 0)
+
+
+def first_measurement(program, home):
+    series_budget(program, home, [], 0)
+    return import_measurement(
+        program,
+        home,
+        "已核对",
+        "csv",
+        b"step,split,loss,accuracy\r\n0,val,1.5,\r\n5,val,0.25,0.75",
+    )
+
+
+def check(base, args, release, wheel, successor):
     old, target = base / "原控制器", base / "恢复 & 数据"
     archive = base / "离线归档.lmb"
+    old_version, version = SCHEMAS[release], SCHEMAS[successor]
+    compatible = old_version == version
     has_reports = old_version >= 8002
     print("Preparing isolated applications for source schema", old_version, flush=True)
-    previous = install(base, wheel, pin, base / "原 app", old)
+    previous = install(base, wheel, PINS[release], base / "原 app", old)
     if args.candidate_wheel:
+        tag = cli(previous, old, "status")["controller"][:16] if compatible else None
         current = install(
             base,
             args.candidate_wheel,
             args.candidate_sha256,
             base / "新 app",
-            base / "fresh",
+            old if compatible else base / "fresh",
+            tag=tag,
         )
     else:
         current = source_snapshot(base)
     before = cli(previous, old, "capabilities")["capabilities"]
     after = cli(current, target, "capabilities")["capabilities"]
     assert before["schema"] == old_version
-    assert before["version"] == VERSIONS[old_version]
-    assert after["version"] == VERSIONS[version]
+    assert before["version"] == f"0.1.0.dev{release}"
+    assert after["version"] == f"0.1.0.dev{successor}"
     assert after["schema"] == version and not after["automatic_migration"]
     assert before["build"] != after["build"] and not target.exists()
     if version >= 8003:
@@ -614,6 +732,8 @@ def check(base, args, old_version, wheel, pin, version):
         assert "submit" in after["mcp"]
     if version >= 8005:
         assert "local-measurements-1" in after["operator_features"]
+    if successor >= 12:
+        assert "local-maintenance-1" in after["operator_features"]
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
@@ -631,6 +751,10 @@ def check(base, args, old_version, wheel, pin, version):
             history.append(child)
             evidence = report(previous, old, child)
             assert "LEGACY_EVIDENCE" not in evidence["summary"]["warnings"]
+        if compatible:
+            ready = first_measurement(previous, old)
+            ready_measurement(previous, old, ready)
+            fixtures = [ready]
         assert cli(previous, old, "pause")["mode"] == "PAUSED"
         consumed = plan(previous, old, key, 2)
         pending = cli(previous, old, "enqueue", *consumed)["tasks"][0]
@@ -645,8 +769,24 @@ def check(base, args, old_version, wheel, pin, version):
         original_grants = [grant]
         if old_version >= 8004:
             original_grants.append(limited_grant(previous, old, key))
+        if compatible:
+            live = cli(previous, old, "health")
+            assert live["build"] == before["build"]
+            check_center(current, old, live, foreign=True)
         cli(current, old, "backup", "--output", archive, refused={"CONTROLLER_BUSY"})
         assert not archive.exists()
+    if compatible:
+        handoff(
+            previous,
+            current,
+            old,
+            after["build"],
+            history,
+            fixtures,
+            original_grants,
+            old_replay,
+            pending,
+        )
     original = fingerprints(old)
     print("Checking offline migration and reviewed new run on", after["version"], flush=True)
     restored = migrate(
@@ -658,6 +798,8 @@ def check(base, args, old_version, wheel, pin, version):
         (old_version, version),
         len(history) + 1,
         retired=len(original_grants),
+        compatible=compatible,
+        fixtures=fixtures,
     )
     if args.candidate_wheel:
         current = install(
@@ -716,14 +858,10 @@ def check(base, args, old_version, wheel, pin, version):
         assert counts["BLOCKED"] == 1 and counts["SUCCEEDED"] == len(history)
         assert counts["QUEUED"] == 0
         if version >= 8005:
-            series_budget(current, target, [], 0)
-            ready = import_measurement(
-                current,
-                target,
-                "已核对",
-                "csv",
-                b"step,split,loss,accuracy\r\n0,val,1.5,\r\n5,val,0.25,0.75",
-            )
+            if compatible:
+                series_budget(current, target, fixtures, 0)
+            else:
+                ready = first_measurement(current, target)
             ready_measurement(current, target, ready)
         if version >= 8003:
             assert cli(current, target, "pause")["mode"] == "PAUSED"
@@ -756,9 +894,25 @@ def check(base, args, old_version, wheel, pin, version):
             (version, version),
             len(history) + 2,
             retired=int(version >= 8004),
+            compatible=compatible,
             fixtures=fixtures,
         )
         assert second["source_controller_tag"] == restored["controller_tag"]
+        if compatible:
+            # Read the new writer's evidence using the installed old CLI on a disposable copy.
+            with online(previous, copy):
+                old_live = cli(previous, copy, "health")
+                assert old_live["build"] == before["build"] and old_live["mode"] == "PAUSED"
+                unchanged(previous, copy, history, version)
+                records = cli(previous, copy, "series-list")["items"]
+                assert [item["state"] for item in records] == [
+                    "CANCELLED",
+                    "PAUSED",
+                    "PAUSED",
+                    "QUEUED",
+                    "READY",
+                ]
+                assert records[-1] == ready["item"]
         with online(current, copy):
             status = cli(current, copy, "health")
             assert status["mode"] == "PAUSED" and status["queue"]["pending"] == 0
@@ -792,7 +946,14 @@ def check(base, args, old_version, wheel, pin, version):
         after["version"],
         version,
     )
-    print("Direct starts refused both ways, source unchanged, clean rehearsal and paused restore")
+    if compatible:
+        print(
+            "Same schema, stopped handoffs both ways, maintenance controls refused on live mismatch"
+        )
+    else:
+        print(
+            "Direct starts refused both ways, source unchanged, clean rehearsal and paused restore"
+        )
     print(
         "Consumed plans preserved, one blocked, initial approvals and grants retired",
         len(original_grants),
@@ -812,36 +973,27 @@ def check(base, args, old_version, wheel, pin, version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--dev7-wheel", type=Path)
-    parser.add_argument("--dev8-wheel", type=Path)
-    parser.add_argument("--dev9-wheel", type=Path)
-    parser.add_argument("--dev10-wheel", type=Path)
+    for release in PINS:
+        parser.add_argument(f"--dev{release}-wheel", type=Path)
     parser.add_argument("--candidate-wheel", type=Path)
     parser.add_argument("--candidate-sha256")
     args = parser.parse_args()
-    sources = (
-        (8001, args.dev7_wheel, OLD_PIN),
-        (8002, args.dev8_wheel, DEV8_PIN),
-        (8003, args.dev9_wheel, DEV9_PIN),
-        (8004, args.dev10_wheel, DEV10_PIN),
-    )
-    selected = [(schema, wheel, pin) for schema, wheel, pin in sources if wheel]
+    sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
+    selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error(
-            "select at least one of --dev7-wheel, --dev8-wheel, --dev9-wheel or --dev10-wheel"
-        )
+        parser.error("select at least one source from --dev7-wheel through --dev11-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
-    pinned = {pin: schema for schema, _, pin in sources}
-    version = pinned.get(args.candidate_sha256, 8005)
-    if any(schema >= version for schema, _, _ in selected):
+    pinned = {pin: release for release, pin in PINS.items()}
+    successor = pinned.get(args.candidate_sha256, 12)
+    if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated
-    for old_version, wheel, pin in selected:
+    for release, wheel in selected:
         with tempfile.TemporaryDirectory(prefix="lm-update-") as directory:
-            check(Path(directory).resolve(), args, old_version, wheel, pin, version)
+            check(Path(directory).resolve(), args, release, wheel, successor)
 
 
 if __name__ == "__main__":

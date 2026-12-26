@@ -35,7 +35,9 @@ dt{color:var(--muted);font-size:.92em}dd{margin:0 0 .6em}small{color:var(--muted
 <h2>用一份指标文件核对曲线</h2>
 <p>在「指标文件」选择解压目录的 <code>metrics.synthetic.csv</code>，格式选 CSV，标签填「计数重置示例」。核对摘要后确认导入。切到片段 0、val、F1，应有 5 项有效值、1 项缺失。片段 1 从头计数，两个片段分别显示。</p>
 <p>只导入获准存放在本机的数值文件。原始字节和标签会进入当前控制根和明文备份。取消保留已收到的部分。Agent 不能访问这些资料。</p>
-<h2>查看状态和停机</h2>
+<h2>维护窗口与停机</h2>
+<p>双击 <code>App\Manage-LabMoor.cmd</code>。在「服务与安装」核对构建和控制器，按需暂停或停止。关闭此窗口不停止服务。若没有可用的 Tk 或图形显示，使用下面的命令。</p>
+<p>在「离线备份」核对已停止的合成根，导出到新的私有文件。备份含原始指标，单独保存可信摘要。在「校验与恢复」输入该摘要，选择尚不存在的新目录并预演。确认后新根保持停机和暂停。恢复不会自动更换应用绑定。</p>
 <p>在解压目录打开 PowerShell，先查看状态。需要维护时，在工作台暂停派发或排空队列，确认后再执行第二行。</p>
 <pre>.\App\Scripts\python.exe -I -B .\App\workbench.py --status
 .\App\Scripts\python.exe -I -B .\App\workbench.py --stop</pre>

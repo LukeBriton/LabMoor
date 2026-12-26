@@ -1,6 +1,6 @@
 # 本机指标文件
 
-0.1.0.dev11 候选，controller/1，schema 8005。已有 CSV 或 JSONL 的研究者可以在
+0.1.0.dev11 和 dev12 候选，controller/1，schema 8005。已有 CSV 或 JSONL 的研究者可以在
 本机按拆分和计数片段核对曲线，查到原始行，再导出逐字节相同的文件。
 手工导入的资料单独存放，不归入训练任务、Run、Attempt、审批或检查点。
 不会接触 SSH 节点。MCP 与受托授权均无资料访问权。

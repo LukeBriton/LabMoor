@@ -173,6 +173,7 @@ def capabilities() -> Record:
             "local-paired-1",
             "approved-plan-grant-1",
             "local-measurements-1",
+            "local-maintenance-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,

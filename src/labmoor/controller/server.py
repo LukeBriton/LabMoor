@@ -14,7 +14,7 @@ from ..private import Problem, Record, decode, encode, require
 from ..research.exposure import code
 from ..workbench import server as web
 from ..workbench.pairing import Session
-from . import API, client, operations
+from . import API, client, operations, store
 from .identity import OPERATOR, fields, identifier
 from .store import Store
 
@@ -55,9 +55,12 @@ class Local(web.Server):
             return operations.handle(self.service, name, args)
 
     def open_page(self, args: Record) -> Record:
-        fields(args)
-        with self.guard:
+        fields(args, "", "expected_mode")
+        with self.guard, self.service.lock:
             require(not self.service.stopping.is_set(), "SERVICE_STOPPING", 4)
+            if "expected_mode" in args:
+                with self.service.transaction() as db:
+                    require(store.mode(db) == args["expected_mode"], "REVIEW_REQUIRED", 3)
             replacement = Session(self.service.root.home, self.origin)
             self.session.close()
             self.session = replacement

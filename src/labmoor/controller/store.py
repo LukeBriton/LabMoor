@@ -201,8 +201,16 @@ def mark_interrupted(db: DB) -> None:
         event(db, "worker", "TASK", project=row["project"], task=row["id"], state="INTERRUPTED")
 
 
+def review(db: DB, root: Root) -> str:
+    """Bind a human review to one verified snapshot, including intervening service cycles."""
+    head = db.execute("SELECT seq,stamp FROM events ORDER BY seq DESC LIMIT 1").fetchone()
+    require(head is not None, "EVENT_CHANGED", 5)
+    row = db.execute("SELECT instance,mode,started,stopped FROM controller").fetchone()
+    return digest(["local-control-1", root.config(), list(row), list(head)])
+
+
 @contextmanager
-def authority(root: Root) -> Iterator[Store]:
+def authority(root: Root, *, expected: str | None = None) -> Iterator[Store]:
     """Only the service writes the ledger. Never reissue a claimed attempt."""
     require(root.schema == SCHEMA, "INCOMPATIBLE", 3)
     with (
@@ -217,6 +225,8 @@ def authority(root: Root) -> Iterator[Store]:
                 db.execute("BEGIN IMMEDIATE")
                 row = check(db, root)
                 verify(db, root.schema)
+                if expected is not None:
+                    require(expected == review(db, root), "REVIEW_REQUIRED", 3)
                 if row["instance"]:
                     event(db, "worker", "SERVICE", state="UNCLEAN_EXIT", subject=row["instance"])
                 mark_interrupted(db)
@@ -245,13 +255,13 @@ def authority(root: Root) -> Iterator[Store]:
                         event(db, OPERATOR, "SERVICE", state="STOPPED", subject=instance)
 
 
-def offline(root: Root) -> Record:
+def offline(root: Root, *, reviewed: bool = False) -> Record:
     """Inspect without attempting to acquire, renew or break a service lock."""
     with closing(connect(root.db, readonly=True)) as db:
         db.execute("BEGIN")
         row = check(db, root)
         count = verify(db, root.schema)
-        return dict(
+        result: Record = dict(
             controller=root.id,
             schema=root.schema,
             events=count,
@@ -261,3 +271,6 @@ def offline(root: Root) -> Record:
             service="UNCONFIRMED" if row["instance"] else "STOPPED",
             counts=dict(db.execute("SELECT state,count(*) FROM tasks GROUP BY state")),
         )
+        if reviewed:
+            result["review"] = review(db, root)
+        return result
