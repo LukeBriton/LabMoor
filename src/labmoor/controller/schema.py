@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from ..private import require
-from . import PREVIOUS, READABLE, REPORT_SCHEMA, SCHEDULE_SCHEMA, SCHEMA
+from . import GRANT_SCHEMA, PREVIOUS, READABLE, REPORT_SCHEMA, SCHEDULE_SCHEMA, SCHEMA
 
 TABLES = {
     "controller": """(
@@ -99,12 +99,32 @@ TABLES["grant_plans"] = """(
 DDL["grant_plans"] = f"CREATE TABLE grant_plans {TABLES['grant_plans']}"
 
 
+GRANT_DDL = DDL.copy()
+TABLES["measurements"] = """(
+        id TEXT PRIMARY KEY, label TEXT NOT NULL, format TEXT NOT NULL,
+        size INTEGER NOT NULL CHECK(size BETWEEN 1 AND 1048576), sha256 TEXT NOT NULL,
+        received INTEGER NOT NULL CHECK(received BETWEEN 0 AND size),
+        revision INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN
+        ('RECEIVING','PAUSED','QUEUED','READY','CANCELLED')),
+        created TEXT NOT NULL, updated TEXT NOT NULL, rows INTEGER NOT NULL,
+        receipt TEXT, overview BLOB
+    )"""
+TABLES["measurement_steps"] = """(
+        series TEXT NOT NULL REFERENCES measurements, revision INTEGER NOT NULL,
+        operation TEXT NOT NULL, item BLOB NOT NULL, content BLOB NOT NULL, stamp TEXT NOT NULL,
+        PRIMARY KEY(series,revision)
+    )"""
+for name in ("measurements", "measurement_steps"):
+    DDL[name] = f"CREATE TABLE {name} {TABLES[name]}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
         PREVIOUS: OLD_DDL,
         REPORT_SCHEMA: REPORT_DDL,
         SCHEDULE_SCHEMA: SCHEDULE_DDL,
+        GRANT_SCHEMA: GRANT_DDL,
         SCHEMA: DDL,
     }[version]
 

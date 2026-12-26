@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from ..execution import codec
 from ..private import Problem, Record, digest, encode, require
-from . import continuation, executor, operations, records, scheduling, store
+from . import continuation, executor, operations, records, scheduling, series_worker, store
 from .records import Scope, task_info
 from .store import DB, Store, event
 
@@ -81,6 +81,7 @@ def claim(service: Store) -> Record | None:
                 transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
         if (
             mode == "DRAINING"
+            and series_worker.pending(db) is None
             and not db.execute(
                 "SELECT 1 FROM tasks WHERE state IN (?,?) LIMIT 1", scheduling.ACTIVE
             ).fetchone()
@@ -179,6 +180,11 @@ def running(service: Store) -> Iterator[None]:
             thread = threading.Thread(target=consume, args=(service,), name=f"local-cpu-{index}")
             thread.start()
             threads.append(thread)
+        thread = threading.Thread(
+            target=series_worker.consume, args=(service,), name="local-measurements"
+        )
+        thread.start()
+        threads.append(thread)
         yield
     finally:
         service.shutdown()

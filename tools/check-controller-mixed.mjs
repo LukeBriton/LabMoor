@@ -15,9 +15,12 @@ import {chromium} from "playwright-core";
 
 const options=process.argv.slice(2);
 const dev9=options.includes("--dev9");
+const dev10=options.includes("--dev10");
+assert(!(dev9 && dev10));
+const schema=dev9?8003:dev10?8004:8005;
 const source=options.includes("--source"),expiry=options.includes("--expiry");
 const wheel=options.includes("--require-wheel");
-if (source===wheel || options.some(x=>!["--source","--require-wheel","--expiry","--dev9"].includes(x))) {
+if (source===wheel || options.some(x=>!["--source","--require-wheel","--expiry","--dev9","--dev10"].includes(x))) {
   console.error("Choose --source or --require-wheel and optionally --expiry");
   process.exit(2);
 }
@@ -78,7 +81,7 @@ import labmoor
 source=json.load(sys.stdin)
 file=Path(labmoor.__file__).resolve()
 edition=capabilities.edition()
-assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==${dev9?8003:8004}
+assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==${schema}
 if source:
     assert file==(Path(source)/"labmoor"/"__init__.py").resolve() and edition=="development"
 else:
@@ -544,7 +547,7 @@ async function runCheck() {
   const code=identity();
   assert.match(code.build,/^[0-9a-f]{64}$/);
   assert.equal(code.edition,wheel?"candidate":"development");
-  assert.equal(cli("init").schema,dev9?8003:8004);
+  assert.equal(cli("init").schema,schema);
   opening=true;
   const current=cli("start");
   started=true;

@@ -79,6 +79,7 @@ FILES = {
             "planner",
             "monitor",
             "paired",
+            "measurements",
         )
     },
 }

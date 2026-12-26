@@ -8,7 +8,17 @@ import re
 from ..execution import codec
 from ..private import Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import REPORT_SCHEMA, SCHEDULE_SCHEMA, SCHEMA, TARGET, permits, records, training
+from . import (
+    GRANT_SCHEMA,
+    REPORT_SCHEMA,
+    SCHEDULE_SCHEMA,
+    SERIES_SCHEMA,
+    TARGET,
+    permits,
+    records,
+    series,
+    training,
+)
 from .identity import OPERATOR, identifier, number
 from .records import Scope, plan_info, task_info
 from .store import DB
@@ -84,7 +94,7 @@ def _grants(db: DB, version: int) -> None:
     for row in db.execute("SELECT * FROM grants"):
         data = dict(row)
         _hash(data.pop("fingerprint"))
-        if version >= SCHEMA:
+        if version >= GRANT_SCHEMA:
             data = permits.issued(db, data)
         key = identifier(data["id"])
         codec.timestamp(data["expires"])
@@ -119,6 +129,7 @@ def _requests(db: DB) -> None:
         "revoke": "grant",
         "report-save": "report",
         **dict.fromkeys(records.MANAGE, "mode"),
+        **dict.fromkeys(series.WRITES, "series"),
     }
     for row in db.execute("SELECT * FROM requests"):
         actor = row["actor"]
@@ -261,6 +272,10 @@ def check(db: DB, version: int) -> None:
         _plan(db, key, version)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
+    if version >= SERIES_SCHEMA:
+        from . import series_store
+
+        series_store.verify(db)
     if version >= SCHEDULE_SCHEMA:
         from . import scheduling
 

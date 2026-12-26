@@ -5,6 +5,7 @@ import {
 } from "./common.js";
 import {copy, notice, open} from "./dialogs.js";
 import {pairAction, pairFilter} from "./paired.js";
+import * as files from "./measurements.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
   readGrid, registrations, review, revokeReview, roleHelp
@@ -18,7 +19,8 @@ import {
 const routes={
   home:["home","总览"],projects:["source","项目登记"],new:["plus","新建实验"],
   plans:["flask","草稿与审批"],tasks:["list","任务中心"],compare:["compare","结果对比"],
-  reports:["box","历史报告"],events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
+  reports:["box","历史报告"],measurements:["chart","指标文件"],
+  events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
 };
 const shell=byId("shell");
 const modal=/** @type {HTMLDialogElement} */(byId("dialog"));
@@ -29,6 +31,7 @@ let page="home", taskKey="", scope="";
 /** @type {LocalTaskState|"HELD"|""} */
 let taskState="";
 let reportKey="", seriesKey="", archiveError="";
+let fileKey="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
 let comparisonError="";
 let latest=true, milestones=true;
@@ -64,19 +67,22 @@ let records={items:[],next:0,more:false};
 let seed=null;
 
 const tracking=()=>followUntil>performance.now();
-const trackable=()=>page==="tasks" || page==="task";
+const filePage=()=>page==="measurements" || page==="measurement";
+const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
-const title=()=>page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
+const sinceDev10=()=>health.schema===8004 || health.schema===8005;
+const title=()=>page==="measurement"?"指标详情":page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
 
 function menu() {
-  const current=page==="task"?"tasks":page==="report"?"reports":page;
+  const current=page==="measurement"?"measurements":page==="task"?"tasks":page==="report"?"reports":page;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
     <nav aria-label="主导航">
-      ${Object.entries(routes).filter(([key])=>key!=="reports" || archival()).map(([key,[glyph,label]])=>html`
+      ${Object.entries(routes).filter(([key])=>(key!=="reports" || archival()) &&
+        (key!=="measurements" || health.schema===8005)).map(([key,[glyph,label]])=>html`
         ${key==="home" && html`<p>实验</p>`}${key==="events" && html`<p>控制器</p>`}
         <a href="#${key}" class="nav-item" aria-current="${current===key?"page":"false"}">
           ${icon(glyph,19)}${label}
@@ -109,7 +115,7 @@ function paginated() {
     </div>`}
     ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected,tasks)}</div>`}
   </div>
-  ${page==="plans"?proposals(projects,plans,health.schema===8004):page==="reports"?archiveList(projects,archived):
+  ${page==="plans"?proposals(projects,plans,sinceDev10()):page==="reports"?archiveList(projects,archived):
     eventPage?events(projects,records):html`<section class="panel">${taskRows(projects,tasks,selected)}</section>`}
   ${eventPage && latest?html`<p class="micro local-pager">仅显示最近一页。选择「从头读取」可依序翻阅全部记录。</p>`:
     html`<nav class="actions end local-pager" aria-label="分页">
@@ -128,11 +134,13 @@ function content() {
     case "tasks":
     case "reports":
     case "events":return paginated();
+    case "measurements":
+    case "measurement":return files.content(fileKey,health.mode,cursors.length,next);
     case "report":
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
         ${link("reports","返回历史报告","back")}</section>`;
       return series?archiveSeries(projects,archive.report,series.task,series.points):
-        archiveDetail(projects,archive,health.schema===8004);
+        archiveDetail(projects,archive,sinceDev10());
     case "task":return trace?detail(projects,trace,archival()):html`<section class="panel pad">
       ${note(messages.UNKNOWN_TASK,"bad")}${link("tasks","返回任务中心","back")}</section>`;
     case "compare":return comparisonError?html`<section class="panel pad">
@@ -141,7 +149,7 @@ function content() {
     </section>`:report?results(projects,report,selected,archival()):html`<section class="panel">
       ${empty("还没有选择任务","在任务中心勾选同一项目下的变体，按学习率和训练轮数比较。","compare")}
       ${link("tasks","选择任务","list","btn center")}</section>`;
-    case "agents":return delegation(projects,scope,grants,health.schema===8004);
+    case "agents":return delegation(projects,scope,grants,sinceDev10());
     case "settings":return settings(health);
   }
   throw new LocalError("INVALID_PAGE");
@@ -150,8 +158,10 @@ function content() {
 function headline() {
   if (trackable()) return html`<div class="actions">
     ${page==="task" && link("tasks","任务中心","back")}
+    ${page==="measurement" && link("measurements","指标文件","back","btn small")}
     ${button("follow",tracking()?"停止跟踪":"跟踪 2 分钟",tracking()?"stop":"pulse","small")}
   </div>`;
+  if (page==="measurement") return link("measurements","指标文件","back","btn small");
   if (page==="new") return link("projects","登记项目","source");
   if (page==="reports") return link("tasks","选择任务","list","btn small");
   if (page==="report") return seriesKey?link("report/"+reportKey,"返回报告","back","btn small"):
@@ -190,7 +200,8 @@ function render(navigate) {
       <div id="local-warning" role="alert"></div>
       <header class="page-heading"><h1>${title()}</h1>${headline()}</header>
       ${trackable() && tracking() && html`<p class="local-tracking micro">
-        每 2 秒读取本机进度 · 离开页面或切到后台即停止跟踪，不影响任务。
+        ${filePage()?"每 2 秒读取本机核验状态，最多跟踪 2 分钟。离开页面不会取消核验。":
+          "每 2 秒读取本机进度 · 离开页面或切到后台即停止跟踪，不影响任务。"}
       </p>`}
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
@@ -253,8 +264,10 @@ function route() {
   if (raw==="main") return;
   const match=/^task\/([a-f0-9]{32})$/.exec(raw);
   const saved=/^report\/([a-f0-9]{32})(?:\/([a-f0-9]{32}))?$/.exec(raw);
-  const nextPage=match?"task":saved?"report":Object.hasOwn(routes,raw)?raw:"home";
-  if (nextPage!==page) cursors=[0];
+  const file=/^measurement\/([a-f0-9]{32})$/.exec(raw);
+  const nextPage=match?"task":saved?"report":file?"measurement":Object.hasOwn(routes,raw)?raw:"home";
+  if (nextPage!==page || (file && fileKey!==file[1])) cursors=[0];
+  fileKey=file?.[1] ?? "";
   page=nextPage;
   taskKey=match?.[1] ?? "";
   reportKey=saved?.[1] ?? "";
@@ -272,12 +285,18 @@ async function load(navigate=false) {
     throw new LocalError("CONTROLLER_CHANGED");
   }
   if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
+  if (info.schema!==8005 && filePage()) page="home";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
   const filter=scope?{project:scope}:{};
   const query={...filter,...(cursor?{before:cursor}:{}),limit:rows};
   switch (page) {
+    case "measurements":
+    case "measurement":
+      next=await files.read(fileKey,cursor,rows);
+      if (!files.awaiting()) stopFollow();
+      break;
     case "home": {
       const [recent,pending]=await Promise.all([control("tasks",{limit:5}),control("plans",{limit:4})]);
       tasks=recent.items;
@@ -358,6 +377,7 @@ async function load(navigate=false) {
 /** @type {Record<string,string>} */
 const messages={
   ...continuationReasons,
+  ...files.errors,
   SCHEDULE_CHANGED:"调度记录与事件核对失败，请在原控制器检查台账。",
   SCHEDULE_LIMIT:"每项任务最多可调整 128 次。最后一次必须保持未暂缓，或解除现有暂缓。",
   SCHEDULE_UNCHANGED:"优先级和暂缓状态与当前记录一致，未写入调整。",
@@ -435,7 +455,7 @@ async function showError(error) {
   }
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
-    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED"].includes(code) || stale) {
+    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
@@ -447,7 +467,9 @@ async function showError(error) {
     warning.scrollIntoView({block:"start"});
     return;
   }
-  await open("无法完成操作",html`${note(messages[code] || explain(code),"bad")}
+  const hint=filePage() && code==="INVALID_NAME"?"标签请用 1 至 48 个汉字、英文字母、数字、句点、空格、下划线或短横线，至少含一个汉字、字母或数字。请勿填写隐私信息。":
+    filePage() && code==="DRAINING"?"控制器正在排空队列，暂不接收新文件或新数据。":messages[code] || explain(code);
+  await open("无法完成操作",html`${note(hint,"bad")}
     <code>${code}</code><p>如有其他客户端同时操作，请刷新核对台账。</p>`);
 }
 
@@ -523,10 +545,23 @@ function once() {
   return request();
 }
 
+const fileUI={
+  once,ack:()=>{writing=false;},save,
+  /** @param {string} id @param {boolean} [follow] */
+  async show(id,follow=false) {
+    if (id!==fileKey) return go(id?"measurement/"+id:"measurements",follow);
+    if (follow) followUntil=performance.now()+120000;
+    await load();
+    schedule();
+  }
+};
+
 /** @param {HTMLFormElement} form */
 async function submit(form) {
   if (stale || !connected) return;
-  if (form.id==="registration") {
+  if (form.id==="series-import" && filePage() && health.schema===8005) {
+    await files.receive(form,fileKey,fileUI);
+  } else if (form.id==="registration") {
     const name=input(form,"name");
     const {project}=await control("register",{request:once(),name});
     written("已登记项目 "+project.name);
@@ -632,11 +667,13 @@ async function act(action,value) {
     notice("请重新读取控制器，再操作");
     return;
   }
-  if (action==="previous" || action==="next") {
+  if (action.startsWith("series-") && filePage() && health.schema===8005) {
+    await files.act(action,value,fileUI);
+  } else if (action==="previous" || action==="next") {
     if (action==="next" && next!==null) cursors.push(next);
     if (action==="previous" && cursors.length>1) cursors.pop();
     await load();
-    byId("main").focus();
+    (document.getElementById("series-rows") || byId("main")).focus();
   } else if (action==="recent-events" || action==="first-events") {
     latest=action==="recent-events";
     cursors=[0];
@@ -646,7 +683,7 @@ async function act(action,value) {
     seed=null;
     if (action==="view-tasks") taskState="";
     await go(action==="new-in"?"new":action==="view-plans"?"plans":"tasks");
-  } else if (action==="permit-plan" && page==="plans" && health.schema===8004) {
+  } else if (action==="permit-plan" && page==="plans" && sinceDev10()) {
     const p=plans.find(item=>item.id===value);
     if (!p || !p.expires || p.state!=="APPROVED" || p.continuation || p.review_blocker) {
       throw new LocalError("APPROVAL_REQUIRED");
@@ -713,7 +750,7 @@ async function act(action,value) {
     else followUntil=performance.now()+120000;
     await load();
     schedule();
-    if (!tracking() && !health.counts.QUEUED && !health.counts.RUNNING) notice("暂无待跟踪任务");
+    if (!filePage() && !tracking() && !health.counts.QUEUED && !health.counts.RUNNING) notice("暂无待跟踪任务");
   } else if (action==="clear-selection") {
     selected=[];
     comparisonError="";
@@ -728,7 +765,7 @@ async function act(action,value) {
     await saveReport(selected.map(t=>t.id));
   } else if (action==="save-task" && trace?.task.id===value && page==="task" && archival()) {
     await saveReport([value]);
-  } else if (action==="paired" && page==="report" && archive && !seriesKey && health.schema===8004) {
+  } else if (action==="paired" && page==="report" && archive && !seriesKey && sinceDev10()) {
     const result=await pairAction(archive,value);
     if (result) download("paired-"+short(result.evidence,16),result);
   } else if (action==="report-export" && page==="report" && archive?.report.id===value) {
@@ -797,6 +834,11 @@ document.addEventListener("click",event=>{
     return;
   }
   const point=el.closest("[data-sample]");
+  const marker=el.closest("[data-series-point]");
+  if (marker && !busy && !stale && page==="measurement") {
+    void perform(()=>files.point(Number(marker.getAttribute("data-series-point"))));
+    return;
+  }
   if (point && !busy && !stale) {
     const row=visiblePoints()?.[Number(point.getAttribute("data-sample"))];
     if (row) void sample(row);
@@ -805,6 +847,7 @@ document.addEventListener("click",event=>{
   const target=el.closest("button[data-action]");
   if (!(target instanceof HTMLButtonElement)) return;
   const {action="",value=""}=target.dataset;
+  if (action==="series-halt" && busy && page==="measurement") {files.halt(false);return;}
   if (action==="copy") {void copy(value);return;}
   if (action==="menu") {menuOpen(!document.body.classList.contains("menu-open"));return;}
   if (action==="theme") {
@@ -817,7 +860,7 @@ document.addEventListener("click",event=>{
   }
   if (action==="zone" && !busy && !stale) {
     toggleZone();
-    if (["new","projects","agents"].includes(page)) {
+    if (filePage() || ["new","projects","agents"].includes(page)) {
       target.textContent=zone();
       for (const node of shell.querySelectorAll("time")) {
         node.textContent=stamp(node.dateTime,node.textContent?.length===19);
@@ -845,7 +888,10 @@ shell.addEventListener("input",event=>{
 
 shell.addEventListener("change",event=>{
   const field=event.target;
-  if (field instanceof HTMLSelectElement && field.id==="local-project") {
+  if (filePage() && health.schema===8005 && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+    if (!busy && !stale) void perform(()=>files.change(field));
+    else files.restore(field);
+  } else if (field instanceof HTMLSelectElement && field.id==="local-project") {
     if (busy) {field.value=scope;return;}
     chooseScope(field.value);
     void perform(()=>load());
@@ -855,7 +901,7 @@ shell.addEventListener("change",event=>{
     cursors=[0];
     void perform(()=>load());
   } else if (field instanceof HTMLSelectElement && field.closest("#local-paired") &&
-      page==="report" && archive && !seriesKey && health.schema===8004) {
+      page==="report" && archive && !seriesKey && sinceDev10()) {
     pairFilter(archive,field,busy || stale);
   } else if (field instanceof HTMLInputElement && field.name==="compare-local") {
     if (busy) {field.checked=selected.some(t=>t.id===field.value);return;}
@@ -871,6 +917,7 @@ shell.addEventListener("change",event=>{
 
 window.addEventListener("hashchange",()=>{
   if (!connected) return;
+  files.halt(true);
   stopFollow();
   if (modal.open) modal.close("close");
   if (busy) {deferred=true;return;}
@@ -881,6 +928,12 @@ document.addEventListener("keydown",event=>{
   if (event.key==="Escape" && document.body.classList.contains("menu-open")) menuOpen(false);
   if (!connected || busy || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing) return;
   const el=event.target;
+  if (el instanceof SVGElement && el.hasAttribute("data-series-point") && !stale && page==="measurement" &&
+      ["ArrowLeft","ArrowRight","Home","End","Enter"," "].includes(event.key)) {
+    event.preventDefault();
+    void perform(()=>files.key(event.key,Number(el.getAttribute("data-series-point"))));
+    return;
+  }
   if (el instanceof SVGElement && el.hasAttribute("data-sample") && !stale &&
     (event.key==="Enter" || event.key===" ")) {
     event.preventDefault();
@@ -893,8 +946,9 @@ document.addEventListener("keydown",event=>{
   if (event.key==="n" && page!=="new") void perform(()=>go("new"));
 });
 
-window.addEventListener("pagehide",stopFollow);
+window.addEventListener("pagehide",()=>{stopFollow();files.halt(true);});
 document.addEventListener("visibilitychange",()=>{
+  if (document.visibilityState!=="visible") files.halt(true);
   if (!connected || !trackable()) return;
   if (document.visibilityState!=="visible") stopFollow();
   else if (!busy && !modal.open) void perform(()=>load());

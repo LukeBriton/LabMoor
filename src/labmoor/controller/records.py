@@ -9,7 +9,7 @@ from .. import __version__
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import API, TARGET, identity, permits, store
+from . import API, TARGET, identity, permits, series, store
 from .identity import OPERATOR, fields, identifier, number
 from .store import DB, Store
 
@@ -338,6 +338,8 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
 
 
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action in series.READS:
+        return series.read(db, scope.actor, action, args)
     if action == "diagnostics":
         from . import diagnostics
 

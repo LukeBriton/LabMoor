@@ -152,6 +152,8 @@ def test_previous_schema_only_upgraded_in_staged_database(tmp_path):
     previous = replace(x.root, schema=PREVIOUS)
     with closing(store.connect(x.root.db)) as db:
         db.execute("DROP TABLE reports")
+        db.execute("DROP TABLE measurement_steps")
+        db.execute("DROP TABLE measurements")
         db.execute("DROP TABLE grant_plans")
         db.execute("DROP INDEX claim_count")
         db.execute("DROP TABLE schedules")

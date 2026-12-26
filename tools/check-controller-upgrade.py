@@ -1,4 +1,4 @@
-"""Exercise installed dev7, dev8 and dev9 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev10 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -25,7 +26,14 @@ ROOT = Path(__file__).resolve().parents[1]
 OLD_PIN = "f5d839dac04642d8e3d8eedc145e8ba685d51ec59c277578327b683ae4851d9c"
 DEV8_PIN = "b4d57648ed6f7cb33a7e55cfa1c3bb66d86a9b9969018d2f37415345d993bddd"
 DEV9_PIN = "e1129cdeae9fc5e79522d0d968eff377d86e2ce673be2bdf725e8ab9fa39d9c5"
-VERSIONS = {8001: "0.1.0.dev7", 8002: "0.1.0.dev8", 8003: "0.1.0.dev9", 8004: "0.1.0.dev10"}
+DEV10_PIN = "de3693638bfa6e9d352ad1b130c327c0752ed99e6107de9ea1ddd2e2e7b02a2b"
+VERSIONS = {
+    8001: "0.1.0.dev7",
+    8002: "0.1.0.dev8",
+    8003: "0.1.0.dev9",
+    8004: "0.1.0.dev10",
+    8005: "0.1.0.dev11",
+}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
@@ -216,7 +224,7 @@ def report(program, home, detail, original=None):
     return payload
 
 
-def verify_rows(old, target, before, after):
+def verify_rows(old, target, before, after, fixtures):
     """Compare exact, immutable data in our stopped, disposable ledgers."""
 
     def ledger(home):
@@ -231,10 +239,33 @@ def verify_rows(old, target, before, after):
             (8002, "SELECT * FROM reports ORDER BY id"),
             (8003, "SELECT * FROM schedules ORDER BY task,revision"),
             (8004, "SELECT * FROM grant_plans ORDER BY grant_id"),
+            (
+                8005,
+                "SELECT id,label,format,size,sha256,received,created,rows,receipt,overview "
+                "FROM measurements ORDER BY id",
+            ),
         ):
             if after >= schema:
                 expected = source.execute(query).fetchall() if before >= schema else []
                 assert restored.execute(query).fetchall() == expected
+        if after >= 8005:
+            steps = "SELECT * FROM measurement_steps ORDER BY rowid"
+            prior = source.execute(steps).fetchall() if before >= 8005 else []
+            current = restored.execute(steps).fetchall()
+            assert current[: len(prior)] == prior
+            pending = (
+                source.execute(
+                    "SELECT id,revision+1 FROM measurements WHERE state='RECEIVING' ORDER BY rowid"
+                ).fetchall()
+                if before >= 8005
+                else []
+            )
+            added = [(r[0], r[1], r[2], r[4]) for r in current[len(prior) :]]
+            assert added == [(key, revision, "RESTORE", b"") for key, revision in pending]
+            for fixture in fixtures:
+                item = fixture["item"]
+                retained = b"".join(row[4] for row in current if row[0] == item["id"])
+                assert retained == fixture["data"][: item["received"]]
         events = source.execute("SELECT * FROM events ORDER BY seq").fetchall()
         prefix = restored.execute("SELECT * FROM events ORDER BY seq LIMIT ?", (len(events),))
         assert prefix.fetchall() == events
@@ -242,7 +273,28 @@ def verify_rows(old, target, before, after):
         assert not restored.execute("SELECT 1 FROM grants WHERE revoked IS NULL").fetchone()
 
 
-def migrate(current, previous, old, target, archive, versions, decisions, *, retired):
+def measurement_counts(counts, version, fixtures, *, restoring):
+    actual = {k: v for k, v in counts.items() if k == "series" or k.startswith("series_")}
+    if version < 8005:
+        assert not actual
+        return
+    items = [fixture["item"] for fixture in fixtures]
+    states = [item["state"] for item in items]
+    assert actual == dict(
+        series=len(items),
+        series_bytes=sum(item["received"] for item in items),
+        series_reserved=sum(
+            item["size"] - item["received"]
+            for item in items
+            if item["state"] in ("RECEIVING", "PAUSED")
+        ),
+        series_queued=states.count("QUEUED"),
+        series_ready=states.count("READY"),
+        series_paused=states.count("PAUSED") + (states.count("RECEIVING") if restoring else 0),
+    )
+
+
+def migrate(current, previous, old, target, archive, versions, decisions, *, retired, fixtures=()):
     """Check independent verification and both refusal directions without editing either root."""
     before, after = versions
     original = fingerprints(old)
@@ -258,6 +310,7 @@ def migrate(current, previous, old, target, archive, versions, decisions, *, ret
     assert summary["counts"]["consumed"] == decisions
     assert summary["counts"]["approved"] == summary["counts"]["shared"] == retired
     assert summary["counts"]["reports"] == int(before >= 8002)
+    measurement_counts(summary["counts"], before, fixtures, restoring=False)
     with archive.open("rb") as stream:
         pin = hashlib.file_digest(stream, "sha256").hexdigest()
     assert pin == summary["sha256"]
@@ -277,12 +330,13 @@ def migrate(current, previous, old, target, archive, versions, decisions, *, ret
     for result in (rehearsal, restored):
         assert result["blocked"] == 1
         assert result["reset_approvals"] == result["revoked"] == retired
+        measurement_counts(result["counts"], after, fixtures, restoring=True)
     assert all(restored["counts"][k] == 0 for k in ("queued", "approved", "shared"))
     for key in ("points", "tasks", "projects", "plans", "reports", "consumed", "grants"):
         assert restored["counts"][key] == summary["counts"][key]
     assert not (target / "runtime.json").exists() and not (target / "reports").exists()
     assert [p.name for p in (target / "credentials").iterdir()] == ["operator.key"]
-    verify_rows(old, target, before, after)
+    verify_rows(old, target, before, after, fixtures)
     assert cli(current, target, "status")["mode"] == "PAUSED"
     pristine = fingerprints(target)
     cli(previous, target, "start", refused={"INCOMPATIBLE"})
@@ -386,18 +440,148 @@ def limited_grant(program, home, project):
     assert permit["plan"] == reviewed["id"] and permit["digest"] == reviewed["digest"]
     assert permit["approved_until"] == issued["expires"] == reviewed["expires"]
     assert type(permit["approval"]) is int and permit["approval"] > 0
-    return approval, issued
+    return issued
 
 
-def retired_grants(program, home, original, approval, issued):
-    grants = {g["id"]: g for g in cli(program, home, "grants")["grants"]}
-    assert len(grants) == 2 and grants[original["id"]] == original
-    retired = grants[issued["id"]]
-    assert retired["revoked"] and dict(retired, revoked=None) == issued
-    items = cli(program, home, "plans", "--project", issued["project"])["items"]
-    draft = next(item for item in items if item["id"] == approval[1])
-    assert draft["state"] == "DRAFT" and draft["expires"] is None
-    cli(program, home, "enqueue", *approval, refused={"APPROVAL_REQUIRED"})
+def retired_grants(program, home, originals):
+    items = cli(program, home, "grants")["grants"]
+    grants = {g["id"]: g for g in items}
+    assert len(grants) == len(items) == len(originals)
+    for original in originals:
+        retired = grants[original["id"]]
+        assert retired["revoked"]
+        assert retired == dict(original, revoked=original["revoked"] or retired["revoked"])
+        if original["role"] == "submit":
+            permit = original["permit"]
+            plans = cli(program, home, "plans", "--project", original["project"])["items"]
+            draft = next(item for item in plans if item["id"] == permit["plan"])
+            assert draft["state"] == "DRAFT" and draft["expires"] is None
+            approval = ["--plan", permit["plan"], "--digest", permit["digest"]]
+            cli(program, home, "enqueue", *approval, refused={"APPROVAL_REQUIRED"})
+    return items
+
+
+def import_measurement(program, home, label, fmt, data, *, partial=False):
+    """Exercise the local preview and explicit acceptance with a new private fixture."""
+    path = home.parent / f"{label}.{fmt}"
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as out:
+        out.write(data)
+    args = ["series-import", "--label", label, "--format", fmt, "--file", path]
+    preview = cli(program, home, *args)["preview"]
+    stamp = hashlib.sha256(data).hexdigest()
+    assert preview["size"] == len(data) and preview["sha256"] == stamp
+    args.extend(["--accept", stamp])
+    result = cli(program, home, *args, "--request", secrets.token_hex(16), "--max-parts", 1)
+    item = result["series"]
+    assert result["parts"] == 1 and item["sha256"] == stamp
+    if partial:
+        assert item["state"] == "RECEIVING" and item["rows"] == 384
+        assert item["revision"] == 1 and item["received"] == 49152 < item["size"] == 65536
+    else:
+        assert item["received"] == len(data)
+    return dict(item=item, args=args, data=data, summary=preview["summary"])
+
+
+def ready_measurement(program, home, fixture):
+    prior = fixture["item"]
+    key = ["--series", prior["id"]]
+    deadline = time.monotonic() + 25
+    while True:
+        info = cli(program, home, "series-info", *key)
+        item = info["series"]
+        if item["state"] == "READY":
+            break
+        assert item["state"] == "QUEUED" and time.monotonic() < deadline
+        time.sleep(0.1)
+    assert item["rows"] == info["summary"]["rows"] and info["summary"] == fixture["summary"]
+    assert item["received"] == item["size"] and re.fullmatch("[0-9a-f]{64}", item["receipt"])
+    if prior["state"] == "READY":
+        assert item == prior
+    output = home.parent / f"{home.name}-{item['label']}.out"
+    result = cli(program, home, "series-export", *key, "--out", output)
+    assert result["verified"] and result["sha256"] == item["sha256"]
+    assert output.read_bytes() == fixture["data"]
+    fixture["item"] = item
+
+
+def series_change(program, home, action, item, *, refused=None):
+    return cli(
+        program,
+        home,
+        action,
+        "--series",
+        item["id"],
+        "--revision",
+        item["revision"],
+        "--request",
+        secrets.token_hex(16),
+        refused=refused,
+    )
+
+
+def mixed_measurements(program, home, ready):
+    """The verifier is globally paused. Exercise queued files and three open prefixes."""
+    queued = import_measurement(program, home, "待核对", "csv", b"step,split,f1\n0,test,0.3\n")
+    fixtures = [ready, queued]
+    for i, label in enumerate(("接收中", "已暂停", "已取消")):
+        data = b"".join(
+            f'{{"step":{step},"split":"val","loss":{i}}}'.encode().ljust(127) + b"\n"
+            for step in range(512)
+        )
+        fixture = import_measurement(program, home, label, "jsonl", data, partial=True)
+        if i:
+            action = "series-pause" if i == 1 else "series-cancel"
+            fixture["item"] = series_change(program, home, action, fixture["item"])["series"]
+        fixtures.append(fixture)
+    assert [f["item"]["state"] for f in fixtures] == [
+        "READY",
+        "QUEUED",
+        "RECEIVING",
+        "PAUSED",
+        "CANCELLED",
+    ]
+    return fixtures
+
+
+def series_budget(program, home, fixtures, reserved):
+    listing = cli(program, home, "series-list")
+    assert listing["next"] is None and listing["items"] == [f["item"] for f in reversed(fixtures)]
+    budget = listing["budget"]
+    assert budget["count"] == len(fixtures)
+    assert budget["used"] == sum(f["item"]["received"] for f in fixtures)
+    assert budget["reserved"] == reserved
+    assert budget["available"] == budget["limit"] - budget["used"] - reserved
+
+
+def restored_measurements(program, home, fixtures):
+    ready, queued, partial, paused, cancelled = fixtures
+    old = partial["item"]
+    key = ["--series", old["id"]]
+    info = cli(program, home, "series-info", *key)
+    item = info["series"]
+    assert info["summary"] is None
+    assert item == dict(old, revision=old["revision"] + 1, state="PAUSED", updated=item["updated"])
+    partial["item"] = item
+    series_budget(program, home, fixtures, 32768)
+    ready_measurement(program, home, ready)
+    for fixture in (queued, partial, paused, cancelled):
+        cli(
+            program,
+            home,
+            "series-data",
+            "--series",
+            fixture["item"]["id"],
+            refused={"SERIES_NOT_READY"},
+        )
+    series_change(program, home, "series-resume", old, refused={"SERIES_CONFLICT"})
+    resumed = series_change(program, home, "series-resume", item)["series"]
+    assert resumed["state"] == "RECEIVING" and resumed["received"] == item["received"]
+    reply = cli(program, home, *partial["args"], *key, "--request", secrets.token_hex(16))
+    complete = reply["series"]
+    assert complete["state"] == "QUEUED" and complete["revision"] == resumed["revision"] + 1
+    assert complete["received"] == 65536 and reply["parts"] == 1
+    partial["item"] = complete
+    series_budget(program, home, fixtures, 16384)
 
 
 def check(base, args, old_version, wheel, pin, version):
@@ -428,11 +612,14 @@ def check(base, args, old_version, wheel, pin, version):
     if version >= 8004:
         assert {"approved-plan-grant-1", "local-paired-1"} <= set(after["operator_features"])
         assert "submit" in after["mcp"]
+    if version >= 8005:
+        assert "local-measurements-1" in after["operator_features"]
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
     evidence = None
     prior_choices = []
+    fixtures = []
     with online(previous, old):
         key = cli(previous, old, "register", "--name", "历史实验")["project"]["id"]
         first = plan(previous, old, key, 1)
@@ -455,12 +642,22 @@ def check(base, args, old_version, wheel, pin, version):
         grant = cli(
             previous, old, "grant", "--project", key, "--role", "execute", "--seconds", 600
         )["grant"]
+        original_grants = [grant]
+        if old_version >= 8004:
+            original_grants.append(limited_grant(previous, old, key))
         cli(current, old, "backup", "--output", archive, refused={"CONTROLLER_BUSY"})
         assert not archive.exists()
     original = fingerprints(old)
     print("Checking offline migration and reviewed new run on", after["version"], flush=True)
     restored = migrate(
-        current, previous, old, target, archive, (old_version, version), len(history) + 1, retired=1
+        current,
+        previous,
+        old,
+        target,
+        archive,
+        (old_version, version),
+        len(history) + 1,
+        retired=len(original_grants),
     )
     if args.candidate_wheel:
         current = install(
@@ -478,8 +675,7 @@ def check(base, args, old_version, wheel, pin, version):
         if prior_choices:
             assert schedule_events(current, target) == prior_choices
             cli(current, target, *old_replay, refused={"SCHEDULE_CONFLICT"})
-        grants = cli(current, target, "grants")["grants"]
-        assert len(grants) == 1 and grants[0]["id"] == grant["id"] and grants[0]["revoked"]
+        grants = retired_grants(current, target, original_grants)
         plans = {p["id"]: p for p in cli(current, target, "plans")["items"]}
         assert plans[held[1]]["state"] == "DRAFT" and plans[held[1]]["expires"] is None
         cli(current, target, "enqueue", *consumed, refused={"ALREADY_CONSUMED"})
@@ -519,6 +715,16 @@ def check(base, args, old_version, wheel, pin, version):
         counts = cli(current, target, "health")["counts"]
         assert counts["BLOCKED"] == 1 and counts["SUCCEEDED"] == len(history)
         assert counts["QUEUED"] == 0
+        if version >= 8005:
+            series_budget(current, target, [], 0)
+            ready = import_measurement(
+                current,
+                target,
+                "已核对",
+                "csv",
+                b"step,split,loss,accuracy\r\n0,val,1.5,\r\n5,val,0.25,0.75",
+            )
+            ready_measurement(current, target, ready)
         if version >= 8003:
             assert cli(current, target, "pause")["mode"] == "PAUSED"
             review = plan(current, target, fresh, 5)
@@ -533,7 +739,10 @@ def check(base, args, old_version, wheel, pin, version):
             ]
             assert cli(current, target, "health")["queue"]["held"] == 1
         if version >= 8004:
-            approval, issued = limited_grant(current, target, fresh)
+            grants.append(limited_grant(current, target, fresh))
+        if version >= 8005:
+            fixtures = mixed_measurements(current, target, ready)
+            series_budget(current, target, fixtures, 32768)
     if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
@@ -547,6 +756,7 @@ def check(base, args, old_version, wheel, pin, version):
             (version, version),
             len(history) + 2,
             retired=int(version >= 8004),
+            fixtures=fixtures,
         )
         assert second["source_controller_tag"] == restored["controller_tag"]
         with online(current, copy):
@@ -561,9 +771,15 @@ def check(base, args, old_version, wheel, pin, version):
             cli(current, copy, *replay, refused={"SCHEDULE_CONFLICT"})
             report(current, copy, child if has_reports else saved, evidence)
             if version >= 8004:
-                retired_grants(current, copy, grants[0], approval, issued)
+                retired_grants(current, copy, grants)
+            if version >= 8005:
+                restored_measurements(current, copy, fixtures)
             assert cli(current, copy, "resume")["mode"] == "RUNNING"
             assert cli(current, copy, "health")["queue"]["pending"] == 0
+            if version >= 8005:
+                for fixture in fixtures[1:3]:
+                    ready_measurement(current, copy, fixture)
+                series_budget(current, copy, fixtures, 16384)
         assert fingerprints(target) == published
     assert fingerprints(old) == original and cli(previous, old, "status")["service"] == "STOPPED"
     assert fingerprints(old) == original
@@ -577,12 +793,19 @@ def check(base, args, old_version, wheel, pin, version):
         version,
     )
     print("Direct starts refused both ways, source unchanged, clean rehearsal and paused restore")
-    print("Consumed plans preserved, one blocked, one approval reset, one grant revoked")
+    print(
+        "Consumed plans preserved, one blocked, initial approvals and grants retired",
+        len(original_grants),
+    )
     print("All original points and checkpoints matched, one independently approved fresh run")
     if version >= 8003:
         print("Restored twice, matched report JSON/CSV, scheduling decisions", len(choices))
     if version >= 8004:
         print("Limited grant revoked, binding history intact, approval reset, old receipts absent")
+    if version >= 8005:
+        print(
+            "Five measurement states, exact prefixes, paused restore, explicit resume and exports"
+        )
     if has_reports:
         print("Continuation 3 -> 5 -> 7 preserved the original prefixes and distinct attempts")
 
@@ -592,6 +815,7 @@ def main():
     parser.add_argument("--dev7-wheel", type=Path)
     parser.add_argument("--dev8-wheel", type=Path)
     parser.add_argument("--dev9-wheel", type=Path)
+    parser.add_argument("--dev10-wheel", type=Path)
     parser.add_argument("--candidate-wheel", type=Path)
     parser.add_argument("--candidate-sha256")
     args = parser.parse_args()
@@ -599,16 +823,19 @@ def main():
         (8001, args.dev7_wheel, OLD_PIN),
         (8002, args.dev8_wheel, DEV8_PIN),
         (8003, args.dev9_wheel, DEV9_PIN),
+        (8004, args.dev10_wheel, DEV10_PIN),
     )
     selected = [(schema, wheel, pin) for schema, wheel, pin in sources if wheel]
     if not selected:
-        parser.error("select at least one of --dev7-wheel, --dev8-wheel or --dev9-wheel")
+        parser.error(
+            "select at least one of --dev7-wheel, --dev8-wheel, --dev9-wheel or --dev10-wheel"
+        )
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: schema for schema, _, pin in sources}
-    version = pinned.get(args.candidate_sha256, 8004)
+    version = pinned.get(args.candidate_sha256, 8005)
     if any(schema >= version for schema, _, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

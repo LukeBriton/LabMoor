@@ -68,3 +68,4 @@
 | [0062](0062-controller-scheduling.md) | proposed | 逐项暂缓、调整优先级和公平领取，合成根 8003 |
 | [0063](0063-paired-report.md) | proposed | 封存报告内两档学习率的按种子配对与排除依据 |
 | [0064](0064-approved-plan-grant.md) | proposed | 读取一项登记项目并只提交一次指定的审批，合成根 8004 |
+| [0065](0065-local-measurements.md) | proposed | 本机 CSV 与 JSONL 资料、恢复、来源和曲线，只供操作员，8005 |

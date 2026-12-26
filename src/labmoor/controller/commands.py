@@ -12,7 +12,19 @@ from typing import TypeVar
 
 from .. import __version__
 from ..private import Problem, Record, encode, require
-from . import API, READABLE, SCHEMA, TARGET, client, identity, lifecycle, operations, records, store
+from . import (
+    API,
+    READABLE,
+    SCHEMA,
+    TARGET,
+    client,
+    identity,
+    lifecycle,
+    operations,
+    records,
+    series_cli,
+    store,
+)
 
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
@@ -22,6 +34,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     cli.add_argument("--home", type=Path, dest="root", help="explicit isolated controller root")
     cli.add_argument("--json", action="store_true", help="JSON output (default)")
     sub = cli.add_subparsers(dest="operation", required=True)
+    series_cli.register(sub)
     for name in (
         "capabilities",
         "init",
@@ -159,6 +172,7 @@ def capabilities() -> Record:
             "local-schedule-1",
             "local-paired-1",
             "approved-plan-grant-1",
+            "local-measurements-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
@@ -179,6 +193,8 @@ def execute(args: argparse.Namespace) -> Record:
         return backup.verify(args.file, args.sha256)
     require(args.root is not None, "EXPLICIT_ROOT_REQUIRED", 3)
     home = identity.location(args.root)
+    if name.startswith("series-"):
+        return series_cli.execute(home, args)
     if name in ("backup", "restore"):
         from . import backup
 

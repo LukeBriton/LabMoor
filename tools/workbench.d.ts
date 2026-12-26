@@ -548,6 +548,36 @@ type LocalDiagnostics = {
 };
 type LocalQuery = {project?:string;before?:number;limit?:number};
 type LocalRequest = {request:string};
+type SeriesState = "RECEIVING"|"PAUSED"|"CANCELLED"|"QUEUED"|"READY";
+type SeriesFile = {label:string;format:"csv"|"jsonl";size:number;sha256:string};
+type SeriesItem = SeriesFile & {
+  id:string;received:number;revision:number;state:SeriesState;
+  created:string;updated:string;rows:number;receipt:string|null;
+};
+type SeriesBudget = {
+  count:number;max_count:number;used:number;reserved:number;limit:number;available:number;
+  max_size:number;chunk:number;max_rows:number;
+};
+type SeriesSplit = "train"|"val"|"test";
+type SeriesMetric = "epoch"|"samples"|"loss"|"lr"|"elapsed_s"|"accuracy"|"f1"|"uar";
+type SeriesKey = {segment:number;split:SeriesSplit};
+type SeriesPoint = SeriesKey & {
+  index:number;line:number;offset:number;length:number;sha256:string;step:number;
+  values:Partial<Record<SeriesMetric,number>>;
+};
+type SeriesStats = {n:number;missing:number;min:number;max:number};
+type SeriesGroup = SeriesKey & {
+  rows:number;first_step:number;last_step:number;metrics:Partial<Record<SeriesMetric,SeriesStats>>;
+};
+type SeriesSummary = {rows:number;groups:SeriesGroup[]};
+type SeriesSample = {index:number;line:number;step:number;value:number};
+type SeriesFilter = SeriesKey & {metric:SeriesMetric};
+type SeriesCurve = SeriesFilter & SeriesStats & {method:"all"|"minmax";samples:SeriesSample[]};
+type SeriesListing = LocalPage<SeriesItem> & {budget:SeriesBudget};
+type SeriesInfo = {series:SeriesItem;summary:SeriesSummary|null};
+type SeriesUpdate = LocalRequest & {series:string;revision:number};
+type SeriesAck = {series:SeriesItem};
+type SeriesPart = {offset:number;data:string;next:number|null;sha256:string};
 type LocalDecision = LocalRequest & {plan:string;digest:string};
 type ServiceOperation = "pause"|"resume"|"drain"|"stop";
 type ControllerMap = {
@@ -575,4 +605,14 @@ type ControllerMap = {
   "report-series":[{report:string;task:string;after?:number;limit?:number},LocalArchiveSeries];
   "report-paired":[LocalPairQuery,{paired:LocalPaired}];
   "report-export":[{report:string},LocalReportExport];
+  "series-list":[{before?:number;limit?:number},SeriesListing];
+  "series-info":[{series:string},SeriesInfo];
+  "series-data":[{series:string;after?:number;limit?:number},LocalPage<SeriesPoint>];
+  "series-curve":[SeriesFilter & {series:string},{curve:SeriesCurve}];
+  "series-source":[{series:string;offset:number},SeriesPart];
+  "series-create":[LocalRequest & SeriesFile,SeriesAck];
+  "series-append":[SeriesUpdate & {offset:number;data:string},SeriesAck];
+  "series-pause":[SeriesUpdate,SeriesAck];
+  "series-resume":[SeriesUpdate,SeriesAck];
+  "series-cancel":[SeriesUpdate,SeriesAck];
 } & Record<ServiceOperation,[LocalRequest,{mode:ControllerMode}]>;

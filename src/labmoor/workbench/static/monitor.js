@@ -48,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>health.schema===8002 || health.schema===8003 || health.schema===8004;
+export const hasArchive=health=>health.schema===8002 || health.schema===8003 || health.schema===8004 || health.schema===8005;
 
 /** @param {LocalHealth} health */
 export function mode(health) {

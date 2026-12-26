@@ -103,6 +103,8 @@ def test_report_schema_with_continuation_and_waiting_child(tmp_path):
     legacy = replace(root, schema=REPORT_SCHEMA)
     with closing(store.connect(root.db)) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        db.execute("DROP TABLE measurement_steps")
+        db.execute("DROP TABLE measurements")
         db.execute("DROP TABLE grant_plans")
         db.execute("DROP INDEX claim_count")
         db.execute("DROP TABLE schedules")

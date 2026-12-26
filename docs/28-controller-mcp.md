@@ -1,6 +1,7 @@
 # 本机合成研究的 MCP 协作
 
-[controller/1](adr/0055-local-controller.md) 只处理独立候选根上的内置 CPU 分类实验。
+[controller/1](adr/0055-local-controller.md) 的 MCP 委托限于独立候选根上的内置 CPU 分类实验。
+[手工导入的指标资料](32-local-measurements.md)不进入项目视图，也没有对应的 MCP 工具。
 每个 stdio 进程使用一份限时、限项目的本机授权。工作台、CLI 和这些进程读写同一控制器。
 旧版[静态摘要与限时共享](24-local-agent.md)和[受托单机实验](25-reviewed-studies.md)
 保留原命令和原权限，不能用作本接口的授权。

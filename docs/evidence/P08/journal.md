@@ -232,3 +232,32 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
 - 临时副本 `.venv/p08-pair-dev-5er1nvlz`（约 2.2 MB）的自选清理遭平台
   自动审批拒绝，保留不绕过。无生产文件操作。下一步验证本机断点导入、
   跨格式行级来源、限额、备份、工作台以及旧四版恢复。
+
+## 16 · dev11 本机数值资料
+
+在 `candidate/p08-local` 的 `1083a2f` 后，按 [0065](../../adr/0065-local-measurements.md)
+加入 8005 的接收、独立核验、分组与行级证据。此前的四种根只离线处理，不自动迁移。
+操作员显式选择数值文件。MCP 无新增权限。备份包含原件与已收前缀，触及 128 项或
+8 MiB 应用上限后拒绝继续新建。取消保留证据，也仍占一个名额。没有原位回收。
+另有 808 B、19 行的合成样例，包内文档说明复核方法。作者分工如下。
+
+- science 单独实现[解析](series-codec.md)及[实际升级验证](series-upgrade.md)，
+  agentclient 负责[命令行和原件导出](series-cli.md)，workbench 负责
+  [指标浏览器页面](series-browser.md)。集成负责 ADR、账本、签名服务路由、
+  后台调度、停机恢复、产品回归与包。均用新建合成数据，无现场、生产或外部发布动作。
+- [核心专项](../../../tests/test_controller_series.py)涵盖读取原始字节、完整重放、
+  同版本竞争、许可拒绝、128 项与 8 MiB 预留、晚到错误、真实事务回滚、
+  后台写入失败后重启、完整备份与 13 种记录损坏。延迟核验时独立的合成计算仍可完成。
+  初跑 Windows 和 WSL 各 171 通过、1 失败。原断言比较字典字符串，重放的键序
+  与初次响应不同。改为规范编码逐字节比较，保留单次版本及事件计数断言。
+- Windows `python -I -B -X utf8 -m pytest -q --tb=short -p no:cacheprovider`
+  执行 candidate_package、controller_decisions、series 三文件、backup 和
+  upgrade_history，243 通过、1 项 Unix 权限跳过。非 root WSL 相同控制器六文件
+  241 通过。Windows Ruff 与格式 665 文件、严格 mypy 205 模块和
+  `npm run build` 24 个资源通过。初次试跑误指不存在的 worker 测试文件，
+  无测试运行。实际并发、调度和故障场景已按上述文件执行。
+- Windows 固定开发副本 `b106142e` 执行 `node tools/controller-browser.mjs --source`、
+  加 `--restore-dev10` 和 `node tools/check-controller-mixed.mjs --source` 通过。
+  16 项 55 轮、200 轮独立续算，CLI 和 4 个进程共享审批、4 项 344 条进度。
+  本次未加 --expiry，正式安装使用真实过期。分项测试构建与冻结提交分开列示。
+  13:28 UTC 同步 origin/main 无前进。接下来对提交本身做双系统、安装、旧版与 GUI 回归。

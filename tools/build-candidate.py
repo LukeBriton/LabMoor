@@ -183,6 +183,11 @@ def inspect_sdist(source, package, version):
             "tools/check-controller-mixed.mjs",
             "src/labmoor/controller/backup.py",
             "src/labmoor/controller/reports.py",
+            "src/labmoor/controller/series_store.py",
+            "tools/check-controller-series.py",
+            "tools/measurements-browser.mjs",
+            "docs/32-local-measurements.md",
+            "examples/metrics.synthetic.csv",
         }
         <= files,
         "sdist incomplete",
@@ -324,6 +329,8 @@ def build(commit, dest):
             "docs/29-local-experiment.md",
             "docs/30-controller-backup.md",
             "docs/31-controller-reports.md",
+            "docs/32-local-measurements.md",
+            "examples/metrics.synthetic.csv",
         ):
             data = (src / path).read_bytes()
             safe(path, data)

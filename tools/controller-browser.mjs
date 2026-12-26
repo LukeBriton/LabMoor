@@ -2,11 +2,12 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7, --dev8 or --dev9 to run against the corresponding older release.
+ * Add --dev7, --dev8, --dev9 or --dev10 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
  * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
- * Use matching interpreter builds and bundled training source for the dev8 and dev9 cases.
+ * LABMOOR_TEST_DEV10_PYTHON=/absolute/dev10/python ... --source --restore-dev10
+ * Use matching interpreter builds and bundled training source for dev8 and newer.
  */
 import {strict as assert} from "node:assert";
 import {execFileSync} from "node:child_process";
@@ -17,17 +18,17 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const builds={dev7:8001,dev8:8002,dev9:8003};
+const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004};
 const releases=Object.keys(builds).filter(key=>process.argv.includes("--"+key));
 const restores=Object.keys(builds).filter(key=>process.argv.includes("--restore-"+key));
 assert(releases.length<=1 && restores.length<=1);
-const schema=builds[releases[0]] || 8004;
+const schema=builds[releases[0]] || 8005;
 const legacy=schema===8001;
 const upgrade=restores.length===1;
 const oldSchema=builds[restores[0]];
 const verifiable=oldSchema>=8002;
 const previous=upgrade?process.env["LABMOOR_TEST_"+restores[0].toUpperCase()+"_PYTHON"]:null;
-const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev[789]$/.test(arg));
+const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|10)$/.test(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;
@@ -481,7 +482,7 @@ async function history(page,summary,trace) {
   await page.locator(".local-definitions summary").click();
   await shot(page,"archive");
   const hashes=await verifyExport(page,id,summary,trace);
-  if (schema===8004) await pairedHistory(page,id,summary.report);
+  if (schema>=8004) await pairedHistory(page,id,summary.report);
   else assert.equal(await page.locator("#local-paired").count(),0);
   await page.setViewportSize({width:390,height:844});
   await width(page);
@@ -592,7 +593,7 @@ async function continueStudy(page,original,reportId) {
   assert.equal(continued.points.length,200);
   const id=await saveArchive(page,"save-task");
   assert.notEqual(id,reportId);
-  if (schema===8004) {
+  if (schema>=8004) {
     assert.match(await page.locator("#local-paired").innerText(),/没有同一轮数下的两档学习率/);
     assert.equal(await pairButton(page,"read").count(),0);
   }
@@ -775,7 +776,7 @@ async function restartAndPage(page,reportId,summary) {
   await ready(page);
   assert.equal(await page.locator("[data-record]").count(),12);
   if (dependency) await verifyDependency(page,dependency);
-  if (schema===8004) await pairedCases(page,reportId);
+  if (schema>=8004) await pairedCases(page,reportId);
   return page;
 }
 
@@ -844,12 +845,12 @@ async function restoredController() {
     assert.equal(service.version,"0.1.0."+restores[0]);
     const project=old("register","--name","迁移复核").project.id;
     const prepare=seed=>old("draft","--project",project,"--seeds",String(seed),"--rates","50",
-      ...(seed===17 && schema===8004?["100"]:[]),"--epochs","55").plan;
+      ...(seed===17 && schema>=8004?["100"]:[]),"--epochs","55").plan;
     const approve=p=>old("approve","--plan",p.id,"--digest",p.digest).plan;
     const enqueue=p=>old("enqueue","--plan",p.id,"--digest",p.digest).tasks;
     const trials=enqueue(approve(prepare(17)));
     finished=completed(old,trials[0].id);
-    if (schema===8004) peer=completed(old,trials[1].id);
+    if (schema>=8004) peer=completed(old,trials[1].id);
     if (verifiable) {
       const saved=old("report-save","--tasks",...trials.map(t=>t.id)).report;
       history=old("report","--report",saved.id);
@@ -858,7 +859,7 @@ async function restoredController() {
     assert.equal(old("pause").mode,"PAUSED");
     waiting=enqueue(approve(prepare(18)))[0];
     assert.equal(waiting.state,"QUEUED");
-    if (oldSchema===8003) {
+    if (oldSchema>=8003) {
       const hold=old("schedule","--task",waiting.id,"--revision","0","--priority","9","--hold");
       assert.equal(hold.task.dispatch.held,true);
     }
@@ -965,7 +966,7 @@ async function restoredController() {
       assert.equal(data.excluded[0].candidate.reason,"RUNTIME_UNVERIFIED");
       assert.match(await page.locator(".paired-omissions").innerText(),/运行环境未核验/);
     }
-    if (oldSchema===8003) {
+    if (oldSchema>=8003) {
       const current=cli("task","--task",waiting.id).task;
       assert.equal(current.dispatch.revision,1);
       assert.equal(current.dispatch.status,"TERMINAL");
@@ -1139,7 +1140,7 @@ async function run() {
     assert.equal(snapshot.diagnostics.format,"local-diagnostics-1");
     assert.equal(snapshot.diagnostics.schema,schema);
     assert.deepEqual(snapshot.diagnostics.active_grants,{
-      read:0,prepare:0,execute:0,...(schema===8004?{submit:0}:{}),UNKNOWN:0
+      read:0,prepare:0,execute:0,...(schema>=8004?{submit:0}:{}),UNKNOWN:0
     });
     assert(snapshot.diagnostics.storage.ledger_bytes>0);
     assert.equal(snapshot.diagnostics.queue.states.QUEUED,15);
@@ -1297,7 +1298,7 @@ async function run() {
   console.log("Verified %d pairing(s), 16 grid tasks, 55 epochs, 12 comparisons, 390px + desktop.",pages);
   if (reportId) console.log("Verified independent 200-epoch continuation, immutable reports and export.");
   if (schema>=8003 && managed) console.log("Verified queue filters, hold, CLI conflict, restart, drain and release.");
-  if (schema===8004 && managed) console.log("Verified paired deltas, denominator, individual curves, exclusions and download.");
+  if (schema>=8004 && managed) console.log("Verified paired deltas, denominator, individual curves, exclusions and download.");
 }
 
 try {

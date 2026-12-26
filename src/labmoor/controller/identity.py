@@ -28,6 +28,19 @@ def identifier(value: object) -> str:
     raise Problem("INVALID_REQUEST")
 
 
+def label(value: object) -> str:
+    """Shared display-name limits for local projects and operator measurements."""
+    if (
+        not isinstance(value, str)
+        or value.strip() != value
+        or not re.fullmatch(r"[a-zA-Z0-9\u4e00-\u9fff_. -]{1,48}", value)
+        or not any(c.isalnum() for c in value)
+        or policy.SECRET.search(value.encode())
+    ):
+        raise Problem("INVALID_NAME")
+    return value
+
+
 def number(value: object, minimum: int, maximum: int) -> int:
     if type(value) is int and minimum <= value <= maximum:
         return value

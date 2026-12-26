@@ -34,6 +34,10 @@ include docs/28-controller-mcp.md
 include docs/29-local-experiment.md
 include docs/30-controller-backup.md
 include docs/31-controller-reports.md
+include docs/32-local-measurements.md
+include examples/metrics.synthetic.csv
+include tools/check-controller-series.py
+include tools/measurements-browser.mjs
 include tests/browser_fixture.py
 include tests/installed_peer.py
 include examples/experiment.target.toml.example

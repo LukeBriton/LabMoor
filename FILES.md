@@ -45,6 +45,7 @@ Project files, relative to the repository root.
 - `docs/29-local-experiment.md`
 - `docs/30-controller-backup.md`
 - `docs/31-controller-reports.md`
+- `docs/32-local-measurements.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -109,6 +110,7 @@ Project files, relative to the repository root.
 - `docs/adr/0062-controller-scheduling.md`
 - `docs/adr/0063-paired-report.md`
 - `docs/adr/0064-approved-plan-grant.md`
+- `docs/adr/0065-local-measurements.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -286,6 +288,10 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/paired-browser.md`
 - `docs/evidence/P08/paired.md`
 - `docs/evidence/P08/scheduling-browser.md`
+- `docs/evidence/P08/series-browser.md`
+- `docs/evidence/P08/series-cli.md`
+- `docs/evidence/P08/series-codec.md`
+- `docs/evidence/P08/series-upgrade.md`
 - `docs/evidence/P09/dev10.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
@@ -301,6 +307,7 @@ Project files, relative to the repository root.
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
+- `examples/metrics.synthetic.csv`
 - `examples/queue.synthetic.json`
 - `examples/queue.toml`
 - `examples/research/cpu.toml.example`
@@ -369,6 +376,11 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/reports.py`
 - `src/labmoor/controller/scheduling.py`
 - `src/labmoor/controller/schema.py`
+- `src/labmoor/controller/series.py`
+- `src/labmoor/controller/series_cli.py`
+- `src/labmoor/controller/series_codec.py`
+- `src/labmoor/controller/series_store.py`
+- `src/labmoor/controller/series_worker.py`
 - `src/labmoor/controller/server.py`
 - `src/labmoor/controller/store.py`
 - `src/labmoor/controller/training.py`
@@ -544,6 +556,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/library.js`
 - `src/labmoor/workbench/static/logbook.js`
 - `src/labmoor/workbench/static/mark.svg`
+- `src/labmoor/workbench/static/measurements.js`
 - `src/labmoor/workbench/static/metrics.js`
 - `src/labmoor/workbench/static/monitor.js`
 - `src/labmoor/workbench/static/paired.js`
@@ -581,6 +594,9 @@ Project files, relative to the repository root.
 - `tests/test_controller_permits.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_scheduling.py`
+- `tests/test_controller_series.py`
+- `tests/test_controller_series_cli.py`
+- `tests/test_controller_series_codec.py`
 - `tests/test_controller_training.py`
 - `tests/test_controller_upgrade_history.py`
 - `tests/test_dispatch.py`
@@ -707,6 +723,7 @@ Project files, relative to the repository root.
 - `tools/check-coexistence.py`
 - `tools/check-controller-mcp.py`
 - `tools/check-controller-mixed.mjs`
+- `tools/check-controller-series.py`
 - `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
 - `tools/check-routes.py`
@@ -716,6 +733,7 @@ Project files, relative to the repository root.
 - `tools/controller-browser.mjs`
 - `tools/install-local.py`
 - `tools/measure-controller.py`
+- `tools/measurements-browser.mjs`
 - `tools/workbench-browser.mjs`
 - `tools/workbench.d.ts`
 - `tsconfig.json`

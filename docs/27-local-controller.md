@@ -1,9 +1,9 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev10，controller/1，schema 8004。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev11，controller/1，schema 8005。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
-仅在本机使用合成数据和 CPU。与已有 SSH 研究模式独立。
+训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)。与已有 SSH 研究模式独立。
 生产研究继续使用原安装、原控制根和原许可。
 
 ## 快速试用
@@ -21,7 +21,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev10-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev11-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -49,7 +49,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev10-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev11-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -69,6 +69,14 @@ App/bin/python -I -B App/workbench.py --no-open
    配置独立的本机 stdio 客户端。Codex 0.177.4 需要显式 `--legacy`。
    受托方不能批准、取消或操作服务。授权期间可以看到所选项目里的新旧合成任务。
    授权过期或撤销不撤回已经消费的决定。
+
+## 核对已有指标
+
+可在「指标文件」单独使用离线包内的 `metrics.synthetic.csv`，无须先登记项目。
+核对大小 808 B 和 `SHA256SUMS`，用 CSV 格式和自选的非敏感标签确认导入。
+片段 0 的 val 在第 30 步缺 F1，另一片段从零计数。按点查看原行，
+也可以导出后核对字节。原内容会进入私有备份。请先阅读[保留范围](32-local-measurements.md)。
+无论是否有 Agent 在读项目，这些资料始终只供操作员通过本机接口访问。
 
 ## 独立 CLI
 
@@ -176,7 +184,7 @@ INTERRUPTED 处理，核对已有检查点再决定是否另批续算。单项�
 `reports_bytes` 只统计库内保存的 JSON。上限不是剩余磁盘空间。
 报告是当前只读快照，不能代替完整性校验。
 `doctor` 另做全库核验，含控制器标识，结果仅留在本机。发现不一致时保留原根，
-勿改数据库或自动重试。dev7 至 dev9 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
+勿改数据库或自动重试。dev7 至 dev10 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
 
 ## 并存与移除
 

@@ -17,7 +17,7 @@ from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..research import access
 from ..snapshot import policy
-from . import API, READABLE, REPORT_SCHEMA, SCHEMA, TARGET, identity, schema, store
+from . import API, READABLE, REPORT_SCHEMA, SCHEMA, SERIES_SCHEMA, TARGET, identity, schema, store
 from .identity import OPERATOR, Root
 
 FORMAT = "local-backup-1"
@@ -136,6 +136,19 @@ def _statistics(db: store.DB) -> Record:
             else 0
         ),
     )
+    if db.execute("PRAGMA user_version").fetchone()[0] >= SERIES_SCHEMA:
+        from . import series
+
+        size = series.budget(db)
+        states = dict(db.execute("SELECT state,count(*) FROM measurements GROUP BY state"))
+        counts.update(
+            series=size["count"],
+            series_bytes=size["used"],
+            series_reserved=size["reserved"],
+            series_queued=states.get("QUEUED", 0),
+            series_ready=states.get("READY", 0),
+            series_paused=states.get("PAUSED", 0),
+        )
     return counts
 
 
@@ -383,7 +396,7 @@ def export(home: Path, output: Path) -> Record:
 
 def _retire(db: store.DB, source: Record, sha256: str) -> None:
     """Preserve decisions as history. Old approvals, delegates and queued work cannot run."""
-    from . import permits
+    from . import permits, series_store
 
     now = codec.now()
     approvals = db.execute("SELECT id,project,digest FROM plans WHERE state='APPROVED'")
@@ -419,6 +432,7 @@ def _retire(db: store.DB, source: Record, sha256: str) -> None:
         store.event(
             db, OPERATOR, "TASK", task=key, project=project, state="BLOCKED", evidence=reason
         )
+    series_store.retire(db)
     store.event(
         db, OPERATOR, "SERVICE", state="RESTORED", subject=source["controller"], evidence=sha256
     )

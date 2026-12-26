@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import itertools
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_bytes
@@ -11,23 +10,27 @@ from secrets import token_bytes
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import TARGET, continuation, permits, records, store, training
-from .identity import OPERATOR, fields, identifier, new_id, number
+from . import TARGET, continuation, permits, records, series, store, training
+from .identity import OPERATOR, fields, identifier, label, new_id, number
 from .records import Scope, plan_info, project_info, task_info
 from .store import DB, Store, event
 
-WRITES = {
-    "register",
-    "draft",
-    "approve",
-    "enqueue",
-    "cancel",
-    "grant",
-    "revoke",
-    "continuation",
-    "report-save",
-    "schedule",
-} | records.MANAGE
+WRITES = (
+    {
+        "register",
+        "draft",
+        "approve",
+        "enqueue",
+        "cancel",
+        "grant",
+        "revoke",
+        "continuation",
+        "report-save",
+        "schedule",
+    }
+    | records.MANAGE
+    | series.WRITES
+)
 MAX_QUEUE = 128
 APPROVAL_SECONDS = 300
 
@@ -38,15 +41,7 @@ def expiry(seconds: int) -> str:
 
 def register(db: DB, args: Record) -> Record:
     fields(args, "name")
-    name = args["name"]
-    require(
-        isinstance(name, str)
-        and name.strip() == name
-        and re.fullmatch(r"[a-zA-Z0-9\u4e00-\u9fff_. -]{1,48}", name)
-        and any(c.isalnum() for c in name)
-        and not policy.SECRET.search(name.encode()),
-        "INVALID_NAME",
-    )
+    name = label(args["name"])
     require(
         not db.execute("SELECT 1 FROM projects WHERE name=?", (name,)).fetchone(),
         "PROJECT_EXISTS",
@@ -315,6 +310,8 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
 
 
 def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action in series.WRITES:
+        return series.write(db, scope.actor, action, args)
     if action == "schedule":
         from . import scheduling
 
