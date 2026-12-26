@@ -66,3 +66,5 @@
 | [0060](0060-storage-numbers.md) | proposed | 超出 JavaScript 安全整数范围的研究存储及传输字节 |
 | [0061](0061-local-executor.md) | proposed | 单项本机计算的直接子进程、校验与退出证据 |
 | [0062](0062-controller-scheduling.md) | proposed | 逐项暂缓、调整优先级和公平领取，合成根 8003 |
+| [0063](0063-paired-report.md) | proposed | 封存报告内两档学习率的按种子配对与排除依据 |
+| [0064](0064-approved-plan-grant.md) | proposed | 读取一项登记项目并只提交一次指定的审批，合成根 8004 |

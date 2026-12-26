@@ -197,3 +197,26 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
   下一轮分工仍在同分支且文件互斥。science 负责配对统计和升级脚本，workbench
   负责历史报告操作，agentclient 负责上面两项研究修复。集成负责单计划委托、
   CLI、MCP、同根并发、安装与回归。只有集成人使用索引。
+
+## 14 · dev10 单计划委托和历史配对
+
+在 `bb4925c` 之后整合 [0063](../../adr/0063-paired-report.md) 的
+[配对数值](paired.md)与[工作台交互](paired-browser.md)，并实施
+[0064](../../adr/0064-approved-plan-grant.md)。8004 仅用于新的合成根。
+已在 Windows 和非 root WSL 实测三个旧版的安装包到本版源码的恢复。
+开发版构建 `c18109d335faf81dc006ac71f953eae6d08543632cabf473ffa05273d41115a2`。
+
+- Windows `tests/test_controller_permits.py` 12 项。含双审批、并发、时间回拨、
+  重新批准、撤销、重放、错配、恢复与移除凭据。Windows 最后重跑权限、配对、
+  升级、真实签名与 stdio、HTTP 等 8 文件 113 项通过。非 root WSL 权限、Agent、
+  诊断、备份、调度和升级 7 文件 119 通过（早于新增的同根签名交叉重放用例）。
+- Windows `node tools/check-controller-mixed.mjs --source --expiry`，GUI、CLI
+  及 4 个真实 MCP 进程，4 项成功、344 条进度。第一次新增用例只跑 3 轮，
+  110 ms 的客户端采样未观察到中间轮次而失败。保留原进度断言，将新增算例延长
+  到 72 轮后通过。另以 --require-wheel --dev9 核对上版三进程旧流程。
+- `tools/check-controller-mcp.py --codex <本机可执行文件>` 在 Windows 开发版
+  使用隔离 Codex 0.177.4 的两个独立配置。execute 9 个工具，submit 8 个，
+  原 4 项和另批 1 项均实际完成。没有模型请求。
+- Ruff 检查和格式 650 文件，严格 mypy 200 模块，npm run build 23 项，39 份文档
+  的 376 个本地链接通过。12:57 UTC 只读同步确认 origin/main 未前进。
+  继续对冻结提交做隔离安装和实际客户端验证。真实网络与生产环境保持停用。

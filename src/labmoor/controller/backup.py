@@ -383,6 +383,8 @@ def export(home: Path, output: Path) -> Record:
 
 def _retire(db: store.DB, source: Record, sha256: str) -> None:
     """Preserve decisions as history. Old approvals, delegates and queued work cannot run."""
+    from . import permits
+
     now = codec.now()
     approvals = db.execute("SELECT id,project,digest FROM plans WHERE state='APPROVED'")
     for key, project, stamp in approvals.fetchall():
@@ -406,7 +408,7 @@ def _retire(db: store.DB, source: Record, sha256: str) -> None:
             "REVOKED",
             project=row["project"],
             subject=key,
-            evidence=digest(dict(row, revoked=now)),
+            evidence=digest(permits.issued(db, dict(row, revoked=now))),
         )
     pending = db.execute("SELECT id,project FROM tasks WHERE state='QUEUED'")
     reason = "RESTORED_REVIEW_REQUIRED"

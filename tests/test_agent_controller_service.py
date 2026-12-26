@@ -126,3 +126,41 @@ def test_approved_grid_retains_project_visibility_and_attempts(service):
     report = invoke(first, "compare", tasks=[row["id"]])["structuredContent"]["report"]
     assert report["warnings"] == ["SINGLE_SEED"] and report["n"] == 1
     assert report["groups"][0]["metrics"]["f1"]["stdev"] is None
+
+
+def test_plan_grant_is_enforced_on_both_signed_and_mcp_channels(service):
+    home = service
+    operator(home, "pause")
+    project = operator(home, "register", name="受托范围")["project"]["id"]
+
+    def plan():
+        item = operator(home, "draft", project=project, seeds=[7], rates=[50], epochs=1)["plan"]
+        args = dict(plan=item["id"], digest=item["digest"])
+        operator(home, "approve", **args)
+        return args
+
+    selected, other = plan(), plan()
+    issued = operator(home, "grant", project=project, role="submit", seconds=300, **selected)[
+        "grant"
+    ]
+    key = issued["id"]
+    session = stdio.Session(home, key, controller_mode=True)
+    health = invoke(session, "health")["structuredContent"]
+    assert health["role"] == "submit" and health["permit"] == issued["permit"]
+    assert health["expires"] <= health["permit"]["approved_until"]
+    assert len(invoke(session, "plans")["structuredContent"]["items"]) == 2
+    assert "NOT_SHARED" in str(
+        invoke(session, "draft", request=identity.new_id(), seeds=[4], rates=[30], epochs=4)
+    )
+    wrong = dict(request=identity.new_id(), **other)
+    with pytest.raises(Problem, match="PERMISSION_DENIED"):
+        client.call(home, "enqueue", wrong, grant=key)
+    assert "PERMISSION_DENIED" in str(invoke(session, "enqueue", **wrong))
+    correct = dict(request=identity.new_id(), **selected)
+    submitted = invoke(session, "enqueue", **correct)["structuredContent"]["tasks"]
+    assert client.call(home, "enqueue", correct, grant=key)["tasks"] == submitted
+    assert submitted[0]["plan"] == selected["plan"]
+    operator(home, "revoke", grant=key)
+    assert "GRANT_REVOKED" in str(invoke(session, "enqueue", **correct))
+    assert client.call(home, "health", {})["queue"]["pending"] == 1
+    assert client.call(home, "plans", {})["items"][0]["state"] == "APPROVED"

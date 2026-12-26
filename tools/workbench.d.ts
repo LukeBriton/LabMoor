@@ -448,7 +448,8 @@ type Filters = {query:string;status:string;group:string;host:string;project:stri
 type Series = {name: string; values: MetricValues[]; color: string; best?:number|string};
 
 // controller/1 is an explicitly isolated, paired local-CPU service.
-type LocalRole = "read"|"prepare"|"execute";
+type LocalRole = "read"|"prepare"|"execute"|"submit";
+type LocalPermit = {plan:string;digest:string;approval:number;approved_until:string};
 type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
 type LocalTaskState = "QUEUED"|"RUNNING"|"CANCEL_REQUESTED"|"CANCELLED"|"SUCCEEDED"|
   "FAILED"|"INTERRUPTED"|"BLOCKED";
@@ -489,7 +490,7 @@ type LocalTrace = {
   task:LocalTask;points:LocalPoint[];next:number|null;checkpoint:string|null;
   can_continue?:boolean;continuation_reason?:string|null;
 };
-type LocalGrant = {id:string;project:string;role:LocalRole;expires:string;revoked:TimeValue};
+type LocalGrant = {id:string;project:string;role:LocalRole;expires:string;revoked:TimeValue;permit?:LocalPermit};
 type LocalEvent = {
   seq:number;at:string;kind:string;project:string|null;task:string|null;state:string|null;actor:string|null;
 };
@@ -514,6 +515,22 @@ type LocalReportTask = LocalTask & {
 type LocalArchive = {
   report:LocalReport;comparison:LocalComparison;definitions:Record<keyof LocalPoint,string>;
   tasks:LocalReportTask[];
+};
+type LocalPairQuery = {report:string;epochs:number;baseline:number;candidate:number};
+type LocalPairSide = {task:string;point:LocalPoint};
+type LocalPairExclusion = {
+  task:string|null;state:LocalTaskState|null;
+  reason:"ABSENT"|"CANCELLED"|"BLOCKED"|"INTERRUPTED"|"FAILED"|"CONTINUATION"|"RUNTIME_UNVERIFIED"|null;
+};
+type LocalPaired = LocalPairQuery & {
+  format:"local-paired-1";direction:"candidate_minus_baseline";
+  report_sha256:string;input_sha256:string;project:string;source:string|null;runtime:string|null;
+  total:number;n:number;missing:number;
+  pairs:{seed:number;baseline:LocalPairSide;candidate:LocalPairSide;delta:Record<LocalMetric,number>}[];
+  excluded:{seed:number;baseline:LocalPairExclusion;candidate:LocalPairExclusion}[];
+  ignored:{task:string;seed:number;rate:number;epochs:number}[];
+  metrics:Record<LocalMetric,{mean:number|null;stdev:number|null}>;
+  definitions:Record<keyof LocalPoint,string>;warnings:("INCOMPLETE"|"SINGLE_SEED"|"NO_PAIRS")[];evidence:string;
 };
 type LocalArchiveSeries = {report:string;task:string;points:LocalPoint[];next:number|null};
 type LocalExportFile = {file:string;bytes:number;sha256:string};
@@ -549,12 +566,13 @@ type ControllerMap = {
   cancel:[LocalRequest & {task:string},{task:LocalTask}];
   events:[{project?:string;after?:number;limit?:number;latest?:boolean;milestones?:boolean},LocalEvents];
   grants:[{},{grants:LocalGrant[]}];
-  grant:[LocalRequest & {project:string;role:LocalRole;seconds:number},{grant:LocalGrant}];
+  grant:[LocalRequest & {project:string;role:LocalRole;seconds:number;plan?:string;digest?:string;approved_until?:string},{grant:LocalGrant}];
   revoke:[LocalRequest & {grant:string},{grant:LocalGrant}];
   compare:[{tasks:string[]},{report:LocalComparison}];
   "report-save":[LocalRequest & {tasks:string[]},{report:LocalReport}];
   reports:[LocalQuery,LocalPage<LocalReport>];
   report:[{report:string},LocalArchive];
   "report-series":[{report:string;task:string;after?:number;limit?:number},LocalArchiveSeries];
+  "report-paired":[LocalPairQuery,{paired:LocalPaired}];
   "report-export":[{report:string},LocalReportExport];
 } & Record<ServiceOperation,[LocalRequest,{mode:ControllerMode}]>;

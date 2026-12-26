@@ -1,7 +1,7 @@
 # 版本共存、核对与切换
 
-**dev9 的本机根与 dev7、dev8 分开安装。** [安装器](27-local-controller.md) 的
-`--local-cpu` 建立 controller/1 根。SQLite user_version 为 8003。仅由同根服务
+**dev10 的本机根与 dev7 至 dev9 分开安装。** [安装器](27-local-controller.md) 的
+`--local-cpu` 建立 controller/1 根。SQLite user_version 为 8004。仅由同根服务
 消费内置 CPU 任务。旧式研究根仍为 v1，不能用旧版或 `research` 直接写合成根。
 合成服务不导入 v1、不扫描生产配置、不经 SSH 领取工作。
 完整身份见 `controller capabilities` 的 build、安装器 `--check` 的 wheel_sha256
@@ -9,10 +9,15 @@
 
 | 版本与证据 | 读取和写入 | 离线迁移与限制 |
 |---|---|---|
-| [dev7 55f5638](evidence/P09/dev7.md) | 原应用只启动 8001 服务 | 由 dev8 或 dev9 检查和导出，旧审批与共享不转移 |
-| [dev8 cbab8b8](evidence/P09/dev8.md) | 只启动 8002 服务，支持另批续算、存历史报告 | dev9 可离线导出，保留报告与原始指标 |
-| dev9 | 只启动 8003 服务，内置合成程序改为独立进程执行，允许逐项暂缓和调整优先级 | 8001、8002、8003 的[预演和恢复](30-controller-backup.md)限原先不存在的新目录，保留原库 |
+| [dev7 55f5638](evidence/P09/dev7.md) | 原应用只启动 8001 服务 | 由 dev8 至 dev10 离线检查和导出，旧审批与共享不转移 |
+| [dev8 cbab8b8](evidence/P09/dev8.md) | 只启动 8002 服务，支持另批续算、存历史报告 | dev9、dev10 可离线导出，保留报告与原始指标 |
+| [dev9 6e17dc9](evidence/P09/dev9.md) | 只启动 8003 服务，内置合成程序以独立进程执行，允许逐项暂缓和调整优先级 | dev10 可离线导出，保留原排程证据 |
+| dev10 | 只启动 8004 服务，增加[按计划委托](28-controller-mcp.md)和[同种子配对](31-controller-reports.md) | 8001 至 8004 的[预演和恢复](30-controller-backup.md)限原先不存在的新目录，保留原库 |
 | research v1 研究模式 | 原工作台和既有 3.1 至 3.4 合同 | 不经此流程导入。新多实验比较报告使用 v3，旧应用可能无法读回。v1/v2 保留历史口径 |
+
+研究模式按区间取回指标后，dev10 可另批[补齐分析文本](23-research-workbench.md)，
+不会重复计算同一份本机字节。处理超过 JavaScript 安全整数的存储字段时，
+客户端须理解[两处十进制表示](evidence/P06/coexistence-numbers.md)。旧 Runner 不变。
 
 只试用空根无需生产停机。转移合成历史时用原应用停机，确认 STOPPED，再单独导出。
 原根不能与恢复根同时继续同一批实验。恢复根另发身份、初始暂停，旧队项阻断，

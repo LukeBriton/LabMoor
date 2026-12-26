@@ -78,6 +78,7 @@ FILES = {
             "controller",
             "planner",
             "monitor",
+            "paired",
         )
     },
 }

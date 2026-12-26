@@ -39,6 +39,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "report",
         "report-series",
         "report-export",
+        "report-paired",
         "open",
         "pause",
         "resume",
@@ -104,7 +105,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("approve", "enqueue"):
             op.add_argument("--plan", required=True)
             op.add_argument("--digest", required=True, help="exact reviewed grid digest")
-        if name in ("report", "report-series", "report-export"):
+        if name == "report-paired":
+            op.add_argument("--epochs", type=int, required=True)
+            op.add_argument("--baseline", type=int, required=True, help="rate in thousandths")
+            op.add_argument("--candidate", type=int, required=True, help="rate in thousandths")
+        if name in ("report", "report-series", "report-export", "report-paired"):
             op.add_argument("--report", required=True)
         if name == "tasks":
             op.add_argument("--state", choices=records.STATES)
@@ -120,7 +125,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("compare", "report-save"):
             op.add_argument("--tasks", nargs="+", required=True)
         if name == "grant":
-            op.add_argument("--role", choices=("read", "prepare", "execute"), required=True)
+            op.add_argument(
+                "--role", choices=("read", "prepare", "execute", "submit"), required=True
+            )
+            op.add_argument("--plan", help="required only for submit")
+            op.add_argument("--digest", help="required only for submit")
+            op.add_argument("--approved-until", help="require the displayed approval expiry")
             op.add_argument("--seconds", type=int, required=True)
         if name in ("mcp", "revoke"):
             op.add_argument("--grant", required=True)
@@ -147,12 +157,14 @@ def capabilities() -> Record:
             "local-backup-1",
             "local-diagnostics-1",
             "local-schedule-1",
+            "local-paired-1",
+            "approved-plan-grant-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
         mcp={
             role: [item["name"] for item in controller.menu(role)]
-            for role in ("read", "prepare", "execute")
+            for role in ("read", "prepare", "execute", "submit")
         },
     )
 

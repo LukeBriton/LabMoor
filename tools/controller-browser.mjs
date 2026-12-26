@@ -2,10 +2,11 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7 for 8001 without report archives, or --dev8 for 8002 without queue controls.
+ * Add --dev7, --dev8 or --dev9 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
- * Use matching interpreter builds and bundled training source for the dev8 case.
+ * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
+ * Use matching interpreter builds and bundled training source for the dev8 and dev9 cases.
  */
 import {strict as assert} from "node:assert";
 import {execFileSync} from "node:child_process";
@@ -16,20 +17,21 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const legacy=process.argv.includes("--dev7");
-const dev8=process.argv.includes("--dev8");
-assert(!(legacy && dev8));
-const schema=legacy?8001:dev8?8002:8003;
-const fromDev8=process.argv.includes("--restore-dev8");
-const fromDev7=process.argv.includes("--restore-dev7");
-assert(!(fromDev8 && fromDev7));
-const upgrade=fromDev8 || fromDev7;
-const previous=fromDev8?process.env.LABMOOR_TEST_DEV8_PYTHON:process.env.LABMOOR_TEST_DEV7_PYTHON;
-const entryArg=process.argv.slice(2).find(arg=>!["--dev7","--dev8","--restore-dev7","--restore-dev8"].includes(arg));
+const builds={dev7:8001,dev8:8002,dev9:8003};
+const releases=Object.keys(builds).filter(key=>process.argv.includes("--"+key));
+const restores=Object.keys(builds).filter(key=>process.argv.includes("--restore-"+key));
+assert(releases.length<=1 && restores.length<=1);
+const schema=builds[releases[0]] || 8004;
+const legacy=schema===8001;
+const upgrade=restores.length===1;
+const oldSchema=builds[restores[0]];
+const verifiable=oldSchema>=8002;
+const previous=upgrade?process.env["LABMOOR_TEST_"+restores[0].toUpperCase()+"_PYTHON"]:null;
+const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev[789]$/.test(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;
-if (upgrade) assert(managed && !legacy && (!fromDev8 || !dev8) && isAbsolute(previous || ""));
+if (upgrade) assert(managed && oldSchema<schema && isAbsolute(previous || ""));
 const python=process.env.LABMOOR_TEST_PYTHON ||
   (source && existsSync(".venv/p00q-dev/Scripts/python.exe")?
     resolve(".venv/p00q-dev/Scripts/python.exe"):"python");
@@ -60,6 +62,15 @@ function command(executable,checkout,root,...args) {
   return result;
 }
 const cli=(...args)=>command(python,source,home,...args);
+function completed(run,id) {
+  const deadline=Date.now()+65000;
+  let value;
+  do {
+    value=run("task","--task",id);
+  } while (Date.now()<deadline && ["QUEUED","RUNNING"].includes(value.task.state));
+  assert.equal(value.task.state,"SUCCEEDED");
+  return value;
+}
 function launcher() {
   const {launcher}=cli("open","--no-browser");
   assert.match(launcher,/^research\/sessions\/open-[a-f0-9]{16}\.html$/);
@@ -99,6 +110,7 @@ async function paired(path) {
   return page;
 }
 const act=(page,name)=>page.locator('button[data-action="'+name+'"]:visible').first().click();
+const pairButton=(page,value)=>page.locator('#local-paired [data-action="paired"][data-value="'+value+'"]');
 const show=(page,title)=>page.getByRole("heading",{level:1,name:title,exact:true}).waitFor();
 async function navigate(page,key,title) {
   if (await page.locator("#menu-open").isVisible()) await act(page,"menu");
@@ -118,7 +130,8 @@ async function confirm(page,ack=false) {
 }
 async function exportData(page,action) {
   const download=page.waitForEvent("download");
-  await act(page,action);
+  if (action==="paired") await pairButton(page,"download").click();
+  else await act(page,action);
   let preview;
   if (action==="diagnostics") {
     await page.locator("dialog[open] #dialog-title").getByText("核对本机诊断").waitFor();
@@ -129,7 +142,7 @@ async function exportData(page,action) {
     await confirm(page);
   }
   const item=await download;
-  assert.match(item.suggestedFilename(),/^labmoor-(?:task|report|diagnostics)-[a-f0-9]+\.(?:csv|json)$/);
+  assert.match(item.suggestedFilename(),/^labmoor-(?:task|report|paired|diagnostics)-[a-f0-9]+\.(?:csv|json)$/);
   const chunks=[];
   for await (const chunk of await item.createReadStream()) chunks.push(chunk);
   await item.delete();
@@ -340,6 +353,122 @@ async function verifyExport(page,id,summary,trace) {
   return hashes;
 }
 
+async function pairShot(page,name) {
+  if (!shots) return;
+  await page.waitForFunction(()=>getComputedStyle(document.getElementById("notice")).opacity==="0");
+  await page.locator("#local-paired").screenshot({path:join(shots,"local-paired-"+name+".png")});
+}
+
+async function selectPair(page,epochs,baseline,candidate) {
+  for (const [field,value] of Object.entries({epochs,baseline,candidate})) {
+    const select=page.locator("#pair-"+field);
+    if (await select.inputValue()!==String(value)) await select.selectOption(String(value));
+  }
+  assert(await pairButton(page,"read").isEnabled());
+}
+
+async function readPair(page,id,epochs,a,b) {
+  const pending=page.waitForRequest(req=>req.url().endsWith("/v1/action") &&
+    req.postDataJSON()?.action==="report-paired");
+  await pairButton(page,"read").click();
+  assert.deepEqual((await pending).postDataJSON(),{action:"report-paired",
+    args:{report:id,epochs,baseline:a,candidate:b}});
+  await ready(page);
+  await width(page);
+  const data=await exportData(page,"paired");
+  assert.equal(data.format,"local-paired-1");
+  assert.equal(data.report,id);
+  assert.equal(data.direction,"candidate_minus_baseline");
+  assert.equal(data.epochs,epochs);
+  assert.equal(data.baseline,a);
+  assert.equal(data.candidate,b);
+  assert.equal(await page.locator("[data-pair-seed]").count(),data.n);
+  assert.equal(await page.locator("[data-excluded]").count(),data.missing);
+  assert.equal(await page.locator(".paired-other li").count(),data.ignored.length);
+  assert.equal(await page.locator('.paired-proof [title="'+data.report_sha256+'"]').count(),1);
+  assert.equal(await page.locator('.paired-proof [title="'+data.evidence+'"]').count(),1);
+  if (canReopen) {
+    const compared=cli("report-paired","--report",id,"--epochs",String(epochs),
+      "--baseline",String(a),"--candidate",String(b)).paired;
+    assert.deepEqual(data,compared);
+  }
+  return data;
+}
+
+async function pairedHistory(page,id,report) {
+  step("verify paired seed deltas, signed percentage points and archive-only curves");
+  const original=canReopen?cli("report","--report",id):null;
+  const a=report.groups.find(g=>g.missing===0).rate;
+  const b=report.groups.find(g=>g.missing===1).rate;
+  await selectPair(page,55,a,b);
+  const result=await readPair(page,id,55,a,b);
+  assert.equal(result.total,3);
+  assert.equal(result.n,2);
+  assert.equal(result.ignored.length,6);
+  assert.equal(result.excluded.length,1);
+  assert.equal(result.excluded[0].candidate.reason,"CANCELLED");
+  assert.equal(result.excluded[0].baseline.reason,null);
+  assert.match(await page.locator(".paired-omissions").innerText(),/候选 · 已取消/);
+  assert.equal(await page.locator(".paired-means tbody tr").count(),5);
+  for (const key of ["loss","val_loss","accuracy","f1","uar"]) {
+    const values=result.pairs.map(p=>p.candidate.point[key]-p.baseline.point[key]);
+    assert.deepEqual(result.pairs.map(p=>p.delta[key]),values);
+    const average=(values[0]+values[1])/2;
+    assert(Math.abs(result.metrics[key].mean-average)<1e-12);
+    assert(Math.abs(result.metrics[key].stdev-Math.abs(values[0]-values[1])/Math.SQRT2)<1e-12);
+    const multiplier=["accuracy","f1","uar"].includes(key)?100:1;
+    const shown=await page.locator('.paired-means [data-metric="'+key+'"] td').first().innerText();
+    assert(Math.abs(Number(shown)-average*multiplier)<0.0000051);
+    assert.equal(shown.startsWith("+"),average>0);
+    const side=page.locator('.paired-seed[open] [data-metric="'+key+'"] td');
+    assert.equal(Number(await side.nth(0).getAttribute("title")),result.pairs[0].baseline.point[key]);
+    assert.equal(Number(await side.nth(1).getAttribute("title")),result.pairs[0].candidate.point[key]);
+  }
+  if (original) {
+    assert.equal(result.report_sha256,original.report.sha256);
+    assert.equal(result.input_sha256,original.report.input_sha256);
+    for (const pair of result.pairs) for (const side of [pair.baseline,pair.candidate]) {
+      assert.deepEqual(side.point,original.tasks.find(t=>t.id===side.task).metrics);
+    }
+  }
+  await page.locator(".paired-other summary").click();
+  await page.locator(".paired-proof summary").click();
+  await pairShot(page,"desktop");
+  await page.setViewportSize({width:390,height:844});
+  await width(page);
+  for (const table of await page.locator("#local-paired .table-wrap:visible").all()) {
+    assert(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await pairShot(page,"mobile");
+  const side=result.pairs[0].candidate;
+  await page.locator('.paired-seed[open] a[href="#report/'+id+'/'+side.task+'"]').click();
+  await show(page,"报告曲线");
+  await ready(page);
+  assert.equal(await page.locator(".sample-table tbody tr").count(),55);
+  await page.locator('.page-heading a[href="#report/'+id+'"]').click();
+  await show(page,"报告详情");
+  await ready(page);
+  assert.equal(await page.locator("[data-pair-seed]").count(),2);
+  await pairButton(page,"swap").click();
+  await ready(page);
+  assert.equal(await pairButton(page,"download").count(),0);
+  const reversed=await readPair(page,id,55,b,a);
+  assert.notEqual(result.evidence,reversed.evidence);
+  for (const [k,v] of Object.entries(result.metrics)) {
+    assert.equal(reversed.metrics[k].mean+v.mean,0);
+    assert.equal(reversed.metrics[k].stdev,v.stdev);
+  }
+  await page.locator("#pair-baseline").selectOption(String(a));
+  assert(await pairButton(page,"read").isDisabled());
+  assert.equal(await pairButton(page,"download").count(),0);
+  assert.equal(await page.locator(".paired-output").count(),0);
+  for (const widthPx of [320,390,768,1024,1440]) {
+    await page.setViewportSize({width:widthPx,height:980});
+    await width(page);
+  }
+  if (original) assert.deepEqual(cli("report","--report",id),original);
+}
+
 async function history(page,summary,trace) {
   step("save immutable comparison, check partial statistics and export bytes");
   const id=await saveArchive(page,"report-save");
@@ -352,6 +481,8 @@ async function history(page,summary,trace) {
   await page.locator(".local-definitions summary").click();
   await shot(page,"archive");
   const hashes=await verifyExport(page,id,summary,trace);
+  if (schema===8004) await pairedHistory(page,id,summary.report);
+  else assert.equal(await page.locator("#local-paired").count(),0);
   await page.setViewportSize({width:390,height:844});
   await width(page);
   assert.deepEqual(await verifyExport(page,id,summary,trace),hashes);
@@ -461,6 +592,10 @@ async function continueStudy(page,original,reportId) {
   assert.equal(continued.points.length,200);
   const id=await saveArchive(page,"save-task");
   assert.notEqual(id,reportId);
+  if (schema===8004) {
+    assert.match(await page.locator("#local-paired").innerText(),/没有同一轮数下的两档学习率/);
+    assert.equal(await pairButton(page,"read").count(),0);
+  }
   await page.locator('[data-record="'+child+'"] a[href^="#report/"]').click();
   await show(page,"报告曲线");
   await ready(page);
@@ -620,7 +755,7 @@ async function verifyDependency(page,{project,parent,child,other,prior}) {
 async function restartAndPage(page,reportId,summary) {
   step("page through CLI and browser archives after a service restart");
   for (const t of summary.tasks.slice(0,11)) cli("report-save","--tasks",t.id);
-  const dependency=schema===8003?await prepareDependency(page):null;
+  const dependency=schema>=8003?await prepareDependency(page):null;
   const before=cli("status");
   await page.close();
   assert.equal(cli("stop").service,"STOPPED");
@@ -640,38 +775,93 @@ async function restartAndPage(page,reportId,summary) {
   await ready(page);
   assert.equal(await page.locator("[data-record]").count(),12);
   if (dependency) await verifyDependency(page,dependency);
+  if (schema===8004) await pairedCases(page,reportId);
   return page;
 }
 
+async function openReport(page,id,project) {
+  await navigate(page,"reports","历史报告");
+  await page.locator("#local-project").selectOption(project);
+  await ready(page);
+  await page.locator('[data-report="'+id+'"] a').click();
+  await show(page,"报告详情");
+  await ready(page);
+}
+
+async function pairedCases(page,reportId) {
+  step("create archived single, unmatched and continuation cases with two epoch targets");
+  const {tasks,report}=cli("report","--report",reportId);
+  const {project}=report;
+  const original=tasks.filter(t=>t.state==="SUCCEEDED");
+  const a=original[0];
+  const b=original.find(t=>t.seed===a.seed && t.rate!==a.rate);
+  const c=original.find(t=>t.seed!==a.seed && t.rate!==a.rate && t.rate!==b.rate);
+  const resumed=cli("tasks","--project",project,"--state","SUCCEEDED","--limit","50").items.find(t=>t.continuation);
+  const rate=resumed.rate===100?50:100;
+  const p=cli("draft","--project",project,"--seeds",String(resumed.seed),"--rates",String(rate),"--epochs","200").plan;
+  const consent=["--plan",p.id,"--digest",p.digest];
+  cli("approve",...consent);
+  const fresh=completed(cli,cli("enqueue",...consent).tasks[0].id);
+  const {id}=cli("report-save","--tasks",a.id,b.id,c.id,resumed.id,fresh.task.id).report;
+  const cursor=cli("events","--latest").next;
+  await openReport(page,id,project);
+  assert.equal(await page.locator("#pair-epochs option").count(),2);
+  await selectPair(page,55,a.rate,b.rate);
+  const one=await readPair(page,id,55,a.rate,b.rate);
+  assert.equal(one.n,1);
+  assert.deepEqual(one.warnings,["SINGLE_SEED"]);
+  assert.deepEqual(await page.locator(".paired-means tbody td:last-child").allInnerTexts(),Array(5).fill("—"));
+  await pairShot(page,"single-mobile");
+  await selectPair(page,55,a.rate,c.rate);
+  const none=await readPair(page,id,55,a.rate,c.rate);
+  assert.equal(none.n,0);
+  assert.equal(none.missing,2);
+  assert.equal(none.ignored.length,3);
+  assert.deepEqual(none.warnings,["INCOMPLETE","NO_PAIRS"]);
+  assert.equal(await page.locator(".paired-means").count(),0);
+  assert.equal(await page.locator(".paired-omissions").getByText(/报告中无此项/).count(),2);
+  await pairShot(page,"unmatched-mobile");
+  await selectPair(page,200,resumed.rate,rate);
+  const mixed=await readPair(page,id,200,resumed.rate,rate);
+  assert.equal(mixed.n,0);
+  assert.equal(mixed.total,1);
+  assert.equal(mixed.excluded[0].baseline.reason,"CONTINUATION");
+  assert.equal(mixed.excluded[0].candidate.reason,null);
+  assert.match(await page.locator(".paired-omissions").innerText(),/基线 · 从检查点续训/);
+  assert.equal(cli("events","--latest").next,cursor);
+  await pairShot(page,"continuation-mobile");
+}
+
 async function restoredController() {
-  const oldSchema=fromDev8?8002:8001;
   step("exercise installed schema "+oldSchema+" CPU runner in a new isolated root");
   const prior=join(container,"旧根");
   const bundle=join(container,"旧账本.lmb");
   const old=(...args)=>command(previous,false,prior,...args);
   assert.equal(old("init").schema,oldSchema);
   const service=old("start");
-  let approved,draft,finished,waiting,history;
+  let approved,draft,finished,waiting,history,peer;
   try {
-    assert.equal(service.version,fromDev8?"0.1.0.dev8":"0.1.0.dev7");
+    assert.equal(service.version,"0.1.0."+restores[0]);
     const project=old("register","--name","迁移复核").project.id;
-    const prepare=seed=>old("draft","--project",project,"--seeds",String(seed),"--rates","50","--epochs","55").plan;
+    const prepare=seed=>old("draft","--project",project,"--seeds",String(seed),"--rates","50",
+      ...(seed===17 && schema===8004?["100"]:[]),"--epochs","55").plan;
     const approve=p=>old("approve","--plan",p.id,"--digest",p.digest).plan;
-    const enqueue=p=>old("enqueue","--plan",p.id,"--digest",p.digest).tasks[0];
-    const first=enqueue(approve(prepare(17)));
-    const deadline=Date.now()+60000;
-    do {
-      finished=old("task","--task",first.id);
-    } while (Date.now()<deadline && ["QUEUED","RUNNING"].includes(finished.task.state));
-    assert.equal(finished.task.state,"SUCCEEDED");
-    if (fromDev8) {
-      const saved=old("report-save","--tasks",first.id).report;
+    const enqueue=p=>old("enqueue","--plan",p.id,"--digest",p.digest).tasks;
+    const trials=enqueue(approve(prepare(17)));
+    finished=completed(old,trials[0].id);
+    if (schema===8004) peer=completed(old,trials[1].id);
+    if (verifiable) {
+      const saved=old("report-save","--tasks",...trials.map(t=>t.id)).report;
       history=old("report","--report",saved.id);
-      assert.equal(history.report.rows,55);
+      assert.equal(history.report.rows,55*trials.length);
     }
     assert.equal(old("pause").mode,"PAUSED");
-    waiting=enqueue(approve(prepare(18)));
+    waiting=enqueue(approve(prepare(18)))[0];
     assert.equal(waiting.state,"QUEUED");
+    if (oldSchema===8003) {
+      const hold=old("schedule","--task",waiting.id,"--revision","0","--priority","9","--hold");
+      assert.equal(hold.task.dispatch.held,true);
+    }
     approved=approve(prepare(19));
     draft=prepare(20);
     old("grant","--project",project,"--role","execute","--seconds","600");
@@ -704,10 +894,10 @@ async function restoredController() {
   await navigate(page,"plans","草稿与审批");
   for (const p of [approved,draft]) {
     const inspect=page.locator('[data-action="inspect-plan"][data-value="'+p.id+'"]');
-    assert.equal(await inspect.innerText(),fromDev8?"审阅计划":"查看原因");
+    assert.equal(await inspect.innerText(),verifiable?"审阅计划":"查看原因");
     await inspect.click();
     assert.equal(await page.locator("dialog .confirm-digest").innerText(),p.digest);
-    if (fromDev8) {
+    if (verifiable) {
       assert.equal(await page.locator("#dialog-approve").innerText(),"批准一次");
       assert(await page.locator("#dialog-approve").isDisabled());
     } else {
@@ -720,7 +910,7 @@ async function restoredController() {
   await shot(page,"restored-plans");
   await page.setViewportSize({width:390,height:844});
   await navigate(page,"tasks","任务中心");
-  if (schema===8003) {
+  if (schema>=8003) {
     await queueCounts(page,0,0,0,0);
     assert.equal(await page.locator('[data-action="schedule"]').count(),0);
     await filterTasks(page,"BLOCKED");
@@ -731,17 +921,17 @@ async function restoredController() {
   await page.locator('[data-job="'+finished.task.id+'"] .run-link').click();
   await show(page,"任务详情");
   await ready(page);
-  assert.equal(await page.locator('[data-action="continue-task"]').isEnabled(),fromDev8);
-  if (!fromDev8) assert.match(await page.locator(".local-resume").innerText(),/复制参数/);
+  assert.equal(await page.locator('[data-action="continue-task"]').isEnabled(),verifiable);
+  if (!verifiable) assert.match(await page.locator(".local-resume").innerText(),/复制参数/);
   const trace=await exportData(page,"export-trace");
-  assert.equal(trace.continuation_reason,fromDev8?null:"RUNTIME_UNVERIFIED");
+  assert.equal(trace.continuation_reason,verifiable?null:"RUNTIME_UNVERIFIED");
   assert.equal(trace.checkpoint,finished.checkpoint);
   assert.equal(trace.points.length,55);
   assert.deepEqual(trace.points.slice(0,finished.points.length),finished.points);
   await width(page);
   await shot(page,"restored-task-mobile");
-  if (fromDev8) {
-    step("reopen exact archived dev8 report on the new controller");
+  if (verifiable) {
+    step("reopen exact archived "+restores[0]+" report on the new controller");
     assert.deepEqual(cli("report","--report",history.report.id),history);
     await navigate(page,"reports","历史报告");
     assert.equal(await page.locator("[data-report]").count(),1);
@@ -755,6 +945,35 @@ async function restoredController() {
     assert.match(await page.locator(".local-warnings").innerText(),/部分旧记录/);
   }
   await shot(page,"restored-report-mobile");
+  if (peer) {
+    step("compare two historical rates without adding or replacing runtime evidence");
+    if (!verifiable) {
+      const saved=cli("report-save","--tasks",trace.task.id,peer.task.id).report;
+      history=cli("report","--report",saved.id);
+      await openReport(page,saved.id,saved.project);
+    }
+    await selectPair(page,55,50,100);
+    const data=await readPair(page,history.report.id,55,50,100);
+    assert.equal(data.total,1);
+    assert.equal(data.n,verifiable?1:0);
+    if (verifiable) {
+      assert.match(data.runtime,/^[a-f0-9]{64}$/);
+      assert.equal(data.metrics.accuracy.stdev,null);
+    } else {
+      assert.equal(data.runtime,null);
+      assert.equal(data.excluded[0].baseline.reason,"RUNTIME_UNVERIFIED");
+      assert.equal(data.excluded[0].candidate.reason,"RUNTIME_UNVERIFIED");
+      assert.match(await page.locator(".paired-omissions").innerText(),/运行环境未核验/);
+    }
+    if (oldSchema===8003) {
+      const current=cli("task","--task",waiting.id).task;
+      assert.equal(current.dispatch.revision,1);
+      assert.equal(current.dispatch.status,"TERMINAL");
+      assert.equal(current.dispatch.held,false);
+    }
+    assert.deepEqual(cli("report","--report",history.report.id),history);
+    await pairShot(page,"restored-"+restores[0]+"-mobile");
+  }
   step("copy parameters into a new ordinary draft and review without enqueuing");
   await navigate(page,"plans","草稿与审批");
   await page.locator('[data-action="clone"][data-value="'+draft.id+'"]').click();
@@ -774,9 +993,9 @@ async function restoredController() {
   assert.equal(current[0].review_blocker,null);
   assert.match(current[0].runtime,/^[a-f0-9]{64}$/);
   const priorPlan=current.find(p=>p.id===approved.id);
-  assert.equal(priorPlan.review_blocker,fromDev8?null:"RUNTIME_UNVERIFIED");
+  assert.equal(priorPlan.review_blocker,verifiable?null:"RUNTIME_UNVERIFIED");
   assert.equal(priorPlan.state,"DRAFT");
-  assert.equal(cli("tasks").items.length,2);
+  assert.equal(cli("tasks").items.length,peer?3:2);
   assert(cli("grants").grants.every(g=>g.revoked));
   assert.equal(cli("status").mode,"PAUSED");
   assert.equal(old("status").service,"STOPPED");
@@ -889,7 +1108,7 @@ async function run() {
   assert.equal(await page.locator('[data-job] [title="CANCELLED_BY_OPERATOR"]').innerText(),"操作员取消");
   await shot(page,"paused");
   if (!legacy) await rejectActiveReport(page);
-  if (schema===8003) await scheduleQueue(page);
+  if (schema>=8003) await scheduleQueue(page);
   step("narrow screen and keyboard navigation");
   await page.setViewportSize({width:390,height:844});
   await width(page);
@@ -919,7 +1138,9 @@ async function run() {
     const snapshot=await exportData(page,"diagnostics");
     assert.equal(snapshot.diagnostics.format,"local-diagnostics-1");
     assert.equal(snapshot.diagnostics.schema,schema);
-    assert.deepEqual(snapshot.diagnostics.active_grants,{read:0,prepare:0,execute:0,UNKNOWN:0});
+    assert.deepEqual(snapshot.diagnostics.active_grants,{
+      read:0,prepare:0,execute:0,...(schema===8004?{submit:0}:{}),UNKNOWN:0
+    });
     assert(snapshot.diagnostics.storage.ledger_bytes>0);
     assert.equal(snapshot.diagnostics.queue.states.QUEUED,15);
     assert.match(snapshot.sha256,/^[0-9a-f]{64}$/);
@@ -1075,7 +1296,8 @@ async function run() {
   assert.deepEqual(errors,[]);
   console.log("Verified %d pairing(s), 16 grid tasks, 55 epochs, 12 comparisons, 390px + desktop.",pages);
   if (reportId) console.log("Verified independent 200-epoch continuation, immutable reports and export.");
-  if (schema===8003 && managed) console.log("Verified queue filters, hold, CLI conflict, restart, drain and release.");
+  if (schema>=8003 && managed) console.log("Verified queue filters, hold, CLI conflict, restart, drain and release.");
+  if (schema===8004 && managed) console.log("Verified paired deltas, denominator, individual curves, exclusions and download.");
 }
 
 try {

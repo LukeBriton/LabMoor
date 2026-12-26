@@ -1,16 +1,18 @@
 # 本机 CPU 控制器的停机备份和异地恢复
 
-适用 dev9 的[离线维护](adr/0059-offline-maintenance.md)和
-[排程历史](adr/0062-controller-scheduling.md)。仅处理
+适用 dev10 的[离线维护](adr/0059-offline-maintenance.md)、
+[排程历史](adr/0062-controller-scheduling.md)和
+[单计划授权](adr/0064-approved-plan-grant.md)。仅处理
 `controller/1`、`local-cpu` 根。SSH 研究台账、远端 Runner、原工作台和其他
 项目仍按[共存指南](26-version-coexistence.md)管理。备份是含项目名称、合成训练
 源码、指标、检查点和历史标识的私有明文文件。不要上传、提交或放进共享目录。
 
-| 原根 | 直接启动 | dev9 停机导出 | dev9 恢复 |
+| 原根 | 直接启动 | dev10 停机导出 | dev10 恢复 |
 |---|---|---|---|
-| dev7，8001 | 仅 dev7 | 支持 | 新建 8003，保留历史，旧检查点缺少运行环境凭证 |
-| dev8，8002 | 兼容的 dev8 | 支持 | 新建 8003，保留续算来源、检查点和报告 |
-| dev9，8003 | 兼容的 dev9 | 支持 | 新建 8003，另保留逐项排程的历史 |
+| dev7，8001 | 仅 dev7 | 支持 | 新建 8004，保留历史，旧检查点缺少运行环境凭证 |
+| dev8，8002 | 兼容的 dev8 | 支持 | 新建 8004，保留续算来源、检查点和报告 |
+| dev9，8003 | 兼容的 dev9 | 支持 | 新建 8004，另保留逐项排程的历史 |
+| dev10，8004 | 兼容的 dev10 | 支持 | 新建 8004，另保留单计划授权记录，旧授权全部失效 |
 | 其他模式或未知 schema | 本流程拒绝 | 拒绝 | 拒绝 |
 
 ## 一次维护窗口
@@ -20,8 +22,8 @@
 2. 准备操作者独享的本地目录。Windows 须按继承的 ACL 核对访问权，Unix 父目录须由
    当前用户拥有且不向组或其他用户开放。不要使用符号链接、联接点、硬链接、UNC
    或其他控制器和应用内部的路径。归档文件和恢复目标必须原先不存在。
-3. 使用已核对的 dev9 运行维护命令。可先按[隔离安装步骤](27-local-controller.md)
-   将 dev9 安装到全新应用并初始化空的练习根。维护命令逐次指定真实操作目标，
+3. 使用已核对的 dev10 运行维护命令。可先按[隔离安装步骤](27-local-controller.md)
+   将 dev10 安装到全新应用并初始化空的练习根。维护命令逐次指定真实操作目标，
    不会改写应用绑定。以下 PowerShell 示例中的相对路径须替换为本次批准的隔离路径。
 
 ```powershell
@@ -39,8 +41,8 @@ $Target = ".\Private\RecoveredController"
 ```
 
 旧根的 `doctor` 输出中，`status.service` 为 `OFFLINE_ONLY` 表示只能离线检查和导出。
-核对 `ledger.schema` 与 `ledger.service`，后者须为 `STOPPED`。dev9 不能启动旧根，
-旧应用也不能启动已恢复的 8003 根。此流程不在原目录升级。
+核对 `ledger.schema` 与 `ledger.service`，后者须为 `STOPPED`。dev10 不能启动
+8001 至 8003 的根，旧应用也不能启动已恢复的 8004 根。此流程不在原目录升级。
 
 单独保管成功结果中的 `sha256`、`schema`、`controller_tag` 和 `counts`。
 核对约定来源后再输入完整的 64 位小写摘要。仅根据待恢复文件重新计算的摘要
@@ -66,11 +68,12 @@ $Pin = Read-Host "Reviewed archive SHA-256"
 & $New -I -B -m labmoor controller --home $Target tasks
 & $New -I -B -m labmoor controller --home $Target tasks --state BLOCKED
 & $New -I -B -m labmoor controller --home $Target plans
+& $New -I -B -m labmoor controller --home $Target grants
 & $New -I -B -m labmoor controller --home $Target reports
 & $New -I -B -m labmoor controller --home $Target stop
 ```
 
-要把启动器绑定到恢复结果，使用已独立核对的 dev9 wheel 和全新应用目录，
+要把启动器绑定到恢复结果，使用已独立核对的 dev10 wheel 和全新应用目录，
 传入恢复成功结果的 **新** 16 位 `controller_tag`。沿用[安装检查](27-local-controller.md)
 的 `--local-cpu --expect-controller`，不要使用 `--initialize` 或编辑原绑定。
 恢复、启动和恢复派发分别需要显式操作。先复核研究内容和权限再决定是否 `resume`。
@@ -85,6 +88,10 @@ $Pin = Read-Host "Reviewed archive SHA-256"
   JSON 和 CSV。此前的导出目录不会随包复制。
 - 未消费的批准退回 `DRAFT`，待领取任务变为 `BLOCKED / RESTORED_REVIEW_REQUIRED`。
   已消费的计划不能再次消费。需要运行的工作须用当前受信程序和环境重新审查、批准。
+- 从 8004 恢复时，`grants` 中原 `submit` 角色的 `revoked` 须有时间戳。
+  `permit` 保留原计划 ID、摘要、审批到期时间和审批事件号，供核对授权范围。
+  新批准不会激活旧授权。如需委托入队，核对新审批和项目内其他共享后再单独授权。
+  从 8001 至 8003 恢复不会为历史计划补发 `submit`。
 - 旧排队项包括逐项暂缓和等待依赖的任务。恢复后 `health.queue.pending` 为零。
   对原暂缓任务查看 `task --task TASK_ID`，原始 `priority` 仍来自审批，
   `dispatch.priority`、`dispatch.revision`、`dispatch.changed` 显示最后一次排程。当前状态为终态，
@@ -110,7 +117,7 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 |---|---|
 | `CONTROLLER_BUSY` | 核对原服务、运行记录和正常停机结果。残留实例、未结束任务或 SQLite 辅助文件需要原版本先处理。不要手动删锁或辅助文件 |
 | `BACKUP_DIGEST`、`BACKUP_FORMAT`、`BACKUP_INVALID` 或审计错误 | 保留原件，从已核对的来源重新取得完整包和独立摘要 |
-| `INCOMPATIBLE` | 核对应用和 schema，使用兼容的旧版停机，再用 dev9 离线导出 |
+| `INCOMPATIBLE` | 核对应用和 schema，使用兼容的旧版停机，再用 dev10 离线导出 |
 | `BACKUP_OVERLAP`、`ROOT_EXISTS`、`BACKUP_EXISTS` | 选择不重叠的新路径，保留已有内容 |
 | `BACKUP_LIMIT`、`BACKUP_IO` | 核对大小、权限及空间，保留原库，确认后用新路径重试 |
 
@@ -122,11 +129,44 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
-### dev9 候选
+### dev10 候选
+
+使用含 pip 的 Python，变量指向已独立核对的旧版 wheel。可选一个或多个原版本。
+工具核对下表的固定摘要，只在私有临时目录安装、初始化并运行合成实验。
+默认后继是当前源码的一次性副本。验证已安装的后继时指定其 wheel 和独立摘要，
+工具会另建应用并核对与恢复后新根的绑定。全程无需连接包索引或研究服务器。
+
+| 构建 | SHA-256 |
+|---|---|
+| dev7，`55f5638` | `f5d839dac04642d8e3d8eedc145e8ba685d51ec59c277578327b683ae4851d9c` |
+| dev8，`cbab8b8` | `b4d57648ed6f7cb33a7e55cfa1c3bb66d86a9b9969018d2f37415345d993bddd` |
+| dev9，`6e17dc9` | `e1129cdeae9fc5e79522d0d968eff377d86e2ce673be2bdf725e8ab9fa39d9c5` |
+
+```powershell
+python -I -B -m pytest -q -p no:cacheprovider tests/test_controller_backup.py tests/test_controller_upgrade_history.py
+$Sources = @("--dev7-wheel", $Dev7Wheel, "--dev8-wheel", $Dev8Wheel, "--dev9-wheel", $Dev9Wheel)
+python -I -B tools/check-controller-upgrade.py @Sources
+python -I -B tools/check-controller-upgrade.py @Sources --candidate-wheel $Dev10Wheel --candidate-sha256 $Dev10Sha256
+```
+
+备份和历史测试在 Windows 通过 38 项，跳过 1 项 Unix 专用检查，在非 root WSL 通过 39 项。
+Windows 和非 root WSL 分别用实际 dev7、dev8、dev9 安装升级到 dev10 源码版，
+共六次通过。第三条命令用于单独验证已构建的 dev10 wheel。
+
+- 每条路径都恢复两次，分别逐行核对原计划内容、任务身份、检查点、指标、封存报告、
+  排程和原事件。报告 JSON、CSV 再次导出逐字节相同。dev7 的报告是在恢复后
+  首次保存，保留 `LEGACY_EVIDENCE`。dev8 和 dev9 的报告在升级前封存，
+  三轮实验在原版续到五轮，恢复后另批续到七轮，先前轮次的指标保持相同。
+- dev9 中已暂缓的任务恢复后被阻断，排程优先级、修订号和时间保留。
+  升级前一次和升级后三次排程决定均可查。dev7 和 dev8 仅有升级后的三次排程。
+- 再次恢复时，另行签发的 `submit` 已撤销，`grant_plans` 绑定逐行相同，
+  未消费审批退回草稿，直接入队被拒绝，请求缓存为空。
+
+### dev9 既有记录
 
 ```powershell
 python -B -m pytest -q tests/test_controller_backup.py tests/test_controller_upgrade_history.py
-python -I -B tools/check-controller-upgrade.py --dev7-wheel $Dev7Wheel --dev8-wheel $Dev8Wheel
+python -I -B tools/check-controller-upgrade.py --dev7-wheel $Dev7Wheel --dev8-wheel $Dev8Wheel --candidate-wheel $Dev9Wheel --candidate-sha256 $Dev9Sha256
 ```
 
 第一项在 Windows 38 项通过，1 项 Unix 专用检查跳过，非 root WSL 39 项通过。
@@ -134,22 +174,12 @@ python -I -B tools/check-controller-upgrade.py --dev7-wheel $Dev7Wheel --dev8-wh
 核对 8002 的报告、已完成和排队中的续算，以及 8003 的暂缓、释放、依赖与再次恢复。
 两次恢复都逐行核对排程、已消费计划、逐轮数据、报告和原事件，旧任务无自动派发。
 
-第二项在 Windows 以实际 dev7 和 dev8 安装分别迁移到 dev9 源码版，均已通过。
-可分别提供其中一个 wheel 或同时提供两个。变量指向以下已独立核对的归档。
+当时在 Windows 以实际 dev7 和 dev8 安装分别迁移到 dev9 源码版，均已通过。
+用上表固定的 dev9 wheel 和摘要按第二条命令在非 root WSL 复测，两条安装包路径均通过。
 工具再次核对文件摘要，验证新旧服务双向拒绝启动不兼容的根。两次恢复都核对原根
 文件摘要、空白预演目标、已有目标拒绝覆盖及恢复后暂停。相同训练程序和运行环境下，
 dev8 的 3 轮任务先在原版续到 5 轮，恢复后经新批准续到 7 轮。原有各轮指标
 保持一致。第二次恢复逐字节核对 JSON 与 CSV 报告，逐项核对三次排程决定。
-
-| 构建 | SHA-256 |
-|---|---|
-| dev7，`55f5638` | `f5d839dac04642d8e3d8eedc145e8ba685d51ec59c277578327b683ae4851d9c` |
-| dev8，`cbab8b8` | `b4d57648ed6f7cb33a7e55cfa1c3bb66d86a9b9969018d2f37415345d993bddd` |
-
-默认使用当前源码的一次性副本作为后继版本。改用安装候选时，追加
-`--candidate-wheel $CandidateWheel --candidate-sha256 $CandidateSha256`。
-工具在本机私有临时目录分别安装、初始化、运行并重新绑定恢复后的控制根，需含 pip
-的 Python，无需连接包索引。所有检查使用合成数据，未访问实际研究服务器。
 
 ### dev8 既有记录
 
@@ -163,4 +193,4 @@ dev8 的 3 轮任务先在原版续到 5 轮，恢复后经新批准续到 7 轮
   另行批准的新任务可完成。该检查使用真实临时本机服务，无生产根或研究服务器。
 - 保留 dev7 至 dev8 的安装包回归。只指定 `--dev7-wheel`，把上表 dev8 的
   wheel 和摘要分别传入 `--candidate-wheel` 和 `--candidate-sha256`。
-  此路径在 Windows 实测通过，恢复为 8002，不包含 8003 的排程。
+  此路径在 Windows 和非 root WSL 实测通过，恢复为 8002，不包含 8003 的排程。

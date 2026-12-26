@@ -14,9 +14,10 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
 const options=process.argv.slice(2);
+const dev9=options.includes("--dev9");
 const source=options.includes("--source"),expiry=options.includes("--expiry");
 const wheel=options.includes("--require-wheel");
-if (source===wheel || options.some(x=>!["--source","--require-wheel","--expiry"].includes(x))) {
+if (source===wheel || options.some(x=>!["--source","--require-wheel","--expiry","--dev9"].includes(x))) {
   console.error("Choose --source or --require-wheel and optionally --expiry");
   process.exit(2);
 }
@@ -77,7 +78,7 @@ import labmoor
 source=json.load(sys.stdin)
 file=Path(labmoor.__file__).resolve()
 edition=capabilities.edition()
-assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==8003
+assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==${dev9?8003:8004}
 if source:
     assert file==(Path(source)/"labmoor"/"__init__.py").resolve() and edition=="development"
 else:
@@ -114,6 +115,7 @@ for action,args in [
     ("report-series",dict(report=report,task=child)),("report-save",dict(tasks=[child])),
     ("continuation",dict(task=child,epochs=150)),("approve",review),("resume",{}),("open",{}),
     ("schedule",dict(task=child,revision=0,priority=2,held=True)),
+    ("report-paired",dict(report=report,epochs=72,baseline=40,candidate=50)),
 ]:
     try:
         call(action,dict(args,request=identity.new_id()) if action in
@@ -198,6 +200,7 @@ class Peer {
     }
     const allowed=["health","projects","plans","tasks","task","events","compare"];
     if (this.grant.role==="execute") allowed.push("draft","enqueue");
+    if (this.grant.role==="submit") allowed.push("enqueue");
     const {tools}=await this.rpc("tools/list");
     assert.deepEqual(tools.map(t=>t.name).sort(),allowed.map(k=>"labmoor_controller_"+k).sort());
     const projects=(await this.read("projects")).projects;
@@ -463,11 +466,85 @@ async function continuation(page,peer,parent,report) {
   assert.equal(await page.locator(".sample-table tbody .local-inherited").count(),initial);
   return child.id;
 }
+async function boundGrant(page,existing,other,report) {
+  step("delegate just one approval from the workbench to an independent fourth client");
+  assert.equal(cli("pause").mode,"PAUSED");
+  const make=async seed=>(await existing.read("draft",{
+    request:request(),seeds:[seed],rates:[30],epochs:initial
+  })).plan;
+  const bad=await make(22), selected=await make(23);
+  await go(page,"plans","草稿与审批");
+  for (const plan of [bad,selected]) {
+    assert.equal(await button(page,"permit-plan",plan.id).count(),0);
+    await review(page,plan);
+    await confirm(page,true);
+    assert.equal(await button(page,"permit-plan",plan.id).count(),1);
+  }
+  const before=cli("grants").grants;
+  await act(page,"permit-plan",selected.id);
+  assert.equal(await page.locator("dialog[open] .confirm-digest").innerText(),selected.digest);
+  await page.keyboard.press("Escape");
+  await ready(page);
+  assert.deepEqual(cli("grants").grants,before);
+  await act(page,"permit-plan",selected.id);
+  assert((await page.locator("dialog[open]").innerText()).includes("整个项目"));
+  await confirm(page,true);
+  await heading(page,"Agent 授权");
+  await ready(page);
+  const issued=cli("grants").grants;
+  assert.equal(issued.length,before.length+1);
+  const grant=issued[0], permit=grant.permit;
+  assert.equal(grant.role,"submit");
+  assert.equal(grant.project,selected.project);
+  assert.equal(permit.plan,selected.id);
+  assert.equal(permit.digest,selected.digest);
+  assert(Number.isSafeInteger(permit.approval) && permit.approval>0);
+  assert(grant.expires<=permit.approved_until);
+  const row=page.locator('li:has(button[data-action="revoke"][data-value="'+grant.id+'"])');
+  assert.equal(await row.locator('.hash[title="'+selected.id+'"]').count(),1);
+  assert.equal(await row.locator('.hash[title="'+selected.digest+'"]').count(),1);
+  hidden.push(grant.id);
+  const peer=new Peer(grant,true,other);
+  await peer.initialize();
+  const health=await peer.read("health");
+  assert.equal(health.role,"submit");
+  assert.deepEqual(health.permit,permit);
+  assert.equal(health.expires,grant.expires);
+  assert(!("permit" in await existing.read("health")));
+  const call={request:request(),plan:selected.id,digest:selected.digest};
+  await peer.deny("draft","NOT_SHARED",{request:request(),seeds:[9],rates:[70],epochs:1});
+  await peer.deny("approve","NOT_SHARED",call);
+  await peer.deny("enqueue","PERMISSION_DENIED",{request:request(),plan:bad.id,digest:bad.digest});
+  await peer.deny("enqueue","PERMISSION_DENIED",{...call,digest:bad.digest});
+  assert.equal((await peer.read("plans")).items.filter(p=>p.state==="APPROVED").length,2);
+  const result=await peer.read("enqueue",call);
+  assert.equal(result.tasks.length,1);
+  const [task]=result.tasks;
+  assert.equal(task.plan,selected.id);
+  assert.equal(task.state,"QUEUED");
+  assert.deepEqual((await peer.read("enqueue",call)).tasks,result.tasks);
+  await peer.deny("enqueue","ALREADY_CONSUMED",{...call,request:request()});
+  await existing.deny("enqueue","ALREADY_CONSUMED",{...call,request:request()});
+  checkSigned(grant.id,task.id,report,{plan:selected.id,digest:selected.digest});
+  assert.equal(cli("diagnostics").diagnostics.active_grants.submit,1);
+  await act(page,"revoke",grant.id);
+  await confirm(page);
+  await peer.deny("enqueue","GRANT_REVOKED",call);
+  assert.equal((await peer.rpc("tools/list")).tools.length,0);
+  assert.equal(cli("diagnostics").diagnostics.active_grants.submit,0);
+  assert.equal((await existing.read("plans")).items.find(p=>p.id===bad.id).state,"APPROVED");
+  assert.equal((await existing.read("task",{task:task.id})).task.state,"QUEUED");
+  await go(page,"tasks","任务中心");
+  await resume(page,existing,[task.id]);
+  const completed=await trace(existing,task.id,initial);
+  assert.equal(completed.task.attempt,task.attempt);
+  assert.equal(cli("health").counts.SUCCEEDED,4);
+}
 async function runCheck() {
   const code=identity();
   assert.match(code.build,/^[0-9a-f]{64}$/);
   assert.equal(code.edition,wheel?"candidate":"development");
-  assert.equal(cli("init").schema,8003);
+  assert.equal(cli("init").schema,dev9?8003:8004);
   opening=true;
   const current=cli("start");
   started=true;
@@ -563,10 +640,12 @@ async function runCheck() {
   }
   assert.equal((await remaining.read("tasks")).items.length,3);
   assert.equal(cli("health").counts.SUCCEEDED,3);
+  if (!dev9) await boundGrant(page,remaining,other,report);
   assert.equal(browserIssues,0);
   await page.close();
   return {edition:code.edition,version:code.version,build:code.build,browser:browser.version(),
-    peers:peers.length,pairs,tasks:3,progress:2*initial+extended,events:count,expiry};
+    peers:peers.length,pairs,tasks:dev9?3:4,progress:2*initial+extended+(dev9?0:initial),
+    originalEvents:count,expiry,planBound:!dev9};
 }
 
 let result,clean=true;

@@ -56,8 +56,10 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
     )
     grants = _groups(
         db,
-        "SELECT role,count(*) FROM grants WHERE revoked IS NULL AND expires>? GROUP BY role",
-        ("read", "prepare", "execute"),
+        "SELECT CASE WHEN b.grant_id IS NULL THEN g.role ELSE 'submit' END,count(*) "
+        "FROM grants g LEFT JOIN grant_plans b ON b.grant_id=g.id "
+        "WHERE g.revoked IS NULL AND g.expires>? GROUP BY 1",
+        ("read", "prepare", "execute", "submit"),
         (at,),
     )
     expiry = db.execute(

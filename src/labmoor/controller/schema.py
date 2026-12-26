@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from ..private import require
-from . import PREVIOUS, READABLE, REPORT_SCHEMA, SCHEMA
+from . import PREVIOUS, READABLE, REPORT_SCHEMA, SCHEDULE_SCHEMA, SCHEMA
 
 TABLES = {
     "controller": """(
@@ -89,9 +89,24 @@ DDL["schedules"] = f"CREATE TABLE schedules {TABLES['schedules']}"
 DDL["claim_count"] = "CREATE INDEX claim_count ON events(kind,state)"
 
 
+SCHEDULE_DDL = DDL.copy()
+TABLES["grant_plans"] = """(
+        grant_id TEXT PRIMARY KEY REFERENCES grants,
+        plan TEXT NOT NULL REFERENCES plans,
+        digest TEXT NOT NULL, approved_until TEXT NOT NULL,
+        approval INTEGER NOT NULL REFERENCES events(seq)
+    )"""
+DDL["grant_plans"] = f"CREATE TABLE grant_plans {TABLES['grant_plans']}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
-    return {PREVIOUS: OLD_DDL, REPORT_SCHEMA: REPORT_DDL, SCHEMA: DDL}[version]
+    return {
+        PREVIOUS: OLD_DDL,
+        REPORT_SCHEMA: REPORT_DDL,
+        SCHEDULE_SCHEMA: SCHEDULE_DDL,
+        SCHEMA: DDL,
+    }[version]
 
 
 def tables(version: int) -> tuple[str, ...]:

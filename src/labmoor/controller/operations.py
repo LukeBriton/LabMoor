@@ -11,7 +11,7 @@ from secrets import token_bytes
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import TARGET, continuation, records, store, training
+from . import TARGET, continuation, permits, records, store, training
 from .identity import OPERATOR, fields, identifier, new_id, number
 from .records import Scope, plan_info, project_info, task_info
 from .store import DB, Store, event
@@ -168,22 +168,18 @@ def approve(db: DB, scope: Scope, args: Record) -> Record:
 
 
 def enqueue(db: DB, scope: Scope, args: Record) -> Record:
+    if scope.role == "submit":
+        require(
+            scope.permit is not None
+            and all(args.get(k) == scope.permit[k] for k in ("plan", "digest")),
+            "PERMISSION_DENIED",
+            3,
+        )
     plan = reviewed(db, scope, args)
     key, project = plan["id"], plan["project"]
-    require(plan["state"] == "APPROVED", "APPROVAL_REQUIRED", 3)
-    proof = db.execute(
-        "SELECT actor,evidence FROM events WHERE kind='APPROVED' AND subject=? "
-        "AND project=? ORDER BY seq DESC LIMIT 1",
-        (key, project),
-    ).fetchone()
-    require(
-        proof
-        and proof["actor"] == OPERATOR
-        and proof["evidence"] == digest([plan["digest"], plan["expires"]]),
-        "APPROVAL_REQUIRED",
-        3,
-    )
-    require(plan["expires"] > codec.now(), "APPROVAL_EXPIRED", 3)
+    decision = permits.decision(db, plan)
+    if scope.permit is not None:
+        require(scope.permit["approval"] == decision, "PERMISSION_DENIED", 3)
     require(store.mode(db) != "DRAINING", "DRAINING", 3)
     pending = db.execute(
         "SELECT count(*) FROM tasks WHERE state IN (?,?,?)", records.PENDING
@@ -258,19 +254,42 @@ def cancel(db: DB, scope: Scope, args: Record) -> Record:
 
 def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
     if action == "grant":
-        fields(args, "project role seconds")
+        restricted = args.get("role") == "submit"
+        fields(
+            args,
+            "project role seconds" + (" plan digest" if restricted else ""),
+            "approved_until" if restricted else "",
+        )
         project = project_info(db, Scope(), args["project"])["id"]
         role = args["role"]
-        require(role in ("read", "prepare", "execute"), "INVALID_REQUEST")
+        require(role in ("read", "prepare", "execute", "submit"), "INVALID_REQUEST")
         seconds = number(args["seconds"], 60, 86400)
         require(db.execute("SELECT count(*) FROM grants").fetchone()[0] < 512, "GRANT_LIMIT")
+        expires = expiry(seconds)
+        if restricted:
+            plan = reviewed(db, Scope(), {"plan": args["plan"], "digest": args["digest"]})
+            require(
+                plan["project"] == project and "continuation" not in plan, "PERMISSION_DENIED", 3
+            )
+            decision = permits.decision(db, plan)
+            require(
+                args.get("approved_until", plan["expires"]) == plan["expires"],
+                "APPROVAL_CHANGED",
+                3,
+            )
+            expires = min(plan["expires"], expires)
         key, secret = new_id(), token_bytes(32)
         path = service.root.credential(key)
         policy.publish(path, secret)
         db.execute(
             "INSERT INTO grants VALUES(?,?,?,?,NULL,?)",
-            (key, project, role, expiry(seconds), policy.hash_bytes(secret)),
+            (key, project, "read" if restricted else role, expires, policy.hash_bytes(secret)),
         )
+        if restricted:
+            db.execute(
+                "INSERT INTO grant_plans VALUES(?,?,?,?,?)",
+                (key, plan["id"], plan["digest"], plan["expires"], decision),
+            )
     else:
         fields(args, "grant")
         key = identifier(args["grant"])
@@ -283,6 +302,7 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
             "SELECT id,project,role,expires,revoked FROM grants WHERE id=?", (key,)
         ).fetchone()
     )
+    data = permits.describe(db, data) if action == "grant" else permits.issued(db, data)
     event(
         db,
         OPERATOR,

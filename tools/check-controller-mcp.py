@@ -216,11 +216,12 @@ def completed(peer, task_ids):
     return report
 
 
-def codex_profile(exe, home, key, tasks, approval, report):
+def codex_profile(exe, home, key, tasks, approval, report, permit=None):
     """Use the established isolated app-server protocol. No model turn or real endpoint."""
     helper = runpy.run_path(str(Path(__file__).with_name("check-codex.py")))
+    role = "submit" if permit else "execute"
     process, project = helper["client"](
-        home.parent / "isolated-codex",
+        home.parent / ("isolated-codex-" + role),
         exe,
         Path(sys.executable),
         home,
@@ -232,7 +233,7 @@ def codex_profile(exe, home, key, tasks, approval, report):
         assert len(status["data"]) == 1
         server = status["data"][0]
         assert server["name"] == "labmoor_controller"
-        left = {item["name"] for item in controller.menu("execute")}
+        left = {item["name"] for item in controller.menu(role)}
         assert set(server["tools"]) == left
         index = 3
 
@@ -249,17 +250,33 @@ def codex_profile(exe, home, key, tasks, approval, report):
             assert not any(value in str(out) for value in [*NAMES, str(home), key])
             return out
 
-        assert action("health")["structuredContent"]["role"] == "execute"
+        health = action("health")["structuredContent"]
+        assert health["role"] == role and health.get("permit") == permit
         for query in ("projects", "plans", "tasks", "events"):
             assert action(query)["structuredContent"]["untrusted"]
         assert action("task", task=tasks[0])["structuredContent"]["checkpoint"]
         assert action("compare", tasks=tasks)["structuredContent"]["report"] == report
-        draft = action("draft", request=identity.new_id(), seeds=[42], rates=[10], epochs=1)
-        assert draft["structuredContent"]["plan"]["state"] == "DRAFT"
-        assert action("enqueue", request=identity.new_id(), **approval)["isError"]
+        if permit:
+            assert len(server["tools"]) == 8 and PREFIX + "draft" not in server["tools"]
+            wrong = action("enqueue", request=identity.new_id(), **approval)
+            assert wrong["isError"] and "PERMISSION_DENIED" in str(wrong)
+            args = dict(request=identity.new_id(), plan=permit["plan"], digest=permit["digest"])
+            queued = action("enqueue", **args)["structuredContent"]["tasks"]
+            assert len(queued) == 1 and queued[0]["plan"] == permit["plan"]
+            assert queued[0]["state"] == "QUEUED"
+            assert action("enqueue", **args)["structuredContent"]["tasks"] == queued
+        else:
+            draft = action("draft", request=identity.new_id(), seeds=[42], rates=[10], epochs=1)
+            assert draft["structuredContent"]["plan"]["state"] == "DRAFT"
+            assert action("enqueue", request=identity.new_id(), **approval)["isError"]
         assert not left
         operator(home, "revoke", grant=key)
         assert action("health")["isError"]
+        if permit:
+            assert action("enqueue", **args)["isError"]
+            assert (
+                client.call(home, "task", dict(task=queued[0]["id"]))["task"]["state"] == "QUEUED"
+            )
     finally:
         helper["finish_client"](process)
 
@@ -324,7 +341,44 @@ def check(home, codex):
         count = event_stream(remaining, project)
         if codex:
             codex_profile(codex, home, keys[1 - winner], ids, review, report)
-        return dict(stdio_processes=4, tasks=len(ids), events=count, codex_tools=9 if codex else 0)
+            if direct["schema"] >= 8004:
+                operator(home, "pause")
+                pending = author.call(
+                    "draft", request=identity.new_id(), seeds=[3], rates=[20], epochs=2
+                )["plan"]
+                exact = dict(plan=pending["id"], digest=pending["digest"])
+                approved = operator(home, "approve", **exact)["plan"]
+                restricted = operator(
+                    home,
+                    "grant",
+                    project=project,
+                    role="submit",
+                    seconds=300,
+                    **exact,
+                    approved_until=approved["expires"],
+                )["grant"]
+                codex_profile(
+                    codex, home, restricted["id"], ids, review, report, restricted["permit"]
+                )
+                operator(home, "resume")
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    row = author.call("tasks", limit=1)["items"][0]
+                    if row["state"] == "SUCCEEDED":
+                        assert row["plan"] == pending["id"] and row["epoch"] == 2
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise AssertionError("Approved single-plan task did not finish")
+        bound = bool(codex and direct["schema"] >= 8004)
+        return dict(
+            stdio_processes=4,
+            tasks=len(ids),
+            events=count,
+            codex_tools=9 if codex else 0,
+            codex_submit_tools=8 if bound else 0,
+            additional_tasks=int(bound),
+        )
 
 
 def main():

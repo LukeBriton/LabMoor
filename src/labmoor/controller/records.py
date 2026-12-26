@@ -9,7 +9,7 @@ from .. import __version__
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import API, TARGET, identity, store
+from . import API, TARGET, identity, permits, store
 from .identity import OPERATOR, fields, identifier, number
 from .store import DB, Store
 
@@ -34,6 +34,7 @@ class Scope:
     role: str = OPERATOR
     project: str | None = None
     expires: str | None = None
+    permit: Record | None = None
 
     def select(self, project: str | None) -> str | None:
         if project is None:
@@ -49,16 +50,9 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     row = db.execute("SELECT * FROM grants WHERE id=?", (identifier(actor),)).fetchone()
     require(row, "GRANT_DENIED", 3)
     require(row["revoked"] is None, "GRANT_REVOKED", 3)
-    issued = db.execute(
-        "SELECT actor,project,evidence FROM events WHERE kind='GRANT' AND subject=?", (actor,)
-    ).fetchall()
-    summary = {name: row[name] for name in ("id", "project", "role", "expires", "revoked")}
+    summary = permits.issued(db, dict(row))
     require(
-        len(issued) == 1
-        and issued[0]["actor"] == OPERATOR
-        and issued[0]["project"] == row["project"]
-        and issued[0]["evidence"] == digest(summary)
-        and not db.execute(
+        not db.execute(
             "SELECT 1 FROM events WHERE kind='REVOKED' AND subject=?", (actor,)
         ).fetchone(),
         "GRANT_DENIED",
@@ -67,15 +61,15 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     codec.timestamp(row["expires"])
     require(row["expires"] > codec.now(), "GRANT_EXPIRED", 3)
     require(row["fingerprint"] == policy.hash_bytes(service.root.key(actor)), "GRANT_DENIED", 3)
-    role = row["role"]
+    role = summary["role"]
     require(
         action in READ
         or (action == "draft" and role in ("prepare", "execute"))
-        or (action == "enqueue" and role == "execute"),
+        or (action == "enqueue" and role in ("execute", "submit")),
         "PERMISSION_DENIED",
         3,
     )
-    return Scope(actor, role, row["project"], row["expires"])
+    return Scope(actor, role, row["project"], row["expires"], summary.get("permit"))
 
 
 def visible(scope: Scope, result: Record) -> Record:
@@ -380,6 +374,8 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             from . import operations, scheduling
 
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
+        elif scope.permit is not None:
+            health["permit"] = scope.permit
         return health
     if action == "projects":
         fields(args)
@@ -391,7 +387,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
     if action == "grants":
         fields(args)
         rows = db.execute("SELECT id,project,role,expires,revoked FROM grants ORDER BY rowid DESC")
-        return dict(grants=[dict(row) for row in rows])
+        return dict(grants=[permits.issued(db, dict(row)) for row in rows])
     if action in ("plans", "tasks"):
         result = page(db, scope, action, args)
         if action == "plans" and scope.actor == OPERATOR and result["items"]:
@@ -406,6 +402,10 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         return task_detail(db, scope, args)
     if action == "events":
         return events(db, scope, args)
+    if action == "report-paired":
+        from . import paired
+
+        return paired.read(db, scope, args)
     if action in ("reports", "report", "report-series", "report-export"):
         from . import reports
 

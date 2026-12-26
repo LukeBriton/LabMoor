@@ -14,6 +14,7 @@ ERRORS = frozenset(
     (
         "NOT_SHARED GRANT_DENIED GRANT_EXPIRED GRANT_REVOKED PERMISSION_DENIED "
         "INVALID_ARGUMENTS INVALID_REQUEST INVALID_GRID REQUEST_CONFLICT UNKNOWN_PLAN "
+        "RUNTIME_CHANGED "
         "UNKNOWN_TASK APPROVAL_REQUIRED APPROVAL_EXPIRED ALREADY_CONSUMED INPUT_CHANGED "
         "QUEUE_FULL DRAINING INCOMPATIBLE SERVICE_UNAVAILABLE CONTROLLER_BUSY RESULT_LIMIT "
         "INVALID_COMPARISON INCOMPATIBLE_SOURCE DUPLICATE_TASK DUPLICATE_TRIAL "
@@ -43,6 +44,9 @@ AUTHORITY: Record = dict(
     mode=choices(["RUNNING", "PAUSED", "DRAINING", "STOPPING"]),
 )
 SCOPE = fields(**AUTHORITY, controller=ID, instance=ID, at=TIME, expires=TIME)
+PERMIT = fields(plan=ID, digest=SHA, approved_until=TIME, approval=integer(1))
+SUBMIT_AUTHORITY: Record = dict(AUTHORITY, role=choices(["submit"]), permit=PERMIT)
+SUBMIT_SCOPE = fields(**SUBMIT_AUTHORITY, controller=ID, instance=ID, at=TIME, expires=TIME)
 PROJECT = fields(id=ID, source=SHA, created=TIME)
 PLAN_STATES = ["DRAFT", "APPROVED", "CONSUMED"]
 PLAN = fields(
@@ -74,6 +78,11 @@ REASONS = choices(
         "TRAINING_FAILED",
         "CANCELLED_BY_OPERATOR",
         "TIME_LIMIT",
+        "RUNTIME_CHANGED",
+        "EXECUTOR_TIMEOUT",
+        "EXECUTOR_INVALID",
+        "EXECUTOR_EXIT",
+        "RESTORED_REVIEW_REQUIRED",
         "UNKNOWN",
     ]
 )
@@ -133,7 +142,8 @@ REPORT = fields(
 
 def menu(role: str) -> list[Record]:
     """Return this adapter's public static contract, independent of any installed grant."""
-    require(matches(AUTHORITY["role"], role), "GRANT_DENIED", 3)
+    authority = SUBMIT_AUTHORITY if role == "submit" else AUTHORITY
+    require(matches(authority["role"], role), "GRANT_DENIED", 3)
     items = [
         tool(
             "controller_health",
@@ -141,7 +151,7 @@ def menu(role: str) -> list[Record]:
             fields(),
             controller_tag=TAG,
             instance_tag=TAG,
-            **AUTHORITY,
+            **authority,
         ),
         tool(
             "controller_projects",
@@ -198,12 +208,18 @@ def menu(role: str) -> list[Record]:
                 plan=PLAN,
             )
         )
-    if role == "execute":
+    if role in ("execute", "submit"):
         items.append(
             tool(
                 "controller_enqueue",
-                "Consume one exact operator-approved grid and return local task IDs. Never "
-                "resubmit on uncertainty. Read the plan and tasks before any further action.",
+                (
+                    "Enqueue only the operator-approved plan and digest in health.permit. "
+                    "Read the plan and tasks on uncertainty. Never resubmit a different request."
+                    if role == "submit"
+                    else "Consume one exact operator-approved grid and return local task IDs. "
+                    "Never resubmit on uncertainty. Read the plan and tasks before any further "
+                    "action."
+                ),
                 fields(request=ID, plan=ID, digest=SHA),
                 write=True,
                 tasks=array(TASK, 16, 1),
@@ -222,8 +238,11 @@ def _call(home: Path, key: str, action: str, args: Record) -> Record:
 
 def _scope(home: Path, key: str) -> Record:
     health = _call(home, key, "health", {})
-    scope = {name: health[name] for name in SCOPE["properties"]}
-    require(matches(SCOPE, scope) and scope["at"] < scope["expires"], "GRANT_DENIED", 3)
+    schema = SUBMIT_SCOPE if health.get("role") == "submit" else SCOPE
+    scope = {name: health[name] for name in schema["properties"]}
+    require(matches(schema, scope) and scope["at"] < scope["expires"], "GRANT_DENIED", 3)
+    if "permit" in scope:
+        require(scope["expires"] <= scope["permit"]["approved_until"], "GRANT_DENIED", 3)
     return scope
 
 

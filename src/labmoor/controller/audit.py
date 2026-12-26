@@ -8,7 +8,7 @@ import re
 from ..execution import codec
 from ..private import Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import REPORT_SCHEMA, SCHEMA, TARGET, records, training
+from . import REPORT_SCHEMA, SCHEDULE_SCHEMA, SCHEMA, TARGET, permits, records, training
 from .identity import OPERATOR, identifier, number
 from .records import Scope, plan_info, task_info
 from .store import DB
@@ -80,10 +80,12 @@ def _projects(db: DB) -> None:
         )
 
 
-def _grants(db: DB) -> None:
+def _grants(db: DB, version: int) -> None:
     for row in db.execute("SELECT * FROM grants"):
         data = dict(row)
         _hash(data.pop("fingerprint"))
+        if version >= SCHEMA:
+            data = permits.issued(db, data)
         key = identifier(data["id"])
         codec.timestamp(data["expires"])
         events = db.execute(
@@ -253,13 +255,13 @@ def check(db: DB, version: int) -> None:
         count = db.execute("SELECT count(*) FROM events WHERE kind=?", (kind,)).fetchone()[0]
         require(total == count, "LEDGER_DAMAGED", 5)
     _projects(db)
-    _grants(db)
+    _grants(db, version)
     _requests(db)
     for (key,) in db.execute("SELECT id FROM plans"):
         _plan(db, key, version)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
-    if version == SCHEMA:
+    if version >= SCHEDULE_SCHEMA:
         from . import scheduling
 
         scheduling.verify(db)

@@ -1,4 +1,4 @@
-"""Exercise installed dev7 and/or dev8 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7, dev8 and dev9 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -12,17 +12,20 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD_PIN = "f5d839dac04642d8e3d8eedc145e8ba685d51ec59c277578327b683ae4851d9c"
 DEV8_PIN = "b4d57648ed6f7cb33a7e55cfa1c3bb66d86a9b9969018d2f37415345d993bddd"
+DEV9_PIN = "e1129cdeae9fc5e79522d0d968eff377d86e2ce673be2bdf725e8ab9fa39d9c5"
+VERSIONS = {8001: "0.1.0.dev7", 8002: "0.1.0.dev8", 8003: "0.1.0.dev9", 8004: "0.1.0.dev10"}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
@@ -213,20 +216,47 @@ def report(program, home, detail, original=None):
     return payload
 
 
-def migrate(current, previous, old, target, archive, versions, decisions):
+def verify_rows(old, target, before, after):
+    """Compare exact, immutable data in our stopped, disposable ledgers."""
+
+    def ledger(home):
+        path = home / "execution" / "ledger.sqlite3"
+        return closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True))
+
+    with ledger(old) as source, ledger(target) as restored:
+        for schema, query in (
+            (8001, "SELECT * FROM points ORDER BY task,epoch"),
+            (8001, "SELECT id,project,body,digest FROM plans ORDER BY id"),
+            (8001, "SELECT id,run,attempt,epoch,checkpoint,stamp FROM tasks ORDER BY id"),
+            (8002, "SELECT * FROM reports ORDER BY id"),
+            (8003, "SELECT * FROM schedules ORDER BY task,revision"),
+            (8004, "SELECT * FROM grant_plans ORDER BY grant_id"),
+        ):
+            if after >= schema:
+                expected = source.execute(query).fetchall() if before >= schema else []
+                assert restored.execute(query).fetchall() == expected
+        events = source.execute("SELECT * FROM events ORDER BY seq").fetchall()
+        prefix = restored.execute("SELECT * FROM events ORDER BY seq LIMIT ?", (len(events),))
+        assert prefix.fetchall() == events
+        assert not restored.execute("SELECT 1 FROM requests").fetchone()
+        assert not restored.execute("SELECT 1 FROM grants WHERE revoked IS NULL").fetchone()
+
+
+def migrate(current, previous, old, target, archive, versions, decisions, *, retired):
     """Check independent verification and both refusal directions without editing either root."""
     before, after = versions
     original = fingerprints(old)
     changing = before != after
     if changing:
         cli(current, old, "start", refused={"INCOMPATIBLE"})
-        if after == 8003:
+        if after >= 8003:
             status = cli(current, old, "doctor")
             assert status["status"]["service"] == "OFFLINE_ONLY"
             assert status["ledger"]["schema"] == before
     summary = cli(current, old, "backup", "--output", archive)
     assert summary["schema"] == before and summary["counts"]["queued"] == 1
     assert summary["counts"]["consumed"] == decisions
+    assert summary["counts"]["approved"] == summary["counts"]["shared"] == retired
     assert summary["counts"]["reports"] == int(before >= 8002)
     with archive.open("rb") as stream:
         pin = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -244,13 +274,15 @@ def migrate(current, previous, old, target, archive, versions, decisions):
     assert restored["source_schema"] == before and restored["schema"] == after
     assert restored["source_controller_tag"] == summary["controller_tag"]
     assert restored["controller_tag"] != summary["controller_tag"]
-    assert restored["blocked"] == 1
-    assert restored["reset_approvals"] == restored["revoked"] == int(changing)
+    for result in (rehearsal, restored):
+        assert result["blocked"] == 1
+        assert result["reset_approvals"] == result["revoked"] == retired
     assert all(restored["counts"][k] == 0 for k in ("queued", "approved", "shared"))
     for key in ("points", "tasks", "projects", "plans", "reports", "consumed", "grants"):
         assert restored["counts"][key] == summary["counts"][key]
     assert not (target / "runtime.json").exists() and not (target / "reports").exists()
     assert [p.name for p in (target / "credentials").iterdir()] == ["operator.key"]
+    verify_rows(old, target, before, after)
     assert cli(current, target, "status")["mode"] == "PAUSED"
     pristine = fingerprints(target)
     cli(previous, target, "start", refused={"INCOMPATIBLE"})
@@ -279,6 +311,8 @@ def blocked(program, home, prior):
     assert item["state"] == "BLOCKED" and item["reason"] == "RESTORED_REVIEW_REQUIRED"
     for key in ("id", "run", "attempt", "plan", "priority", "after"):
         assert item[key] == prior[key]
+    if "dispatch" in prior:
+        assert item["dispatch"] == dict(prior["dispatch"], held=False, status="TERMINAL")
     return item
 
 
@@ -328,12 +362,48 @@ def source_snapshot(base):
     return [*PYTHON, "-c", SOURCE, checkout]
 
 
-def check(base, args, old_version):
+def limited_grant(program, home, project):
+    approval = plan(program, home, project, 6)
+    items = cli(program, home, "plans", "--project", project)["items"]
+    reviewed = next(item for item in items if item["id"] == approval[1])
+    assert reviewed["state"] == "APPROVED" and reviewed["digest"] == approval[3]
+    issued = cli(
+        program,
+        home,
+        "grant",
+        "--project",
+        project,
+        "--role",
+        "submit",
+        "--seconds",
+        600,
+        *approval,
+        "--approved-until",
+        reviewed["expires"],
+    )["grant"]
+    assert issued["project"] == project and issued["role"] == "submit" and not issued["revoked"]
+    permit = issued["permit"]
+    assert permit["plan"] == reviewed["id"] and permit["digest"] == reviewed["digest"]
+    assert permit["approved_until"] == issued["expires"] == reviewed["expires"]
+    assert type(permit["approval"]) is int and permit["approval"] > 0
+    return approval, issued
+
+
+def retired_grants(program, home, original, approval, issued):
+    grants = {g["id"]: g for g in cli(program, home, "grants")["grants"]}
+    assert len(grants) == 2 and grants[original["id"]] == original
+    retired = grants[issued["id"]]
+    assert retired["revoked"] and dict(retired, revoked=None) == issued
+    items = cli(program, home, "plans", "--project", issued["project"])["items"]
+    draft = next(item for item in items if item["id"] == approval[1])
+    assert draft["state"] == "DRAFT" and draft["expires"] is None
+    cli(program, home, "enqueue", *approval, refused={"APPROVAL_REQUIRED"})
+
+
+def check(base, args, old_version, wheel, pin, version):
     old, target = base / "原控制器", base / "恢复 & 数据"
     archive = base / "离线归档.lmb"
-    dev8 = old_version == 8002
-    pin = DEV8_PIN if dev8 else OLD_PIN
-    wheel = args.dev8_wheel if dev8 else args.dev7_wheel
+    has_reports = old_version >= 8002
     print("Preparing isolated applications for source schema", old_version, flush=True)
     previous = install(base, wheel, pin, base / "原 app", old)
     if args.candidate_wheel:
@@ -349,25 +419,27 @@ def check(base, args, old_version):
     before = cli(previous, old, "capabilities")["capabilities"]
     after = cli(current, target, "capabilities")["capabilities"]
     assert before["schema"] == old_version
-    assert before["version"] == ("0.1.0.dev8" if dev8 else "0.1.0.dev7")
-    # Retain the original dev7 -> pinned dev8 check when the old successor is requested.
-    legacy_pair = not dev8 and args.candidate_sha256 == DEV8_PIN
-    version = 8002 if legacy_pair else 8003
+    assert before["version"] == VERSIONS[old_version]
+    assert after["version"] == VERSIONS[version]
     assert after["schema"] == version and not after["automatic_migration"]
     assert before["build"] != after["build"] and not target.exists()
-    if version == 8003:
-        assert after["offline_backup_schemas"] == [8001, 8002, 8003]
-    if dev8:
+    if version >= 8003:
+        assert after["offline_backup_schemas"] == list(range(8001, version + 1))
+    if version >= 8004:
+        assert {"approved-plan-grant-1", "local-paired-1"} <= set(after["operator_features"])
+        assert "submit" in after["mcp"]
+    if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
     evidence = None
+    prior_choices = []
     with online(previous, old):
         key = cli(previous, old, "register", "--name", "历史实验")["project"]["id"]
         first = plan(previous, old, key, 1)
         done = cli(previous, old, "enqueue", *first)["tasks"][0]
         saved = task(previous, old, done["id"])
         history = [saved]
-        if dev8:
+        if has_reports:
             child = continuation(previous, old, saved, 5)
             history.append(child)
             evidence = report(previous, old, child)
@@ -375,6 +447,10 @@ def check(base, args, old_version):
         assert cli(previous, old, "pause")["mode"] == "PAUSED"
         consumed = plan(previous, old, key, 2)
         pending = cli(previous, old, "enqueue", *consumed)["tasks"][0]
+        if old_version >= 8003:
+            pending, old_replay = schedule(previous, old, pending["id"], 0, 9, hold=True)
+            prior_choices = schedule_events(previous, old)
+            assert [c["state"] for c in prior_choices] == ["HELD"]
         held = plan(previous, old, key, 3)
         grant = cli(
             previous, old, "grant", "--project", key, "--role", "execute", "--seconds", 600
@@ -384,7 +460,7 @@ def check(base, args, old_version):
     original = fingerprints(old)
     print("Checking offline migration and reviewed new run on", after["version"], flush=True)
     restored = migrate(
-        current, previous, old, target, archive, (old_version, version), len(history) + 1
+        current, previous, old, target, archive, (old_version, version), len(history) + 1, retired=1
     )
     if args.candidate_wheel:
         current = install(
@@ -399,12 +475,15 @@ def check(base, args, old_version):
         assert cli(current, target, "health")["mode"] == "PAUSED"
         unchanged(current, target, history, version)
         blocked(current, target, pending)
+        if prior_choices:
+            assert schedule_events(current, target) == prior_choices
+            cli(current, target, *old_replay, refused={"SCHEDULE_CONFLICT"})
         grants = cli(current, target, "grants")["grants"]
         assert len(grants) == 1 and grants[0]["id"] == grant["id"] and grants[0]["revoked"]
         plans = {p["id"]: p for p in cli(current, target, "plans")["items"]}
         assert plans[held[1]]["state"] == "DRAFT" and plans[held[1]]["expires"] is None
         cli(current, target, "enqueue", *consumed, refused={"ALREADY_CONSUMED"})
-        if dev8:
+        if has_reports:
             report(current, target, child, evidence)
             cli(current, target, "enqueue", *held, refused={"APPROVAL_REQUIRED"})
         else:
@@ -427,33 +506,47 @@ def check(base, args, old_version):
         fresh = cli(current, target, "register", "--name", "新实验")["project"]["id"]
         review = plan(current, target, fresh, 4)
         new = cli(current, target, "enqueue", *review)["tasks"][0]
-        if version == 8003:
+        if version >= 8003:
             schedule(current, target, new["id"], 0, 8, hold=True)
             released, _ = schedule(current, target, new["id"], 1, 7, hold=False)
         assert cli(current, target, "resume")["mode"] == "RUNNING"
         complete = task(current, target, new["id"])
-        if version == 8003:
+        if version >= 8003:
             assert complete["task"]["dispatch"] == dict(released["dispatch"], status="TERMINAL")
         history.append(complete)
-        if dev8:
+        if has_reports:
             history.append(continuation(current, target, child, 7))
         counts = cli(current, target, "health")["counts"]
         assert counts["BLOCKED"] == 1 and counts["SUCCEEDED"] == len(history)
         assert counts["QUEUED"] == 0
-        if version == 8003:
+        if version >= 8003:
             assert cli(current, target, "pause")["mode"] == "PAUSED"
             review = plan(current, target, fresh, 5)
             waiting = cli(current, target, "enqueue", *review)["tasks"][0]
             waiting, replay = schedule(current, target, waiting["id"], 0, 9, hold=True)
             choices = schedule_events(current, target)
-            assert [c["state"] for c in choices] == ["HELD", "RELEASED", "HELD"]
+            assert choices[: len(prior_choices)] == prior_choices
+            assert [c["state"] for c in choices[len(prior_choices) :]] == [
+                "HELD",
+                "RELEASED",
+                "HELD",
+            ]
             assert cli(current, target, "health")["queue"]["held"] == 1
-    if version == 8003:
+        if version >= 8004:
+            approval, issued = limited_grant(current, target, fresh)
+    if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
         published = fingerprints(target)
         second = migrate(
-            current, previous, target, copy, base / "第二份.lmb", (8003, 8003), len(history) + 2
+            current,
+            previous,
+            target,
+            copy,
+            base / "第二份.lmb",
+            (version, version),
+            len(history) + 2,
+            retired=int(version >= 8004),
         )
         assert second["source_controller_tag"] == restored["controller_tag"]
         with online(current, copy):
@@ -463,11 +556,12 @@ def check(base, args, old_version):
             assert not cli(current, copy, "tasks", "--held")["items"]
             unchanged(current, copy, history, version)
             blocked(current, copy, pending)
-            stopped = blocked(current, copy, waiting)
-            assert stopped["dispatch"] == dict(waiting["dispatch"], held=False, status="TERMINAL")
+            blocked(current, copy, waiting)
             assert schedule_events(current, copy) == choices
             cli(current, copy, *replay, refused={"SCHEDULE_CONFLICT"})
-            report(current, copy, child if dev8 else saved, evidence)
+            report(current, copy, child if has_reports else saved, evidence)
+            if version >= 8004:
+                retired_grants(current, copy, grants[0], approval, issued)
             assert cli(current, copy, "resume")["mode"] == "RUNNING"
             assert cli(current, copy, "health")["queue"]["pending"] == 0
         assert fingerprints(target) == published
@@ -485,9 +579,11 @@ def check(base, args, old_version):
     print("Direct starts refused both ways, source unchanged, clean rehearsal and paused restore")
     print("Consumed plans preserved, one blocked, one approval reset, one grant revoked")
     print("All original points and checkpoints matched, one independently approved fresh run")
-    if version == 8003:
-        print("Restored twice, matched report JSON/CSV, preserved 3 scheduling decisions")
-    if dev8:
+    if version >= 8003:
+        print("Restored twice, matched report JSON/CSV, scheduling decisions", len(choices))
+    if version >= 8004:
+        print("Limited grant revoked, binding history intact, approval reset, old receipts absent")
+    if has_reports:
         print("Continuation 3 -> 5 -> 7 preserved the original prefixes and distinct attempts")
 
 
@@ -495,20 +591,30 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--dev7-wheel", type=Path)
     parser.add_argument("--dev8-wheel", type=Path)
+    parser.add_argument("--dev9-wheel", type=Path)
     parser.add_argument("--candidate-wheel", type=Path)
     parser.add_argument("--candidate-sha256")
     args = parser.parse_args()
-    if not (args.dev7_wheel or args.dev8_wheel):
-        parser.error("select --dev7-wheel, --dev8-wheel or both")
-    if bool(args.candidate_wheel) != bool(args.candidate_sha256):
+    sources = (
+        (8001, args.dev7_wheel, OLD_PIN),
+        (8002, args.dev8_wheel, DEV8_PIN),
+        (8003, args.dev9_wheel, DEV9_PIN),
+    )
+    selected = [(schema, wheel, pin) for schema, wheel, pin in sources if wheel]
+    if not selected:
+        parser.error("select at least one of --dev7-wheel, --dev8-wheel or --dev9-wheel")
+    if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
-    if args.dev8_wheel and args.candidate_sha256 == DEV8_PIN:
-        parser.error("the pinned dev8 successor is only supported with --dev7-wheel")
+    if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
+        parser.error("expected a lowercase SHA-256 for --candidate-sha256")
+    pinned = {pin: schema for schema, _, pin in sources}
+    version = pinned.get(args.candidate_sha256, 8004)
+    if any(schema >= version for schema, _, _ in selected):
+        parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated
-    for version, wheel in [(8001, args.dev7_wheel), (8002, args.dev8_wheel)]:
-        if wheel:
-            with tempfile.TemporaryDirectory(prefix="lm-update-") as directory:
-                check(Path(directory).resolve(), args, version)
+    for old_version, wheel, pin in selected:
+        with tempfile.TemporaryDirectory(prefix="lm-update-") as directory:
+            check(Path(directory).resolve(), args, old_version, wheel, pin, version)
 
 
 if __name__ == "__main__":

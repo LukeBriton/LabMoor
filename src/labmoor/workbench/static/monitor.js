@@ -4,6 +4,7 @@ import {
 import {chart} from "./charts.js";
 import {open} from "./dialogs.js";
 import {lineage,planVerb,projectName,rate} from "./planner.js";
+import {pairedPanel} from "./paired.js";
 
 /** @type {Record<ControllerMode,string>} */
 const modes={RUNNING:"正常调度",PAUSED:"调度已暂停",DRAINING:"正在排空",STOPPING:"正在停止"};
@@ -47,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>health.schema===8002 || health.schema===8003;
+export const hasArchive=health=>health.schema===8002 || health.schema===8003 || health.schema===8004;
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -627,10 +628,11 @@ function sourceEvidence(t) {
   </details>`;
 }
 
-/** @param {LocalProject[]} projects @param {LocalArchive} archive */
-export function archiveDetail(projects,archive) {
+/** @param {LocalProject[]} projects @param {LocalArchive} archive @param {boolean} pairing */
+export function archiveDetail(projects,archive,pairing) {
   const {report:r,comparison:c,tasks,definitions}=archive;
   return html`${statistics(projects,c,true,r)}
+  ${pairing && pairedPanel(archive)}
   <section class="panel section pad local-definitions">
     <details>
       <summary>查看指标定义和报告摘要</summary>

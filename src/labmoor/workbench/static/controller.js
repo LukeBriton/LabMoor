@@ -4,8 +4,9 @@ import {
   button, byId, empty, explain, html, icon, link, mount, note, short, stamp, toggleZone, zone
 } from "./common.js";
 import {copy, notice, open} from "./dialogs.js";
+import {pairAction, pairFilter} from "./paired.js";
 import {
-  continueDraft, delegation, editor, grantReview, grantRole, gridSummary, input, projectFilter, proposals,
+  continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
   readGrid, registrations, review, revokeReview, roleHelp
 } from "./planner.js";
 import {
@@ -108,7 +109,7 @@ function paginated() {
     </div>`}
     ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected,tasks)}</div>`}
   </div>
-  ${page==="plans"?proposals(projects,plans):page==="reports"?archiveList(projects,archived):
+  ${page==="plans"?proposals(projects,plans,health.schema===8004):page==="reports"?archiveList(projects,archived):
     eventPage?events(projects,records):html`<section class="panel">${taskRows(projects,tasks,selected)}</section>`}
   ${eventPage && latest?html`<p class="micro local-pager">仅显示最近一页。选择「从头读取」可依序翻阅全部记录。</p>`:
     html`<nav class="actions end local-pager" aria-label="分页">
@@ -130,7 +131,8 @@ function content() {
     case "report":
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
         ${link("reports","返回历史报告","back")}</section>`;
-      return series?archiveSeries(projects,archive.report,series.task,series.points):archiveDetail(projects,archive);
+      return series?archiveSeries(projects,archive.report,series.task,series.points):
+        archiveDetail(projects,archive,health.schema===8004);
     case "task":return trace?detail(projects,trace,archival()):html`<section class="panel pad">
       ${note(messages.UNKNOWN_TASK,"bad")}${link("tasks","返回任务中心","back")}</section>`;
     case "compare":return comparisonError?html`<section class="panel pad">
@@ -139,7 +141,7 @@ function content() {
     </section>`:report?results(projects,report,selected,archival()):html`<section class="panel">
       ${empty("还没有选择任务","在任务中心勾选同一项目下的变体，按学习率和训练轮数比较。","compare")}
       ${link("tasks","选择任务","list","btn center")}</section>`;
-    case "agents":return delegation(projects,scope,grants);
+    case "agents":return delegation(projects,scope,grants,health.schema===8004);
     case "settings":return settings(health);
   }
   throw new LocalError("INVALID_PAGE");
@@ -392,6 +394,7 @@ const messages={
   ALREADY_APPROVED:"该计划仍有有效批准，请刷新并核对记录。",
   ALREADY_CONSUMED:"一次性批准已使用，请在任务中心查看原任务。",
   APPROVAL_REQUIRED:"需要操作员审阅并批准原计划，请刷新核对。",
+  APPROVAL_CHANGED:"审批已更新，请刷新后核对新期限，再决定是否委托。",
   QUEUE_FULL:"队列已满，请等待部分任务完成。",
   DRAINING:"控制器正在排空队列，暂不接受新任务。",
   METRICS_GAP:"逐轮记录不连续，已停止显示该次读取的曲线。",
@@ -643,6 +646,17 @@ async function act(action,value) {
     seed=null;
     if (action==="view-tasks") taskState="";
     await go(action==="new-in"?"new":action==="view-plans"?"plans":"tasks");
+  } else if (action==="permit-plan" && page==="plans" && health.schema===8004) {
+    const p=plans.find(item=>item.id===value);
+    if (!p || !p.expires || p.state!=="APPROVED" || p.continuation || p.review_blocker) {
+      throw new LocalError("APPROVAL_REQUIRED");
+    }
+    if (!await permitReview(p,projects)) return;
+    const {grant}=await control("grant",{request:once(),project:p.project,role:"submit",
+      seconds:300,plan:p.id,digest:p.digest,approved_until:p.expires});
+    written("已签发单计划授权 · "+short(grant.id));
+    chooseScope(p.project);
+    await go("agents");
   } else if (action==="inspect-plan" || action==="clone") {
     const plan=plans.find(p=>p.id===value);
     if (!plan) throw new LocalError("UNKNOWN_PLAN");
@@ -714,6 +728,9 @@ async function act(action,value) {
     await saveReport(selected.map(t=>t.id));
   } else if (action==="save-task" && trace?.task.id===value && page==="task" && archival()) {
     await saveReport([value]);
+  } else if (action==="paired" && page==="report" && archive && !seriesKey && health.schema===8004) {
+    const result=await pairAction(archive,value);
+    if (result) download("paired-"+short(result.evidence,16),result);
   } else if (action==="report-export" && page==="report" && archive?.report.id===value) {
     await exportReport(archive.report);
   } else if (action==="export-trace" && trace && page==="task") {
@@ -837,6 +854,9 @@ shell.addEventListener("change",event=>{
     taskState=/** @type {typeof taskState} */(field.value);
     cursors=[0];
     void perform(()=>load());
+  } else if (field instanceof HTMLSelectElement && field.closest("#local-paired") &&
+      page==="report" && archive && !seriesKey && health.schema===8004) {
+    pairFilter(archive,field,busy || stale);
   } else if (field instanceof HTMLInputElement && field.name==="compare-local") {
     if (busy) {field.checked=selected.some(t=>t.id===field.value);return;}
     selectTask(field);

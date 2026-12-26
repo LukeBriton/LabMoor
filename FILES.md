@@ -107,6 +107,8 @@ Project files, relative to the repository root.
 - `docs/adr/0060-storage-numbers.md`
 - `docs/adr/0061-local-executor.md`
 - `docs/adr/0062-controller-scheduling.md`
+- `docs/adr/0063-paired-report.md`
+- `docs/adr/0064-approved-plan-grant.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -281,6 +283,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/local-executor.md`
 - `docs/evidence/P08/local-transfer.md`
 - `docs/evidence/P08/mixed-clients.md`
+- `docs/evidence/P08/paired-browser.md`
+- `docs/evidence/P08/paired.md`
 - `docs/evidence/P08/scheduling-browser.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
@@ -358,6 +362,8 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/lifecycle.py`
 - `src/labmoor/controller/operations.py`
+- `src/labmoor/controller/paired.py`
+- `src/labmoor/controller/permits.py`
 - `src/labmoor/controller/records.py`
 - `src/labmoor/controller/reports.py`
 - `src/labmoor/controller/scheduling.py`
@@ -539,6 +545,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/mark.svg`
 - `src/labmoor/workbench/static/metrics.js`
 - `src/labmoor/workbench/static/monitor.js`
+- `src/labmoor/workbench/static/paired.js`
 - `src/labmoor/workbench/static/planner.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
@@ -569,6 +576,8 @@ Project files, relative to the repository root.
 - `tests/test_controller_diagnostics.py`
 - `tests/test_controller_executor.py`
 - `tests/test_controller_lifecycle.py`
+- `tests/test_controller_paired.py`
+- `tests/test_controller_permits.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_scheduling.py`
 - `tests/test_controller_training.py`

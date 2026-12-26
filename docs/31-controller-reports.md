@@ -1,6 +1,7 @@
 # 保存和复核本机实验报告
 
-适用 dev8 和 dev9 的 `controller/1`、`local-cpu`、schema 8002 或 8003。需要本机操作者权限。
+适用 `controller/1` 的 `local-cpu`。dev8、dev9、dev10 分别使用 schema 8002、
+8003、8004。需要本机操作者权限。按种子配对从 dev10 开始提供。
 只保存[内置分类实验](29-local-experiment.md)的数据。报告中包含私有标识、模型权重
 和逐轮测量值，请保存在操作者独享的本地目录。合成数据结果不能证明真实语料上的效果。
 
@@ -67,6 +68,58 @@ $JsonHash = (Get-FileHash -LiteralPath (Join-Path $Folder 'report.json') -Algori
 $CsvHash = (Get-FileHash -LiteralPath (Join-Path $Folder 'measurements.csv') -Algorithm SHA256).Hash
 if ($JsonHash -ne $Report.sha256 -or $CsvHash -ne $Report.csv_sha256) { throw "Report changed" }
 ```
+
+## 按种子配对比较两种学习率
+
+当两组成功任务的种子不同，直接相减两组均值会混入种子选择的影响。dev10 可在
+一份已保存报告中选定同一目标轮次和两种学习率，只对两边都能核验的同一种子计算
+末轮差值。这个操作只读，不改变报告和导出文件，也不创建或执行任务。
+
+1. 在「历史报告」中打开一份报告，找到「按种子配对」。选择「目标轮数」和两种不同
+   的「基线学习率」「候选学习率」，点击「计算配对差值」。
+2. 先核对配对数和「未配对的种子」。例如基线包含种子 1、2，候选包含 2、3，
+   只有种子 2 能配对。其他轮次或学习率会列在「范围外的任务」。
+3. 逐个检查种子、两侧任务 ID、最终值和差值。使用「交换两组」后重新计算，
+   差值符号反转，样本标准差保持不变。在「配对依据与摘要」核对程序和运行环境。
+
+命令行沿用上文的报告变量。先列出已有分组，再把示例中的轮次和两个学习率参数替换
+成报告中实际存在的组合。参数按千分数输入，50 和 80 分别表示 0.05 和 0.08。
+
+```powershell
+$Detail.comparison.groups | Format-Table epochs, rate, seeds, used_seeds, n, missing
+$Result = Invoke-LabMoorLocalReport report-paired --report $Report.id --epochs 3 --baseline 50 --candidate 80
+$Paired = $Result.paired
+$Paired | Format-List total, n, missing, warnings, report_sha256, input_sha256, evidence
+$Paired.metrics | ConvertTo-Json -Depth 3
+$Paired.pairs | ConvertTo-Json -Depth 6
+$Paired.excluded | ConvertTo-Json -Depth 4
+$Paired.ignored | Format-Table task, seed, rate, epochs
+```
+
+每项差值均为**候选减基线**。损失单位是 nat，差值 −0.03 表示候选损失低
+0.03 nat。准确率、宏平均 F1 和 UAR 的 JSON 差值是比例，例如从 0.82 到 0.84
+得到 +0.02，即增加 2 个百分点。均值和样本标准差都根据配对差值计算，标准差
+的分母为 `n−1`。每个种子最多计入一次，不取失败任务的最后可见点填补末轮。
+
+| 核对项 | 含义 |
+|---|---|
+| `total`、`n`、`missing` | 在这两个组中至少出现一次的不同种子数、配对数、未配对种子数。只看保存时选中的记录，无从推断整个计划中未选入的试验 |
+| `pairs` | 两侧都为直接成功任务，学习率以外的目标轮次、种子、程序和运行环境相同。每侧含原任务 ID 和完整末轮测量 |
+| `excluded` | 每侧说明未配对原因。ABSENT 表示报告中无该侧记录，其余可能是取消、阻断、失败、中断、续算 CONTINUATION 或缺少运行时 RUNTIME_UNVERIFIED。合格一侧的 reason 为 null |
+| `ignored` | 未选择的其他学习率或目标轮次，单列任务 ID、参数和种子 |
+| `INCOMPLETE` | 有种子未配对。完成的样本可能偏向更容易跑完的任务 |
+| `SINGLE_SEED`、`NO_PAIRS` | 只有一对时标准差为 null。没有配对时均值和标准差均为 null |
+
+若所选的直接成功任务混有多个已知运行时，返回 `PAIRED_RUNTIME_MISMATCH`，
+包括只有单侧记录的种子。缺少指定轮次下任一学习率组会返回 `PAIRED_GROUP_MISSING`。
+结果只描述这份报告中能配对的合成试验。多个种子共用同一数据划分，不能据此推断
+真实研究效果、统计显著性或因果关系。
+
+「下载配对 JSON」可保留配对结果。请私下保存。证据字段 `evidence` 是去掉它本身
+后的整个 `paired` 对象按服务规范 JSON 编码得到的 SHA-256，包含差值方向和所选
+参数。浏览器和其他工具可能重排字段或改写数字格式。复核时请使用原报告 ID、
+轮次及相同的两组顺序重新请求，对照 `report_sha256`、`input_sha256` 和
+`evidence`。下载文件本身的哈希不能代替这些字段。
 
 ## 怎样解释文件
 

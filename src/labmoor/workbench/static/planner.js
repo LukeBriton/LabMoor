@@ -229,7 +229,7 @@ function planState(plan) {
 }
 
 /** @param {LocalProject[]} projects @param {LocalPlan[]} plans */
-export function proposals(projects,plans) {
+export function proposals(projects,plans,bound=false) {
   if (!plans.length) return html`<section class="panel">${empty("没有匹配的计划",
     "保存草稿后，可以核对本机参数、依赖和来源。","flask")}</section>`;
   return html`<section class="panel">
@@ -252,6 +252,8 @@ export function proposals(projects,plans) {
         ${button("clone",p.review_blocker?"复制参数重建":p.continuation?"复制为普通草稿":"复制为新草稿",
           "copy",p.review_blocker?"small":"small subtle",p.id,
           false,"复制参数到新草稿，从第 1 轮开始训练")}
+        ${bound && p.state==="APPROVED" && !p.review_blocker && !p.continuation && !expired(p) &&
+          button("permit-plan","委托入队","shield","small subtle",p.id,false,"只委托此计划的入队权限")}
         ${button("inspect-plan",planVerb(p),"right",p.state==="CONSUMED" || p.review_blocker?"small":"small primary",p.id)}
       </div>
     </li>`)}</ul>
@@ -300,26 +302,28 @@ export async function review(p,projects) {
 }
 
 /** @type {Record<LocalRole,string>} */
-const roles={read:"只读",prepare:"准备草稿",execute:"执行已批准计划"};
+const roles={read:"只读",prepare:"准备草稿",execute:"执行已批准计划",submit:"仅此计划入队"};
 
 /** @type {Record<LocalRole,string>} */
 const permissions={
   read:"查询此项目、计划、任务、事件和比较结果。",
   prepare:"除查询外，可在此项目创建待审草稿。没有审批和入队权限。",
+  submit:"可查询整个项目，只能将下列一份普通计划入队。不能起草、批准、续训或取消任务。",
   execute:"可查询、准备普通草稿，并在有效期内执行本项目已批准的普通计划。续训仅限操作员。"
 };
 
 /** @param {LocalProject[]} projects @param {string} scope @param {LocalGrant[]} grants */
-export function delegation(projects,scope,grants) {
+export function delegation(projects,scope,grants,bound=false) {
   return html`<div class="local-split">
     <form class="panel form-block" id="delegate">
       <h2>签发限时权限</h2>
       <p>一个 Agent 使用一份授权。使用外部模型前，请先核对允许披露的数据。</p>
+      ${bound && html`<p class="micro">只想委托一份计划？请在 ${link("plans","草稿与审批","right")} 打开已批准的普通计划，选择「委托入队」。</p>`}
       ${projects.length?html`
         <label>登记项目<select name="project" required>
           ${option("","请明确选择登记项目",scope)}${choices(projects,scope)}</select></label>
         <label>访问范围<select name="role" required>
-          ${Object.entries(roles).map(([id,name])=>option(id,name,"read"))}
+          ${Object.entries(roles).filter(([id])=>id!=="submit").map(([id,name])=>option(id,name,"read"))}
         </select></label>
         <p class="micro" id="role-help">${permissions.read}</p>
         <label>有效时长（分钟）
@@ -342,6 +346,8 @@ export function delegation(projects,scope,grants) {
             <strong>${projectName(projects,g.project)} · ${roles[g.role]}</strong>
             ${active?status("FRESH","可用"):g.revoked?status("ARCHIVED","已撤销"):status("EXPIRED")}
           </div><div class="inline micro">项目 ${hash(g.project)} · 授权引用 ${hash(g.id)}</div>
+          ${g.permit && html`<div class="inline micro">仅计划 ${hash(g.permit.plan)} · 审批 #${g.permit.approval} · 摘要 ${hash(g.permit.digest)}</div>
+            <p class="micro">可读取整个项目。该计划最多入队一次。</p>`}
           ${g.revoked && html`<span class="micro">撤销于 ${time(g.revoked,true)} <span data-zone>${zone()}</span></span>`}
           <div class="spread"><span class="micro">有效至 ${time(g.expires,true)} <span data-zone>${zone()}</span></span>
           ${active && button("revoke","撤销","","small danger",g.id)}</div>
@@ -381,7 +387,27 @@ export function revokeReview(grant,projects) {
       ${pairRow("项目",projectName(projects,grant.project))}
       ${pairRow("权限",roles[grant.role])}
       ${pairRow("授权引用",grant.id)}
+      ${grant.permit && pairRow("限定计划",grant.permit.plan)}
     </dl>
     <p>撤销后，该 Agent 不能再凭此授权调用控制器。已入队的任务仍保留，其他授权不受影响。</p>
   `,"确认撤销","danger-solid");
+}
+
+/** @param {LocalPlan} p @param {LocalProject[]} projects */
+export function permitReview(p,projects) {
+  return open("委托此计划入队",html`
+    <p>${permissions.submit}</p>
+    <dl class="facts">
+      ${pairRow("项目",projectName(projects,p.project))}
+      ${pairRow("登记 / 计划",html`<span class="inline end">${hash(p.project)} / ${hash(p.id)}</span>`)}
+      ${pairRow("工作量",p.seeds.length*p.rates.length+" 项 · 每项 "+p.epochs+" 轮")}
+      ${pairRow("随机种子",p.seeds.join(", "))}
+      ${pairRow("学习率",p.rates.map(rate).join(", "))}
+      ${pairRow("优先级",String(p.priority))}
+      ${pairRow("前置任务",p.after || "无")}
+      ${p.expires && pairRow("最晚失效",stamp(p.expires,true)+" "+zone())}
+    </dl>
+    <p>计划摘要</p><pre class="code-block confirm-digest">${p.digest}</pre>
+    ${note("本次只签发授权。操作员和其他有权入队的 Agent 仍能先消费同一份批准。授权随本次批准到期，已读取的数据无法收回。","warn")}
+  `,"签发单计划授权","primary","我已核对此项目的读取范围、计划摘要和有效期",p.expires||"");
 }
