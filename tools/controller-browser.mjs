@@ -2,7 +2,7 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7 through --dev13 to run against the corresponding older release.
+ * Add --dev7 through --dev14 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
  * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
@@ -10,6 +10,7 @@
  * LABMOOR_TEST_DEV11_PYTHON=/absolute/dev11/python ... --source --restore-dev11
  * LABMOOR_TEST_DEV12_PYTHON=/absolute/dev12/python ... --source --restore-dev12
  * LABMOOR_TEST_DEV13_PYTHON=/absolute/dev13/python ... --source --restore-dev13
+ * LABMOOR_TEST_DEV14_PYTHON=/absolute/dev14/python ... --source --restore-dev14
  * Use matching interpreter builds and bundled training source for dev8 and newer.
  */
 import {strict as assert} from "node:assert";
@@ -21,17 +22,17 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004,dev11:8005,dev12:8005,dev13:8006};
+const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004,dev11:8005,dev12:8005,dev13:8006,dev14:8006};
 const releases=Object.keys(builds).filter(key=>process.argv.includes("--"+key));
 const restores=Object.keys(builds).filter(key=>process.argv.includes("--restore-"+key));
 assert(releases.length<=1 && restores.length<=1);
-const schema=builds[releases[0]] || 8006;
+const schema=builds[releases[0]] || 8007;
 const legacy=schema===8001;
 const upgrade=restores.length===1;
 const oldSchema=builds[restores[0]];
 const verifiable=oldSchema>=8002;
 const previous=upgrade?process.env["LABMOOR_TEST_"+restores[0].toUpperCase()+"_PYTHON"]:null;
-const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[0123])$/.test(arg));
+const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[01234])$/.test(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;

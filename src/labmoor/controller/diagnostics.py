@@ -8,7 +8,18 @@ import sys
 from .. import __version__
 from ..execution import codec
 from ..private import Record, digest, require
-from . import API, SCHEMA, TARGET, backup, identity, operations, records, reports, store
+from . import (
+    API,
+    SCHEMA,
+    TARGET,
+    backup,
+    identity,
+    operations,
+    records,
+    reports,
+    review_history,
+    store,
+)
 from .store import DB, Store
 
 FORMAT = "local-diagnostics-1"
@@ -36,6 +47,28 @@ def _groups(
     return result
 
 
+def _plan_counts(db: DB) -> tuple[dict[str, int], int]:
+    # Aggregate with a fixed vocabulary. A closed plan no longer counts as a draft.
+    totals = dict.fromkeys(
+        ("DRAFT", "APPROVED", "CONSUMED", *review_history.TERMINAL, "UNKNOWN"), 0
+    )
+    pending = 0
+    query = f"SELECT p.state,{review_history.LATEST},count(*) FROM plans p GROUP BY 1,2"
+    for state, kind, count in db.execute(query, review_history.KINDS):
+        status = "UNKNOWN"
+        if state == "DRAFT":
+            if kind in ("DRAFT", "APPROVAL_RESET", "REVIEW_REQUESTED"):
+                status = "DRAFT"
+                if kind == "REVIEW_REQUESTED":
+                    pending += count
+            elif kind in review_history.SPECIAL:
+                status = review_history.SPECIAL[kind]
+        elif state == kind and state in ("APPROVED", "CONSUMED"):
+            status = state
+        totals[status] += count
+    return totals, pending
+
+
 def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Record:
     """One read transaction, with a fixed vocabulary even if stored text has changed."""
     require(scope == records.Scope(), "PERMISSION_DENIED", 3)
@@ -49,11 +82,7 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
         "SELECT reason,count(*) FROM tasks WHERE reason IS NOT NULL GROUP BY reason",
         REASONS,
     )
-    plans = _groups(
-        db,
-        "SELECT state,count(*) FROM plans GROUP BY state",
-        ("DRAFT", "APPROVED", "CONSUMED"),
-    )
+    plans, requested = _plan_counts(db)
     grants = _groups(
         db,
         "SELECT CASE WHEN r.grant_id IS NOT NULL THEN 'report' "
@@ -96,6 +125,7 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
             states=tasks,
             reasons=reasons,
             plans=plans,
+            requested_reviews=requested,
             expired_approvals=expiry,
         ),
         storage=dict(

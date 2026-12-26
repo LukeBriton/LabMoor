@@ -13,6 +13,7 @@ from . import (
     SCHEDULE_SCHEMA,
     SCHEMA,
     SERIES_SCHEMA,
+    SHARE_SCHEMA,
 )
 
 TABLES = {
@@ -134,6 +135,16 @@ TABLES["grant_reports"] = """(
 DDL["grant_reports"] = f"CREATE TABLE grant_reports {TABLES['grant_reports']}"
 
 
+SHARE_DDL = DDL.copy()
+TABLES["review_actions"] = """(
+        seq INTEGER PRIMARY KEY REFERENCES events(seq),
+        plan TEXT NOT NULL REFERENCES plans(id), prior INTEGER NOT NULL REFERENCES events(seq),
+        selection TEXT NOT NULL, UNIQUE(plan, prior)
+    )"""
+DDL["review_actions"] = f"CREATE TABLE review_actions {TABLES['review_actions']}"
+DDL["plan_events"] = "CREATE INDEX plan_events ON events(subject,seq)"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
@@ -142,6 +153,7 @@ def layout(version: int) -> dict[str, str]:
         SCHEDULE_SCHEMA: SCHEDULE_DDL,
         GRANT_SCHEMA: GRANT_DDL,
         SERIES_SCHEMA: SERIES_DDL,
+        SHARE_SCHEMA: SHARE_DDL,
         SCHEMA: DDL,
     }[version]
 

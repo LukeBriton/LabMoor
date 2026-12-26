@@ -195,6 +195,10 @@ def inspect_sdist(source, package, version):
             "tools/check-stale-holds.mjs",
             "tools/check-controller-series.py",
             "tools/measurements-browser.mjs",
+            "tools/check-plan-review.mjs",
+            "tools/check-review-mcp.py",
+            "src/labmoor/controller/review_history.py",
+            "src/labmoor/controller/reviews.py",
             "tools/check-alignment.py",
             "tools/check-alignment.mjs",
             "src/labmoor/controller/alignment.py",
@@ -203,6 +207,7 @@ def inspect_sdist(source, package, version):
             "src/labmoor/workbench/static/alignment.js",
             "docs/32-local-measurements.md",
             "docs/33-measurement-comparison.md",
+            "docs/34-plan-review.md",
             "examples/metrics.synthetic.csv",
             "examples/metrics.candidate.synthetic.csv",
         }
@@ -348,6 +353,7 @@ def build(commit, dest):
             "docs/31-controller-reports.md",
             "docs/32-local-measurements.md",
             "docs/33-measurement-comparison.md",
+            "docs/34-plan-review.md",
             "examples/metrics.synthetic.csv",
             "examples/metrics.candidate.synthetic.csv",
         ):

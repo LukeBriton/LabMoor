@@ -9,7 +9,8 @@ import * as files from "./measurements.js";
 import * as align from "./alignment.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
-  readGrid, registrations, review, revokeReview, roleHelp, shareReview
+  checkedReview, isReviewState, planState, readGrid, registrations, review, reviewChange, reviewFilter,
+  revokeReview, roleHelp, shareReview
 } from "./planner.js";
 import {
   archiveDetail, archiveList, archiveSeries, basket, cancellation, continuationReasons, detail,
@@ -31,6 +32,9 @@ const request=()=>crypto.randomUUID().replaceAll("-","");
 let page="home", taskKey="", scope="";
 /** @type {LocalTaskState|"HELD"|""} */
 let taskState="";
+/** @type {ReviewState|""} */
+let reviewState="";
+let planKey="";
 let reportKey="", seriesKey="", archiveError="";
 let fileKey="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
@@ -72,12 +76,14 @@ const filePage=()=>page==="measurements" || page==="measurement" || page==="alig
 const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
 /** @param {LocalHealth} service */
-const hasFiles=service=>service.schema===8005 || service.schema===8006;
+const hasFiles=service=>service.schema===8005 || service.schema===8006 || service.schema===8007;
+/** @param {LocalHealth} service */
+const hasReviews=service=>Array.isArray(service.features) && service.features.includes("plan-review-1");
 /** @param {LocalHealth} service */
 const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features) &&
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
-const reportSharing=()=>health.schema===8006;
+const reportSharing=()=>health.schema===8006 || health.schema===8007;
 const title=()=>page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
@@ -113,7 +119,9 @@ function paginated() {
   const queue=page==="tasks" && health.queue;
   return html`${queue && queueStats(queue)}
   <div class="spread local-filters">
-    ${queue?html`<div class="inline local-criteria">
+    ${page==="plans" && hasReviews(health)?html`<div class="inline local-criteria review-criteria">
+      ${projectFilter(projects,scope)}${reviewFilter(reviewState,planKey)}
+    </div>`:queue?html`<div class="inline local-criteria">
       ${projectFilter(projects,scope)}${stateFilter(taskState)}
     </div>`:projectFilter(projects,scope)}
     ${eventPage && html`<div class="actions">
@@ -282,6 +290,7 @@ function route() {
   if (nextPage!==page || (file && fileKey!==file[1])) cursors=[0];
   fileKey=file?.[1] ?? alignment?.[1] ?? "";
   page=nextPage;
+  if (page!=="plans") {reviewState="";planKey="";}
   taskKey=match?.[1] ?? "";
   reportKey=saved?.[1] ?? "";
   seriesKey=saved?.[2] ?? "";
@@ -305,6 +314,18 @@ function focusGrant(id) {
     item.focus({preventScroll:true});
     item.scrollIntoView({block:"nearest"});
   }
+}
+
+/** @param {LocalPlan[]} list @param {LocalHealth} service @param {boolean} [filtered] */
+function checkedPlans(list,service,filtered=false) {
+  if (!hasReviews(service)) return list;
+  for (const p of list) {
+    const r=checkedReview(p);
+    if (filtered && ((reviewState && reviewState!==r.status) || (planKey && planKey!==p.id) ||
+        (scope && scope!==p.project))) throw new LocalError("REVIEW_DAMAGED");
+  }
+  if (filtered && planKey && list.length>1) throw new LocalError("REVIEW_DAMAGED");
+  return list;
 }
 
 /** @param {boolean} [navigate] */
@@ -335,12 +356,14 @@ async function load(navigate=false) {
     case "home": {
       const [recent,pending]=await Promise.all([control("tasks",{limit:5}),control("plans",{limit:4})]);
       tasks=recent.items;
-      plans=pending.items;
+      plans=checkedPlans(pending.items,info);
       break;
     }
     case "plans": {
-      const result=await control("plans",query);
-      plans=result.items;
+      const result=await control("plans",{...query,
+        ...(hasReviews(info) && reviewState?{review_state:reviewState}:{}),
+        ...(hasReviews(info) && planKey?{plan:planKey}:{})});
+      plans=checkedPlans(result.items,info,true);
       next=result.next;
       break;
     }
@@ -389,7 +412,7 @@ async function load(navigate=false) {
       if (!trace || !["RUNNING","QUEUED","CANCEL_REQUESTED"].includes(trace.task.state)) stopFollow();
       break;
     case "agents": {
-      const paged=info.schema===8006;
+      const paged=info.schema===8006 || info.schema===8007;
       const result=await control("grants",paged?{limit:20,...(cursor?{before:cursor}:{})}:{});
       const after=result.next;
       if (paged && (result.grants.length>20 || !result.grants.every(validGrant) ||
@@ -422,6 +445,11 @@ const messages={
   ...continuationReasons,
   ...files.errors,
   ...align.errors,
+  REVIEW_CHANGED:"审阅版本已经变化。请核对最新决定和计划摘要。",
+  REVIEW_CLOSED:"此计划已永久关闭。可复制参数重建独立草稿。",
+  REVIEW_CONFLICT:"当前状态不允许这项操作。请核对最新决定。",
+  REVIEW_REQUIRED:"必须先核对当前送审版本。",
+  REVIEW_DAMAGED:"无法核对本机计划与审阅记录，已停用操作。请保留原台账并检查控制器。",
   SCHEDULE_CHANGED:"调度记录与事件核对失败，请在原控制器检查台账。",
   SCHEDULE_LIMIT:"每项任务最多可调整 128 次。最后一次必须保持未暂缓，或解除现有暂缓。",
   SCHEDULE_UNCHANGED:"优先级和暂缓状态与当前记录一致，未写入调整。",
@@ -505,7 +533,7 @@ async function showError(error) {
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
-    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED",
+    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","REVIEW_DAMAGED",
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
@@ -610,7 +638,13 @@ const fileUI={
 /** @param {HTMLFormElement} form */
 async function submit(form) {
   if (stale || !connected) return;
-  if (form.id==="align-find" && page==="alignment" && hasAlignment(health)) {
+  if (form.id==="review-search" && page==="plans" && hasReviews(health)) {
+    const id=input(form,"plan");
+    if (id && !/^[0-9a-f]{32}$/.test(id)) throw new LocalError("INVALID_REQUEST");
+    planKey=id;
+    cursors=[0];
+    await load();
+  } else if (form.id==="align-find" && page==="alignment" && hasAlignment(health)) {
     await align.find(form);
   } else if (form.id==="series-import" && filePage() && hasFiles(health)) {
     await files.receive(form,fileKey,fileUI);
@@ -648,7 +682,7 @@ async function submit(form) {
     if (!project) throw new LocalError("UNKNOWN_PROJECT");
     const role=grantRole(input(form,"role"));
     const seconds=Number(input(form,"minutes"))*60;
-    if (!await grantReview(project,role,seconds)) return;
+    if (!await grantReview(project,role,seconds,hasReviews(health))) return;
     const {grant}=await control("grant",{request:once(),project:project.id,role,seconds});
     written("已签发授权 · "+short(grant.id));
     cursors=[0];
@@ -656,16 +690,93 @@ async function submit(form) {
   }
 }
 
+/** @param {LocalPlan} p */
+function planTarget(p) {
+  return {plan:p.id,digest:p.digest,...(hasReviews(health)?{revision:checkedReview(p).revision}:{})};
+}
+
+/** Return to the exact record if the old status filter would hide a decision.
+ * @param {LocalPlan} p @param {boolean} [exact] @returns {Promise<LocalPlan|undefined>} */
+async function readDecision(p,exact=false) {
+  const select=hasReviews(health) && (exact || !!reviewState || !!planKey);
+  if (select) {reviewState="";planKey=p.id;cursors=[0];}
+  if (page!=="plans") {chooseScope(p.project);await go("plans");}
+  else await load();
+  if (!hasReviews(health)) return;
+  if (!plans.some(t=>t.id===p.id) && !select) return readDecision(p,true);
+  const current=plans.find(t=>t.id===p.id);
+  if (!current || current.digest!==p.digest || current.project!==p.project ||
+      checkedReview(current).revision<checkedReview(p).revision) throw new LocalError("REVIEW_DAMAGED");
+  const row=shell.querySelector('[data-plan="'+p.id+'"]');
+  if (row instanceof HTMLElement) {
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest"});
+  }
+  return current;
+}
+
+/** @param {LocalPlan} p @param {()=>Promise<void>} decide */
+async function decidePlan(p,decide) {
+  try {
+    await decide();
+  } catch (error) {
+    if (!hasReviews(health) || !(error instanceof LocalError) ||
+        !["REVIEW_CHANGED","REVIEW_CLOSED","REVIEW_CONFLICT","REVIEW_REQUIRED","ALREADY_CONSUMED",
+          "ALREADY_APPROVED","APPROVAL_REQUIRED","APPROVAL_EXPIRED","APPROVAL_CHANGED"].includes(error.code)) throw error;
+    writing=false;
+    const current=await readDecision(p,true);
+    if (!current) throw error;
+    await open("计划状态已变化",html`
+      ${note("本次操作未生效。已重新读取该计划，请核对最新状态。","warn")}
+      <dl class="facts">
+        <div><dt>计划</dt><dd><code>${p.id}</code></dd></div>
+        <div><dt>当前状态</dt><dd>${planState(current)}</dd></div>
+        <div><dt>决定版本</dt><dd>#${checkedReview(p).revision} → #${checkedReview(current).revision}</dd></div>
+      </dl>
+      <p>${current.state==="CONSUMED"?"计划已入队，不能撤回批准。如需取消，请到任务中心逐项核对。":
+        messages[error.code]}</p><code>${error.code}</code>`);
+  }
+}
+
+/** @param {LocalPlan} p @param {boolean} send */
+async function changeReview(p,send) {
+  const r=checkedReview(p);
+  const choice=await reviewChange(p,projects,send);
+  if (!choice) return;
+  const target={plan:p.id,digest:p.digest,revision:r.revision,request:once()};
+  const {review:receipt}="intent" in choice?
+    await control("review-request",{...target,...choice}):await control("review-close",{...target,...choice});
+  const expected="intent" in choice?"REQUESTED":choice.decision==="DECLINE"?"DECLINED":"WITHDRAWN";
+  if (!receipt || checkedReview(p,receipt).status!==expected || receipt.revision<=r.revision ||
+      ("intent" in choice?receipt.intent!==choice.intent:receipt.reason!==choice.reason)) {
+    throw new LocalError("REVIEW_DAMAGED");
+  }
+  writing=false;
+  const current=await readDecision(p);
+  if (!current || checkedReview(current).revision<receipt.revision) throw new LocalError("REVIEW_DAMAGED");
+  if (checkedReview(current).revision!==receipt.revision) {
+    notice("操作已记录，随后状态有更新，请查看最新决定");
+    return;
+  }
+  notice(expected==="REQUESTED"?"已送审，尚未批准":expected==="DECLINED"?"已拒绝此计划":"已撤回批准");
+}
+
 /** @param {LocalPlan} plan */
 async function inspect(plan) {
   const decision=await review(plan,projects);
   if (!decision) return;
-  const target={plan:plan.id,digest:plan.digest};
+  const target=planTarget(plan);
   if (decision==="approve") {
     await control("approve",{...target,request:once()});
-    written("已批准一次，尚未入队");
-    chooseScope(plan.project);
-    if (page==="plans") await load(); else await go("plans");
+    writing=false;
+    if (hasReviews(health)) {
+      const current=await readDecision(plan);
+      notice(current?.review?.status==="APPROVED"?"已批准一次，尚未入队":"已记录批准，状态随后有更新，请核对最新决定");
+    } else {
+      notice("已批准一次，尚未入队");
+      chooseScope(plan.project);
+      if (page==="plans") await load(); else await go("plans");
+    }
   } else if (decision==="enqueue") {
     const result=await control("enqueue",{...target,request:once()});
     written(result.tasks.length+" 项任务已入队");
@@ -756,21 +867,44 @@ async function act(action,value) {
     seed=null;
     if (action==="view-tasks") taskState="";
     await go(action==="new-in"?"new":action==="view-plans"?"plans":"tasks");
+  } else if (action==="review-inbox" && page==="home" && hasReviews(health)) {
+    chooseScope("");
+    reviewState="REQUESTED";
+    planKey="";
+    await go("plans");
+  } else if (action==="review-clear" && page==="plans" && hasReviews(health)) {
+    planKey="";
+    reviewState="";
+    cursors=[0];
+    await load();
+    byId("review-state").focus();
+  } else if ((action==="review-request" || action==="review-close") && page==="plans" && hasReviews(health)) {
+    const p=plans.find(item=>item.id===value);
+    if (!p) throw new LocalError("UNKNOWN_PLAN");
+    await decidePlan(p,()=>changeReview(p,action==="review-request"));
   } else if (action==="permit-plan" && page==="plans" && sinceDev10()) {
     const p=plans.find(item=>item.id===value);
     if (!p || !p.expires || p.state!=="APPROVED" || p.continuation || p.review_blocker) {
       throw new LocalError("APPROVAL_REQUIRED");
     }
-    if (!await permitReview(p,projects)) return;
-    const {grant}=await control("grant",{request:once(),project:p.project,role:"submit",
-      seconds:300,plan:p.id,digest:p.digest,approved_until:p.expires});
-    written("已签发单计划授权 · "+short(grant.id));
-    chooseScope(p.project);
-    await go("agents");
+    const expiry=p.expires;
+    await decidePlan(p,async()=>{
+      if (p.review && p.review.status!=="APPROVED") throw new LocalError("APPROVAL_REQUIRED");
+      if (!await permitReview(p,projects)) return;
+      const target=planTarget(p);
+      const {grant}=await control("grant",{request:once(),project:p.project,role:"submit",
+        seconds:300,...target,approved_until:expiry});
+      if (!validGrant(grant) || grant.role!=="submit" || grant.project!==p.project ||
+          grant.permit.plan!==p.id || grant.permit.digest!==p.digest || grant.permit.approved_until!==expiry ||
+          (target.revision!==undefined && grant.permit.approval!==target.revision)) throw new LocalError("GRANT_CHANGED");
+      written("已签发单计划授权 · "+short(grant.id));
+      chooseScope(p.project);
+      await go("agents");
+    });
   } else if (action==="inspect-plan" || action==="clone") {
     const plan=plans.find(p=>p.id===value);
     if (!plan) throw new LocalError("UNKNOWN_PLAN");
-    if (action==="inspect-plan") await inspect(plan);
+    if (action==="inspect-plan") await decidePlan(plan,()=>inspect(plan));
     else {
       seed={project:plan.project,seeds:plan.seeds,rates:plan.rates,epochs:plan.epochs,
         priority:plan.priority,...(plan.after?{after:plan.after}:{})};
@@ -967,7 +1101,7 @@ shell.addEventListener("input",event=>{
   const field=event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
   if (field.form?.id==="local-grid") mount(byId("grid-summary"),gridSummary(field.form,projects));
-  if (field.name==="role") byId("role-help").textContent=roleHelp(field.value);
+  if (field.name==="role") byId("role-help").textContent=roleHelp(field.value,hasReviews(health));
 });
 
 shell.addEventListener("change",event=>{
@@ -981,6 +1115,11 @@ shell.addEventListener("change",event=>{
   } else if (field instanceof HTMLSelectElement && field.id==="local-project") {
     if (busy) {field.value=scope;return;}
     chooseScope(field.value);
+    void perform(()=>load());
+  } else if (field instanceof HTMLSelectElement && field.id==="review-state" && page==="plans" && hasReviews(health)) {
+    if (busy || stale || (field.value && !isReviewState(field.value))) {field.value=reviewState;return;}
+    reviewState=isReviewState(field.value)?field.value:"";
+    cursors=[0];
     void perform(()=>load());
   } else if (field instanceof HTMLSelectElement && field.id==="task-state") {
     if (busy) {field.value=taskState;return;}

@@ -355,3 +355,36 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
   隔离组首次 15 通过、1 项严格前缀时序失败，未变的同组重跑 16 项通过。
   交付前试用根 STOPPED。下一批为 dev15 送审、拒绝、撤回和原审批身份，
   另修复历史 3.1 同一端点多次部署的容量组恢复次序。
+
+## 24 · 历史账本与严格前缀
+
+- `d441f05..97680b2`，science 负责历史核算，主集成核对证据与共存指南。
+  早期 3.1 的同端点多部署可跨次核实容量组，证据不一致时拒绝。
+  [回归](../P06/accounting-invariants.md)的新增项在原版 9 项失败，修复后双端各 130 项通过。
+  97680b2 的独立合成历史性能计量另行进行。
+- `97680b2..9f7f828`。针对 dev14 首轮 WSL 隔离组的 stdout 前缀失败，
+  将资格夹具改为 10 秒，仍要求第一次同步读取严格前缀、第二次完成后取全。
+  非 root WSL 在独立副本运行 `tests/test_snapshot_linux.py::Workflow::test_qualification_pair`
+  两轮，27.65 和 28.17 秒，均通过。未改 Runner、日志格式和断言。
+
+## 25 · dev15 送审与撤回
+
+- 同一工作树按文件分工。主集成负责 [ADR-0069](../../adr/0069-plan-review.md)、结构 8007、
+  决定回放、回执、CLI、诊断、升级与离线包。workbench 交付[审批页及真实浏览器](review-ui.md)，
+  agentclient 交付[受托接口和旧客户端范围](review-mcp.md)，三方改动合并后以精确提交另测。
+  未修改研究模式、历史 Runner、现用安装或实验室节点。
+- 先以 8006 真 wheel 和开发副本验证两次新根恢复，保留三种决定、49,152 字节前缀及 512 行对齐。
+  Windows 运行 `node tools/check-plan-review.mjs --source --expiry`，在打开的确认框等待
+  完整 300 秒，入队被拒、重批生成新决定、随后撤回。加入诊断汇总和回执复核后再跑
+  `--source`，15 项计划、3 次竞争、重启与计数相符。开发版摘要前缀 `951a253f1137`。
+- `pytest -q --tb=short -p no:cacheprovider` 定向测试
+  `test_controller_{reviews,decisions,upgrade_history,backup,permits,continuation,reports,report_grants,diagnostics}`
+  及 `test_agent_controller_reviews`，Windows 223 通过、1 项 Unix 跳过，非 root WSL 224 通过。
+  附加打包与客户端测试首次指定不存在的 test_controller_service，未运行。修正为
+  test_agent_controller_service，连同 test_candidate_package、test_controller_alignment_view
+  和 test_agent_report_access 共 52 项通过。直接运行[指南](../../34-plan-review.md)的 PowerShell 示例，
+  核对 DRAFT、REQUESTED 和 DECLINED，独立根已停机。
+- Windows 开发副本 `tools/check-controller-desktop.py --source`、Ruff 检查和格式、
+  mypy src 215 个文件、npm build 25 项通过。15:46 UTC 同步，
+  `candidate/p08-local` 的上游基线 origin/main 仍为 `75906a4`，public，未推送。
+  旧根只能停机导出、预演并恢复至新根。8006 受托兼容不会给旧服务增加审批动作。

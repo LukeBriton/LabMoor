@@ -11,7 +11,7 @@ from test_controller_lifecycle import online as online
 from test_controller_lifecycle import queue, write
 
 from labmoor.agent import contracts, controller, stdio
-from labmoor.controller import SCHEMA
+from labmoor.controller import SCHEMA, SHARE_SCHEMA
 from labmoor.execution import codec
 from labmoor.private import Problem, encode
 
@@ -210,9 +210,21 @@ def test_largest_summary_and_last_full_page_fit_stdio(shared):
     assert result["next"] is None
 
 
+def test_legacy_report_scope_retains_only_four_tools(shared):
+    shared.health = health(schema=SHARE_SCHEMA, version="0.1.0.dev14")
+    tools = controller.definitions(shared.home, GRANT, True)
+    assert tools == controller.menu("report", schema=SHARE_SCHEMA)
+    assert [item["name"] for item in tools] == [controller.PREFIX + a for a in ACTIONS]
+    data = invoke(shared, "health")["structuredContent"]
+    assert data["schema"] == SHARE_SCHEMA and contracts.matches(tools[0]["outputSchema"], data)
+    assert invoke(shared, "shared_summary")["structuredContent"]["report_sha256"] == STAMP
+    assert "NOT_SHARED" in str(invoke(shared, "request_review"))
+
+
 def test_wrong_authority_or_expiry_withholds_completed_read(shared):
     for changes in (
-        {"schema": SCHEMA - 1},
+        {"schema": SHARE_SCHEMA - 1},
+        {"schema": SCHEMA + 1},
         {"schema": True},
         {"expires": AT},
         {"project": TASK},
@@ -230,7 +242,7 @@ def test_wrong_authority_or_expiry_withholds_completed_read(shared):
         answer = invoke(shared, "shared_summary")
         assert answer["isError"] and STAMP not in str(answer)
         assert shared.health == []
-    for changes in ({"schema": SCHEMA - 1}, {"mode": "RUNNING"}, {"report_sha256": ""}):
+    for changes in ({"schema": SHARE_SCHEMA - 1}, {"mode": "RUNNING"}, {"report_sha256": ""}):
         shared.health = health(**changes)
         assert not controller.definitions(shared.home, GRANT, True)
         assert controller.run(shared.home, GRANT, io.BytesIO(), io.BytesIO()) == 3

@@ -22,6 +22,7 @@ from . import (
     lifecycle,
     operations,
     records,
+    review_history,
     series_cli,
     store,
 )
@@ -65,6 +66,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "draft",
         "plans",
         "approve",
+        "review-request",
+        "review-close",
         "enqueue",
         "tasks",
         "task",
@@ -115,7 +118,22 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--priority", type=int)
         if name == "draft":
             op.add_argument("--after", help="task which must succeed first")
-        if name in ("approve", "enqueue"):
+        if name == "plans":
+            op.add_argument("--plan", help="one exact plan ID")
+            op.add_argument("--review-state", choices=review_history.STATES)
+        if name == "review-request":
+            op.add_argument("--intent", choices=review_history.INTENTS, required=True)
+        if name == "review-close":
+            op.add_argument("--decision", choices=("DECLINE", "WITHDRAW"), required=True)
+            op.add_argument("--reason", choices=review_history.REASONS, required=True)
+        if name in ("approve", "enqueue", "review-request", "review-close", "grant"):
+            op.add_argument(
+                "--revision",
+                type=int,
+                required=name.startswith("review-"),
+                help="displayed review revision, for grants only with submit",
+            )
+        if name in ("approve", "enqueue", "review-request", "review-close"):
             op.add_argument("--plan", required=True)
             op.add_argument("--digest", required=True, help="exact reviewed grid digest")
         if name == "report-paired":
@@ -180,6 +198,7 @@ def capabilities() -> Record:
             "frozen-report-grant-1",
             "grant-pages-1",
             "local-alignment-1",
+            "plan-review-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,

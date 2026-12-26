@@ -1,7 +1,7 @@
 /** Operator measurement flow, real disposable service and loopback Chromium.
  * node tools/measurements-browser.mjs --source
  * LABMOOR_TEST_PYTHON=/installed/python node tools/measurements-browser.mjs --require-wheel
- * Add --dev11 or --dev12 for the two older schema 8005 releases.
+ * Add --dev11 through --dev14 for previous schema 8005 and 8006 releases.
  */
 import {strict as assert} from "node:assert";
 import {spawnSync} from "node:child_process";
@@ -14,9 +14,9 @@ import {chromium} from "playwright-core";
 
 const options=process.argv.slice(2);
 const source=options.includes("--source");
-const older=options.filter(x=>x==="--dev11" || x==="--dev12");
+const older=options.filter(x=>["--dev11","--dev12","--dev13","--dev14"].includes(x));
 assert(older.length<=1 && source!==options.includes("--require-wheel") && options.length===1+older.length);
-const schema=older.length?8005:8006;
+const schema=older[0]==="--dev11" || older[0]==="--dev12"?8005:older.length?8006:8007;
 const root=resolve("src");
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");

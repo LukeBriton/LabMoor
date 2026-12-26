@@ -3,7 +3,7 @@ import {
 } from "./common.js";
 import {chart} from "./charts.js";
 import {open} from "./dialogs.js";
-import {lineage,planVerb,projectName,rate} from "./planner.js";
+import {lineage,planState,planVerb,projectName,rate} from "./planner.js";
 import {pairedPanel} from "./paired.js";
 
 /** @type {Record<ControllerMode,string>} */
@@ -48,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>[8002,8003,8004,8005,8006].includes(health.schema ?? 0);
+export const hasArchive=health=>[8002,8003,8004,8005,8006,8007].includes(health.schema ?? 0);
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -134,7 +134,9 @@ export function diagnosticReview(receipt) {
       ${pairRow("平台与组件",d.platform+" · Python "+d.python+" · SQLite "+d.sqlite)}
       ${pairRow("待处理 / 上限",d.queue.pending+" / "+d.queue.limit)}
       ${pairRow("运行中",d.queue.running)}
-      ${d.schema===8006 && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
+      ${d.schema===8007 && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
+      ${d.schema===8007 && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
+      ${(d.schema===8006 || d.schema===8007) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
       ${pairRow("台账页总量",bytes(d.storage.ledger_bytes))}
       ${pairRow("报告正文",d.storage.reports+" 份 · "+bytes(d.storage.reports_bytes))}
       ${pairRow("备份大小上限",bytes(d.storage.backup_max_bytes))}
@@ -356,9 +358,12 @@ export function overview(h,projects,tasks,plans) {
     </section>
     <section class="detail-grid section">
       <article class="panel">
-        <header class="panel-heading"><h2>最近计划</h2>${link("plans","审阅与入队","right")}</header>
+        <header class="panel-heading"><h2>最近计划</h2><div class="actions">
+          ${h.features?.includes("plan-review-1") && button("review-inbox","查看已送审","","small")}
+          ${link("plans","审阅与入队","right")}</div></header>
         ${plans.length?html`<ul class="local-list">${plans.map(p=>html`<li>
-          <div class="spread"><strong>${projectName(projects,p.project)}</strong>${hash(p.id)}</div>
+          <div class="spread"><span class="inline"><strong>${projectName(projects,p.project)}</strong>
+            ${p.review && planState(p)}</span>${hash(p.id)}</div>
           <div class="spread"><span class="micro">${p.seeds.length*p.rates.length} 项 · ${p.epochs} 轮 · ${time(p.created)}</span>
             ${button("inspect-plan",planVerb(p),"right","small",p.id)}
           </div>
@@ -726,6 +731,9 @@ export function exportReceipt(result) {
   `);
 }
 
+/** @type {Record<string,string>} */
+const reviewEvents={REVIEW_REQUESTED:"已送审",REVIEW_DECLINED:"已拒绝计划",APPROVAL_WITHDRAWN:"已撤回批准"};
+
 /** @param {LocalProject[]} projects @param {LocalEvents} records */
 export function events(projects,records) {
   return html`<section class="panel">
@@ -738,7 +746,8 @@ export function events(projects,records) {
         <th scope="col">状态</th><th scope="col">项目</th><th scope="col">任务</th><th scope="col">操作方</th>
       </tr></thead><tbody>
         ${records.items.map(e=>html`<tr><th scope="row">${e.seq}</th>
-          <td>${time(e.at,true)}</td><td><code>${e.kind}</code></td><td>${e.state || "—"}</td>
+          <td>${time(e.at,true)}</td><td>${Object.hasOwn(reviewEvents,e.kind) && html`${reviewEvents[e.kind]}<br>`}
+            <code>${e.kind}</code></td><td>${e.state || "—"}</td>
           <td>${e.project?projectName(projects,e.project):"—"}</td>
           <td>${e.task?link("task/"+e.task,short(e.task),"right"):"—"}</td>
           <td>${e.actor && /^[0-9a-f]{32}$/.test(e.actor)?hash(e.actor):e.actor || "—"}</td>

@@ -28,8 +28,8 @@ PREFIX = "labmoor_controller_"
 NAMES = ("合成研究一", "合成研究二")
 
 
-def argv(home, *args):
-    return [sys.executable, "-I", "-B", "-m", "labmoor", "controller", "--home", str(home), *args]
+def argv(home, *args, entry=("-m", "labmoor")):
+    return [sys.executable, "-I", "-B", *entry, "controller", "--home", str(home), *args]
 
 
 def environment(root):
@@ -73,12 +73,12 @@ def operator(home, action, **args):
 class Session:
     """Independent stdio process using only the public JSON-RPC frames."""
 
-    def __init__(self, home, key, forbidden):
+    def __init__(self, home, key, forbidden, *, entry=("-m", "labmoor")):
         self.forbidden = forbidden
         self.sequence = 0
         self.output = queue.Queue()
         self.process = subprocess.Popen(
-            argv(home, "mcp", "--grant", key),
+            argv(home, "mcp", "--grant", key, entry=entry),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -110,7 +110,7 @@ class Session:
         assert not any(value in str(result) for value in self.forbidden), "Private data exposed"
         return result["result"]
 
-    def initialize(self, role):
+    def initialize(self, role, *, schema=None):
         answer = self.rpc(
             "initialize",
             protocolVersion=stdio.LEGACY[0],
@@ -119,7 +119,8 @@ class Session:
         )
         assert answer["serverInfo"] == {"name": controller.INFO_NAME, "version": __version__}
         self.rpc("notifications/initialized", notify=True)
-        assert self.rpc("tools/list")["tools"] == controller.menu(role)
+        expected = controller.menu(role) if schema is None else controller.menu(role, schema=schema)
+        assert self.rpc("tools/list")["tools"] == expected
         assert self.call("health")["role"] == role
 
     def invoke(self, action, **args):
@@ -267,7 +268,23 @@ def codex_profile(exe, home, key, tasks, approval, report, permit=None):
             assert action("enqueue", **args)["structuredContent"]["tasks"] == queued
         else:
             draft = action("draft", request=identity.new_id(), seeds=[42], rates=[10], epochs=1)
-            assert draft["structuredContent"]["plan"]["state"] == "DRAFT"
+            plan = draft["structuredContent"]["plan"]
+            assert plan["state"] == "DRAFT"
+            if PREFIX + "request_review" in left:
+                page = action("plans", plan=plan["id"], review_state="DRAFT")["structuredContent"]
+                revision = page["items"][0]["review"]["revision"]
+                intent = dict(
+                    request=identity.new_id(),
+                    plan=plan["id"],
+                    digest=plan["digest"],
+                    revision=revision,
+                    intent="BASELINE",
+                )
+                sent = action("request_review", **intent)["structuredContent"]["review"]
+                assert sent["status"] == "REQUESTED"
+                assert action("request_review", **intent)["structuredContent"]["review"] == sent
+                current = action("plans", plan=plan["id"], review_state="REQUESTED")
+                assert current["structuredContent"]["items"][0]["review"] == sent
             assert action("enqueue", request=identity.new_id(), **approval)["isError"]
         assert not left
         operator(home, "revoke", grant=key)
@@ -375,7 +392,7 @@ def check(home, codex):
             stdio_processes=4,
             tasks=len(ids),
             events=count,
-            codex_tools=9 if codex else 0,
+            codex_tools=len(controller.menu("execute")) if codex else 0,
             codex_submit_tools=8 if bound else 0,
             additional_tasks=int(bound),
         )

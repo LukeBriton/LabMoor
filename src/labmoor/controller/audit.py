@@ -11,11 +11,14 @@ from ..snapshot import policy
 from . import (
     GRANT_SCHEMA,
     REPORT_SCHEMA,
+    REVIEW_SCHEMA,
     SCHEDULE_SCHEMA,
     SERIES_SCHEMA,
     TARGET,
     permits,
     records,
+    review_history,
+    reviews,
     series,
     training,
 )
@@ -116,7 +119,7 @@ def _grants(db: DB, version: int) -> None:
         )
 
 
-def _requests(db: DB) -> None:
+def _requests(db: DB, version: int) -> None:
     # Dev7 did not store input documents. Match the authenticated reply to its operation.
     actions = {
         "register": "project",
@@ -132,6 +135,9 @@ def _requests(db: DB) -> None:
         **dict.fromkeys(records.MANAGE, "mode"),
         **dict.fromkeys(series.WRITES, "series"),
     }
+    if version >= REVIEW_SCHEMA:
+        actions.update({"review-request": "review", "review-close": "review"})
+    reviewed: set[int] = set()
     for row in db.execute("SELECT * FROM requests"):
         actor = row["actor"]
         if actor != OPERATOR:
@@ -151,6 +157,12 @@ def _requests(db: DB) -> None:
             "REQUEST_CHANGED",
             5,
         )
+        if "review" in response:
+            revision = reviews.verify_receipt(
+                db, actor, row["action"], row["args_digest"], response["review"]
+            )
+            require(revision not in reviewed, "REQUEST_CHANGED", 5)
+            reviewed.add(revision)
 
 
 def _plan(db: DB, key: str, version: int) -> None:
@@ -186,6 +198,16 @@ def _plan(db: DB, key: str, version: int) -> None:
     grid = set(itertools.product(seeds, rates))
     for seed, rate in grid:
         training.parameters(seed, rate, plan["epochs"])
+    if version >= REVIEW_SCHEMA:
+        review_history.current(db, plan)
+    else:
+        _previous_decisions(db, plan)
+    actual = {tuple(r) for r in db.execute("SELECT seed,rate FROM tasks WHERE plan=?", (key,))}
+    require(actual == (grid if plan["state"] == "CONSUMED" else set()), "TASK_CHANGED", 5)
+
+
+def _previous_decisions(db: DB, plan: Record) -> None:
+    key = plan["id"]
     proof = db.execute(
         "SELECT * FROM events WHERE kind IN ('DRAFT','APPROVED','CONSUMED','APPROVAL_RESET') "
         "AND subject=? ORDER BY seq",
@@ -225,8 +247,6 @@ def _plan(db: DB, key: str, version: int) -> None:
     else:
         codec.timestamp(plan["expires"])
         require(approval == digest([plan["digest"], plan["expires"]]), "APPROVAL_CHANGED", 5)
-    actual = {tuple(r) for r in db.execute("SELECT seed,rate FROM tasks WHERE plan=?", (key,))}
-    require(actual == (grid if state == "CONSUMED" else set()), "TASK_CHANGED", 5)
 
 
 def check_task(db: DB, task: Record) -> list[Record]:
@@ -268,9 +288,11 @@ def check(db: DB, version: int) -> None:
         require(total == count, "LEDGER_DAMAGED", 5)
     _projects(db)
     _grants(db, version)
-    _requests(db)
+    if version >= REVIEW_SCHEMA:
+        review_history.check_index(db)
     for (key,) in db.execute("SELECT id FROM plans"):
         _plan(db, key, version)
+    _requests(db, version)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
     if version >= SERIES_SCHEMA:

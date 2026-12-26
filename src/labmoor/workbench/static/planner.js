@@ -202,7 +202,114 @@ export async function continueDraft(projects,trace) {
 }
 
 /** @param {LocalPlan} plan */
-const expired=plan=>!!plan.expires && Date.parse(plan.expires)<=Date.now();
+const expired=plan=>plan.review?plan.review.status==="EXPIRED":
+  !!plan.expires && Date.parse(plan.expires)<=Date.now();
+
+/** @type {Record<ReviewState,[string,string]>} */
+const stages={
+  DRAFT:["草稿","muted"],REQUESTED:["已送审","blue"],APPROVED:["已批准 · 待入队","good"],
+  EXPIRED:["批准已过期","warn"],CONSUMED:["已入队","muted"],
+  DECLINED:["已拒绝","muted"],WITHDRAWN:["已撤回","muted"]
+};
+/** @type {Record<ReviewIntent,string>} */
+const purposes={BASELINE:"建立基线",REPLICATION:"复现实验",SWEEP:"参数扫描",FOLLOW_UP:"后续实验"};
+/** @type {Record<ReviewReason,string>} */
+const reasons={PARAMETERS:"参数需要调整",CAPACITY:"资源不足",DUPLICATE:"重复计划",SCOPE:"超出范围",OTHER:"其他"};
+
+/** @param {string} state @returns {state is ReviewState} */
+export function isReviewState(state) {
+  return Object.hasOwn(stages,state);
+}
+
+/** @param {LocalPlan} p @param {PlanReview|undefined} [r] */
+export function checkedReview(p,r=p.review) {
+  const closed=r?.status==="DECLINED" || r?.status==="WITHDRAWN";
+  if (!r || !isReviewState(r.status) || r.plan!==p.id || r.digest!==p.digest || r.project!==p.project ||
+      !/^[a-f0-9]{32}$/.test(r.plan) || !/^[a-f0-9]{64}$/.test(r.digest) ||
+      !Number.isSafeInteger(r.revision) || r.revision<1 || !Number.isFinite(Date.parse(r.at)) ||
+      (r.intent===null?r.requested_at!==null || r.status==="REQUESTED":
+        !Object.hasOwn(purposes,r.intent) || !r.requested_at || !Number.isFinite(Date.parse(r.requested_at))) ||
+      (closed?!r.reason || !Object.hasOwn(reasons,r.reason) || r.expires!==null:r.reason!==null) ||
+      (p.review===r && (r.expires!==p.expires || p.state!==(r.status==="REQUESTED"?"DRAFT":
+        r.status==="EXPIRED"?"APPROVED":r.status))) ||
+      ((r.status==="APPROVED" || r.status==="EXPIRED") && (!r.expires || !Number.isFinite(Date.parse(r.expires))))) {
+    throw new LocalError("REVIEW_DAMAGED");
+  }
+  return r;
+}
+
+/** @param {ReviewState|""} state @param {string} id */
+export function reviewFilter(state,id) {
+  return html`<label class="local-filter">审阅状态
+    <select id="review-state">${option("","全部状态",state)}
+      ${Object.entries(stages).map(([key,[label]])=>option(key,label,state))}
+    </select>
+  </label>
+  <form id="review-search" class="inline">
+    <label class="local-filter">计划 ID
+      <input name="plan" value="${id}" pattern="[a-f0-9]{32}"
+        placeholder="完整 32 位 ID" title="请输入完整的 32 位小写十六进制计划 ID" autocomplete="off">
+    </label>
+    <button type="submit" class="btn small">${icon("search")}查找</button>
+    ${(id || state) && button("review-clear","清除状态与 ID","","small subtle")}
+  </form>`;
+}
+
+/** @param {PlanReview} r */
+function evidence(r) {
+  return html`${pairRow("决定版本","#"+r.revision)}
+    ${pairRow("最近决定",stamp(r.at,true)+" "+zone())}
+    ${r.intent && pairRow("送审目的",purposes[r.intent])}
+    ${r.requested_at && pairRow("送审时间",stamp(r.requested_at,true)+" "+zone())}
+    ${r.reason && pairRow("关闭原因",reasons[r.reason])}`;
+}
+
+/** @param {LocalPlan} p @param {LocalProject[]} projects @param {boolean} send
+ * @returns {Promise<{intent:ReviewIntent}|{decision:ReviewDecision;reason:ReviewReason}|null>} */
+export async function reviewChange(p,projects,send) {
+  const r=checkedReview(p);
+  const withdraw=r.status==="APPROVED" || r.status==="EXPIRED";
+  if (send?r.status!=="DRAFT" || p.review_blocker:!withdraw && r.status!=="DRAFT" && r.status!=="REQUESTED") {
+    throw new LocalError("REVIEW_CONFLICT");
+  }
+  const verb=send?"送审":withdraw?"撤回批准":"拒绝计划";
+  const choices=send?purposes:reasons;
+  const decision=open("核对"+verb,html`
+    <h3>${projectName(projects,p.project)} · ${p.continuation?"续训计划":"本机计划"}</h3>
+    ${send?note("计划将标记为已送审，供本机操作员筛选。不会批准、占用队列或发送外部通知。"):
+      note((withdraw?"撤回后即使持有入队授权，也不能再用此计划创建任务。":"拒绝后此计划不再接受批准。")+
+        "本次关闭不可撤销。保留原记录，可复制参数重建。项目读取授权请在「Agent 授权」另行撤销。","warn")}
+    <dl class="facts review-facts">
+      ${pairRow("计划 ID",html`<code>${p.id}</code>`)}
+      ${pairRow("当前状态",planState(p))}
+      ${evidence(r)}
+      ${p.expires && pairRow("批准至",stamp(p.expires,true)+" "+zone())}
+      ${pairRow("种子 / 学习率",p.seeds.join(", ")+" / "+p.rates.map(rate).join(", "))}
+      ${pairRow("目标 / 优先级",p.epochs+" 轮 / "+p.priority)}
+      ${pairRow("前置任务",p.after || "无")}
+      ${p.continuation && pairRow("续训来源",hash(p.continuation.task))}
+    </dl>
+    <p>计划摘要</p><pre class="code-block confirm-digest">${p.digest}</pre>
+    <label class="review-choice">${send?"送审目的":withdraw?"撤回原因":"拒绝原因"}
+      <select required id="review-choice">${option("","请选择","")}
+        ${Object.entries(choices).map(([key,label])=>option(key,label,""))}
+      </select>
+    </label>`,
+    "确认"+verb,send?"primary":"danger-solid",send?"我已核对计划与送审目的":"我已核对计划和原因，确认永久关闭此计划");
+  const field=document.getElementById("review-choice");
+  const box=document.getElementById("acknowledge");
+  const accept=document.getElementById("dialog-approve");
+  if (!(field instanceof HTMLSelectElement && box instanceof HTMLInputElement && accept instanceof HTMLButtonElement)) {
+    return null;
+  }
+  const update=()=>{accept.disabled=!box.checked || !Object.hasOwn(choices,field.value);};
+  field.onchange=update;
+  box.onchange=update;
+  if (!await decision || document.visibilityState!=="visible" || !box.checked) return null;
+  if (!Object.hasOwn(choices,field.value)) throw new LocalError("INVALID_REQUEST");
+  return send?{intent:/** @type {ReviewIntent} */(field.value)}:
+    {decision:withdraw?"WITHDRAW":"DECLINE",reason:/** @type {ReviewReason} */(field.value)};
+}
 
 const reviewReasons={
   RUNTIME_UNVERIFIED:"旧计划没有记录可核验的运行环境。请复制参数重建草稿，从第 1 轮训练，并重新审阅。",
@@ -212,7 +319,7 @@ const reviewReasons={
 
 /** @param {LocalPlan} plan */
 export function planVerb(plan) {
-  if (plan.state==="CONSUMED") return "计划详情";
+  if (["CONSUMED","DECLINED","WITHDRAWN"].includes(plan.state)) return "计划详情";
   if (plan.review_blocker) return "查看原因";
   if (plan.state==="DRAFT") return "审阅计划";
   if (plan.state==="APPROVED") return expired(plan)?"重新审阅":"核对并入队";
@@ -220,7 +327,12 @@ export function planVerb(plan) {
 }
 
 /** @param {LocalPlan} plan */
-function planState(plan) {
+export function planState(plan) {
+  if (plan.review) {
+    const key=plan.review.status;
+    const [name,tone]=stages[key];
+    return html`<span class="state ${tone}" title="${key}" data-review-status="${key}">${name}</span>`;
+  }
   if (plan.review_blocker && plan.state!=="CONSUMED") return status("BLOCKED","需重新准备");
   if (plan.state==="DRAFT") return status("DRAFT","待审阅");
   if (plan.state==="CONSUMED") return status("SUCCEEDED","已入队");
@@ -233,28 +345,35 @@ export function proposals(projects,plans,bound=false) {
   if (!plans.length) return html`<section class="panel">${empty("没有匹配的计划",
     "保存草稿后，可以核对本机参数、依赖和来源。","flask")}</section>`;
   return html`<section class="panel">
-    <ul class="local-list local-plans">${plans.map(p=>html`<li>
+    <ul class="local-list local-plans">${plans.map(p=>html`<li data-plan="${p.id}" tabindex="-1">
       <div>
         <div class="inline"><strong>${projectName(projects,p.project)}</strong>
           ${hash(p.id)} ${planState(p)}</div>
         <p class="micro">${time(p.created,true)} · ${p.actor==="operator"?"操作员":"创建者 "+short(p.actor)}
           ${p.state==="APPROVED" && p.expires && html` · 批准至 ${time(p.expires,true)}`}</p>
+        ${p.review && html`<p class="micro review-history">决定 #${p.review.revision}
+          ${p.review.intent && html` · 送审目的 ${purposes[p.review.intent]}`}
+          ${p.review.reason && html` · ${reasons[p.review.reason]}`}
+          ${p.review.status!=="DRAFT" && html` · ${time(p.review.at,true)}`}</p>`}
       </div>
       <div>
         <strong>${p.continuation?"续训 · 第 "+(p.continuation.epoch+1)+"–"+p.epochs+" 轮":
           p.seeds.length*p.rates.length+" 个变体 · "+p.epochs+" 轮"} · 优先级 ${p.priority}</strong>
         <p class="micro">种子 ${p.seeds.join(", ")} · 学习率 ${p.rates.map(rate).join(", ")}</p>
-        ${p.review_blocker && p.state!=="CONSUMED" &&
+        ${p.review_blocker && (p.state==="DRAFT" || p.state==="APPROVED") &&
           html`<p class="micro local-blocked">${reviewReasons[p.review_blocker]}</p>`}
         ${p.continuation && link("task/"+p.continuation.task,"原任务 "+short(p.continuation.task),"back")}
       </div>
-      <div class="actions">
+      <div class="actions review-buttons">
         ${button("clone",p.review_blocker?"复制参数重建":p.continuation?"复制为普通草稿":"复制为新草稿",
           "copy",p.review_blocker?"small":"small subtle",p.id,
           false,"复制参数到新草稿，从第 1 轮开始训练")}
         ${bound && p.state==="APPROVED" && !p.review_blocker && !p.continuation && !expired(p) &&
           button("permit-plan","委托入队","shield","small subtle",p.id,false,"只委托此计划的入队权限")}
-        ${button("inspect-plan",planVerb(p),"right",p.state==="CONSUMED" || p.review_blocker?"small":"small primary",p.id)}
+        ${p.review?.status==="DRAFT" && !p.review_blocker && button("review-request","送审","","small",p.id)}
+        ${p.review && (p.state==="DRAFT" || p.state==="APPROVED") &&
+          button("review-close",p.state==="DRAFT"?"拒绝":"撤回批准","","small danger",p.id)}
+        ${button("inspect-plan",planVerb(p),"right",!["DRAFT","APPROVED"].includes(p.state) || p.review_blocker?"small":"small primary",p.id)}
       </div>
     </li>`)}</ul>
   </section>`;
@@ -270,7 +389,9 @@ export async function review(p,projects) {
     <p>${p.continuation?"使用本机 CPU 从第 "+(p.continuation.epoch+1)+" 轮继续，新增 "+
       (p.epochs-p.continuation.epoch)+" 轮。原任务及检查点保留。":
       p.seeds.length*p.rates.length+" 个独立任务，均使用内置合成分类程序及本机 CPU。"}</p>
-    ${p.review_blocker?note(reviewReasons[p.review_blocker],"warn"):
+    ${p.state==="WITHDRAWN" || p.state==="DECLINED"?note("此计划已永久关闭。可复制参数重建新草稿，需另行审阅。"):
+      p.state==="CONSUMED" && p.review?note("本计划已入队，不能撤回批准。请在任务中心查看任务状态或申请取消。"):
+      p.review_blocker?note(reviewReasons[p.review_blocker],"warn"):
       draft?note(p.continuation?"仅操作员可将这份续训计划入队一次，Agent 无权执行续训。":
       "批准后，操作员或持本项目执行权限的 Agent 可在期限内将以上组合入队一次。","warn"):
       ready?note("确认后消耗本次批准。即使关闭工作台，控制器也会按队列状态调度。","warn"):
@@ -286,6 +407,7 @@ export async function review(p,projects) {
       ${pairRow("前置任务",p.after || "无")}
       ${p.runtime && pairRow("运行环境摘要",hash(p.runtime))}
       ${pairRow("状态",planState(p))}
+      ${p.review && evidence(p.review)}
       ${p.expires && pairRow("批准至",stamp(p.expires,true)+" "+zone())}
     </dl>
     <p>内置程序 SHA-256</p><pre class="code-block">${p.source}</pre>
@@ -382,10 +504,11 @@ export function grantRole(role) {
 }
 
 /** @param {string} role */
-export const roleHelp=role=>permissions[grantRole(role)];
+export const roleHelp=(role,reviews=false)=>permissions[grantRole(role)]+
+  (reviews && (role==="prepare" || role==="execute")?" 还可送审自己创建的草稿并查看进度，不能批准、拒绝或撤回。":"");
 
 /** @param {LocalProject} p @param {LocalProjectRole} role @param {number} seconds */
-export function grantReview(p,role,seconds) {
+export function grantReview(p,role,seconds,reviews=false) {
   return open("核对 Agent 权限",html`
     <dl class="facts">
       ${pairRow("项目",p.name)}
@@ -393,7 +516,7 @@ export function grantReview(p,role,seconds) {
       ${pairRow("权限",roles[role])}
       ${pairRow("时长",seconds/60+" 分钟")}
     </dl>
-    <p>${permissions[role]}</p>
+    <p>${roleHelp(role,reviews)}</p>
     ${note("该范围包括有效期内新建的实验。已读取的数据无法收回，同一系统账号下没有强隔离。","warn")}
   `,"签发授权","primary","我已核对项目、披露范围和有效期");
 }
@@ -444,6 +567,7 @@ export function permitReview(p,projects) {
       ${pairRow("随机种子",p.seeds.join(", "))}
       ${pairRow("学习率",p.rates.map(rate).join(", "))}
       ${pairRow("优先级",String(p.priority))}
+      ${p.review && evidence(p.review)}
       ${pairRow("前置任务",p.after || "无")}
       ${p.expires && pairRow("最晚失效",stamp(p.expires,true)+" "+zone())}
     </dl>

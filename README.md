@@ -7,10 +7,12 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev14 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev15 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
-use the same queue. Operators can hold or reprioritize individual queued jobs. Each
+use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
+Operators can decline drafts or withdraw unconsumed approvals before jobs enter the queue.
+Operators can hold or reprioritize individual queued jobs. Each
 claimed job runs in a separate Python process. Give an agent project read access with
 permission to enqueue a single reviewed plan. To share only a frozen report, issue
 a separate `report` grant for its statistics, learning curves and paired seed differences.
@@ -25,8 +27,9 @@ Use `App\Manage-LabMoor.cmd` on Windows with Tk to inspect the installation, sto
 service, check an archive and rehearse a restore before creating a new controller.
 Keep the original installation and controller for ongoing research.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev14。工作台、CLI 和 MCP
-共用持久任务与审批。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev15。工作台、CLI 和 MCP
+共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
+拒绝草稿或撤回尚未消费的批准。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可以委托 Agent 读取项目并仅提交一份已批准的计划。若只想分享一份封存报告，
 可单独授权查看该报告的统计、曲线和配对差值。在历史报告内选择两种学习率，
 核对同一种子下的差值及缺失原因。可复核[多种子分类实验](docs/29-local-experiment.md)的逐轮曲线、

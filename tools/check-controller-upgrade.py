@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev13 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev14 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -30,6 +30,7 @@ DEV10_PIN = "de3693638bfa6e9d352ad1b130c327c0752ed99e6107de9ea1ddd2e2e7b02a2b"
 DEV11_PIN = "950c99dc76302f79d0849072b82094a8b7022d516b445598ae5d8e1282ce20d4"
 DEV12_PIN = "8b34dbfe17c89590910bf90604988a527ac457ba8d0c77bd7e28005746d65983"
 DEV13_PIN = "7b2398603c508daebdc4bf6ada2772b9b832a167a218fed457aeefdcaaf6f8f0"
+DEV14_PIN = "3752d006446a3331b9222d558770b6de6ff7a44d927393aeb8f25c79a01a0b03"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -38,8 +39,9 @@ PINS = {
     11: DEV11_PIN,
     12: DEV12_PIN,
     13: DEV13_PIN,
+    14: DEV14_PIN,
 }
-SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005, 13: 8006, 14: 8006}
+SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005, 13: 8006, 14: 8006, 15: 8007}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
@@ -275,6 +277,7 @@ def verify_rows(old, target, before, after, fixtures):
             (8003, "SELECT * FROM schedules ORDER BY task,revision"),
             (8004, "SELECT * FROM grant_plans ORDER BY grant_id"),
             (8006, "SELECT * FROM grant_reports ORDER BY grant_id"),
+            (8007, "SELECT * FROM review_actions ORDER BY seq"),
             (
                 8005,
                 "SELECT id,label,format,size,sha256,received,created,rows,receipt,overview "
@@ -779,6 +782,71 @@ def alignment(program, home, fixtures):
     assert len((output / "aligned.csv").read_bytes().splitlines()) == 513
 
 
+def review_items(program, home, project):
+    """Leave one explicit request outstanding and close two different decisions."""
+    samples = []
+    for seed, outcome in enumerate(("REQUESTED", "DECLINED", "WITHDRAWN"), 71):
+        item = cli(
+            program,
+            home,
+            "draft",
+            "--project",
+            project,
+            "--seeds",
+            seed,
+            "--rates",
+            60,
+            "--epochs",
+            3,
+        )["plan"]
+        key = ["--plan", item["id"]]
+        choice = [*key, "--digest", item["digest"]]
+        initial = cli(program, home, "plans", *key)["items"][0]["review"]
+        pending = cli(
+            program,
+            home,
+            "review-request",
+            *choice,
+            "--revision",
+            initial["revision"],
+            "--intent",
+            "REPLICATION",
+        )["review"]
+        assert pending["status"] == "REQUESTED" and pending["revision"] > initial["revision"]
+        if outcome == "REQUESTED":
+            proof = pending
+        else:
+            reviewed = pending
+            if outcome == "WITHDRAWN":
+                cli(program, home, "approve", *choice, "--revision", pending["revision"])
+                reviewed = cli(program, home, "plans", *key)["items"][0]["review"]
+            decision = "DECLINE" if outcome == "DECLINED" else "WITHDRAW"
+            proof = cli(
+                program,
+                home,
+                "review-close",
+                *choice,
+                "--revision",
+                reviewed["revision"],
+                "--decision",
+                decision,
+                "--reason",
+                "SCOPE",
+            )["review"]
+        assert proof["status"] == outcome
+        samples.append(proof)
+    return samples
+
+
+def restored_reviews(program, home, expected):
+    for proof in expected:
+        key = ["--plan", proof["plan"]]
+        page = cli(program, home, "plans", *key, "--review-state", proof["status"])
+        assert len(page["items"]) == 1 and page["items"][0]["review"] == proof
+        error = "REVIEW_REQUIRED" if proof["status"] == "REQUESTED" else "REVIEW_CLOSED"
+        cli(program, home, "approve", *key, "--digest", proof["digest"], refused={error})
+
+
 def check(base, args, release, wheel, successor):
     old, target = base / "原控制器", base / "恢复 & 数据"
     archive = base / "离线归档.lmb"
@@ -823,6 +891,10 @@ def check(base, args, release, wheel, successor):
         assert "local-alignment-1" in after["operator_features"]
         if compatible:
             assert before["mcp"] == after["mcp"]
+    if version >= 8007:
+        assert "plan-review-1" in after["operator_features"]
+        for role, menu in after["mcp"].items():
+            assert ("labmoor_controller_request_review" in menu) == (role in ("prepare", "execute"))
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
@@ -991,6 +1063,8 @@ def check(base, args, release, wheel, successor):
             series_budget(current, target, fixtures, 32768)
         if version >= 8006:
             grants.append(share_frozen(current, target, evidence["summary"]))
+        if version >= 8007:
+            pending_reviews = review_items(current, target, fresh)
     if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
@@ -1037,6 +1111,8 @@ def check(base, args, release, wheel, successor):
             report(current, copy, child if has_reports else saved, evidence)
             if version >= 8004:
                 retired_grants(current, copy, grants)
+            if version >= 8007:
+                restored_reviews(current, copy, pending_reviews)
             if version >= 8005:
                 restored_measurements(current, copy, fixtures)
             assert cli(current, copy, "resume")["mode"] == "RUNNING"
@@ -1082,6 +1158,8 @@ def check(base, args, release, wheel, successor):
         )
     if version >= 8006:
         print("Frozen report binding and receipt preserved without access on the new root")
+    if version >= 8007:
+        print("Review requests, declined drafts and withdrawn approvals preserved with no dispatch")
     if successor >= 14:
         print("Compared two recovered sources at exact steps and exported all 512 union rows")
     if predecessor_prefix:
@@ -1100,13 +1178,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev13-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev14-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 14)
+    successor = pinned.get(args.candidate_sha256, 15)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

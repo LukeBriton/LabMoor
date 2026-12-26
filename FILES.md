@@ -47,6 +47,7 @@ Project files, relative to the repository root.
 - `docs/31-controller-reports.md`
 - `docs/32-local-measurements.md`
 - `docs/33-measurement-comparison.md`
+- `docs/34-plan-review.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -115,6 +116,7 @@ Project files, relative to the repository root.
 - `docs/adr/0066-local-maintenance-center.md`
 - `docs/adr/0067-frozen-report-access.md`
 - `docs/adr/0068-measurement-comparison.md`
+- `docs/adr/0069-plan-review.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -300,6 +302,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/report-share-mcp.md`
 - `docs/evidence/P08/report-share-ui.md`
 - `docs/evidence/P08/report-share-values.md`
+- `docs/evidence/P08/review-mcp.md`
+- `docs/evidence/P08/review-ui.md`
 - `docs/evidence/P08/same-schema.md`
 - `docs/evidence/P08/scheduling-browser.md`
 - `docs/evidence/P08/series-browser.md`
@@ -401,6 +405,8 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/permits.py`
 - `src/labmoor/controller/records.py`
 - `src/labmoor/controller/reports.py`
+- `src/labmoor/controller/review_history.py`
+- `src/labmoor/controller/reviews.py`
 - `src/labmoor/controller/scheduling.py`
 - `src/labmoor/controller/schema.py`
 - `src/labmoor/controller/series.py`
@@ -598,6 +604,7 @@ Project files, relative to the repository root.
 - `tests/installed_peer.py`
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_controller.py`
+- `tests/test_agent_controller_reviews.py`
 - `tests/test_agent_controller_service.py`
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
@@ -630,6 +637,7 @@ Project files, relative to the repository root.
 - `tests/test_controller_permits.py`
 - `tests/test_controller_report_grants.py`
 - `tests/test_controller_reports.py`
+- `tests/test_controller_reviews.py`
 - `tests/test_controller_scheduling.py`
 - `tests/test_controller_series.py`
 - `tests/test_controller_series_cli.py`
@@ -769,8 +777,10 @@ Project files, relative to the repository root.
 - `tools/check-controller-series.py`
 - `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
+- `tools/check-plan-review.mjs`
 - `tools/check-report-mcp.py`
 - `tools/check-report-share.mjs`
+- `tools/check-review-mcp.py`
 - `tools/check-routes.py`
 - `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`

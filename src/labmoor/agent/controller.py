@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from ..controller import SCHEMA
+from ..controller import REVIEW_SCHEMA, SCHEMA, SHARE_SCHEMA
 from ..private import Problem, Record, encode, local_file, require
 from . import stdio, tools
 from .contracts import FLAG, NUMBER, TIME, array, choices, fields, integer, matches, maybe, tool
@@ -21,7 +21,8 @@ ERRORS = frozenset(
         "INVALID_COMPARISON INCOMPATIBLE_SOURCE DUPLICATE_TASK DUPLICATE_TRIAL "
         "DRAFT_LIMIT DEPENDENCY_MISMATCH SERVICE_STOPPING RATE_LIMIT METRICS_GAP "
         "METRICS_CHANGED CHECKPOINT_CHANGED REPORT_CHANGED "
-        "PAIRED_GROUP_MISSING PAIRED_RUNTIME_MISMATCH"
+        "PAIRED_GROUP_MISSING PAIRED_RUNTIME_MISMATCH REVIEW_CHANGED REVIEW_CLOSED "
+        "REVIEW_CONFLICT REVIEW_REQUIRED REVIEW_DAMAGED"
     ).split()
 )
 PREFIX = "labmoor_controller_"
@@ -61,6 +62,30 @@ PLAN = fields(
     state=choices(PLAN_STATES),
     after=maybe(ID),
     **GRID,
+)
+CLOSED = ["DECLINED", "WITHDRAWN"]
+REVIEW_STATE = choices([*PLAN_STATES, *CLOSED, "REQUESTED", "EXPIRED"])
+INTENT = choices(["BASELINE", "REPLICATION", "SWEEP", "FOLLOW_UP"])
+REVIEW = fields(
+    plan=ID,
+    project=ID,
+    digest=SHA,
+    status=REVIEW_STATE,
+    revision=integer(1),
+    at=TIME,
+    expires=maybe(TIME),
+    requested_at=maybe(TIME),
+    intent=maybe(INTENT),
+    reason=maybe(choices(["PARAMETERS", "CAPACITY", "DUPLICATE", "SCOPE", "OTHER"])),
+)
+PLAN_FILTERS = fields(
+    ("before", "limit", "plan", "review_state"),
+    **PAGE["properties"],
+    plan=ID,
+    review_state=REVIEW_STATE,
+)
+REVIEW_PLAN = fields(
+    **dict(PLAN["properties"], state=choices([*PLAN_STATES, *CLOSED]), review=REVIEW)
 )
 TASK_STATES = [
     "QUEUED",
@@ -116,6 +141,13 @@ EVENT_STATE = choices([*PLAN_STATES, *TASK_STATES, *AUTHORITY["mode"]["enum"], "
 EVENT = fields(
     seq=integer(1), at=TIME, kind=KIND, project=ID, task=maybe(ID), state=maybe(EVENT_STATE)
 )
+REVIEW_EVENT = fields(
+    **dict(
+        EVENT["properties"],
+        kind=choices([*KIND["enum"], "REVIEW_REQUESTED", "REVIEW_DECLINED", "APPROVAL_WITHDRAWN"]),
+        state=maybe(choices([*EVENT_STATE["enum"], "REQUESTED", *CLOSED])),
+    )
+)
 STATS = fields(mean=maybe(NUMBER), stdev=maybe(NUMBER))
 COUNT = integer(0, 16)
 GROUP_WARNINGS = ["INCOMPLETE", "SINGLE_SEED", "DIFFERENT_EPOCHS", "UNPAIRED_SEEDS"]
@@ -144,7 +176,7 @@ REPORT = fields(
 SHARED_AUTHORITY: Record = dict(
     api=AUTHORITY["api"],
     target=AUTHORITY["target"],
-    schema=integer(SCHEMA, SCHEMA),
+    schema=integer(SHARE_SCHEMA, SCHEMA),
     version=AUTHORITY["version"],
     role=choices(["report"]),
     report_sha256=SHA,
@@ -157,14 +189,14 @@ INCOMPLETE = ["CANCELLED", "BLOCKED", "INTERRUPTED", "FAILED"]
 EXCLUSION = maybe(choices(["ABSENT", "CONTINUATION", "RUNTIME_UNVERIFIED", *INCOMPLETE]))
 
 
-def _shared_menu() -> list[Record]:
+def _shared_menu(schema: int) -> list[Record]:
     """No project menu entries or live task selectors in this separate role."""
     return [
         tool(
             "controller_health",
             "Check the local synthetic report digest and grant expiry with the operator.",
             fields(),
-            **SHARED_AUTHORITY,
+            **dict(SHARED_AUTHORITY, schema=integer(schema, schema)),
         ),
         tool(
             "controller_shared_summary",
@@ -228,10 +260,12 @@ def _shared_menu() -> list[Record]:
     ]
 
 
-def menu(role: str) -> list[Record]:
+def menu(role: str, *, schema: int = SCHEMA) -> list[Record]:
     """Return this adapter's public static contract, independent of any installed grant."""
+    require(matches(integer(SHARE_SCHEMA, SCHEMA), schema), "INCOMPATIBLE", 3)
     if role == "report":
-        return _shared_menu()
+        return _shared_menu(schema)
+    reviews = schema >= REVIEW_SCHEMA
     authority = SUBMIT_AUTHORITY if role == "submit" else AUTHORITY
     require(matches(authority["role"], role), "GRANT_DENIED", 3)
     items = [
@@ -251,9 +285,15 @@ def menu(role: str) -> list[Record]:
         ),
         tool(
             "controller_plans",
-            "Read reviewed and pending parameter grids. Use next as before. Rates are thousandths.",
-            PAGE,
-            items=array(PLAN, 20),
+            (
+                "Read current grids with review status and revision. Filter by exact plan ID "
+                "or review_state. Use next as before. Rates are thousandths."
+                if reviews
+                else "Read reviewed and pending parameter grids. Use next as before. "
+                "Rates are thousandths."
+            ),
+            PLAN_FILTERS if reviews else PAGE,
+            items=array(REVIEW_PLAN if reviews else PLAN, 20),
             next=maybe(integer(1)),
         ),
         tool(
@@ -276,7 +316,7 @@ def menu(role: str) -> list[Record]:
             "controller_events",
             "Read project events. Use next as after. Gaps do not imply loss or failure.",
             fields(("after", "limit"), after=integer(), limit=integer(1, 50)),
-            items=array(EVENT, 50),
+            items=array(REVIEW_EVENT if reviews else EVENT, 50),
             next=integer(),
             more=FLAG,
         ),
@@ -298,6 +338,18 @@ def menu(role: str) -> list[Record]:
                 plan=PLAN,
             )
         )
+        if reviews:
+            items.append(
+                tool(
+                    "controller_request_review",
+                    "Ask the operator to review your own DRAFT. Use its exact digest and "
+                    "review.revision from plans. This grants no execution authority. Reuse "
+                    "request only for this intent. Read plans again for current status.",
+                    fields(request=ID, plan=ID, digest=SHA, revision=integer(1), intent=INTENT),
+                    write=True,
+                    review=REVIEW,
+                )
+            )
     if role in ("execute", "submit"):
         items.append(
             tool(
@@ -310,7 +362,11 @@ def menu(role: str) -> list[Record]:
                     "Never resubmit on uncertainty. Read the plan and tasks before any further "
                     "action."
                 ),
-                fields(request=ID, plan=ID, digest=SHA),
+                (
+                    fields(("revision",), request=ID, plan=ID, digest=SHA, revision=integer(1))
+                    if reviews
+                    else fields(request=ID, plan=ID, digest=SHA)
+                ),
                 write=True,
                 tasks=array(TASK, 16, 1),
             )
@@ -336,6 +392,9 @@ def _scope(home: Path, key: str) -> Record:
     schema = SUBMIT_SCOPE if health.get("role") == "submit" else SCOPE
     scope = {name: health[name] for name in schema["properties"]}
     require(matches(schema, scope) and scope["at"] < scope["expires"], "GRANT_DENIED", 3)
+    # Missing schema in a legacy view must never enable new write operations.
+    scope["schema"] = health.get("schema", SHARE_SCHEMA)
+    require(matches(integer(SHARE_SCHEMA, SCHEMA), scope["schema"]), "INCOMPATIBLE", 3)
     if "permit" in scope:
         require(scope["expires"] <= scope["permit"]["approved_until"], "GRANT_DENIED", 3)
     return scope
@@ -343,7 +402,8 @@ def _scope(home: Path, key: str) -> Record:
 
 def definitions(home: Path, key: str, typed: bool) -> list[Record]:
     try:
-        items = menu(_scope(home, key)["role"])
+        scope = _scope(home, key)
+        items = menu(scope["role"], schema=scope["schema"])
     except Exception:
         return []
     if not typed:
@@ -403,6 +463,44 @@ def _check_shared(action: str, args: Record, data: Record) -> None:
         )
 
 
+def _check_review(action: str, args: Record, data: Record) -> None:
+    """Bind projected receipts and rows to the requested scope and plan."""
+    if action == "request_review":
+        row = data["review"]
+        require(
+            all(row[k] == args[k] for k in ("plan", "digest", "intent"))
+            and row["revision"] > args["revision"]
+            and row["status"] == "REQUESTED"
+            and row["requested_at"] == row["at"]
+            and row["reason"] is None
+            and row["expires"] is None,
+            "REVIEW_DAMAGED",
+            3,
+        )
+        return
+    for plan in data["items"]:
+        review = plan["review"]
+        status = review["status"]
+        require(
+            args.get("plan", plan["id"]) == plan["id"]
+            and args.get("review_state", status) == status,
+            "NOT_SHARED",
+            3,
+        )
+        require(
+            review["plan"] == plan["id"]
+            and review["digest"] == plan["digest"]
+            and review["expires"] == plan["expires"]
+            and plan["state"] == {"REQUESTED": "DRAFT", "EXPIRED": "APPROVED"}.get(status, status)
+            and (review["intent"] is None) == (review["requested_at"] is None)
+            and (status != "REQUESTED" or review["intent"] is not None)
+            and (review["expires"] is not None) == (status in ("APPROVED", "EXPIRED", "CONSUMED"))
+            and (review["reason"] is not None) == (status in CLOSED),
+            "REVIEW_DAMAGED",
+            3,
+        )
+
+
 def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) -> Record:
     action = item["name"].removeprefix(PREFIX)
     project = scope.get("project")
@@ -421,7 +519,7 @@ def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) ->
         params = dict(args)
         if action in ("plans", "tasks", "events", "draft"):
             params["project"] = project
-        raw = _call(home, key, action, params)
+        raw = _call(home, key, "review-request" if action == "request_review" else action, params)
         if action == "projects":
             require([row["id"] for row in raw["projects"]] == [project], "NOT_SHARED", 3)
         elif action == "task":
@@ -441,13 +539,16 @@ def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) ->
     require(matches(item["outputSchema"], data), "INCOMPATIBLE", 3)
     if scope["role"] == "report" and action != "health":
         _check_shared(action, args, data)
+    if scope["schema"] >= REVIEW_SCHEMA and action in ("request_review", "plans"):
+        _check_review(action, args, data)
     return data
 
 
 def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record:
     try:
         scope = _scope(home, key)
-        item = next((row for row in menu(scope["role"]) if row["name"] == name), None)
+        available = menu(scope["role"], schema=scope["schema"])
+        item = next((row for row in available if row["name"] == name), None)
         if item is None:
             return tools.failure("NOT_SHARED")
         require(matches(item["inputSchema"], args), "INVALID_ARGUMENTS", 3)
@@ -460,10 +561,17 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
         require(len(encode(result)) <= 60000, "RESULT_LIMIT", 3)
         # If a grant closes or the serving instance changes mid-request, withhold the reply.
         current = _scope(home, key)
-        binding = (
-            ("report_sha256", "schema", "version") if scope["role"] == "report" else ("project",)
-        )
-        for field in ("role", "expires", "controller", "instance", "build", *binding):
+        binding = ("report_sha256",) if scope["role"] == "report" else ("project",)
+        for field in (
+            "role",
+            "expires",
+            "controller",
+            "instance",
+            "build",
+            "schema",
+            "version",
+            *binding,
+        ):
             require(current[field] == scope[field], "GRANT_DENIED", 3)
         return result
     except Problem as exc:

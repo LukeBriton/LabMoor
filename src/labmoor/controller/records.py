@@ -70,7 +70,7 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
         return Scope(actor, role, row["project"], row["expires"], snapshot=summary["snapshot"])
     require(
         action in READ
-        or (action == "draft" and role in ("prepare", "execute"))
+        or (action in ("draft", "review-request") and role in ("prepare", "execute"))
         or (action == "enqueue" and role in ("execute", "submit")),
         "PERMISSION_DENIED",
         3,
@@ -287,12 +287,15 @@ def task_detail(db: DB, scope: Scope, args: Record) -> Record:
 def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
     from . import scheduling
 
+    if table == "plans":
+        from . import reviews
+
+        return reviews.page(db, scope, args)
     operator_tasks = table == "tasks" and scope.actor == OPERATOR
     fields(args, "", "project before limit" + (" state held" if operator_tasks else ""))
     project = scope.select(args.get("project"))
     before = number(args.get("before", 2**53 - 1), 1, 2**53 - 1)
     limit = number(args.get("limit", 20), 1, 50)
-    read = plan_info if table == "plans" else task_info
     query = f"SELECT rowid,id FROM {table} WHERE rowid<?"
     params: list[object] = [before]
     if project:
@@ -306,7 +309,7 @@ def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
         require(args["held"] is True and args.get("state", "QUEUED") == "QUEUED", "INVALID_REQUEST")
         query += " AND " + scheduling.HELD_QUERY
     rows = db.execute(query + " ORDER BY rowid DESC LIMIT ?", (*params, limit + 1)).fetchall()
-    items = [read(db, scope, row["id"]) for row in rows[:limit]]
+    items = [task_info(db, scope, row["id"]) for row in rows[:limit]]
     if operator_tasks:
         items = [scheduling.project(db, item) for item in items]
     return dict(
@@ -432,7 +435,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         if scope.actor == OPERATOR:
             from . import operations, scheduling
 
-            health["features"] = ["local-alignment-1"]
+            health["features"] = ["local-alignment-1", "plan-review-1"]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:
             health["permit"] = scope.permit
@@ -448,15 +451,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         require(scope == Scope(), "PERMISSION_DENIED", 3)
         return _grants(db, args)
     if action in ("plans", "tasks"):
-        result = page(db, scope, action, args)
-        if action == "plans" and scope.actor == OPERATOR and result["items"]:
-            from . import continuation, training
-
-            # One current file observation for this page only. Decisions recheck independently.
-            current = training.source()
-            for plan in result["items"]:
-                plan["review_blocker"] = continuation.review_blocker(plan, current=current)
-        return result
+        return page(db, scope, action, args)
     if action == "task":
         return task_detail(db, scope, args)
     if action == "events":

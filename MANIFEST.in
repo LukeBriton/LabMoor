@@ -40,6 +40,9 @@ include docs/30-controller-backup.md
 include docs/31-controller-reports.md
 include docs/32-local-measurements.md
 include docs/33-measurement-comparison.md
+include docs/34-plan-review.md
+include tools/check-plan-review.mjs
+include tools/check-review-mcp.py
 include examples/metrics.synthetic.csv
 include examples/metrics.candidate.synthetic.csv
 include tools/check-alignment.py

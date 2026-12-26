@@ -472,9 +472,18 @@ type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;pri
 type LocalContinuation = {
   task:string;run:string;attempt:string;plan:string;epoch:number;checkpoint:string;series:string;
 };
+type ReviewState = "DRAFT"|"REQUESTED"|"APPROVED"|"EXPIRED"|"CONSUMED"|"DECLINED"|"WITHDRAWN";
+type ReviewIntent = "BASELINE"|"REPLICATION"|"SWEEP"|"FOLLOW_UP";
+type ReviewReason = "PARAMETERS"|"CAPACITY"|"DUPLICATE"|"SCOPE"|"OTHER";
+type ReviewDecision = "DECLINE"|"WITHDRAW";
+type PlanReview = {
+  plan:string;project:string;digest:string;status:ReviewState;revision:number;at:string;
+  expires:string|null;requested_at:string|null;intent:ReviewIntent|null;reason:ReviewReason|null;
+};
 type LocalPlan = Omit<LocalGrid,"after"> & {
   id:string;source:string;created:string;actor:string;digest:string;after:string|null;
-  state:"DRAFT"|"APPROVED"|"CONSUMED";expires:TimeValue;
+  state:"DRAFT"|"APPROVED"|"CONSUMED"|"DECLINED"|"WITHDRAWN";expires:TimeValue;
+  review?:PlanReview;
   runtime?:string|null;continuation?:LocalContinuation|null;
   review_blocker?:"RUNTIME_UNVERIFIED"|"RUNTIME_CHANGED"|"INPUT_CHANGED"|null;
 };
@@ -500,7 +509,7 @@ type LocalGrant = {id:string;project:string;expires:string;revoked:TimeValue} & 
 );
 type LocalGrantRequest = LocalRequest & {project:string;seconds:number} & (
   {role:LocalProjectRole} |
-  {role:"submit";plan:string;digest:string;approved_until:string} |
+  {role:"submit";plan:string;digest:string;approved_until:string;revision?:number} |
   {role:"report";report:string;digest:string}
 );
 type LocalEvent = {
@@ -554,7 +563,8 @@ type LocalDiagnostics = {
   diagnostics:{
     format:"local-diagnostics-1";at:string;schema:number;version:string;build:string;
     platform:string;python:string;sqlite:string;active_grants:Record<LocalRole|"UNKNOWN",number>;event_cursor:number;
-    queue:{pending:number;limit:number;running:number};
+    queue:{pending:number;limit:number;running:number;requested_reviews?:number;expired_approvals:number;
+      plans:{DECLINED?:number;WITHDRAWN?:number}};
     storage:{ledger_bytes:number;reports_bytes:number;backup_max_bytes:number;reports:number};
   };
 };
@@ -616,7 +626,7 @@ type AlignComparison = {
 };
 type AlignPage = LocalPage<AlignRow> & {preview:AlignPreview;comparison:AlignComparison};
 type AlignExport = {evidence:string;directory:string;json:LocalExportFile;csv:LocalExportFile};
-type LocalDecision = LocalRequest & {plan:string;digest:string};
+type LocalDecision = LocalRequest & {plan:string;digest:string;revision?:number};
 type ServiceOperation = "pause"|"resume"|"drain"|"stop";
 type ControllerMap = {
   health:[{},LocalHealth];
@@ -625,7 +635,9 @@ type ControllerMap = {
   register:[LocalRequest & {name:string},{project:LocalProject}];
   draft:[LocalRequest & LocalGrid,{plan:LocalPlan}];
   continuation:[LocalRequest & {task:string;epochs:number;priority?:number},{plan:LocalPlan}];
-  plans:[LocalQuery,LocalPage<LocalPlan>];
+  plans:[LocalQuery & {plan?:string;review_state?:ReviewState},LocalPage<LocalPlan>];
+  "review-request":[Required<LocalDecision> & {intent:ReviewIntent},{review:PlanReview}];
+  "review-close":[Required<LocalDecision> & {decision:ReviewDecision;reason:ReviewReason},{review:PlanReview}];
   approve:[LocalDecision,{plan:LocalPlan}];
   enqueue:[LocalDecision,{tasks:LocalTask[]}];
   tasks:[LocalQuery & {state?:LocalTaskState;held?:true},LocalPage<LocalTask>];

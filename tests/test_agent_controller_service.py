@@ -74,7 +74,10 @@ def test_grant_expiry_and_revocation_override_saved_results(service, monkeypatch
     args = dict(request=identity.new_id(), seeds=[1, 22], rates=[70], epochs=3)
     created = invoke(short, "draft", **args)["structuredContent"]["plan"]
     assert invoke(short, "draft", **args)["structuredContent"]["plan"] == created
-    assert len(invoke(keep, "plans")["structuredContent"]["items"]) == 1
+    original = invoke(keep, "plans")["structuredContent"]["items"]
+    (view,) = original
+    assert {k: v for k, v in view.items() if k != "review"} == created
+    assert view["review"]["status"] == "DRAFT" and view["review"]["plan"] == created["id"]
     future = (datetime.now(UTC) + timedelta(seconds=120)).isoformat(timespec="seconds")
     with monkeypatch.context() as clock:
         # Simulate only the wall clock. Keep the signed transport and real ledger intact.
@@ -87,7 +90,7 @@ def test_grant_expiry_and_revocation_override_saved_results(service, monkeypatch
     closed = invoke(short, "draft", **args)
     assert closed["isError"] and "GRANT_REVOKED" in str(closed)
     assert created["id"] not in str(closed)
-    assert invoke(keep, "plans")["structuredContent"]["items"] == [created]
+    assert invoke(keep, "plans")["structuredContent"]["items"] == original
 
 
 def test_approved_grid_retains_project_visibility_and_attempts(service):
@@ -164,3 +167,65 @@ def test_plan_grant_is_enforced_on_both_signed_and_mcp_channels(service):
     assert "GRANT_REVOKED" in str(invoke(session, "enqueue", **correct))
     assert client.call(home, "health", {})["queue"]["pending"] == 1
     assert client.call(home, "plans", {})["items"][0]["state"] == "APPROVED"
+
+
+def test_review_ownership_expiry_and_withdrawn_submission(service, monkeypatch):
+    operator(service, "pause")
+    project = operator(service, "register", name="单独审核")["project"]["id"]
+    outsider = operator(service, "register", name="无权限")["project"]["id"]
+
+    def issue(role, *, target=project, **binding):
+        grant = operator(service, "grant", project=target, role=role, seconds=1800, **binding)
+        return stdio.Session(service, grant["grant"]["id"], controller_mode=True)
+
+    author, executor, viewer = issue("prepare"), issue("execute"), issue("read")
+    foreign = issue("prepare", target=outsider)
+    reply = invoke(author, "draft", request=identity.new_id(), seeds=[9], rates=[25], epochs=3)
+    draft = reply["structuredContent"]["plan"]
+    key = draft["id"]
+
+    def items(peer, status):
+        return invoke(peer, "plans", plan=key, review_state=status)["structuredContent"]["items"]
+
+    (row,) = items(viewer, "DRAFT")
+    binding = dict(plan=key, digest=draft["digest"])
+    query = dict(
+        **binding, revision=row["review"]["revision"], intent="FOLLOW_UP", request=identity.new_id()
+    )
+    assert items(foreign, "DRAFT") == []
+    assert "UNKNOWN_PLAN" in str(invoke(foreign, "request_review", **query))
+    assert "PERMISSION_DENIED" in str(invoke(executor, "request_review", **query))
+    assert "NOT_SHARED" in str(invoke(viewer, "request_review", **query))
+    sent = invoke(author, "request_review", **query)["structuredContent"]["review"]
+    assert sent == items(viewer, "REQUESTED")[0]["review"]
+    assert "NOT_SHARED" in str(invoke(executor, "review_close", **query))
+    with pytest.raises(Problem, match="PERMISSION_DENIED"):
+        client.call(service, "review-close", query, grant=executor.key)
+    operator(service, "approve", **binding, revision=sent["revision"])
+    approved = items(executor, "APPROVED")[0]["review"]
+    exact = dict(**binding, revision=approved["revision"])
+    submit = issue("submit", **exact)
+    assert "NOT_SHARED" in str(invoke(submit, "request_review", **query))
+    assert items(submit, "APPROVED")[0]["review"] == approved
+    with monkeypatch.context() as clock:
+        clock.setattr(codec, "now", lambda: approved["expires"])
+        assert not items(executor, "APPROVED")
+        expired = items(executor, "EXPIRED")[0]
+        assert expired["state"] == "APPROVED" and expired["review"] == dict(
+            approved, status="EXPIRED"
+        )
+        assert "APPROVAL_EXPIRED" in str(
+            invoke(executor, "enqueue", request=identity.new_id(), **exact)
+        )
+        assert "GRANT_EXPIRED" in str(invoke(submit, "enqueue", request=identity.new_id(), **exact))
+    closed = operator(service, "review-close", **exact, decision="WITHDRAW", reason="DUPLICATE")[
+        "review"
+    ]
+    assert invoke(author, "request_review", **query)["structuredContent"]["review"] == sent
+    for peer in (submit, executor):
+        assert items(peer, "WITHDRAWN")[0]["review"] == closed
+        assert "REVIEW_CLOSED" in str(invoke(peer, "enqueue", request=identity.new_id(), **exact))
+    assert not invoke(author, "tasks")["structuredContent"]["items"]
+    operator(service, "revoke", grant=author.key)
+    assert "GRANT_REVOKED" in str(invoke(author, "request_review", **query))
+    assert items(viewer, "WITHDRAWN")[0]["review"] == closed

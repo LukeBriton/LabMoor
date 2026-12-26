@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ..private import Problem, Record, decode, encode, require
 from ..snapshot import policy
-from . import API, identity
+from . import API, SHARE_SCHEMA, identity
 from .identity import OPERATOR, Root, fields, identifier, new_id, number
 
 PATH = "/controller/1"
@@ -83,7 +83,12 @@ def exchange(root: Root, address: Record, actor: str, action: str, args: Record)
 def call(home: Path, action: str, args: Record, *, grant: str | None = None) -> Record:
     actor = OPERATOR if grant is None else identifier(grant)
     try:
-        root = identity.load(home)
-        return exchange(root, endpoint(root), actor, action, args)
+        root = identity.load(home, accept_previous=grant is not None)
+        require(root.schema >= SHARE_SCHEMA, "INCOMPATIBLE", 3)
+        result = exchange(root, endpoint(root), actor, action, args)
+        if grant is not None and action == "health":
+            version = result.get("schema")
+            require(type(version) is int and version == root.schema, "INCOMPATIBLE", 3)
+        return result
     except (OSError, http.client.HTTPException, RecursionError, OverflowError) as exc:
         raise Problem("SERVICE_UNAVAILABLE", 4) from exc

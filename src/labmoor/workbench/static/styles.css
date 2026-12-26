@@ -1575,3 +1575,37 @@ p + .local-client { margin-top:14px; }
   #align-find input { margin-top:5px; }
   .align-marker .btn.small { gap:2px; padding-inline:7px; }
 }
+
+/* Operator plan decisions. Closed rows remain searchable and copyable. */
+.review-criteria { flex:1; }
+#review-search { gap:8px; margin-left:auto; }
+#review-search input { margin:0; width:min(290px,100%); font:12px var(--mono); }
+#review-search .local-filter { display:grid; grid-template-columns:auto minmax(0,1fr); }
+.review-choice { margin:14px 0; }
+.review-choice select { margin-top:5px; }
+.review-facts > div:first-child { grid-template-columns:max-content minmax(0,1fr); }
+.local-plans > li[data-plan] { scroll-margin:16px; overflow-wrap:anywhere; }
+.local-plans > li[data-plan]:focus { background:var(--hover); outline:2px solid var(--accent); outline-offset:-2px; }
+.local-plans > li:has([data-review-status="REQUESTED"]) { box-shadow:inset 3px 0 var(--blue); }
+.local-plans [data-review-status="REQUESTED"] { background:var(--blue-light); padding:3px 7px; border-radius:5px; }
+.review-history { overflow-wrap:anywhere; }
+.local-plans li:has([data-review-status]) .review-buttons { max-width:347px; justify-content:flex-end; }
+@media (max-width:1250px) {
+  .local-plans li:has([data-review-status]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .local-plans li:has([data-review-status]) .review-buttons {
+    grid-column:1/-1; max-width:none; justify-content:start;
+  }
+  #review-search { margin-left:0; }
+}
+@media (max-width:740px) {
+  .local-plans li:has([data-review-status]) { grid-template-columns:minmax(0,1fr); gap:9px; }
+  #review-search { grid-column:1/-1; align-items:end; }
+  #review-search .local-filter { grid-template-columns:1fr; flex:1 0 65%; }
+  #review-search input { width:100%; min-height:34px; }
+  #review-search .btn { min-height:34px; }
+  .review-buttons .btn.small { padding-inline:8px; min-height:33px; }
+  .local-plans li:has([data-review-status]) .review-buttons:has(> :nth-child(4)) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
+  }
+  .dialog-body .review-facts > div { padding-block:3px; }
+}

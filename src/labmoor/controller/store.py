@@ -79,7 +79,7 @@ def event(
     state: str | None = None,
     subject: str | None = None,
     evidence: str | None = None,
-) -> None:
+) -> int:
     last = db.execute("SELECT seq,stamp FROM events ORDER BY seq DESC LIMIT 1").fetchone()
     seq, previous = (last[0] + 1, last[1]) if last else (1, "")
     values = (seq, codec.now(), actor, kind, project, task, state, subject, evidence)
@@ -87,6 +87,7 @@ def event(
         "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
         (*values, digest([previous, *values])),
     )
+    return int(seq)
 
 
 def check(db: DB, root: Root) -> sqlite3.Row:

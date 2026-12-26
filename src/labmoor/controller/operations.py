@@ -10,7 +10,7 @@ from secrets import token_bytes
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import TARGET, continuation, permits, records, series, store, training
+from . import TARGET, continuation, permits, records, reviews, series, store, training
 from .identity import OPERATOR, fields, identifier, label, new_id, number
 from .records import Scope, plan_info, project_info, task_info
 from .store import DB, Store, event
@@ -20,6 +20,8 @@ WRITES = (
         "register",
         "draft",
         "approve",
+        "review-request",
+        "review-close",
         "enqueue",
         "cancel",
         "grant",
@@ -121,8 +123,8 @@ def draft(db: DB, scope: Scope, args: Record, *, lineage: Record | None = None) 
     return dict(plan=plan_info(db, scope, key))
 
 
-def reviewed(db: DB, scope: Scope, args: Record) -> Record:
-    fields(args, "plan digest")
+def reviewed(db: DB, scope: Scope, args: Record, *, approving: bool = False) -> Record:
+    fields(args, "plan digest", "revision")
     plan = plan_info(db, scope, args["plan"])
     require(args["digest"] == plan["digest"], "INPUT_CHANGED", 3)
     require(plan["state"] != "CONSUMED", "ALREADY_CONSUMED", 3)
@@ -133,6 +135,7 @@ def reviewed(db: DB, scope: Scope, args: Record) -> Record:
         "ALREADY_CONSUMED",
         3,
     )
+    reviews.guard(db, plan, args, approving=approving)
     project = project_info(db, scope, plan["project"])
     require(project["source"] == plan["source"], "INPUT_CHANGED", 3)
     check_source(db, plan["source"])
@@ -146,7 +149,7 @@ def reviewed(db: DB, scope: Scope, args: Record) -> Record:
 
 
 def approve(db: DB, scope: Scope, args: Record) -> Record:
-    plan = reviewed(db, scope, args)
+    plan = reviewed(db, scope, args, approving=True)
     require(plan["state"] == "DRAFT" or plan["expires"] <= codec.now(), "ALREADY_APPROVED", 3)
     expires = expiry(APPROVAL_SECONDS)
     db.execute("UPDATE plans SET state='APPROVED',expires=? WHERE id=?", (expires, plan["id"]))
@@ -255,7 +258,7 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
         fields(
             args,
             "project role seconds" + required,
-            "approved_until" if restricted else "",
+            "approved_until revision" if restricted else "",
         )
         project = project_info(db, Scope(), args["project"])["id"]
         role = args["role"]
@@ -264,7 +267,9 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
         permits.check_index(db, adding=True)
         expires = expiry(seconds)
         if restricted:
-            plan = reviewed(db, Scope(), {"plan": args["plan"], "digest": args["digest"]})
+            plan = reviewed(
+                db, Scope(), {k: args[k] for k in ("plan", "digest", "revision") if k in args}
+            )
             require(
                 plan["project"] == project and "continuation" not in plan, "PERMISSION_DENIED", 3
             )
@@ -329,6 +334,8 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
 def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
     if action in series.WRITES:
         return series.write(db, scope.actor, action, args)
+    if action in ("review-request", "review-close"):
+        return reviews.change(db, scope, action, args)
     if action == "schedule":
         from . import scheduling
 
@@ -393,6 +400,9 @@ def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> 
                 require(
                     row["stamp"] == digest([actor, request, stamp, result]), "REQUEST_CHANGED", 5
                 )
+                if action in ("review-request", "review-close"):
+                    require(set(result) == {"review"}, "REQUEST_CHANGED", 5)
+                    reviews.verify_receipt(db, actor, action, stamp, result["review"])
                 return records.visible(scope, result)
             require(not service.stopping.is_set(), "SERVICE_STOPPING", 4)
             result = records.visible(scope, write(db, service, scope, action, params))

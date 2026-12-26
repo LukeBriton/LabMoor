@@ -48,8 +48,8 @@ tool_timeout_sec = 30
 | 角色 | 可执行的动作 |
 |---|---|
 | `read` | 读取本项目的所有合成计划、任务、事件、指标和对比结果 |
-| `prepare` | 增加向本项目提交待审草稿的能力，每份授权最多创建 64 个草稿 |
-| `execute` | 可读取、起草和提交此项目中任意已批准且未过期的普通计划 |
+| `prepare` | 可向本项目起草，从 dev15 起可送审本人草稿，每份授权最多创建 64 个草稿 |
+| `execute` | 可读取、起草、送审本人草稿（dev15）和提交此项目中任意已批准且未过期的普通计划 |
 | `submit` | 可读取整个项目，仅能提交一份已指定且未过期的普通计划，没有起草权限 |
 | `report` | 从 dev13 起，只读一份已封存报告的数值、曲线及配对结果。无项目读取权限 |
 
@@ -66,6 +66,9 @@ tool_timeout_sec = 30
 续算任务仍在所属项目提供已授权的进度和指标，
 不能用原 execute 权限发起或消费续算。恢复工具不会将原授权转到新控制器。
 
+dev15 的 stdio 也可凭原有授权连接 8006 服务，沿用旧工具和参数，不提供送审或新筛选。
+8001 至 8005 请使用原版适配器。始终按对应安装的工具清单调用。
+
 所有工具名均带 `labmoor_controller_` 前缀。每次 `tools/list` 都复核服务与授权。
 客户端启动时根或授权无效会退出，运行中撤销会阻止后续调用。下表只适用于项目角色。
 
@@ -73,13 +76,14 @@ tool_timeout_sec = 30
 |---|---|---|
 | `health` | `{}` | 服务和启动实例标识的前 16 位、包版本、构建摘要、角色、项目、过期时间、容量和服务状态 |
 | `projects` | `{}` | 授权项目的 ID、内置程序摘要和登记时间 |
-| `plans` | 可选 `before`、`limit` | 按新到旧查看参数、摘要、批准状态和有效期 |
+| `plans` | 可选 `before`、`limit`。8007 增加可选 `plan`、`review_state` | 按新到旧查看参数、摘要、批准状态和有效期，8007 返回 `review` |
+| `request_review` | `request`、`plan`、`digest`、`revision`、`intent` | 仅 8007 的 prepare、execute。向操作员[送审自己起草的计划](34-plan-review.md)，无批准权 |
 | `tasks` | 可选 `before`、`limit` | 合成任务、Run、Attempt、计划、参数、依赖、进度、最后指标和状态 |
 | `task` | `task`，可选 `after`、`limit` | 从指定 epoch 之后读取训练点及本机检查点摘要 |
 | `events` | 可选 `after`、`limit` | 从全局序号之后读取可见事件。跨项目过滤会使序号不连续 |
 | `compare` | `tasks` 为 1 至 16 个任务 ID | 按学习率与轮数分组，保留缺失、实际 seed 数、均值、样本标准差和证据摘要 |
 | `draft` | `request`、`seeds`、`rates`、`epochs`，可选 `priority`、`after` | 保存本机合成实验的精确参数网格。此处 `after` 是必须先成功的同项目任务 ID |
-| `enqueue` | `request`、`plan`、`digest` | 一次性消费批准，短请求返回队列任务 ID。计算由服务继续执行 |
+| `enqueue` | `request`、`plan`、`digest`。8007 还可指定当前批准的 `revision` | 一次性消费批准，短请求返回队列任务 ID。计算由服务继续执行 |
 
 `plans` 和 `tasks` 每页上限 20，`task` 和 `events` 上限 50。将 `next` 作为下次的
 `before` 或 `after`。查询历史时 `next=null` 表示本次读完。事件流用 `more` 判断是否
@@ -89,7 +93,7 @@ tool_timeout_sec = 30
 的其他记录，已经披露的信息无法通过撤销收回。
 
 在「Agent 授权」按页核对，或使用 `grants --limit 20`，再将非空 `next` 传给
-`grants --limit 20 --before N`。8006 保留无参数的小列表，过大时提示
+`grants --limit 20 --before N`。8006 和 8007 保留无参数的小列表，过大时提示
 `PAGINATION_REQUIRED`。一份控制根最多保留 512 份授权，撤销或过期不重置计数。
 凭据写入失败、收到 `GRANT_ROLLBACK_UNCONFIRMED` 或丢失响应时，先核对原根、
 授权列表与事件。请勿手改 credentials 目录或用新的请求值重签。相同请求的历史
@@ -97,7 +101,7 @@ tool_timeout_sec = 30
 
 ## 仅共享一份封存报告
 
-适用 dev13 和 dev14，schema 8006。若只需复核一份[历史报告](31-controller-reports.md)，
+适用 dev13 至 dev15，schema 8006 和 8007。若只需复核一份[历史报告](31-controller-reports.md)，
 选择 `report`。项目 `read` 还会披露后续任务和任务标识。需要分别撤销时，请分别签发。
 
 在「历史报告」中查看已保存的报告，在「仅共享这份报告」中填写 1 至 1440 分钟，

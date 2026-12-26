@@ -12,8 +12,9 @@ import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
 const source=process.argv[2]==="--source";
-assert(process.argv.length===3 && (source || process.argv[2]==="--require-wheel"));
-const schema=8006;
+const older=process.argv[3]==="--dev14";
+assert(process.argv.length===(older?4:3) && (source || process.argv[2]==="--require-wheel"));
+const schema=older?8006:8007;
 const root=resolve("src");
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");
