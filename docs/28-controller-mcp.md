@@ -1,0 +1,119 @@
+# 本机合成研究的 MCP 协作
+
+[controller/1](adr/0055-local-controller.md) 只处理独立候选根上的内置 CPU 分类实验。
+每个 stdio 进程使用一份限时、限项目的本机授权。工作台、CLI 和这些进程读写同一控制器。
+旧版[静态摘要与限时共享](24-local-agent.md)和[受托单机实验](25-reviewed-studies.md)
+保留原命令和原权限，不能用作本接口的授权。
+
+## 操作员配置
+
+在本机启动隔离候选控制器并登记合成项目。下例假设 `$Python` 是候选安装中 Python
+的绝对路径，`$Root` 是该控制器的私有根。先核对 `target` 为 `local-cpu`，再选择
+登记 ID。若要让两个客户端独立撤销，请分别签发。
+
+```powershell
+& $Python -I -B -m labmoor controller --home $Root health
+& $Python -I -B -m labmoor controller --home $Root projects
+& $Python -I -B -m labmoor controller --home $Root grant --project PROJECT_ID --role read --seconds 900
+```
+
+签发后，将 `grant.id` 填入可信客户端的**私有**配置。此公开引用用于在本机定位凭据。
+不要复制凭据文件、浏览器配对文件或控制器到客户端目录或其他机器。同一系统账号的
+其他程序可能自行读取本机文件。工具约束只覆盖这个 MCP 通道。启用前应确认模型
+提供方可以接收下述信息。LabMoor 不会替用户配置模型或发送会话。
+
+以下为 Codex 0.177.4 的本机配置示例，Windows 可用正斜线写绝对路径。按需放行
+已授权的工具。去掉某项客户端限制不会扩大服务端权限。
+
+```toml
+[mcp_servers.labmoor_controller]
+command = "PRIVATE_INSTALLED_PYTHON"
+args = ["-I", "-B", "-m", "labmoor", "controller", "--home", "PRIVATE_CANDIDATE_ROOT", "mcp", "--grant", "GRANT_ID", "--legacy"]
+startup_timeout_sec = 25
+tool_timeout_sec = 30
+```
+
+默认沿用现有 stdio 的 `2026-07-28` 逐请求协商，以及 `2025-11-25`、
+`2025-06-18`、`2025-03-26` 三个初始化版本。最后一版仅返回 JSON 文本。
+本机 Windows 实测 Codex 0.177.4 将 `server/discover` 的回复识别为工具结果，
+启动失败。显式 `--legacy` 让发现请求得到 `-32601`，拒绝逐请求模式，
+该客户端随后使用 `initialize` 协商到 `2025-06-18`。支持逐请求模式的客户端
+可以省略此选项。不会根据客户端名字自动降低协议版本。
+
+## 权限与结果
+
+| 角色 | 可执行的动作 |
+|---|---|
+| `read` | 读取本项目的所有合成计划、任务、事件、指标和对比结果 |
+| `prepare` | 增加向本项目提交待审草稿的能力，每份授权最多创建 64 个草稿 |
+| `execute` | 再增加消费本项目**任何一份**已由操作员明确批准且未过期的计划的能力 |
+
+授权期限为 60 至 86,400 秒。客户端不能自行批准、续期、签发、改项目、停止服务、
+取消任务、切换运行目标、选择文件或执行命令。若多个执行者不应互相消费批准，
+应使用不同项目或只给其中一个客户端 `execute`。共用授权也会共用撤销、写入预算和请求键。
+
+所有工具名均带 `labmoor_controller_` 前缀。每次 `tools/list` 都复核服务与授权。
+客户端启动时根或授权无效会退出，运行中撤销会阻止后续调用。
+
+| 后缀 | 参数 | 结果或用途 |
+|---|---|---|
+| `health` | `{}` | 服务和启动实例标识的前 16 位、包版本、构建摘要、角色、项目、过期时间、容量和服务状态 |
+| `projects` | `{}` | 授权项目的 ID、内置程序摘要和登记时间 |
+| `plans` | 可选 `before`、`limit` | 按新到旧查看参数、摘要、批准状态和有效期 |
+| `tasks` | 可选 `before`、`limit` | 合成任务、Run、Attempt、计划、参数、依赖、进度、最后指标和状态 |
+| `task` | `task`，可选 `after`、`limit` | 从指定 epoch 之后读取训练点及本机检查点摘要 |
+| `events` | 可选 `after`、`limit` | 从全局序号之后读取可见事件。跨项目过滤会使序号不连续 |
+| `compare` | `tasks` 为 1 至 16 个任务 ID | 按学习率与轮数分组，保留缺失、实际 seed 数、均值、样本标准差和证据摘要 |
+| `draft` | `request`、`seeds`、`rates`、`epochs`，可选 `priority`、`after` | 保存本机合成实验的精确参数网格。此处 `after` 是必须先成功的同项目任务 ID |
+| `enqueue` | `request`、`plan`、`digest` | 一次性消费批准，短请求返回队列任务 ID。计算由服务继续执行 |
+
+`plans` 和 `tasks` 每页上限 20，`task` 和 `events` 上限 50。将 `next` 作为下次的
+`before` 或 `after`。查询历史时 `next=null` 表示本次读完。事件流用 `more` 判断是否
+还有这一批的后续页，记住最后的 `next` 供重连。单行请求最多 16 KiB，响应最多
+64 KiB。返回内容有 `untrusted=true`。项目名、授权 ID、操作者标识、文件路径、
+原始日志和任何凭据均不会作为工具结果发给模型。合成标识、参数和数值可关联同一项目
+的其他记录，已经披露的信息无法通过撤销收回。
+
+## 一个可复查的工作流
+
+1. 通过 `health` 核对自己的角色、项目和过期时间。用 `projects` 查看内置程序摘要。
+2. 让准备客户端调用 `labmoor_controller_draft`。每个写入意图使用新的 32 位小写
+   十六进制 `request`，示例中的占位符需替换。每个学习率为千分之一单位的整数，
+   例如 50 对应 0.05。下例创建四个组合。
+
+   ```json
+   {"request":"NEW_32_HEX","seeds":[3,7],"rates":[50,70],"epochs":3}
+   ```
+
+3. 操作员在可信工作台或 CLI 独立核对项目 ID、内置代码摘要、草稿来源、参数、
+   资源和依赖，确认整个网格是否可以执行。批准仅对指定的计划和摘要生效。批准前
+   调用 `enqueue` 返回 `APPROVAL_REQUIRED`，到期后须操作员重新核对。
+4. 执行客户端用 `plans` 取得已批准的计划和摘要，再调用 `labmoor_controller_enqueue`。
+   同一项目内的多个客户端可以竞争，只有一次消费能形成这一批任务。保留原
+   `request`、`plan` 和 `digest`。同一授权、同键、同参数返回原回执，不能用原回执
+   判断当前执行状态。异内容同键返回 `REQUEST_CONFLICT`。
+5. 用 `tasks`、`task` 和 `events` 跟踪原任务。若连接中断、响应不完整或授权变化，
+   先在原控制器上检查计划和任务，勿用新键或另一控制器补交。服务重启后核对
+   `controller_tag` 未变、`instance_tag` 已变，再查看原 Attempt。授权撤销不会
+   中止已经入队的工作。记录缺失、服务不可用和任务终态是不同情况。
+6. 用 `compare` 汇总。仅成功终态的最终 epoch 计入统计。样本数不足时标准差为
+   `null`，留意不完整、单 seed、轮数不同及 seed 不配对的提示。合成结果不代表
+   实际科研任务的效果。完成后由操作员撤销，并移除不再使用的客户端配置。
+
+```powershell
+& $Python -I -B -m labmoor controller --home $Root revoke --grant GRANT_ID
+```
+
+## 复验
+
+在仓库根用已安装候选的 Python 运行下列脚本。它新建临时控制根和两个合成项目，
+启动四个真实 stdio 进程，检查竞争消费、去重、越权、停机重开、独立撤销、
+增量进度及四项实际 CPU 任务的结果。可选的 `--codex` 使用隔离目录、临时只读
+线程和本机不可用的模型地址。不会发起模型回合，也不修改日常配置。
+
+```powershell
+& $Python -I -B tools/check-controller-mcp.py --require-wheel --codex (Get-Command codex.exe).Source
+```
+
+Windows 开发解释器已用 Codex 0.177.4 调用九个工具，其中重复消费已用计划被拒绝，
+撤销后的再次访问被拒绝。测试不涉及真实研究服务器、外部模型或生产控制根。

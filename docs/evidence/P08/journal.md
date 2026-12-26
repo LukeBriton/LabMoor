@@ -45,3 +45,22 @@ R01、R04、R06、R13–R17、R20、R21、R23、R28–R30 的本机子集见
 与 `test_agent_controller_service.py` 合跑 Windows 67 passed，6.16s，退出 0。
 其中两项依赖下一笔服务适配。WSL 单独测试训练与比较 38 passed。尚未安装。
 并行中的 GUI、CLI、MCP 和旧报告修复单独集成。分支未推送，origin/main 仍为起点。
+
+## 02 · 多客户端闭环
+
+从 `e3b757f` 开始，集成 CLI 生命周期、回环 API、工作台、受托 stdio 和新旧工具
+`--legacy` 兼容开关。R01、R04、R06、R07、R15–R17、R20、R21、R23、R28–R30。
+首次后台启动因最小环境缺少 Windows 主目录而失败，现限制为该试用根。实测 venv
+启动器 PID 可与服务不同，改用每次启动的随机标识和认证回包。首次停止即使已落盘停机
+也可能被同时打开的发现文件阻塞，改为核对代次、SQLite 和写锁。两个测试工具的
+同名参数/函数冲突已修复。Windows `test_controller*.py`、`test_agent_controller*.py`、
+工作台 http/ports/reopen、核销备份和计划重放合跑 215 passed，46.55s，退出 0。
+真实子进程在第一个检查点提交后自行异常退出，重启保留中断任务且只领取下一项。
+
+开发树 Chromium 141，`npm run build`、`npm test` 和
+`node tools/controller-browser.mjs --source` 均退出 0。3 次配对，16 项中 15 成功、
+1 取消。含 390px、丢失入队响应、恢复、旧标签失效、JSON/CSV 及停机。
+Windows 四个独立 MCP 进程，2 个项目，4 项实跑，32 个可见事件，竞争与独立撤销。
+Codex 0.177.4 默认发现失败，显式 `--legacy` 后原 2/22/5 工具和新 9 工具各自通过。
+无模型调用。开发版测试与下一次安装验证分开。检验命令见
+[客户端指南](../../28-controller-mcp.md)。仍在本地候选分支，远端未改动。

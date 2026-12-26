@@ -54,3 +54,15 @@ export async function pair() {
 export async function call(action, args) {
   return /** @type {ApiMap[K][1]} */ (await post("/v1/action", {action,args}));
 }
+
+// The service selects the controller bundle. Identically named research actions
+// have distinct payloads and cannot be used as a fallback when a request fails.
+/**
+ * @template {keyof ControllerMap} K
+ * @param {K} action
+ * @param {ControllerMap[K][0]} args
+ * @returns {Promise<ControllerMap[K][1]>}
+ */
+export async function control(action, args) {
+  return /** @type {ControllerMap[K][1]} */ (await post("/v1/action", {action,args}));
+}

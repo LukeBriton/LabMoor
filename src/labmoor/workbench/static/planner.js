@@ -1,0 +1,309 @@
+import {LocalError} from "./api.js";
+import {
+  button, empty, hash, html, icon, link, note, option, pairRow, short, stamp, status, time, zone
+} from "./common.js";
+import {open} from "./dialogs.js";
+
+/** @param {LocalProject[]} projects @param {string} id */
+export function projectName(projects,id) {
+  return projects.find(p=>p.id===id)?.name || "登记 "+short(id);
+}
+
+/** @param {LocalProject[]} projects @param {string} selected */
+function choices(projects,selected) {
+  return projects.map(p=>option(p.id,p.name+" · "+short(p.id,8),selected));
+}
+
+/** @param {LocalProject[]} projects @param {string} scope */
+export function projectFilter(projects,scope) {
+  return html`<label class="local-filter">项目
+    <select id="local-project" aria-label="筛选登记项目">${option("","全部登记",scope)}
+      ${choices(projects,scope)}</select></label>`;
+}
+
+/** @param {LocalProject[]} projects */
+export function registrations(projects) {
+  return html`<section class="local-split">
+    <form class="panel form-block" id="registration">
+      <h2>登记合成项目</h2>
+      <p>仅使用随包的 CPU 分类程序和生成数据。登记保存项目名称和程序指纹，不读取外部目录。</p>
+      <label>项目名称
+        <input name="name" required maxlength="48" placeholder="例如 分类基线" autocomplete="off">
+        <span class="sub">用中文、字母、数字、空格或 ._-；不要填写路径或私密信息。</span>
+      </label>
+      <button type="submit" class="btn primary">${icon("plus")}登记项目</button>
+    </form>
+    <section class="panel">
+      <header class="panel-heading"><h2>已登记项目</h2><span class="muted">${projects.length} 个</span></header>
+      ${projects.length?html`<ul class="local-list">${projects.map(p=>html`
+        <li>
+          <div class="spread"><strong>${p.name}</strong>${hash(p.id)}</div>
+          <div class="inline micro">内置程序 ${hash(p.source)} · ${time(p.created,true)}</div>
+          <div class="actions">
+            ${button("new-in","新建实验","plus","small",p.id)}
+            ${button("view-plans","计划","","small subtle",p.id)}
+            ${button("view-tasks","任务","","small subtle",p.id)}
+          </div>
+        </li>`)}</ul>`:
+        empty("还没有项目","用本机合成数据建立第一个实验组，无需连接研究节点。","source")}
+    </section></section>`;
+}
+
+/** @param {number} n */
+export const rate=n=>String(n/1000);
+
+/** @param {HTMLFormElement} form @param {string} field */
+export function input(form,field) {
+  return String(new FormData(form).get(field) ?? "").trim();
+}
+
+/** Parse exact decimal thousandths. Admission, quota and uniqueness are server decisions.
+ * @param {string} value @param {boolean} [lr] */
+function numbers(value,lr=false) {
+  return value.split(/[,，]/).map(item=>{
+    const part=item.trim();
+    if (!lr && /^\d{1,6}$/.test(part)) return Number(part);
+    if (lr && /^(?:0?\.\d{1,3}|[01](?:\.\d{1,3})?)$/.test(part)) {
+      const [whole,fraction=""]=part.split(".");
+      return 1000*Number(whole)+Number(fraction.padEnd(3,"0"));
+    }
+    throw new LocalError(lr?"INVALID_DECIMAL_LIST":"INVALID_SEED_LIST");
+  });
+}
+
+/** @param {HTMLFormElement} form @returns {LocalGrid} */
+export function readGrid(form) {
+  const after=input(form,"after");
+  return {project:input(form,"project"),seeds:numbers(input(form,"seeds")),
+    rates:numbers(input(form,"rates"),true),epochs:Number(input(form,"epochs")),
+    priority:Number(input(form,"priority")),...(after?{after}:{})};
+}
+
+/** @param {HTMLFormElement} form @param {LocalProject[]} projects */
+export function gridSummary(form,projects) {
+  const project=projects.find(p=>p.id===input(form,"project"));
+  if (!project) return note("请选择已登记的合成项目。","warn");
+  try {
+    const grid=readGrid(form);
+    return html`<h2>参数组合</h2>
+      <div class="local-total"><strong>${grid.rates.length*grid.seeds.length}</strong> 个变体</div>
+      <p>${grid.seeds.length} 个种子 × ${grid.rates.length} 档学习率</p>
+      <dl class="facts">
+        ${pairRow("项目",project.name)}
+        ${pairRow("登记",hash(project.id))}
+        ${pairRow("内置程序",hash(project.source))}
+        ${pairRow("执行目标","本机 CPU · 合成分类")}
+        ${pairRow("每项轮数",grid.epochs || "—")}
+        ${pairRow("前置任务",grid.after?short(grid.after):"无")}
+      </dl>
+      <p class="micro">保存后由控制器校验并生成不可变计划。批准和入队分别操作。</p>`;
+  } catch {
+    return note("多个值请用逗号分隔，学习率最多三位小数。","warn");
+  }
+}
+
+/** @param {LocalProject[]} projects @param {string} scope @param {LocalGrid|null} seed */
+export function editor(projects,scope,seed) {
+  if (!projects.length) return registrations(projects);
+  return html`<div class="local-split">
+    <form class="panel" id="local-grid">
+      <section class="form-block">
+        <header class="form-heading"><h2>本机分类实验</h2>
+          <span class="micro">内置程序 · 合成数据</span></header>
+        <label>登记项目<select name="project" required>${choices(projects,seed?.project || scope)}</select></label>
+        <div class="fields">
+          <label>随机种子
+            <input name="seeds" value="${seed?.seeds.join(", ") || "7, 11, 13"}" required maxlength="90" autocomplete="off">
+            <span class="sub">0–999999，最多 8 个，不重复</span>
+          </label>
+          <label>学习率
+            <input name="rates" value="${seed?.rates.map(rate).join(", ") || "0.05, 0.1"}" required maxlength="48" autocomplete="off">
+            <span class="sub">0.001–1，最多 4 档，精确到千分位</span>
+          </label>
+          <label>训练轮数（epoch）
+            <input name="epochs" type="number" min="1" max="200" required value="${seed?.epochs ?? 40}">
+            <span class="sub">每项 1–200 轮</span>
+          </label>
+          <label>队列优先级
+            <input name="priority" type="number" min="0" max="9" required value="${seed?.priority ?? 5}">
+            <span class="sub">0–9，数值越高越优先</span>
+          </label>
+        </div>
+        <label>前置任务 ID <span class="hint">选填，同一项目</span>
+          <input name="after" pattern="[a-f0-9]{32}" value="${seed?.after || ""}" maxlength="32"
+            autocomplete="off" placeholder="从任务详情复制，或留空">
+          <span class="sub">前置任务成功后才能开始。不会载入其检查点。</span>
+        </label>
+      </section>
+      <div class="form-actions">
+        <span class="micro">用逗号分隔，每份计划最多 16 项</span>
+        <button type="submit" class="btn primary">${icon("check")}保存草稿</button>
+      </div>
+    </form>
+    <aside class="panel pad" id="grid-summary" aria-live="polite"></aside>
+  </div>`;
+}
+
+/** @param {LocalPlan} plan */
+const expired=plan=>!!plan.expires && Date.parse(plan.expires)<=Date.now();
+
+/** @param {LocalPlan} plan */
+function planVerb(plan) {
+  if (plan.state==="DRAFT") return "审阅计划";
+  if (plan.state==="APPROVED") return expired(plan)?"重新审阅":"核对并入队";
+  return "计划详情";
+}
+
+/** @param {LocalPlan} plan */
+function planState(plan) {
+  if (plan.state==="DRAFT") return status("DRAFT","待审阅");
+  if (plan.state==="CONSUMED") return status("SUCCEEDED","已入队");
+  if (expired(plan)) return status("EXPIRED","批准已过期");
+  return status("READY","已批准 · 待入队");
+}
+
+/** @param {LocalProject[]} projects @param {LocalPlan[]} plans */
+export function proposals(projects,plans) {
+  if (!plans.length) return html`<section class="panel">${empty("没有匹配的计划",
+    "保存草稿后，可以核对本机参数、依赖和来源。","flask")}</section>`;
+  return html`<section class="panel">
+    <ul class="local-list local-plans">${plans.map(p=>html`<li>
+      <div>
+        <div class="inline"><strong>${projectName(projects,p.project)}</strong>
+          ${hash(p.id)} ${planState(p)}</div>
+        <p class="micro">${time(p.created,true)} · ${p.actor==="operator"?"操作员":"创建者 "+short(p.actor)}
+          ${p.state==="APPROVED" && p.expires && html` · 批准至 ${time(p.expires,true)}`}</p>
+      </div>
+      <div>
+        <strong>${p.seeds.length*p.rates.length} 个变体 · ${p.epochs} 轮 · 优先级 ${p.priority}</strong>
+        <p class="micro">种子 ${p.seeds.join(", ")} · 学习率 ${p.rates.map(rate).join(", ")}</p>
+      </div>
+      <div class="actions">
+        ${button("clone","复制为新草稿","copy","small subtle",p.id)}
+        ${button("inspect-plan",planVerb(p),"right",p.state==="CONSUMED"?"small":"small primary",p.id)}
+      </div>
+    </li>`)}</ul>
+  </section>`;
+}
+
+/** @param {LocalPlan} p @param {LocalProject[]} projects
+ * @returns {Promise<"approve"|"enqueue"|null>} */
+export async function review(p,projects) {
+  const renew=p.state==="APPROVED" && expired(p);
+  const draft=p.state==="DRAFT" || renew;
+  const ready=p.state==="APPROVED" && !renew;
+  const ok=await open(renew?"重新审阅已过期计划":draft?"审阅本机计划":ready?"核对入队范围":"计划详情",html`
+    <p>${p.seeds.length*p.rates.length} 个独立任务，均使用内置合成分类程序及本机 CPU。</p>
+    ${draft?note("批准后，操作员或持本项目执行权限的 Agent 可在期限内将以上组合入队一次。","warn"):
+      ready?note("确认后消耗本次批准。即使关闭工作台，控制器也会按队列状态调度。","warn"):
+        note("如需再次运行，请复制为新草稿并重新审阅。")}
+    <dl class="facts">
+      ${pairRow("项目",projectName(projects,p.project))}
+      ${pairRow("登记 / 计划",html`<span class="inline end">${hash(p.project)} / ${hash(p.id)}</span>`)}
+      ${pairRow("创建者",p.actor==="operator"?"本机操作员":p.actor)}
+      ${pairRow("随机种子",p.seeds.join(", "))}
+      ${pairRow("学习率",p.rates.map(rate).join(", "))}
+      ${pairRow("轮数 / 优先级",p.epochs+" 轮 / "+p.priority)}
+      ${pairRow("前置任务",p.after || "无")}
+      ${pairRow("状态",planState(p))}
+      ${p.expires && pairRow("批准至",stamp(p.expires,true)+" "+zone())}
+    </dl>
+    <p>内置程序 SHA-256</p><pre class="code-block">${p.source}</pre>
+    <p>计划摘要</p><pre class="code-block confirm-digest">${p.digest}</pre>
+    <details class="local-client"><summary>展开全部 ${p.seeds.length*p.rates.length} 个组合</summary>
+    <div class="table-wrap"><table aria-label="批准的参数组合"><thead>
+      <tr><th scope="col">种子</th><th scope="col">学习率</th><th scope="col">轮数</th></tr></thead>
+      <tbody>${p.seeds.flatMap(s=>p.rates.map(r=>html`<tr><td>${s}</td><td>${rate(r)}</td><td>${p.epochs}</td></tr>`))}</tbody>
+    </table></div></details>
+  `,draft?"批准一次":ready?"确认入队":"","primary",
+  draft?"允许按上列精确计划入队一次":ready?"确认在本机运行以上组合":"",
+  ready?p.expires||"":"");
+  return ok && draft?"approve":ok && ready?"enqueue":null;
+}
+
+/** @type {Record<LocalRole,string>} */
+const roles={read:"只读",prepare:"准备草稿",execute:"执行已批准计划"};
+
+/** @type {Record<LocalRole,string>} */
+const permissions={
+  read:"查询此项目、计划、任务、事件和比较结果。",
+  prepare:"除查询外，可在此项目创建待审草稿。没有审批和入队权限。",
+  execute:"可查询、准备草稿，并在有效期内消费本项目任何一份未过期的一次性批准。"
+};
+
+/** @param {LocalProject[]} projects @param {string} scope @param {LocalGrant[]} grants */
+export function delegation(projects,scope,grants) {
+  return html`<div class="local-split">
+    <form class="panel form-block" id="delegate">
+      <h2>签发限时权限</h2>
+      <p>一个 Agent 使用一份授权。使用外部模型前，请先核对允许披露的数据。</p>
+      ${projects.length?html`
+        <label>登记项目<select name="project" required>
+          ${option("","请明确选择登记项目",scope)}${choices(projects,scope)}</select></label>
+        <label>访问范围<select name="role" required>
+          ${Object.entries(roles).map(([id,name])=>option(id,name,"read"))}
+        </select></label>
+        <p class="micro" id="role-help">${permissions.read}</p>
+        <label>有效时长（分钟）
+          <input type="number" name="minutes" required min="1" max="1440" value="15">
+          <span class="sub">1–1440 分钟，默认 15 分钟，不自动续期</span>
+        </label>
+        <button type="submit" class="btn primary">${icon("shield")}核对权限</button>`:
+        link("projects","先登记项目","source")}
+      <details class="local-client"><summary>配置本机 stdio 客户端</summary>
+        <p>指定此安装的程序和下列参数。替换 ROOT 与 ID 为本机合成根和授权引用。</p>
+        <pre class="code-block">labmoor controller --home ROOT mcp --grant ID</pre>
+        <p>只在受信账号下使用，避免将配置或项目资料发送给未核准的服务。</p>
+      </details>
+    </form>
+    <section class="panel">
+      <header class="panel-heading"><h2>已签发的授权</h2><span class="muted">${grants.length} 份</span></header>
+      ${grants.length?html`<ul class="local-list">${grants.map(g=>{
+        const active=!g.revoked && Date.parse(g.expires)>Date.now();
+        return html`<li><div class="spread">
+            <strong>${projectName(projects,g.project)} · ${roles[g.role]}</strong>
+            ${active?status("FRESH","可用"):g.revoked?status("ARCHIVED","已撤销"):status("EXPIRED")}
+          </div><div class="inline micro">项目 ${hash(g.project)} · 授权引用 ${hash(g.id)}</div>
+          ${g.revoked && html`<span class="micro">撤销于 ${time(g.revoked,true)} <span data-zone>${zone()}</span></span>`}
+          <div class="spread"><span class="micro">有效至 ${time(g.expires,true)} <span data-zone>${zone()}</span></span>
+          ${active && button("revoke","撤销","","small danger",g.id)}</div>
+        </li>`;
+      })}</ul>`:empty("暂未签发权限","默认不向 Agent 分享实验记录。","shield")}
+    </section>
+  </div>`;
+}
+
+/** @param {string} role @returns {LocalRole} */
+export function grantRole(role) {
+  if (role==="read" || role==="prepare" || role==="execute") return role;
+  throw new LocalError("INVALID_ROLE");
+}
+
+/** @param {string} role */
+export const roleHelp=role=>permissions[grantRole(role)];
+
+/** @param {LocalProject} p @param {LocalRole} role @param {number} seconds */
+export function grantReview(p,role,seconds) {
+  return open("核对 Agent 权限",html`
+    <dl class="facts">
+      ${pairRow("项目",p.name)}
+      ${pairRow("登记 ID",p.id)}
+      ${pairRow("权限",roles[role])}
+      ${pairRow("时长",seconds/60+" 分钟")}
+    </dl>
+    <p>${permissions[role]}</p>
+    ${note("该范围包括有效期内新建的实验。已读取的数据无法收回，同一系统账号下没有强隔离。","warn")}
+  `,"签发授权","primary","我已核对项目、披露范围和有效期");
+}
+
+/** @param {LocalGrant} grant @param {LocalProject[]} projects */
+export function revokeReview(grant,projects) {
+  return open("撤销这份授权",html`
+    <dl class="facts">
+      ${pairRow("项目",projectName(projects,grant.project))}
+      ${pairRow("权限",roles[grant.role])}
+      ${pairRow("授权引用",grant.id)}
+    </dl>
+    <p>撤销后，该 Agent 不能再凭此授权调用控制器。已入队的任务仍保留，其他授权不受影响。</p>
+  `,"确认撤销","danger-solid");
+}

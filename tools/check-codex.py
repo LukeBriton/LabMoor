@@ -17,9 +17,22 @@ from unittest.mock import patch
 
 
 def client(
-    root, exe, python, controller, key=None, active=None, *, study=None, controller_profile=False
+    root,
+    exe,
+    python,
+    controller,
+    key=None,
+    active=None,
+    *,
+    study=None,
+    controller_grant=None,
+    controller_profile=False,
+    legacy=False,
 ):
-    if not ((study and key is None and active is None) or (not study and key and active)):
+    if not (
+        (bool(study) != bool(controller_grant) and key is None and active is None)
+        or (not study and not controller_grant and key and active)
+    ):
         raise ValueError("Choose exactly one client profile")
     profile = root / "user"
     app = profile / "AppData" / "Roaming"
@@ -63,8 +76,8 @@ def client(
         HTTPS_PROXY="http://127.0.0.1:1",
         ALL_PROXY="http://127.0.0.1:1",
     )
-    options = ["-I", "-B", "-m", "labmoor", "--home", str(controller), "agent", "--brief", key]
-    dynamic = [*options[:-2], "--live", active]
+    profile_args = ["--legacy"] if legacy else []
+    options = ["-I", "-B", "-m", "labmoor", "--home", str(controller), "agent", *profile_args]
     config = """
 model = "local-test-only"
 model_provider = "synthetic"
@@ -79,11 +92,32 @@ name = "test"
 base_url = "http://127.0.0.1:1/v1"
 wire_api = "responses"
 """
-    if study:
+    if controller_grant:
+        options = [
+            "-I",
+            "-B",
+            "-m",
+            "labmoor",
+            "controller",
+            "--home",
+            str(controller),
+            "mcp",
+            "--grant",
+            controller_grant,
+            *profile_args,
+        ]
+        config += f"""
+[mcp_servers.labmoor_controller]
+command = {json.dumps(str(python))}
+args = {json.dumps(options)}
+startup_timeout_sec = 25
+tool_timeout_sec = 15
+"""
+    elif study:
         config += f"""
 [mcp_servers.labmoor_study]
 command = {json.dumps(str(python))}
-args = {json.dumps([*options[:-2], "--study", study])}
+args = {json.dumps([*options, "--study", study])}
 startup_timeout_sec = 25
 tool_timeout_sec = 200
 """
@@ -99,13 +133,13 @@ tool_timeout_sec = 200
         config += f"""
 [mcp_servers.labmoor]
 command = {json.dumps(str(python))}
-args = {json.dumps(options)}
+args = {json.dumps([*options, "--brief", key])}
 enabled_tools = ["labmoor_status","labmoor_result"]
 startup_timeout_sec = 25
 tool_timeout_sec = 10
 [mcp_servers.labmoor_live]
 command = {json.dumps(str(python))}
-args = {json.dumps(dynamic)}
+args = {json.dumps([*options, "--live", active])}
 startup_timeout_sec = 25
 tool_timeout_sec = 15
 """
@@ -287,6 +321,7 @@ def main():
     if not __debug__:
         raise RuntimeError("Run without optimization")
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--legacy", action="store_true", help="Use initialize-only stdio")
     parser.add_argument("--codex", type=Path, required=True, help="trusted local Codex executable")
     parser.add_argument(
         "--python", type=Path, required=True, help="Python with a tested LabMoor wheel"
@@ -332,7 +367,13 @@ def main():
             )
 
         process, project = client(
-            root, args.codex.absolute(), args.python.absolute(), peer.home, key, active
+            root,
+            args.codex.absolute(),
+            args.python.absolute(),
+            peer.home,
+            key,
+            active,
+            legacy=args.legacy,
         )
         try:
             interop(
@@ -368,6 +409,7 @@ def main():
             args.python.absolute(),
             peer.home,
             study=study_key,
+            legacy=args.legacy,
         )
         try:
             invoke = study_client(process, project)

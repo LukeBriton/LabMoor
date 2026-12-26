@@ -443,3 +443,66 @@ type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query:string;status:string;group:string;host:string;project:string;
   environment:string;tag:string;after:string;before:string;archive:string};
 type Series = {name: string; values: MetricValues[]; color: string; best?:number|string};
+
+// controller/1 is an explicitly isolated, paired local-CPU service.
+type LocalRole = "read"|"prepare"|"execute";
+type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
+type LocalTaskState = "QUEUED"|"RUNNING"|"CANCEL_REQUESTED"|"CANCELLED"|"SUCCEEDED"|
+  "FAILED"|"INTERRUPTED"|"BLOCKED";
+type LocalHealth = {
+  api:string; version:string; build:string; controller:string; instance:string; target:string;
+  mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
+  at:string; role:"operator"|LocalRole; project:string|null; expires:string|null;
+};
+type LocalProject = {id:string;name:string;source:string;created:string};
+type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;priority:number;after?:string};
+type LocalPlan = Omit<LocalGrid,"after"> & {
+  id:string;source:string;created:string;actor:string;digest:string;after:string|null;
+  state:"DRAFT"|"APPROVED"|"CONSUMED";expires:TimeValue;
+};
+type LocalPoint = {
+  epoch:number;loss:number;val_loss:number;accuracy:number;f1:number;uar:number;lr:number;samples:number;
+};
+type LocalTask = {
+  id:string;project:string;plan:string;run:string;attempt:string;seed:number;rate:number;
+  source:string;
+  epochs:number;priority:number;after:string|null;created:string;updated:string;epoch:number;
+  state:LocalTaskState;reason:string|null;metrics:LocalPoint|null;
+};
+type LocalTrace = {task:LocalTask;points:LocalPoint[];next:number|null;checkpoint:string|null};
+type LocalGrant = {id:string;project:string;role:LocalRole;expires:string;revoked:TimeValue};
+type LocalEvent = {
+  seq:number;at:string;kind:string;project:string|null;task:string|null;state:string|null;actor:string|null;
+};
+type LocalEvents = {items:LocalEvent[];next:number;more:boolean};
+type LocalMetric = "loss"|"val_loss"|"accuracy"|"f1"|"uar";
+type LocalComparison = {
+  format:"local-comparison-1";project:string;total:number;n:number;missing:number;
+  warnings:string[];source:string|null;evidence:string;validation_samples:number;training_samples:number;
+  groups:{
+    rate:number;epochs:number;seeds:number[];used_seeds:number[];n:number;missing:number;
+    metrics:Record<LocalMetric,{mean:number|null;stdev:number|null}>;
+  }[];
+};
+type LocalPage<T> = {items:T[];next:number|null};
+type LocalQuery = {project?:string;before?:number;limit?:number};
+type LocalRequest = {request:string};
+type LocalDecision = LocalRequest & {plan:string;digest:string};
+type ServiceOperation = "pause"|"resume"|"drain"|"stop";
+type ControllerMap = {
+  health:[{},LocalHealth];
+  projects:[{},{projects:LocalProject[]}];
+  register:[LocalRequest & {name:string},{project:LocalProject}];
+  draft:[LocalRequest & LocalGrid,{plan:LocalPlan}];
+  plans:[LocalQuery,LocalPage<LocalPlan>];
+  approve:[LocalDecision,{plan:LocalPlan}];
+  enqueue:[LocalDecision,{tasks:LocalTask[]}];
+  tasks:[LocalQuery,LocalPage<LocalTask>];
+  task:[{task:string;after?:number;limit?:number},LocalTrace];
+  cancel:[LocalRequest & {task:string},{task:LocalTask}];
+  events:[{project?:string;after?:number;limit?:number;latest?:boolean;milestones?:boolean},LocalEvents];
+  grants:[{},{grants:LocalGrant[]}];
+  grant:[LocalRequest & {project:string;role:LocalRole;seconds:number},{grant:LocalGrant}];
+  revoke:[LocalRequest & {grant:string},{grant:LocalGrant}];
+  compare:[{tasks:string[]},{report:LocalComparison}];
+} & Record<ServiceOperation,[LocalRequest,{mode:ControllerMode}]>;

@@ -1,0 +1,190 @@
+"""CLI adapter for the opt-in local controller. Machine-readable and silent on credentials."""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import sqlite3
+import sys
+import webbrowser
+from pathlib import Path
+from typing import TypeVar
+
+from .. import __version__
+from ..private import Problem, Record, encode, require
+from . import API, SCHEMA, TARGET, client, identity, lifecycle, operations, store
+
+Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
+
+
+def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    cli = commands.add_parser("controller", help="persistent, isolated local CPU studies")
+    cli.add_argument("--home", type=Path, dest="root", help="explicit isolated controller root")
+    cli.add_argument("--json", action="store_true", help="JSON output (default)")
+    sub = cli.add_subparsers(dest="operation", required=True)
+    for name in (
+        "capabilities",
+        "init",
+        "start",
+        "serve",
+        "status",
+        "doctor",
+        "open",
+        "pause",
+        "resume",
+        "drain",
+        "stop",
+        "restart",
+        "health",
+        "register",
+        "projects",
+        "draft",
+        "plans",
+        "approve",
+        "enqueue",
+        "tasks",
+        "task",
+        "events",
+        "compare",
+        "cancel",
+        "grants",
+        "grant",
+        "revoke",
+        "mcp",
+    ):
+        op = sub.add_parser(name)
+        op.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+        if name in operations.WRITES and name != "stop":
+            op.add_argument("--request", help="stable 32-hex request ID for this decision")
+        if name == "init":
+            op.add_argument("--capacity", type=int, default=1, help="1–4 local consumer threads")
+        if name == "open":
+            op.add_argument("--no-browser", action="store_true")
+        if name == "register":
+            op.add_argument("--name", required=True)
+        if name in ("draft", "grant", "plans", "tasks", "events"):
+            op.add_argument("--project", required=name in ("draft", "grant"))
+        if name in ("plans", "tasks"):
+            op.add_argument("--before", type=int)
+        if name in ("task", "events"):
+            op.add_argument("--after", type=int)
+        if name == "events":
+            op.add_argument("--latest", action="store_true", help="most recent page")
+            op.add_argument("--milestones", action="store_true", help="omit per-epoch updates")
+        if name in ("task", "tasks", "events", "plans"):
+            op.add_argument("--limit", type=int)
+        if name == "draft":
+            op.add_argument("--seeds", type=int, nargs="+", required=True)
+            op.add_argument("--rates", type=int, nargs="+", required=True, help="thousandths")
+            op.add_argument("--epochs", type=int, required=True)
+            op.add_argument("--priority", type=int)
+            op.add_argument("--after", help="task which must succeed first")
+        if name in ("approve", "enqueue"):
+            op.add_argument("--plan", required=True)
+            op.add_argument("--digest", required=True, help="exact reviewed grid digest")
+        if name in ("task", "cancel"):
+            op.add_argument("--task", required=True)
+        if name == "compare":
+            op.add_argument("--tasks", nargs="+", required=True)
+        if name == "grant":
+            op.add_argument("--role", choices=("read", "prepare", "execute"), required=True)
+            op.add_argument("--seconds", type=int, required=True)
+        if name in ("mcp", "revoke"):
+            op.add_argument("--grant", required=True)
+        if name == "mcp":
+            op.add_argument("--legacy", action="store_true", help="require initialize handshake")
+
+
+def capabilities() -> Record:
+    from ..agent import controller
+    from . import training
+
+    return dict(
+        api=API,
+        schema=SCHEMA,
+        target=TARGET,
+        version=__version__,
+        build=identity.build(),
+        source=training.source(),
+        automatic_migration=False,
+        remote=False,
+        queue=operations.MAX_QUEUE,
+        mcp={
+            role: [item["name"] for item in controller.menu(role)]
+            for role in ("read", "prepare", "execute")
+        },
+    )
+
+
+def execute(args: argparse.Namespace) -> Record:
+    name = args.operation
+    if name == "capabilities":
+        return dict(capabilities=capabilities())
+    require(args.root is not None, "EXPLICIT_ROOT_REQUIRED", 3)
+    home = identity.location(args.root)
+    if name == "init":
+        root = store.initialize(home, args.capacity)
+        return dict(controller=root.id, target=TARGET, capacity=root.capacity, schema=SCHEMA)
+    if name == "serve":
+        lifecycle.serve(home)
+        return dict(service="STOPPED")
+    if name == "open":
+        return lifecycle.open_page(home, browser=not args.no_browser)
+    if name == "doctor":
+        return dict(
+            installation=capabilities(),
+            ledger=store.offline(identity.load(home)),
+            status=lifecycle.status(home),
+        )
+    if name in ("start", "status", "stop", "restart"):
+        return {
+            "start": lifecycle.start,
+            "status": lifecycle.status,
+            "stop": lifecycle.stop,
+            "restart": lifecycle.restart,
+        }[name](home)
+    params = {
+        k: v
+        for k, v in vars(args).items()
+        if k not in {"action", "home", "root", "operation", "json"} and v is not None
+    }
+    if name in operations.WRITES:
+        params.setdefault("request", identity.new_id())
+        args.request = params["request"]
+    response = client.call(home, name, params)
+    if "request" in params:
+        response["request"] = params["request"]
+    return response
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.operation == "mcp":
+        from ..agent import controller
+
+        if args.root is None:
+            return 3
+        return controller.run(
+            args.root, args.grant, sys.stdin.buffer, sys.stdout.buffer, legacy=args.legacy
+        )
+    try:
+        result = execute(args)
+    except (
+        Problem,
+        OSError,
+        sqlite3.Error,
+        ValueError,
+        RuntimeError,
+        webbrowser.Error,
+        http.client.HTTPException,
+    ) as exc:
+        error = exc if isinstance(exc, Problem) else Problem("LOCAL_IO", 5)
+        record: Record = dict(ok=False, error=dict(code=error.code))
+        if getattr(args, "request", None):
+            try:
+                record["request"] = identity.identifier(args.request)
+            except Problem:
+                pass
+        print(encode(record).decode())
+        return error.status
+    print(encode(dict(ok=True, **result)).decode())
+    return 0

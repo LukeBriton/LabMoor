@@ -1,0 +1,326 @@
+"""Grant-bound stdio adapter for one local synthetic project. No ledger access."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from ..private import Problem, Record, encode, local_file, require
+from . import stdio, tools
+from .contracts import FLAG, NUMBER, TIME, array, choices, fields, integer, matches, maybe, tool
+
+INFO_NAME = "labmoor-controller"
+ERRORS = frozenset(
+    (
+        "NOT_SHARED GRANT_DENIED GRANT_EXPIRED GRANT_REVOKED PERMISSION_DENIED "
+        "INVALID_ARGUMENTS INVALID_REQUEST INVALID_GRID REQUEST_CONFLICT UNKNOWN_PLAN "
+        "UNKNOWN_TASK APPROVAL_REQUIRED APPROVAL_EXPIRED ALREADY_CONSUMED INPUT_CHANGED "
+        "QUEUE_FULL DRAINING INCOMPATIBLE SERVICE_UNAVAILABLE CONTROLLER_BUSY RESULT_LIMIT "
+        "INVALID_COMPARISON INCOMPATIBLE_SOURCE DUPLICATE_TASK DUPLICATE_TRIAL "
+        "DRAFT_LIMIT DEPENDENCY_MISMATCH SERVICE_STOPPING RATE_LIMIT METRICS_GAP "
+        "METRICS_CHANGED CHECKPOINT_CHANGED"
+    ).split()
+)
+PREFIX = "labmoor_controller_"
+ID: Record = dict(type="string", pattern="^[a-f0-9]{32}$", maxLength=32)
+SHA: Record = dict(type="string", pattern="^[a-f0-9]{64}$", maxLength=64)
+TAG: Record = dict(type="string", pattern="^[a-f0-9]{16}$", maxLength=16)
+SEED = integer(0, 999999)
+RATE = integer(1, 1000)
+EPOCHS = integer(1, 200)
+PRIORITY = integer(0, 9)
+LIMIT = integer(1, 20)
+PAGE = fields(("before", "limit"), before=integer(1), limit=LIMIT)
+GRID = dict(seeds=array(SEED, 8, 1), rates=array(RATE, 4, 1), epochs=EPOCHS, priority=PRIORITY)
+AUTHORITY: Record = dict(
+    api=choices(["controller/1"]),
+    target=choices(["local-cpu"]),
+    role=choices(["read", "prepare", "execute"]),
+    project=ID,
+    version=dict(type="string", pattern=r"^[0-9]+(\.[0-9]+){2}(\.dev[0-9]+)?$", maxLength=32),
+    build=SHA,
+    capacity=integer(1),
+    mode=choices(["RUNNING", "PAUSED", "DRAINING", "STOPPING"]),
+)
+SCOPE = fields(**AUTHORITY, controller=ID, instance=ID, at=TIME, expires=TIME)
+PROJECT = fields(id=ID, source=SHA, created=TIME)
+PLAN_STATES = ["DRAFT", "APPROVED", "CONSUMED"]
+PLAN = fields(
+    id=ID,
+    project=ID,
+    digest=SHA,
+    source=SHA,
+    created=TIME,
+    expires=maybe(TIME),
+    state=choices(PLAN_STATES),
+    after=maybe(ID),
+    **GRID,
+)
+TASK_STATES = [
+    "QUEUED",
+    "RUNNING",
+    "CANCEL_REQUESTED",
+    "CANCELLED",
+    "SUCCEEDED",
+    "FAILED",
+    "INTERRUPTED",
+    "BLOCKED",
+]
+REASONS = choices(
+    [
+        "DEPENDENCY_FAILED",
+        "SERVICE_INTERRUPTED",
+        "INPUT_CHANGED",
+        "TRAINING_FAILED",
+        "CANCELLED_BY_OPERATOR",
+        "TIME_LIMIT",
+        "UNKNOWN",
+    ]
+)
+METRICS = ("loss", "val_loss", "accuracy", "f1", "uar")
+POINT = fields(epoch=EPOCHS, lr=NUMBER, samples=integer(1), **dict.fromkeys(METRICS, NUMBER))
+TASK = fields(
+    id=ID,
+    project=ID,
+    plan=ID,
+    source=SHA,
+    run=ID,
+    attempt=ID,
+    seed=SEED,
+    rate=RATE,
+    epochs=EPOCHS,
+    priority=PRIORITY,
+    after=maybe(ID),
+    created=TIME,
+    updated=TIME,
+    epoch=integer(0, 200),
+    state=choices(TASK_STATES),
+    reason=maybe(REASONS),
+    metrics=maybe(POINT),
+)
+KIND = choices(
+    "PROJECT DRAFT APPROVED CONSUMED TASK PROGRESS GRANT REVOKED SERVICE UNKNOWN".split()
+)
+EVENT_STATE = choices([*PLAN_STATES, *TASK_STATES, *AUTHORITY["mode"]["enum"], "UNKNOWN"])
+EVENT = fields(
+    seq=integer(1), at=TIME, kind=KIND, project=ID, task=maybe(ID), state=maybe(EVENT_STATE)
+)
+STATS = fields(mean=maybe(NUMBER), stdev=maybe(NUMBER))
+COUNT = integer(0, 16)
+GROUP = fields(
+    rate=RATE,
+    epochs=EPOCHS,
+    seeds=array(SEED, 16, 1),
+    used_seeds=array(SEED, 16),
+    n=COUNT,
+    missing=COUNT,
+    metrics=fields(**dict.fromkeys(METRICS, STATS)),
+)
+REPORT = fields(
+    format=choices(["local-comparison-1"]),
+    project=ID,
+    total=integer(1, 16),
+    n=COUNT,
+    missing=COUNT,
+    groups=array(GROUP, 16, 1),
+    warnings=array(choices(["INCOMPLETE", "SINGLE_SEED", "DIFFERENT_EPOCHS", "UNPAIRED_SEEDS"]), 4),
+    source=SHA,
+    evidence=SHA,
+    training_samples=integer(1),
+    validation_samples=integer(1),
+)
+
+
+def menu(role: str) -> list[Record]:
+    """Return this adapter's public static contract, independent of any installed grant."""
+    require(matches(AUTHORITY["role"], role), "GRANT_DENIED", 3)
+    items = [
+        tool(
+            "controller_health",
+            "Read this synthetic CPU controller's version, capacity, role and grant expiry.",
+            fields(),
+            controller_tag=TAG,
+            instance_tag=TAG,
+            **AUTHORITY,
+        ),
+        tool(
+            "controller_projects",
+            "Read the authorized synthetic project's identifier and built-in program digest.",
+            fields(),
+            projects=array(PROJECT, 1, 1),
+        ),
+        tool(
+            "controller_plans",
+            "Read reviewed and pending parameter grids. Use next as before. Rates are thousandths.",
+            PAGE,
+            items=array(PLAN, 20),
+            next=maybe(integer(1)),
+        ),
+        tool(
+            "controller_tasks",
+            "Read task, Run and Attempt identities. Use next as before. Rates are thousandths.",
+            PAGE,
+            items=array(TASK, 20),
+            next=maybe(integer(1)),
+        ),
+        tool(
+            "controller_task",
+            "Read one task and synthetic training points after an epoch. Use next as after.",
+            fields(("after", "limit"), task=ID, after=integer(0, 200), limit=integer(1, 50)),
+            task=TASK,
+            points=array(POINT, 50),
+            next=maybe(integer(0, 200)),
+            checkpoint=maybe(SHA),
+        ),
+        tool(
+            "controller_events",
+            "Read project events. Use next as after. Gaps do not imply loss or failure.",
+            fields(("after", "limit"), after=integer(), limit=integer(1, 50)),
+            items=array(EVENT, 50),
+            next=integer(),
+            more=FLAG,
+        ),
+        tool(
+            "controller_compare",
+            "Compare 1–16 local tasks by rate and epochs. Synthetic only, no significance claim.",
+            fields(tasks=array(ID, 16, 1)),
+            report=REPORT,
+        ),
+    ]
+    if role in ("prepare", "execute"):
+        items.append(
+            tool(
+                "controller_draft",
+                "Create a draft for review. Distinct seeds and rates in thousandths, up to 16 "
+                "pairs. Optional after is a task dependency. Reuse request only for this intent.",
+                fields(("priority", "after"), request=ID, after=ID, **GRID),
+                write=True,
+                plan=PLAN,
+            )
+        )
+    if role == "execute":
+        items.append(
+            tool(
+                "controller_enqueue",
+                "Consume one exact operator-approved grid and return local task IDs. Never "
+                "resubmit on uncertainty. Read the plan and tasks before any further action.",
+                fields(request=ID, plan=ID, digest=SHA),
+                write=True,
+                tasks=array(TASK, 16, 1),
+            )
+        )
+    return items
+
+
+def _call(home: Path, key: str, action: str, args: Record) -> Record:
+    # A missing grant must never fall back to the operator client.
+    require(matches(ID, key), "GRANT_DENIED", 3)
+    from ..controller.client import call
+
+    return call(home, action, args, grant=key)
+
+
+def _scope(home: Path, key: str) -> Record:
+    health = _call(home, key, "health", {})
+    scope = {name: health[name] for name in SCOPE["properties"]}
+    require(matches(SCOPE, scope) and scope["at"] < scope["expires"], "GRANT_DENIED", 3)
+    return scope
+
+
+def definitions(home: Path, key: str, typed: bool) -> list[Record]:
+    try:
+        items = menu(_scope(home, key)["role"])
+    except Exception:
+        return []
+    if not typed:
+        for item in items:
+            item.pop("outputSchema")
+    return items
+
+
+def _project(schema: Record, value: Any, project: str) -> Any:
+    """Copy only advertised fields, including inside nested training and report objects."""
+    if "anyOf" in schema:
+        return None if value is None else _project(schema["anyOf"][0], value, project)
+    if schema["type"] == "object":
+        if "project" in schema["properties"]:
+            require(value["project"] == project, "NOT_SHARED", 3)
+        return {
+            field: _project(spec, value[field], project)
+            for field, spec in schema["properties"].items()
+        }
+    if schema["type"] == "array":
+        require(type(value) is list and len(value) <= schema["maxItems"], "RESULT_LIMIT", 3)
+        return [_project(schema["items"], row, project) for row in value]
+    if type(value) is str and "UNKNOWN" in schema.get("enum", ()) and value not in schema["enum"]:
+        return "UNKNOWN"
+    return value
+
+
+def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) -> Record:
+    action = item["name"].removeprefix(PREFIX)
+    project = scope["project"]
+    if action == "health":
+        raw = dict(
+            **scope,
+            controller_tag=scope["controller"][:16],
+            instance_tag=scope["instance"][:16],
+        )
+    else:
+        params = dict(args)
+        if action in ("plans", "tasks", "events", "draft"):
+            params["project"] = project
+        raw = _call(home, key, action, params)
+        if action == "projects":
+            require([row["id"] for row in raw["projects"]] == [project], "NOT_SHARED", 3)
+        elif action == "task":
+            require(raw["task"]["id"] == args["task"], "NOT_SHARED", 3)
+        elif action == "enqueue":
+            require(all(row["plan"] == args["plan"] for row in raw["tasks"]), "NOT_SHARED", 3)
+        elif action == "compare":
+            require(raw["report"]["total"] == len(args["tasks"]), "INCOMPATIBLE", 3)
+    values = {
+        **raw,
+        "as_of": scope["at"],
+        "expires": scope["expires"],
+        "source": "LOCAL_RECORDS",
+        "untrusted": True,
+    }
+    data: Record = _project(item["outputSchema"], values, project)
+    require(matches(item["outputSchema"], data), "INCOMPATIBLE", 3)
+    return data
+
+
+def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record:
+    try:
+        scope = _scope(home, key)
+        item = next((row for row in menu(scope["role"]) if row["name"] == name), None)
+        if item is None:
+            return tools.failure("NOT_SHARED")
+        require(matches(item["inputSchema"], args), "INVALID_ARGUMENTS", 3)
+        data = _execute(home, key, item, args, scope)
+        result: Record = dict(
+            content=[dict(type="text", text=encode(data).decode("ascii"))], isError=False
+        )
+        if typed:
+            result["structuredContent"] = data
+        require(len(encode(result)) <= 60000, "RESULT_LIMIT", 3)
+        # If a grant closes or the serving instance changes mid-request, withhold the reply.
+        current = _scope(home, key)
+        for field in ("project", "role", "expires", "controller", "instance", "build"):
+            require(current[field] == scope[field], "GRANT_DENIED", 3)
+        return result
+    except Problem as exc:
+        return tools.failure(exc.code if exc.code in ERRORS else "LOCAL_UNAVAILABLE")
+    except Exception:
+        return tools.failure("LOCAL_UNAVAILABLE")
+
+
+def run(home: Path, key: str, reader: BinaryIO, writer: BinaryIO, *, legacy: bool = False) -> int:
+    try:
+        home = local_file(home).absolute()
+        _scope(home, key)
+    except Exception:
+        return 3
+    session = stdio.Session(home, key, controller_mode=True, legacy_only=legacy)
+    return stdio.serve(session, reader, writer)

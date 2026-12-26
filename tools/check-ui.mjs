@@ -20,6 +20,7 @@ function visit(file) {
   for (const match of source.matchAll(/from\s+["']\.\/([^"']+)["']/g)) visit(match[1]);
 }
 visit("app.js");
+visit("controller.js");
 for (const asset of ["styles.css","mark.svg","app.js"]) {
   assert(text("index.html").includes('"/'+asset+'"'));
   visited.add(asset);

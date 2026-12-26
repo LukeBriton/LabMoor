@@ -38,7 +38,7 @@ function segments(points) {
 }
 
 /** @param {Series[]} entries @param {string} field @param {string} title */
-function chart(entries,field,title) {
+export function chart(entries,field,title) {
   const sets=entries.map(entry=>({...entry,points:data(entry.values,field)})).filter(s=>s.points.length);
   if (!sets.length) return null;
   const horizontal=["step","epoch","iteration","batch"].find(key=>

@@ -15,7 +15,7 @@ const verbs={
 /** @param {string} title @param {ReturnType<typeof html>} body @param {string} [positive]
  * @param {string} [style] @param {string} [acknowledge] @param {string} [expires]
  * @returns {Promise<boolean>} */
-function open(title,body,positive="",style="primary",acknowledge="",expires="") {
+export function open(title,body,positive="",style="primary",acknowledge="",expires="") {
   if (dialog.open) return Promise.resolve(false);
   mount(dialog,html`<header class="dialog-title"><h2 id="dialog-title">${title}</h2>
     <button class="icon-btn" type="button" id="dialog-x" aria-label="关闭">${icon("close",20)}</button></header>

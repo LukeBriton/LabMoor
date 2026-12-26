@@ -9,6 +9,7 @@
 选择一种接口。需要逐项核对固定内容时选静态摘要。希望持续读取选定对象在控制端的
 新记录时选[限时共享](#5-按对象限时共享)。允许启动真实 CPU 对照时另选
 [受托试验](25-reviewed-studies.md)。三者独立授权，不能互用。未授权时关闭。
+使用独立合成控制器和持久任务时，另见[本机合成研究的 MCP 协作](28-controller-mcp.md)。
 
 ## 1. 选取和核对静态摘要
 
@@ -86,6 +87,13 @@ Python，创建临时合成台账与隔离客户端配置。它在本机启动 C
 ```powershell
 & $DevPython -I -B tools/check-codex.py --codex $CodexExecutable --python $Py
 ```
+
+**Codex 0.177.4 启动排查**　Windows 本机隔离测试中，此版本将
+`server/discover` 的回复识别成工具结果，三个配置均未列出工具。使用 dev7 或
+支持该选项的候选，在各自的私有配置 `args` 中紧跟 `"agent"` 添加 `"--legacy"`，
+并重开 MCP 进程。可在上面的复验命令末尾追加 `--legacy`。本机复验通过
+静态摘要、限时共享和受托试验。该选项只接受初始化协议，不修改授权、已安装
+程序或原配置。未提供该选项的旧包请继续使用已验证的客户端组合。
 
 协议覆盖 [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)
 的限定子集，支持 `2026-07-28` 的逐次请求元数据，以及 `2025-11-25`、`2025-06-18`、

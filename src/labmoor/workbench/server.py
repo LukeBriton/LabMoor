@@ -75,6 +75,9 @@ FILES = {
             "library",
             "training",
             "transfer",
+            "controller",
+            "planner",
+            "monitor",
         )
     },
 }
@@ -99,7 +102,7 @@ class Server(ThreadingHTTPServer):
         self.slots = threading.BoundedSemaphore(CONNECTIONS)
         self.terminal: Reopen | None = None
         self.auto_open = False
-        super().__init__(("127.0.0.1", port), Handler)
+        super().__init__(("127.0.0.1", port), self.handler())
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = "http://" + self.host
         try:
@@ -108,6 +111,16 @@ class Server(ThreadingHTTPServer):
         except BaseException:
             self.server_close()
             raise
+
+    def handler(self) -> type[Handler]:
+        return Handler
+
+    def action(self, name: str, args: Record, authorization: str) -> Record:
+        self.session.verify(authorization)
+        return self.app.handle(name, args)
+
+    def asset(self, name: str) -> bytes:
+        return (STATIC / name).read_bytes()
 
     def server_bind(self) -> None:
         if sys.platform == "win32":
@@ -258,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         filename, mime = FILES[self.path]
         try:
-            body = (STATIC / filename).read_bytes()
+            body = self.server.asset(filename)
         except OSError:
             self.reply(500, dict(error="ASSET_MISSING"))
             return
@@ -293,7 +306,9 @@ class Handler(BaseHTTPRequestHandler):
                 result = dict(bearer=self.server.session.pair(body["code"]))
             else:
                 codec.fields(body, "action args")
-                result = self.server.app.handle(body["action"], body["args"])
+                result = self.server.action(
+                    body["action"], body["args"], self.header("Authorization")
+                )
         except Problem as exc:
             status = (
                 401

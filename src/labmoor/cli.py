@@ -39,6 +39,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="action", required=True)
     commands.register(sub)
+    from .controller import commands as local
+
+    local.register(sub)
     validate = sub.add_parser("validate", help="Validate local provisional manifest only")
     validate.add_argument("path", type=Path)
     validate.add_argument("--json", action="store_true", help="Emit machine-readable result")
@@ -48,6 +51,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         error = {"code": "INVALID_ARGUMENTS", "message": "Invalid arguments. See labmoor -h."}
         print(json.dumps({"ok": False, "error": error}))
         return 2
+    if args.action == "controller":
+        return local.run(args)
     if args.action == "agent":
         from .agent import stdio
 
@@ -58,6 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stdout.buffer,
             shared=args.live is not None,
             study_mode=args.study is not None,
+            legacy=args.legacy,
         )
     if args.action != "validate":
         return host_command(args)

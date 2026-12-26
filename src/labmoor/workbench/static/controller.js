@@ -1,0 +1,722 @@
+// Entry point served only by the paired controller/1 service.
+import {control, LocalError, pair} from "./api.js";
+import {
+  button, byId, empty, explain, html, icon, link, mount, note, short, stamp, toggleZone, zone
+} from "./common.js";
+import {copy, notice, open} from "./dialogs.js";
+import {
+  delegation, editor, grantReview, grantRole, gridSummary, input, projectFilter, proposals,
+  readGrid, registrations, review, revokeReview, roleHelp
+} from "./planner.js";
+import {
+  basket, cancellation, detail, events, mode, overview, results, sample, serviceReview,
+  settings, taskRows
+} from "./monitor.js";
+
+const routes={
+  home:["home","总览"],projects:["source","项目登记"],new:["plus","新建实验"],
+  plans:["flask","草稿与审批"],tasks:["list","任务中心"],compare:["compare","结果对比"],
+  events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
+};
+const shell=byId("shell");
+const modal=/** @type {HTMLDialogElement} */(byId("dialog"));
+const rows=12;
+const maxSelection=16;
+const request=()=>crypto.randomUUID().replaceAll("-","");
+let page="home", taskKey="", scope="";
+let busy=false, connected=false, deferred=false, stale=false, writing=false;
+let comparisonError="";
+let latest=true, milestones=true;
+let followUntil=0, timer=0;
+let cursors=[0];
+/** @type {number|null} */
+let next=null;
+/** @type {LocalHealth} */
+let health;
+/** @type {LocalProject[]} */
+let projects=[];
+/** @type {LocalTask[]} */
+let selected=[];
+/** @type {LocalTask[]} */
+let tasks=[];
+/** @type {LocalPlan[]} */
+let plans=[];
+/** @type {LocalGrant[]} */
+let grants=[];
+/** @type {LocalTrace|null} */
+let trace=null;
+/** @type {LocalComparison|null} */
+let report=null;
+/** @type {LocalEvents} */
+let records={items:[],next:0,more:false};
+/** @type {LocalGrid|null} */
+let seed=null;
+
+const tracking=()=>followUntil>performance.now();
+const trackable=()=>page==="tasks" || page==="task";
+const title=()=>page==="task"?"任务详情":routes[/** @type {keyof typeof routes} */(page)][1];
+
+function menu() {
+  const current=page==="task"?"tasks":page;
+  return html`<aside class="sidebar" id="sidebar">
+    <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
+      <span>LabMoor</span></a>
+    <nav aria-label="主导航">
+      ${Object.entries(routes).map(([key,[glyph,label]])=>html`
+        ${key==="home" && html`<p>实验</p>`}${key==="events" && html`<p>控制器</p>`}
+        <a href="#${key}" class="nav-item" aria-current="${current===key?"page":"false"}">
+          ${icon(glyph,19)}${label}
+        </a>`)}
+    </nav>
+    <div class="nav-foot">
+      ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","nav-item")}
+      <div class="local"><span></span>
+        <div><b>合成研究 · 本机 CPU</b><small>LabMoor ${health.version}</small>
+          <small>控制器 ${short(health.controller,8)}</small>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <button class="scrim" data-action="menu" type="button" aria-label="收起导航" tabindex="-1"></button>`;
+}
+
+function paginated() {
+  const eventPage=page==="events";
+  return html`<div class="spread local-filters">
+    ${projectFilter(projects,scope)}
+    ${eventPage && html`<div class="actions">
+      <label class="check"><input type="checkbox" id="milestones" ${milestones?"checked":""}>仅看关键事件</label>
+      ${button("recent-events","最近 20 项","clock","small","",latest)}
+      ${button("first-events","从头读取","back","small","",!latest && cursors.length===1)}
+    </div>`}
+    ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected)}</div>`}
+  </div>
+  ${page==="plans"?proposals(projects,plans):
+    eventPage?events(projects,records):html`<section class="panel">${taskRows(projects,tasks,selected)}</section>`}
+  ${eventPage && latest?html`<p class="micro local-pager">仅显示最近一页。选择「从头读取」可依序翻阅全部记录。</p>`:
+    html`<nav class="actions end local-pager" aria-label="分页">
+    ${button("previous","上一页","back","small","",cursors.length===1)}
+    <span class="micro">第 ${cursors.length} 页</span>
+    ${button("next",eventPage?"后续事件":"下一页","right","small","",next===null)}
+  </nav>`}`;
+}
+
+function content() {
+  switch(page) {
+    case "home":return overview(health,projects,tasks,plans);
+    case "projects":return registrations(projects);
+    case "new":return editor(projects,scope,seed);
+    case "plans":
+    case "tasks":
+    case "events":return paginated();
+    case "task":return trace?detail(projects,trace):html`<section class="panel pad">
+      ${note(messages.UNKNOWN_TASK,"bad")}${link("tasks","返回任务中心","back")}</section>`;
+    case "compare":return comparisonError?html`<section class="panel pad">
+      ${note(messages[comparisonError] || comparisonError,"bad")}
+      <div class="actions">${link("tasks","调整选择","back")}${button("clear-selection","清空选择","","small")}</div>
+    </section>`:report?results(projects,report,selected):html`<section class="panel">
+      ${empty("还没有选择任务","在任务中心勾选同一项目下的变体，按学习率和训练轮数比较。","compare")}
+      ${link("tasks","选择任务","list","btn center")}</section>`;
+    case "agents":return delegation(projects,scope,grants);
+    case "settings":return settings(health);
+  }
+  throw new LocalError("INVALID_PAGE");
+}
+
+function headline() {
+  if (trackable()) return html`<div class="actions">
+    ${page==="task" && link("tasks","任务中心","back")}
+    ${button("follow",tracking()?"停止跟踪":"跟踪 2 分钟",tracking()?"stop":"pulse","small")}
+  </div>`;
+  if (page==="new") return link("projects","登记项目","source");
+  if (page==="home" && !projects.length) return "";
+  if (["home","projects","plans"].includes(page)) return link("new","新建实验","plus","btn primary");
+  return "";
+}
+
+/** @param {boolean} navigate */
+function render(navigate) {
+  const active=document.activeElement;
+  const focus=active instanceof HTMLElement && shell.contains(active)?active:null;
+  const action=focus?.dataset.action;
+  const value=focus?.dataset.value;
+  const top=html`<div class="toolbar">
+    <div class="inline">
+      <button class="icon-btn mobile-menu" id="menu-open" data-action="menu"
+        aria-controls="sidebar" aria-expanded="false" type="button" aria-label="展开导航">${icon("menu",20)}</button>
+      <span class="crumb">本机工作台</span>${icon("right",14)}
+      ${page==="home" || page==="settings"?html`<strong>合成研究</strong>`:
+        html`<a href="#settings" aria-label="管理调度，当前${health.mode}">${mode(health)}</a>`}
+      <span class="micro" id="as-of">读取于 ${stamp(health.at,true).slice(11)}</span>
+    </div>
+    <div class="tools">
+      ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","subtle small")}
+      ${button("zone",zone(),"","subtle small")}
+      ${button("reload","刷新","refresh","small","",false,"仅重新读取本机控制器")}
+    </div>
+  </div>`;
+  document.title=title()+" · LabMoor";
+  document.body.classList.remove("menu-open");
+  mount(shell,html`${menu()}<div class="workspace local-workspace">${top}
+    <main id="main" tabindex="-1">
+      <div id="local-warning" role="alert"></div>
+      <header class="page-heading"><h1>${title()}</h1>${headline()}</header>
+      ${trackable() && tracking() && html`<p class="local-tracking micro">
+        每 2 秒读取本机进度 · 离开页面或切到后台即停止跟踪，不影响任务。
+      </p>`}
+      ${content()}
+    </main></div><div class="busy-line" aria-hidden="true"></div>`);
+  const grid=document.getElementById("local-grid");
+  if (grid instanceof HTMLFormElement) mount(byId("grid-summary"),gridSummary(grid,projects));
+  if (navigate) {
+    byId("main").focus({preventScroll:true});
+    window.scrollTo(0,0);
+  } else if (focus) {
+    const replacement=focus.id?document.getElementById(focus.id):action?
+      [...shell.querySelectorAll("button")].find(b=>b.dataset.action===action&&b.dataset.value===value):
+      focus instanceof HTMLInputElement?
+        [...shell.querySelectorAll("input")].find(x=>x.name===focus.name && x.value===focus.value):null;
+    replacement?.focus({preventScroll:true});
+  }
+}
+
+/** Each page may observe more completed epochs. Preserve a contiguous prefix
+ * from one Attempt and stop at the endpoint observed on the last page.
+ * @param {string} key */
+async function readTrace(key) {
+  /** @type {LocalPoint[]} */
+  const points=[];
+  let attempt="";
+  for (let round=0;round<4;round++) {
+    const view=await control("task",{task:key,after:points.length,limit:50});
+    if (view.task.id!==key || (attempt && view.task.attempt!==attempt) ||
+        view.points.some((p,i)=>p.epoch!==points.length+i+1)) {
+      throw new LocalError("METRICS_GAP");
+    }
+    attempt=view.task.attempt;
+    points.push(...view.points);
+    if (view.next===null && points.length===view.task.epoch) return {...view,points};
+    if (view.next!==points.length || !view.points.length) break;
+  }
+  throw new LocalError("METRICS_GAP");
+}
+
+function route() {
+  const raw=location.hash.slice(1);
+  if (raw==="main") return;
+  const match=/^task\/([a-f0-9]{32})$/.exec(raw);
+  const nextPage=match?"task":Object.hasOwn(routes,raw)?raw:"home";
+  if (nextPage!==page) cursors=[0];
+  page=nextPage;
+  taskKey=match?.[1] ?? "";
+  if (page!=="new") seed=null;
+  if (page==="home") scope="";
+}
+
+/** @param {boolean} [navigate] */
+async function load(navigate=false) {
+  if (navigate) route();
+  const info=await control("health",{});
+  if (info.api!=="controller/1" || info.target!=="local-cpu" || info.role!=="operator" ||
+      (health && (health.controller!==info.controller || health.instance!==info.instance))) {
+    throw new LocalError("CONTROLLER_CHANGED");
+  }
+  const index=await control("projects",{});
+  if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
+  const cursor=cursors.at(-1) || 0;
+  const filter=scope?{project:scope}:{};
+  const query={...filter,...(cursor?{before:cursor}:{}),limit:rows};
+  switch (page) {
+    case "home": {
+      const [recent,pending]=await Promise.all([control("tasks",{limit:5}),control("plans",{limit:4})]);
+      tasks=recent.items;
+      plans=pending.items;
+      break;
+    }
+    case "plans": {
+      const result=await control("plans",query);
+      plans=result.items;
+      next=result.next;
+      break;
+    }
+    case "tasks": {
+      const result=await control("tasks",query);
+      tasks=result.items;
+      next=result.next;
+      if (!info.counts.RUNNING && !info.counts.QUEUED && !info.counts.CANCEL_REQUESTED &&
+          tasks.every(t=>!["RUNNING","QUEUED","CANCEL_REQUESTED"].includes(t.state))) stopFollow();
+      break;
+    }
+    case "events":
+      records=await control("events",{...filter,...(latest?{latest}:{after:cursor}),milestones,limit:20});
+      next=records.more?records.next:null;
+      break;
+    case "task":
+      try {
+        trace=await readTrace(taskKey);
+      } catch (error) {
+        if (!(error instanceof LocalError) || error.code!=="UNKNOWN_TASK") throw error;
+        trace=null;
+      }
+      if (!trace || !["RUNNING","QUEUED","CANCEL_REQUESTED"].includes(trace.task.state)) stopFollow();
+      break;
+    case "agents":
+      grants=(await control("grants",{})).grants;
+      break;
+    case "compare":
+      comparisonError="";
+      report=null;
+      try {
+        if (selected.length) report=(await control("compare",{tasks:selected.map(t=>t.id)})).report;
+      } catch (error) {
+        if (!(error instanceof LocalError) || !["DUPLICATE_TRIAL","DIFFERENT_PROJECT",
+          "INCOMPATIBLE_SOURCE","INVALID_COMPARISON","UNKNOWN_TASK"].includes(error.code)) throw error;
+        comparisonError=error.code;
+      }
+      break;
+  }
+  health=info;
+  projects=index.projects;
+  stale=false;
+  render(navigate);
+}
+
+/** @type {Record<string,string>} */
+const messages={
+  CONTROLLER_CHANGED:"服务版本、角色或实例已更换，请使用原控制根重新配对。",
+  CONNECTION_LOST:"无法联系控制器。先检查同一根的服务状态，再重新读取。",
+  INVALID_GRID:"请核对参数范围。每项取值不可重复，每份计划最多 16 个组合。",
+  INVALID_SEED_LIST:"种子应为逗号分隔的非负整数，每项不超过 999999。",
+  INVALID_DECIMAL_LIST:"学习率应为 0.001 至 1，用逗号分隔，最多三位小数。",
+  INVALID_RATE:"学习率范围是 0.001 至 1，最多三位小数。",
+  INVALID_NAME:"项目名称无效，请核对长度及允许的字符。",
+  PROJECT_EXISTS:"名称已登记，请区分新项目和原项目。",
+  PROJECT_LIMIT:"已达合成项目登记上限。",
+  GRANT_LIMIT:"已达授权记录上限。请核对原控制器的授权记录。",
+  DEPENDENCY_MISMATCH:"前置任务必须与新计划属于同一登记项目。",
+  INVALID_SEED:"种子须为 0 至 999999 之间的整数。",
+  TASK_TERMINAL:"任务已结束，请重新读取原任务的最终状态。",
+  UNKNOWN_PROJECT:"找不到原登记，未扩大查询范围。请重新选择项目。",
+  UNKNOWN_TASK:"无法读取这一任务，请核对项目和任务 ID。",
+  UNKNOWN_PLAN:"无法读取原计划，请重新核对计划记录。",
+  DEPENDENCY_FAILED:"前置任务没有成功，后续任务已阻塞。",
+  DIFFERENT_PROJECT:"请只选择同一项目下的任务。",
+  INVALID_COMPARISON:"无法核实所选任务的指标，请检查原任务记录。",
+  DUPLICATE_TRIAL:"同一轮数和学习率下，每个种子只能计入一次。请调整选择。",
+  INCOMPATIBLE_SOURCE:"程序指纹不同，无法合并统计。",
+  APPROVAL_EXPIRED:"批准已经过期。请刷新计划列表并重新审阅。",
+  ALREADY_APPROVED:"该计划仍有有效批准，请刷新并核对记录。",
+  ALREADY_CONSUMED:"一次性批准已使用，请在任务中心查看原任务。",
+  APPROVAL_REQUIRED:"需要操作员审阅并批准原计划，请刷新核对。",
+  QUEUE_FULL:"队列已满，请等待部分任务完成。",
+  DRAINING:"控制器正在排空队列，暂不接受新任务。",
+  METRICS_GAP:"逐轮记录不连续，已停止显示该次读取的曲线。",
+  METRICS_CHANGED:"指标记录与摘要不符，请核对原始台账。",
+  CHECKPOINT_CHANGED:"检查点校验未通过，已停止读取。",
+  INPUT_CHANGED:"原计划或程序身份已改变，请核对原记录。",
+  INVALID_REQUEST:"请求内容不符合约定，请核对参数和依赖。",
+  SESSION_REQUIRED:"当前标签页的配对已失效。请从同一本机控制根重新打开。"
+};
+
+/** @param {string} code */
+function locked(code) {
+  connected=false;
+  stopFollow();
+  document.body.classList.remove("menu-open");
+  mount(shell,html`<main id="main" class="local-lock">
+    <section class="welcome panel">
+      <img src="/mark.svg" alt="" width="40" height="40">
+      <h1>${code==="STOPPING"?"已请求停止服务":"需要重新连接"}</h1>
+      <p>${code==="STOPPING"?"等待当前任务结束。请用 status 核对服务是否已停止。":
+        (messages[code] || explain(code))}</p>
+      <code>${code}</code>
+      <p>请在受信终端把 ROOT 替换为原合成根，确认服务状态后再打开工作台。</p>
+      <pre class="code-block">labmoor controller --home ROOT status
+labmoor controller --home ROOT open</pre>
+      ${writing && note("本次写入结果待核对。请在原控制器核对记录，不要重复提交。","warn")}
+    </section>
+  </main>`);
+}
+
+/** @param {unknown} error */
+async function showError(error) {
+  const code=error instanceof LocalError?error.code:"LOCAL_ERROR";
+  stopFollow();
+  if (!health || ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","CONTROLLER_CHANGED"].includes(code)) {
+    locked(code);
+    return;
+  }
+  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO"].includes(code);
+  if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
+    "METRICS_CHANGED","INPUT_CHANGED"].includes(code) || stale) {
+    stale=true;
+    const warning=byId("local-warning");
+    for (const field of shell.querySelectorAll("main button, main input, main select")) {
+      field.setAttribute("disabled","");
+    }
+    mount(warning,html`${note("当前页面保留上次读取的内容，写入已停用。"+(messages[code] || explain(code))+" · "+code,"bad")}
+      ${unknown && note("本次写入结果待核对，请勿重复提交。","warn")}
+      ${button("reload","重新读取","refresh","small")}`);
+    warning.scrollIntoView({block:"start"});
+    return;
+  }
+  await open("无法完成操作",html`${note(messages[code] || explain(code),"bad")}
+    <code>${code}</code><p>如有其他客户端同时操作，请刷新核对台账。</p>`);
+}
+
+/** @param {()=>Promise<unknown>} work @param {boolean} [silent] */
+async function perform(work,silent=false) {
+  if (busy) return;
+  busy=true;
+  shell.setAttribute("aria-busy","true");
+  if (!silent) document.body.classList.add("busy");
+  try {
+    await work();
+  } catch (error) {
+    await showError(error);
+  } finally {
+    writing=false;
+    busy=false;
+    shell.removeAttribute("aria-busy");
+    document.body.classList.remove("busy");
+    if (deferred && connected) {
+      deferred=false;
+      void perform(()=>load(true));
+    }
+  }
+}
+
+/** @param {string} target @param {boolean} [track] */
+function go(target,track=false) {
+  stopFollow();
+  if (track) followUntil=performance.now()+120000;
+  history.pushState(null,"","#"+target);
+  cursors=[0];
+  return load(true).then(schedule);
+}
+
+function stopFollow() {
+  clearTimeout(timer);
+  followUntil=0;
+}
+
+function schedule() {
+  clearTimeout(timer);
+  if (!trackable() || !tracking() || document.visibilityState!=="visible") return;
+  timer=window.setTimeout(async()=>{
+    if (!tracking()) {
+      const toggle=shell.querySelector('[data-action="follow"]');
+      if (toggle) toggle.textContent="跟踪 2 分钟";
+      shell.querySelector(".local-tracking")?.remove();
+      return;
+    }
+    if (!busy && !modal.open && !document.body.classList.contains("menu-open") &&
+        !(document.activeElement instanceof HTMLSelectElement)) {
+      await perform(()=>load(),true);
+    }
+    schedule();
+  },2000);
+}
+
+/** @param {string} project */
+function chooseScope(project) {
+  if (scope!==project) selected=[];
+  scope=project;
+  cursors=[0];
+}
+
+/** @param {string} message */
+function written(message) {
+  writing=false;
+  notice(message);
+}
+
+function once() {
+  writing=true;
+  return request();
+}
+
+/** @param {HTMLFormElement} form */
+async function submit(form) {
+  if (stale || !connected) return;
+  if (form.id==="registration") {
+    const name=input(form,"name");
+    const {project}=await control("register",{request:once(),name});
+    written("已登记项目 "+project.name);
+    chooseScope(project.id);
+    seed=null;
+    await go("new");
+  } else if (form.id==="local-grid") {
+    const grid=readGrid(form);
+    const {plan}=await control("draft",{...grid,request:once()});
+    written("草稿已保存 · "+short(plan.id));
+    chooseScope(plan.project);
+    seed=null;
+    await go("plans");
+  } else if (form.id==="delegate") {
+    const project=projects.find(p=>p.id===input(form,"project"));
+    if (!project) throw new LocalError("UNKNOWN_PROJECT");
+    const role=grantRole(input(form,"role"));
+    const seconds=Number(input(form,"minutes"))*60;
+    if (!await grantReview(project,role,seconds)) return;
+    const {grant}=await control("grant",{request:once(),project:project.id,role,seconds});
+    written("已签发授权 · "+short(grant.id));
+    await load();
+  }
+}
+
+/** @param {LocalPlan} plan */
+async function inspect(plan) {
+  const decision=await review(plan,projects);
+  if (!decision) return;
+  const target={plan:plan.id,digest:plan.digest};
+  if (decision==="approve") {
+    await control("approve",{...target,request:once()});
+    written("已批准一次，尚未入队");
+    chooseScope(plan.project);
+    if (page==="plans") await load(); else await go("plans");
+  } else if (decision==="enqueue") {
+    const result=await control("enqueue",{...target,request:once()});
+    written(result.tasks.length+" 项任务已入队");
+    chooseScope(plan.project);
+    await go("tasks",true);
+  }
+}
+
+/** @param {string} action @param {string} value */
+async function act(action,value) {
+  if (!connected) return;
+  if (action==="reload") {
+    await load();
+    return;
+  }
+  if (stale) {
+    notice("请重新读取控制器，再操作");
+    return;
+  }
+  if (action==="previous" || action==="next") {
+    if (action==="next" && next!==null) cursors.push(next);
+    if (action==="previous" && cursors.length>1) cursors.pop();
+    await load();
+    byId("main").focus();
+  } else if (action==="recent-events" || action==="first-events") {
+    latest=action==="recent-events";
+    cursors=[0];
+    await load();
+  } else if (action==="new-in" || action==="view-plans" || action==="view-tasks") {
+    chooseScope(value);
+    seed=null;
+    await go(action==="new-in"?"new":action==="view-plans"?"plans":"tasks");
+  } else if (action==="inspect-plan" || action==="clone") {
+    const plan=plans.find(p=>p.id===value);
+    if (!plan) throw new LocalError("UNKNOWN_PLAN");
+    if (action==="inspect-plan") await inspect(plan);
+    else {
+      seed={project:plan.project,seeds:plan.seeds,rates:plan.rates,epochs:plan.epochs,
+        priority:plan.priority,...(plan.after?{after:plan.after}:{})};
+      await go("new");
+    }
+  } else if (action==="clone-task" || action==="depend") {
+    if (page!=="task" || !trace) return;
+    const t=trace.task;
+    seed={project:t.project,seeds:[t.seed],rates:[t.rate],epochs:t.epochs,priority:t.priority,
+      ...(action==="depend"?{after:t.id}:{})};
+    await go("new");
+  } else if (action==="revoke") {
+    const g=grants.find(item=>item.id===value);
+    if (!g || !await revokeReview(g,projects)) return;
+    await control("revoke",{request:once(),grant:g.id});
+    written("该授权已撤销");
+    await load();
+  } else if (action==="pause" || action==="drain" || action==="resume" || action==="stop") {
+    if (!await serviceReview(health,action)) return;
+    await control(action,{request:once()});
+    writing=false;
+    if (action==="stop") locked("STOPPING");
+    else await load();
+  } else if (action==="cancel") {
+    const t=page==="task"?trace?.task:tasks.find(item=>item.id===value);
+    if (t?.id!==value || !await cancellation(t,projects)) return;
+    const result=await control("cancel",{request:once(),task:t.id});
+    written(result.task.state==="CANCELLED"?"控制器确认已取消":"已请求取消，请核对状态");
+    await load();
+  } else if (action==="follow") {
+    if (tracking()) stopFollow();
+    else followUntil=performance.now()+120000;
+    await load();
+    schedule();
+    if (!tracking() && !health.counts.QUEUED && !health.counts.RUNNING) notice("暂无待跟踪任务");
+  } else if (action==="clear-selection") {
+    selected=[];
+    comparisonError="";
+    report=null;
+    render(false);
+  } else if (action==="unselect") {
+    selected=selected.filter(t=>t.id!==value);
+    await load();
+  } else if (action==="compare-local") {
+    await go("compare");
+  } else if (action==="export-trace" && trace && page==="task") {
+    download("task-"+trace.task.id,{format:"local-trace-1",at:health.at,build:health.build,...trace});
+  } else if (action==="export-csv" && trace && page==="task") {
+    const keys=/** @type {(keyof LocalPoint)[]} */(["epoch","samples","lr","loss","val_loss","accuracy","f1","uar"]);
+    const lines=trace.points.map(point=>keys.map(key=>{
+      if (!Number.isFinite(point[key])) throw new LocalError("METRICS_CHANGED");
+      return String(point[key]);
+    }).join(","));
+    const csv=[keys.join(","),...lines,""].join("\r\n");
+    save("task-"+trace.task.id+".csv",new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  } else if (action==="export-report" && report && page==="compare") {
+    download("report-"+short(report.evidence,16),{at:health.at,build:health.build,report,
+      tasks:selected.map(t=>({id:t.id,run:t.run,attempt:t.attempt}))});
+  }
+}
+
+/** @param {string} name @param {object} object */
+function download(name,object) {
+  save(name+".json",new Blob([JSON.stringify(object,null,2)+"\n"],{type:"application/json"}));
+}
+
+/** @param {string} filename @param {Blob} contents */
+function save(filename,contents) {
+  const url=URL.createObjectURL(contents);
+  const anchor=document.createElement("a");
+  anchor.download="labmoor-"+filename;
+  anchor.href=url;
+  anchor.click();
+  window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+/** @param {boolean} show */
+function menuOpen(show) {
+  document.body.classList.toggle("menu-open",show);
+  byId("menu-open").setAttribute("aria-expanded",String(show));
+  if (show) shell.querySelector("nav [aria-current='page']")?.closest("a")?.focus();
+  else byId("menu-open").focus();
+}
+
+/** @param {HTMLInputElement} box */
+function selectTask(box) {
+  const task=tasks.find(t=>t.id===box.value);
+  if (!task) return;
+  if (!box.checked) selected=selected.filter(t=>t.id!==task.id);
+  else if (selected.length>=maxSelection || selected.some(t=>t.project!==task.project)) {
+    box.checked=false;
+    notice(selected.length>=maxSelection?"最多选择 16 项任务":"请先清空原项目的选择，再比较其他项目");
+  } else selected=[...selected,task];
+  mount(byId("basket"),basket(selected));
+}
+
+document.addEventListener("click",event=>{
+  const el=event.target;
+  if (!(el instanceof Element)) return;
+  if (el.closest(".skip")) {
+    event.preventDefault();
+    document.getElementById("main")?.focus();
+    return;
+  }
+  if (el.closest("a[href]")) {
+    if (document.body.classList.contains("menu-open")) menuOpen(false);
+    return;
+  }
+  const point=el.closest("[data-sample]");
+  if (point && trace && page==="task" && !busy) {
+    const row=trace.points[Number(point.getAttribute("data-sample"))];
+    if (row) void sample(row);
+    return;
+  }
+  const target=el.closest("button[data-action]");
+  if (!(target instanceof HTMLButtonElement)) return;
+  const {action="",value=""}=target.dataset;
+  if (action==="copy") {void copy(value);return;}
+  if (action==="menu") {menuOpen(!document.body.classList.contains("menu-open"));return;}
+  if (action==="theme") {
+    const root=document.documentElement;
+    root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";
+    for (const item of shell.querySelectorAll('[data-action="theme"]')) {
+      item.textContent=root.dataset.theme==="dark"?"浅色":"深色";
+    }
+    return;
+  }
+  if (action==="zone" && !busy && !stale) {
+    toggleZone();
+    if (["new","projects","agents"].includes(page)) {
+      target.textContent=zone();
+      for (const node of shell.querySelectorAll("time")) {
+        node.textContent=stamp(node.dateTime,node.textContent?.length===19);
+      }
+      byId("as-of").textContent="读取于 "+stamp(health.at,true).slice(11);
+      for (const node of shell.querySelectorAll("[data-zone]")) node.textContent=zone();
+    } else render(false);
+    return;
+  }
+  void perform(()=>act(action,value));
+});
+
+shell.addEventListener("submit",event=>{
+  event.preventDefault();
+  const form=event.target;
+  if (form instanceof HTMLFormElement) void perform(()=>submit(form));
+});
+
+shell.addEventListener("input",event=>{
+  const field=event.target;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
+  if (field.form?.id==="local-grid") mount(byId("grid-summary"),gridSummary(field.form,projects));
+  if (field.name==="role") byId("role-help").textContent=roleHelp(field.value);
+});
+
+shell.addEventListener("change",event=>{
+  const field=event.target;
+  if (field instanceof HTMLSelectElement && field.id==="local-project") {
+    if (busy) {field.value=scope;return;}
+    chooseScope(field.value);
+    void perform(()=>load());
+  } else if (field instanceof HTMLInputElement && field.name==="compare-local") {
+    if (busy) {field.checked=selected.some(t=>t.id===field.value);return;}
+    selectTask(field);
+  }
+  else if (field instanceof HTMLInputElement && field.id==="milestones") {
+    if (busy) {field.checked=milestones;return;}
+    milestones=field.checked;
+    cursors=[0];
+    void perform(()=>load());
+  }
+});
+
+window.addEventListener("hashchange",()=>{
+  if (!connected) return;
+  stopFollow();
+  if (modal.open) modal.close("close");
+  if (busy) {deferred=true;return;}
+  void perform(()=>load(true));
+});
+
+document.addEventListener("keydown",event=>{
+  if (event.key==="Escape" && document.body.classList.contains("menu-open")) menuOpen(false);
+  if (!connected || busy || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing) return;
+  const el=event.target;
+  if (el instanceof SVGElement && el.hasAttribute("data-sample") && trace && page==="task" &&
+    (event.key==="Enter" || event.key===" ")) {
+    event.preventDefault();
+    const row=trace.points[Number(el.getAttribute("data-sample"))];
+    if (row) void sample(row);
+    return;
+  }
+  if (el instanceof HTMLElement && el.matches("input,textarea,select,[contenteditable]")) return;
+  if (event.key==="g") void perform(()=>go("home"));
+  if (event.key==="n" && page!=="new") void perform(()=>go("new"));
+});
+
+window.addEventListener("pagehide",stopFollow);
+document.addEventListener("visibilitychange",()=>{
+  if (!connected || !trackable()) return;
+  if (document.visibilityState!=="visible") stopFollow();
+  else if (!busy && !modal.open) void perform(()=>load());
+});
+
+void perform(async()=>{
+  await pair();
+  connected=true;
+  await load(true);
+});

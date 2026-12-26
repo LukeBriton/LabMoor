@@ -1,4 +1,4 @@
-"""Synchronous MCP stdio. One brief or one independent live grant per process."""
+"""Synchronous MCP stdio. One brief, share, study or controller grant per process."""
 
 from __future__ import annotations
 
@@ -48,13 +48,28 @@ def identifier(key: object) -> bool:
 
 class Session:
     def __init__(
-        self, home: Path, key: str, *, shared: bool = False, study_mode: bool = False
+        self,
+        home: Path,
+        key: str,
+        *,
+        shared: bool = False,
+        study_mode: bool = False,
+        controller_mode: bool = False,
+        legacy_only: bool = False,
     ) -> None:
-        self.shared = shared or study_mode
-        self.provider = study_tools if study_mode else live
+        self.shared = shared or study_mode or controller_mode
+        if controller_mode:
+            if shared or study_mode:
+                raise ValueError("Choose one grant")
+            from . import controller
+
+            self.provider = controller
+        else:
+            self.provider = study_tools if study_mode else live
         self.info = dict(name=self.provider.INFO_NAME, version=__version__) if self.shared else INFO
         self.home = home
         self.key = key
+        self.legacy_only = legacy_only
         self.legacy = ""
         self.ready = False
 
@@ -106,6 +121,11 @@ class Session:
             return dict(jsonrpc="2.0", id=key, result=result)
         modern = VERSION in meta or CAPS in meta or method == "server/discover"
         if modern:
+            if self.legacy_only:
+                # Discovery-aware clients can now negotiate the initialized protocol.
+                if method == "server/discover":
+                    return error(key, -32601)
+                return error(key, UNSUPPORTED, dict(supported=list(LEGACY)))
             requested = meta.get(VERSION)
             if (
                 type(requested) is not str
@@ -166,6 +186,7 @@ def run(
     *,
     shared: bool = False,
     study_mode: bool = False,
+    legacy: bool = False,
 ) -> int:
     try:
         home = local_file(home).absolute()
@@ -179,7 +200,12 @@ def run(
             briefs.load(home, key)
     except (Problem, OSError, ValueError, TypeError, LookupError, RecursionError, OverflowError):
         return 3
-    session = Session(home, key, shared=shared, study_mode=study_mode)
+    session = Session(home, key, shared=shared, study_mode=study_mode, legacy_only=legacy)
+    return serve(session, reader, writer)
+
+
+def serve(session: Session, reader: BinaryIO, writer: BinaryIO) -> int:
+    """Apply identical frame bounds and redaction to every transport profile."""
     try:
         while raw := reader.readline(MAX_LINE + 1):
             if len(raw) > MAX_LINE or not raw.endswith(b"\n"):

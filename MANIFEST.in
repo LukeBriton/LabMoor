@@ -21,6 +21,8 @@ include tools/check-coexistence.py
 include tools/check-tensorboard.py
 include tools/install-local.py
 include tools/workbench-browser.mjs
+include tools/controller-browser.mjs
+include tools/check-controller-mcp.py
 include tests/browser_fixture.py
 include tests/installed_peer.py
 include examples/experiment.target.toml.example

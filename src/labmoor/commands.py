@@ -37,6 +37,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
     research.register(commands)
     agent = commands.add_parser("agent", help="local stdio MCP, explicit sharing required")
+    agent.add_argument("--legacy", action="store_true", help="require MCP initialize handshake")
     source = agent.add_mutually_exclusive_group(required=True)
     source.add_argument("--brief", help="digest returned by research brief")
     source.add_argument("--live", help="short-lived grant returned by research share")
