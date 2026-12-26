@@ -57,3 +57,4 @@
 | [0051](0051-offline-settlement.md) | proposed | 导出恢复记录前复核本机许可、调用及关闭审计 |
 | [0052](0052-storage-identity.md) | proposed | 重启及别名变更后统一核算旧部署和存储上限 |
 | [0053](0053-storage-breakdown.md) | proposed | 离线查看节点存储上限的来源、占用构成和基础缺口 |
+| [0054](0054-measurement-scope.md) | proposed | 区分当前部署的核算范围与节点总占用，兼容旧统计 |

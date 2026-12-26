@@ -28,6 +28,7 @@ class Allocation:
     floor: int = 0
     measurement: usage.Measurement | None = None
     reconciled: bool = False
+    deployment: str | None = None
 
 
 def invocation(inputs: Record) -> str:
@@ -70,6 +71,7 @@ def charge(plan: Record, entry: Record) -> Allocation:
         receipt=receipt,
         floor=floor,
         reconciled="refusal" in entry,
+        deployment=plan["deployment"],
     )
 
 
@@ -88,6 +90,7 @@ def installed(
                 group,
                 item["bytes"] + INSTALL_OVERHEAD,
                 measurement=measured.get(digest(item["target"])),
+                deployment=key,
             )
         )
     return past

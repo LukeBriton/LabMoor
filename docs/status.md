@@ -26,6 +26,7 @@
 | P05 · 同卡预算与可选时限 | candidate | dev5 `fcdfc51` 配合 research-3.3 使用剩余显存和同卡预算，普通任务默认不限时。无可共用预留时启动利用率上限 80%，与本控制器已确认运行的任务共用时为 100%。[本地验证与限制](evidence/P06/coexistence.md#dev5-同卡显存预算与可选时限)及[操作说明](23-research-workbench.md#多核与多项单卡实验)。没有变更既有安装或部署，现场 GPU 共用和长时训练未验证 |
 | P05 · 重接入、同机双卡与训练追踪 | candidate | dev6 本地开发快照。新增原节点重启变化的只读诊断和独立重接入流程，research-3.4 支持单进程双卡，工作台与 CLI 可读取运行日志中的时间、进度与评测指标。[操作步骤](23-research-workbench.md#训练追踪)和[本地检查](evidence/P05/training.md)。未切换现用安装，未进行远端重接入或真实双卡训练 |
 | P05 · 节点存储预算 | candidate | [ADR-0047](adr/0047-storage-budget.md) 提议本机默认 100 GiB，按节点调整，按终态证据和另批的留存核算更新占用。[操作步骤](23-research-workbench.md#节点存储预算)、[本地检查](evidence/P05/storage-budget.md)、[重启后的别名核算](evidence/P05/storage-identity.md)与[离线查看占用构成](evidence/P05/storage-breakdown.md)。未切换现用控制端或更改站点配额 |
+| P05 · 留存核算范围 | candidate | [ADR-0054](adr/0054-measurement-scope.md) 将当前关联部署的核算范围和节点总费用分开，离线显示在途、次数与阻断原因。[兼容性与边界检查](evidence/P05/measurement-scope.md)。未对现场发起测量 |
 | P05 · 本机核销证据 | candidate | 已有[显卡准入拒绝](evidence/P05/submit-refusal.md)和[握手中断](evidence/P05/handshake-absence.md)两份历史验证记录。[本轮离线复核](evidence/P05/reconciliation-evidence.md)覆盖状态调用、核销凭据、重新准入和工作台提示。未在现用控制端办理新核销 |
 
 **2026-12-26 本机复核**　[备份前检查](evidence/P05/offline-settlement.md)覆盖关闭许可和原调用，保留原始传输的独立保管要求。下列早期现场数字仅适用于记录日期。

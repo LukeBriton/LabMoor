@@ -283,7 +283,7 @@ const errors = {
   PREPARATION_ABORTED:"本机已明确释放未发送的预留。",
   OBSERVATION_MISSING:"尚无系统观测",
   DEPLOYMENT_BUSY:"该部署仍有实验占用。请先核对原实验，全部结束后再核算。",
-  MEASURE_LIMIT:"一个部署最多核算 128 次实验，超出后仍可按回执核算。",
+  MEASURE_LIMIT:"当前部署超过整批核算上限。保留已核验的记录，新增作业按回执计入存储预算。",
   MEASUREMENT_CONFLICT:"留存核算与账本记录不符。请保留证据并核对。",
   MEASURE_MEASURE_LIMIT:"受管目录超出核算范围，未写入部分统计。",
   MEASURE_UNEXPECTED_OBJECT:"部署目录包含未知对象。已停止统计，未改动任何文件。",

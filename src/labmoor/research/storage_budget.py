@@ -236,7 +236,7 @@ def _review(
     change: bool,
     confirm: str | None,
 ) -> Record:
-    from . import limits
+    from . import limits, requalification, usage
 
     host = controller.target(home, token(name))
     profile = workspace.host_profile(home, name)
@@ -262,22 +262,25 @@ def _review(
         configured_gib=previous.get("limit_gib"),
         limit_bytes=limit,
         limit_source=source,
+        measurement=None,
         saved=False,
     )
     if offline.optional(db, "research_deployments", "research-install"):
-        usage = limits.budget(
-            name, group, boot or "", limits.allocations(db, home=home), limit=result["limit_bytes"]
-        )
+        past = limits.allocations(db, home=home)
+        if profile["install"]:
+            drift = bool(requalification.conflicts(db, item))
+            result["measurement"] = usage.scope(item, profile, name, drift, past)
+        room = limits.budget(name, group, boot or "", past, limit=limit)
         result.update(
-            charged_bytes=usage["storage"],
-            declared_bytes=usage["declared"],
-            pending_bytes=usage["pending_bytes"],
-            measured_attempts=usage["measured_attempts"],
-            remaining_bytes=usage["remaining"],
-            breakdown=usage["breakdown"],
-            over_limit_bytes=usage["over_limit_bytes"],
-            minimum_job_bytes=usage["minimum_job_bytes"],
-            base_shortfall_bytes=usage["base_shortfall_bytes"],
+            charged_bytes=room["storage"],
+            declared_bytes=room["declared"],
+            pending_bytes=room["pending_bytes"],
+            measured_attempts=room["measured_attempts"],
+            remaining_bytes=room["remaining"],
+            breakdown=room["breakdown"],
+            over_limit_bytes=room["over_limit_bytes"],
+            minimum_job_bytes=room["minimum_job_bytes"],
+            base_shortfall_bytes=room["base_shortfall_bytes"],
         )
     if not change:
         return result

@@ -277,6 +277,7 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .budget, .root-status { margin-top: 17px; }
 .root-status > .spread { flex-wrap: wrap; gap: 8px; }
 .root-status .note { margin: 10px 0 0; }
+.retention .note span { overflow-wrap: anywhere; }
 .budget-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 16px 0; }
 .budget-grid span, .budget-grid strong { display: block; }
 .budget-grid span { color: var(--muted); font-size: 12px; margin-bottom: 4px; }

@@ -69,7 +69,9 @@ type NodeRow = {
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
   runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
-  retention: {at: string; error: string | null; totals: Retained | null} | null;
+  measurement: {attempts:number; pending:number; limit:number; blocked:string|null} | null;
+  retention: {at:string; state:"measured"|"legacy"|"failed"; error:string|null;
+    totals:Retained|{attempts:number; groups?:never}|null} | null;
   environments: EnvironmentRow[]; resources: {name: string; observed: boolean; error: string | null}[];
   survey_fresh: boolean; survey_at: TimeValue; survey_error: string | null;
 };

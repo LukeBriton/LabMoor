@@ -41,6 +41,7 @@ from . import (
     sync_tasks,
     telemetry,
     templates,
+    usage,
     workspace,
 )
 from . import protocol as wire
@@ -140,6 +141,7 @@ def node(
         driver_cuda=None,
         runner=None,
         retention=None,
+        measurement=None,
         storage=None,
         budget=None,
         environments=[],
@@ -184,17 +186,12 @@ def node(
                 )
                 row["budget"] = limits.overview(name, group, boot, past, holds, limit=limit)
                 row["budget"]["limit_source"] = source
-            stored = access.latest(db, name, "retained")
-            if (
-                stored
-                and stored["binding"] == profile["binding"]
-                and stored["body"]["deployment"] == digest(install["target"])
-            ):
-                row["retention"] = dict(
-                    at=stored["at"],
-                    error=code(stored["error"]),
-                    totals=stored["body"].get("totals"),
+                row["measurement"] = usage.scope(
+                    install, profile, name, bool(row["identity_changes"]), past
                 )
+            stored = access.latest(db, name, "retained")
+            if stored:
+                row["retention"] = usage.display(stored, install, past)
         system = access.latest(db, name, "system")
         if system and system["binding"] == profile["binding"]:
             info = system["body"]

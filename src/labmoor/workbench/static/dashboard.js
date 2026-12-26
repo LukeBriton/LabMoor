@@ -467,7 +467,7 @@ function budget(data,n) {
       <div><span>累计原始声明</span><strong>${bytes(b.declared)}</strong></div>
     </div>
     ${storageCharges(b.breakdown)}
-    <p class="micro">具体实验以计划申请量为准。部署空闲时可核算留存。调整本机预算请用 research storage-budget。
+    <p class="micro">具体实验以计划申请量为准。调整本机预算请用 research storage-budget。
       磁盘空闲量、账号配额和显存另计。</p>
   </section>`;
 }
@@ -475,14 +475,25 @@ function budget(data,n) {
 /** @param {NodeRow} n */
 function retention(n) {
   if (!n.runner) return null;
+  const scope=n.measurement;
+  const blocked=!scope?"核算范围尚未核实，请先核对原部署和本机台账。":
+    scope.blocked?explain(scope.blocked):n.runner.state!=="VERIFIED"?"当前部署尚未核验。":"";
   const row=n.retention;
-  const totals=row?.totals;
+  const recorded=row?.state==="legacy" || row?.state==="measured" ? row.totals : null;
+  const totals=recorded?.groups ? recorded : null;
+  const stamp=!row?"暂无可核实的统计":row.state==="failed"?"最近尝试":row.state==="legacy"?"旧版统计":
+    totals?"核算于":"记录待核对";
+  const error=row?.state==="failed" ? row.error : null;
+  const failure=error && explain(error)!==error ? error+" · "+explain(error) : error;
   /** @type {Record<string,string>} */
   const titles={runner:"Runner",metadata:"回执与目录",logs:"实验日志",source:"源码快照",output:"产物与检查点",scratch:"临时目录与缓存"};
-  return html`<section class="section"><header class="section-heading"><div><h2>受管目录占用</h2>
-    <span class="micro">${row?html`核算于 ${time(row.at,true)}`:"尚未核算"}</span></div>
-    ${button("measure","核算留存占用","box","subtle small",n.key,n.runner.state!=="VERIFIED")}</header>
-    ${row?.error && note(explain(row.error),"warn")}
+  return html`<section class="section retention" aria-label="受管目录占用"><header class="section-heading"><div><h2>受管目录占用</h2>
+    ${scope && html`<span class="micro">当前部署 · 终态 ${scope.attempts} / ${scope.limit} 项 · 在途 ${scope.pending} 项</span>`}</div>
+    ${button("measure","核算留存占用","box","subtle small",n.key,!!blocked,blocked || "预览核算范围")}</header>
+    ${blocked && note(blocked,"warn")}
+    <p class="micro">${stamp} ${row && time(row.at,true)}
+      ${row?.state==="legacy" && html`${recorded && !totals && html` · ${recorded.attempts} 次实验`} · 仅供参考，不抵扣存储预算`}</p>
+    ${row?.state==="failed" && note(failure?"核算失败 · "+failure:"核算失败","warn")}
     ${totals && html`<div class="panel"><div class="table-wrap">
        <table><thead><tr><th>内容</th><th>文件</th><th>目录</th><th>文件大小</th><th>占用块</th></tr></thead><tbody>
        ${Object.entries(totals.groups).map(([key,g])=>html`<tr><td>${titles[key]}</td><td>${g.files}</td>
@@ -490,7 +501,7 @@ function retention(n) {
        <tr><td><strong>合计 · ${totals.attempts} 次实验</strong></td><td>${totals.files}</td>
          <td>${totals.directories}</td><td>${bytes(totals.logical)}</td><td>${bytes(totals.allocated)}</td></tr>
        </tbody></table></div></div>`}
-    <p class="micro">只核算当前部署和已结束的实验。核验后更新这些作业的存储预算占用，不删除文件。占用块包含目录，不含关联数据集和环境。数值反映核算时的留存，无法推算运行峰值。</p>
+    <p class="micro">本机预览只列当前部署。批准后才连接节点，核验终态回执并更新存储预算，不删除文件。占用块包含目录，不含关联数据集和环境。留存量无法推算运行峰值。</p>
   </section>`;
 }
 

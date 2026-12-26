@@ -5,13 +5,19 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..execution import codec, controller, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from . import access, deployment, physical, records, requalification, retained, survey, workspace
 from . import protocol as wire
+from .exposure import code
+
+if TYPE_CHECKING:
+    from .limits import Allocation
 
 ACCOUNTING = "retained-storage-v1"
+ATTEMPT_LIMIT = 128
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,38 @@ def command() -> str:
     return survey.fixed(source + "\nretained_main()\n")
 
 
+def _current(saved: Record, profile: Record, name: str) -> bool:
+    target = saved["target"]
+    return bool(
+        saved["state"] == "VERIFIED"
+        and saved["binding"] == profile["binding"]
+        and saved["host"] == name
+        and target["folder"] == profile["install"]
+        and target["root"] == profile["target"]["root"]
+        and target["node"] == digest(saved["node"])
+        and saved["proof"]["binding"] == digest(target)
+    )
+
+
+def scope(saved: Record, profile: Record, name: str, drift: bool, past: list[Allocation]) -> Record:
+    """Describe the linked installation only, without rereading runs or authorizing a call."""
+    attempts = pending = 0
+    for item in past:
+        if item.deployment == profile["install"]:
+            attempts += int(item.receipt is not None)
+            pending += int(item.held)
+    blocked = None
+    if not _current(saved, profile, name):
+        blocked = "DEPLOYMENT_CHANGED"
+    elif drift:
+        blocked = "DEPLOYMENT_DRIFT"
+    elif pending:
+        blocked = "DEPLOYMENT_BUSY"
+    elif attempts > ATTEMPT_LIMIT:
+        blocked = "MEASURE_LIMIT"
+    return dict(attempts=attempts, pending=pending, limit=ATTEMPT_LIMIT, blocked=blocked)
+
+
 def selection(home: Path, name: str) -> Record:
     profile = workspace.host_profile(home, name)
     key = profile["install"]
@@ -43,16 +81,7 @@ def selection(home: Path, name: str) -> Record:
     with records.transaction(home) as db:
         saved = deployment.load(db, key)
         target = saved["target"]
-        require(
-            saved["state"] == "VERIFIED"
-            and saved["binding"] == profile["binding"]
-            and saved["host"] == name
-            and target["root"] == profile["target"]["root"]
-            and target["node"] == digest(saved["node"])
-            and saved["proof"]["binding"] == digest(target),
-            "DEPLOYMENT_CHANGED",
-            3,
-        )
+        require(_current(saved, profile, name), "DEPLOYMENT_CHANGED", 3)
         requalification.require_original(db, saved)
         for run in records.keys(db):
             plan, entry = records.load(db, run)
@@ -67,7 +96,7 @@ def selection(home: Path, name: str) -> Record:
             )
             codec.uuid(plan["attempt"])
             attempts[plan["attempt"]] = receipt(entry)
-    require(len(attempts) <= 128, "MEASURE_LIMIT", 3)
+    require(len(attempts) <= ATTEMPT_LIMIT, "MEASURE_LIMIT", 3)
     return dict(install=saved, attempts=attempts, reader=digest(command()), accounting=ACCOUNTING)
 
 
@@ -79,7 +108,7 @@ def verify(raw: bytes, request: Record) -> Record:
         raise Problem("MEASURE_" + data["refused"], 5)
     codec.fields(data, "request attempts groups")
     groups = data["groups"]
-    codec.integer(data["attempts"], 0, 128)
+    codec.integer(data["attempts"], 0, ATTEMPT_LIMIT)
     require(
         data["request"] == digest(request) and data["attempts"] == len(request["attempts"]),
         "MEASUREMENT_CONFLICT",
@@ -89,7 +118,7 @@ def verify(raw: bytes, request: Record) -> Record:
 
 
 def _totals(groups: Record, attempts: int, archive_bytes: int) -> Record:
-    codec.integer(attempts, 0, 128)
+    codec.integer(attempts, 0, ATTEMPT_LIMIT)
     codec.fields(groups, " ".join(retained.CATEGORIES))
     fields = "files directories logical allocated"
     total = dict.fromkeys(fields.split(), 0)
@@ -113,6 +142,44 @@ def _totals(groups: Record, attempts: int, archive_bytes: int) -> Record:
         5,
     )
     return dict(attempts=attempts, groups=groups, **total)
+
+
+def display(stored: Record, saved: Record, past: list[Allocation] | None) -> Record | None:
+    """Only expose checked numbers from the linked deployment, including older summaries."""
+    body = stored["body"]
+    if stored["binding"] != saved["binding"] or body.get("deployment") != digest(saved["target"]):
+        return None
+    codec.timestamp(stored["at"])
+    error = code(stored["error"])
+    if error is not None:
+        return dict(at=stored["at"], state="failed", error=error, totals=None)
+    legacy = "accounting" not in body
+    if not legacy and (
+        body["accounting"] != ACCOUNTING
+        or past is None
+        or not any(
+            row.deployment == saved["target"]["folder"]
+            and row.measurement is not None
+            and row.measurement.allow_credit
+            for row in past
+        )
+    ):
+        return None
+    totals = body.get("totals")
+    checked = None
+    if isinstance(totals, dict):
+        n = totals.get("attempts")
+        if type(n) is int and 0 <= n <= ATTEMPT_LIMIT:
+            try:
+                checked = _totals(totals.get("groups", {}), n, saved["bytes"])
+            except Problem:
+                if legacy:
+                    checked = dict(attempts=n)
+    if not legacy and checked is None:
+        return None
+    return dict(
+        at=stored["at"], state="legacy" if legacy else "measured", error=None, totals=checked
+    )
 
 
 def measurements(

@@ -93,6 +93,7 @@ Project files, relative to the repository root.
 - `docs/adr/0051-offline-settlement.md`
 - `docs/adr/0052-storage-identity.md`
 - `docs/adr/0053-storage-breakdown.md`
+- `docs/adr/0054-measurement-scope.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -232,6 +233,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/field_cpu.py`
 - `docs/evidence/P05/handshake-absence.md`
 - `docs/evidence/P05/local.md`
+- `docs/evidence/P05/measurement-scope.md`
 - `docs/evidence/P05/offline-settlement.md`
 - `docs/evidence/P05/p05-b.md`
 - `docs/evidence/P05/qualification.md`
@@ -556,6 +558,7 @@ Project files, relative to the repository root.
 - `tests/test_research_local_drafts.py`
 - `tests/test_research_locations.py`
 - `tests/test_research_logbook.py`
+- `tests/test_research_measurement_scope.py`
 - `tests/test_research_measurements.py`
 - `tests/test_research_monitor.py`
 - `tests/test_research_multicore.py`

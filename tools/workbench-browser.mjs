@@ -179,6 +179,11 @@ async function storageBreakdown(page) {
   stage("storage charges, shared limits and offline shortfalls");
   const budget=page.locator(".budget");
   const details=budget.locator(".storage-charges");
+  const retention=page.getByRole("region",{name:"受管目录占用"});
+  const measure=retention.locator('[data-action="measure"]');
+  assert.match(await retention.innerText(),/当前部署 · 终态 0 \/ 128 项 · 在途 1 项/);
+  assert.match(await retention.innerText(),/该部署仍有实验占用/);
+  assert(await measure.isDisabled());
   assert.match(await budget.innerText(),/上限来源\s*默认值/);
   assert.equal(await budget.locator(".note").count(),0);
   assert.equal(await details.locator("summary span").count(),0);
@@ -200,19 +205,55 @@ async function storageBreakdown(page) {
   let index;
   const respond=route=>route.request().postDataJSON().action==="index"?
     route.fulfill({json:{result:index}}):route.continue();
+  const project=async(changes,section,message)=>{
+    index={...original,nodes:original.nodes.map(n=>n===node?{...n,...changes}:n)};
+    await click(page,"reload");
+    await section.getByText(message).waitFor();
+    await page.locator("#shell:not([aria-busy])").waitFor();
+  };
   const show=async(props,estimated,message)=>{
     const view={...node.budget,...props,limit:1024*mib,pending_bytes:74*mib,declared:5000*mib,
       measured_attempts:6,breakdown:{
         pending:part(74,1),reconciled:part(6,3),estimated:part(estimated,2),installations:part(2,0,2),
         measured:part(512,6,1),fallback:part(190,1,1)
       }};
-    index={...original,nodes:original.nodes.map(n=>n===node?{...n,budget:view}:n)};
-    await click(page,"reload");
-    await budget.getByText(message).waitFor();
-    await page.locator("#shell:not([aria-busy])").waitFor();
+    await project({budget:view},budget,message);
   };
   await page.route(endpoint,respond);
   try {
+    const scope={attempts:128,pending:0,limit:128,blocked:null};
+    const legacy={at:original.at,state:"legacy",error:null,totals:{attempts:1}};
+    await project({measurement:null,retention:null},retention,/核算范围尚未核实/);
+    assert(await measure.isDisabled());
+    await project({measurement:{...scope,attempts:129,blocked:"MEASURE_LIMIT"},retention:legacy},
+      retention,/超过整批核算上限/);
+    assert.match(await retention.innerText(),/终态 129 \/ 128 项 · 在途 0 项/);
+    assert.match(await retention.innerText(),/旧版统计.*1 次实验.*不抵扣存储预算/);
+    assert.equal(await retention.locator("table").count(),0);
+    assert(await measure.isDisabled());
+    await project({measurement:scope,retention:{at:original.at,state:"failed",
+      error:"MEASURE_UNEXPECTED_OBJECT",totals:null}},retention,/核算失败 · MEASURE_UNEXPECTED_OBJECT/);
+    assert.match(await retention.innerText(),/最近尝试/);
+    assert.doesNotMatch(await retention.innerText(),/核算于|旧版统计/);
+    assert.equal(await retention.locator("table").count(),0);
+    assert.match(await retention.innerText(),/终态 128 \/ 128 项 · 在途 0 项/);
+    assert(await measure.isEnabled());
+    assert.equal(await measure.getAttribute("title"),"预览核算范围");
+    await page.setViewportSize({width:390,height:844});
+    await width(page);
+    await page.setViewportSize({width:1440,height:960});
+    const empty={files:0,directories:0,logical:0,allocated:0};
+    const totals={attempts:1,files:3,directories:2,logical:5120,allocated:16384,groups:{
+      runner:{files:1,directories:0,logical:4096,allocated:4096},
+      metadata:{files:2,directories:2,logical:1024,allocated:12288},
+      logs:empty,source:empty,output:empty,scratch:empty
+    }};
+    await project({measurement:{...scope,blocked:"DEPLOYMENT_DRIFT"},
+      retention:{at:original.at,state:"measured",error:null,totals}},
+      retention,/系统或存储身份与原部署不符/);
+    assert(await measure.isDisabled());
+    assert.match(await retention.innerText(),/核算于/);
+    assert.match(await retention.locator("table").innerText(),/合计 · 1 次实验\s*3\s*2\s*5 KiB\s*16 KiB/);
     await show({limit_source:"configured",storage:1024*mib,remaining:0,over_limit_bytes:0,
       base_shortfall_bytes:65*mib+4},240,/存储预算已用完.*还差 65 MiB/);
     assert.match(await budget.innerText(),/上限来源\s*本入口设置/);
