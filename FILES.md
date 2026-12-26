@@ -270,6 +270,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/study-field.md`
 - `docs/evidence/P05/submit-refusal.md`
 - `docs/evidence/P05/training.md`
+- `docs/evidence/P06/accounting-invariants.md`
 - `docs/evidence/P06/coexistence-numbers.md`
 - `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/dual-copy.md`
@@ -660,6 +661,7 @@ Project files, relative to the repository root.
 - `tests/test_research_absence.py`
 - `tests/test_research_absence_site.py`
 - `tests/test_research_access.py`
+- `tests/test_research_accounting_invariants.py`
 - `tests/test_research_actions.py`
 - `tests/test_research_backup.py`
 - `tests/test_research_backup_settlement.py`

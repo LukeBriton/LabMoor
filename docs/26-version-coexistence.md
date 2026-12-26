@@ -60,6 +60,8 @@ dev4 与 dev1 的双向恢复限于 research-3.1 作业。dev5（`fcdfc51`）与
   早期支持此策略的包可能没有明细。在原根离线执行 `research storage-budget --host worker --json`
   （`worker` 换成登记名）。已有部署时用 `budget.breakdown` 核对费用构成，
   用 `budget.measurement` 核对当前部署范围。[字段说明](03-protocol.md)列出二者的区别。
+  [早期 3.1 部署的容量组](evidence/P06/accounting-invariants.md)可从同一主机、同一绑定的其他部署核实。
+  各项证据须一致。其他入口不能替代原绑定。
   缺失字段不能当作零费用或零在途。更新程序后，尚未确认的预算变更请重新预览。
 - **核对核销凭据格式。** 多个开发快照共用 dev6 包号及账本结构号。用
   `research capabilities --json` 查看 `capabilities.research.reconciliation`。

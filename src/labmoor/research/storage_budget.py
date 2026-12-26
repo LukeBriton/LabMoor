@@ -21,6 +21,7 @@ HISTORY = "STORAGE_BUDGET_HISTORY"
 
 Location = tuple[str, str | None, str]
 Tag = tuple[str, str]
+Endpoint = tuple[str, str]
 
 
 def _tags(name: str, group: str | None, boot: str | None) -> set[Tag]:
@@ -59,37 +60,48 @@ def matches(related: set[Tag], name: str, group: str | None, boot: str) -> bool:
 def sites(db: sqlite3.Connection, home: Path | None) -> Iterator[tuple[str, Record, str]]:
     """Recover a missing 3.1 group without rewriting the approved deployment."""
     items = deployment.installations(db)
-    known: dict[tuple[str, str], str] = {}
+    known: dict[Endpoint, str] = {}
+    missing = set()
     for item in items.values():
+        identity = item["host"], item["binding"]
         if "capacity_group" in item:
-            identity = item["host"], item["binding"]
             group = item["capacity_group"]
             require(known.setdefault(identity, group) == group, "DEPLOYMENT_CHANGED", 5)
+        else:
+            missing.add(identity)
+    if missing and offline.optional(db, "research_plans", "research-plan"):
+        affected = {k: v for k, v in items.items() if (v["host"], v["binding"]) in missing}
+        _legacy_groups(db, affected, known)
     for key, item in items.items():
         identity = item["host"], item["binding"]
         if identity not in known:
-            known[identity] = _legacy_group(home, db, key, item)
+            require(home is not None, "DEPLOYMENT_CHANGED", 3)
+            assert home is not None
+            known[identity] = deployment.bound_group(home, item)
         yield key, item, known[identity]
 
 
-def _legacy_group(home: Path | None, db: sqlite3.Connection, key: str, item: Record) -> str:
+def _legacy_groups(
+    db: sqlite3.Connection, affected: dict[str, Record], known: dict[Endpoint, str]
+) -> None:
+    """Collect every applicable placement before falling back to the original endpoint."""
     from . import records
 
-    # A reviewed plan can still identify the original group while the route is unavailable.
-    if offline.optional(db, "research_plans", "research-plan"):
-        for (ident,) in db.execute(
-            "SELECT id FROM research_plans WHERE instr(body,?)>0 ORDER BY rowid",
-            (key.encode("ascii"),),
-        ):
-            plan = records.plan(db, ident)
-            if plan.get("deployment") != key or "capacity_group" not in plan:
-                continue
-            deployment.association(plan, item)
-            codec.sha(plan["capacity_group"])
-            return str(plan["capacity_group"])
-    require(home is not None, "DEPLOYMENT_CHANGED", 3)
-    assert home is not None
-    return deployment.bound_group(home, item)
+    # Scan once for all missing groups. Only the audited reread can supply a group.
+    for ident, raw in db.execute("SELECT id,body FROM research_plans ORDER BY rowid"):
+        require(type(raw) is bytes, "PLAN_CORRUPT", 5)
+        key = decode(raw, "PLAN_CORRUPT").get("deployment")
+        if not isinstance(key, str) or key not in affected:
+            continue
+        plan = records.plan(db, ident)
+        if "capacity_group" not in plan:
+            continue
+        item = affected[key]
+        deployment.association(plan, item)
+        group = plan["capacity_group"]
+        codec.sha(group)
+        identity = item["host"], item["binding"]
+        require(known.setdefault(identity, group) == group, "DEPLOYMENT_CHANGED", 5)
 
 
 def policies(db: sqlite3.Connection) -> dict[str, Record]:
