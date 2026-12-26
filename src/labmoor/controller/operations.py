@@ -250,16 +250,18 @@ def cancel(db: DB, scope: Scope, args: Record) -> Record:
 def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
     if action == "grant":
         restricted = args.get("role") == "submit"
+        sharing = args.get("role") == "report"
+        required = " plan digest" if restricted else " report digest" if sharing else ""
         fields(
             args,
-            "project role seconds" + (" plan digest" if restricted else ""),
+            "project role seconds" + required,
             "approved_until" if restricted else "",
         )
         project = project_info(db, Scope(), args["project"])["id"]
         role = args["role"]
-        require(role in ("read", "prepare", "execute", "submit"), "INVALID_REQUEST")
+        require(role in ("read", "prepare", "execute", "submit", "report"), "INVALID_REQUEST")
         seconds = number(args["seconds"], 60, 86400)
-        require(db.execute("SELECT count(*) FROM grants").fetchone()[0] < 512, "GRANT_LIMIT")
+        permits.check_index(db, adding=True)
         expires = expiry(seconds)
         if restricted:
             plan = reviewed(db, Scope(), {"plan": args["plan"], "digest": args["digest"]})
@@ -273,17 +275,32 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
                 3,
             )
             expires = min(plan["expires"], expires)
+        if sharing:
+            from . import shared_report
+
+            binding = dict(report=identifier(args["report"]), sha256=args["digest"])
+            shared_report.validate(db, project, binding)
         key, secret = new_id(), token_bytes(32)
-        path = service.root.credential(key)
-        policy.publish(path, secret)
+        service.stage_key(db, key, secret)
         db.execute(
             "INSERT INTO grants VALUES(?,?,?,?,NULL,?)",
-            (key, project, "read" if restricted else role, expires, policy.hash_bytes(secret)),
+            (
+                key,
+                project,
+                "read" if restricted or sharing else role,
+                expires,
+                policy.hash_bytes(secret),
+            ),
         )
         if restricted:
             db.execute(
                 "INSERT INTO grant_plans VALUES(?,?,?,?,?)",
                 (key, plan["id"], plan["digest"], plan["expires"], decision),
+            )
+        if sharing:
+            db.execute(
+                "INSERT INTO grant_reports VALUES(?,?,?)",
+                (key, binding["report"], binding["sha256"]),
             )
     else:
         fields(args, "grant")

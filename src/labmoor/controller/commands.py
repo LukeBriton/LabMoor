@@ -98,14 +98,14 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--name", required=True)
         if name in ("draft", "grant", "plans", "tasks", "events", "reports"):
             op.add_argument("--project", required=name in ("draft", "grant"))
-        if name in ("plans", "tasks", "reports"):
+        if name in ("plans", "tasks", "reports", "grants"):
             op.add_argument("--before", type=int)
         if name in ("task", "events", "report-series"):
             op.add_argument("--after", type=int)
         if name == "events":
             op.add_argument("--latest", action="store_true", help="most recent page")
             op.add_argument("--milestones", action="store_true", help="omit per-epoch updates")
-        if name in ("task", "tasks", "events", "plans", "report-series", "reports"):
+        if name in ("task", "tasks", "events", "plans", "report-series", "reports", "grants"):
             op.add_argument("--limit", type=int)
         if name == "draft":
             op.add_argument("--seeds", type=int, nargs="+", required=True)
@@ -139,10 +139,13 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--tasks", nargs="+", required=True)
         if name == "grant":
             op.add_argument(
-                "--role", choices=("read", "prepare", "execute", "submit"), required=True
+                "--role", choices=("read", "prepare", "execute", "submit", "report"), required=True
             )
             op.add_argument("--plan", help="required only for submit")
-            op.add_argument("--digest", help="required only for submit")
+            op.add_argument("--report", help="required only for a frozen report grant")
+            op.add_argument(
+                "--digest", help="required plan digest for submit or report SHA-256 for report"
+            )
             op.add_argument("--approved-until", help="require the displayed approval expiry")
             op.add_argument("--seconds", type=int, required=True)
         if name in ("mcp", "revoke"):
@@ -174,12 +177,14 @@ def capabilities() -> Record:
             "approved-plan-grant-1",
             "local-measurements-1",
             "local-maintenance-1",
+            "frozen-report-grant-1",
+            "grant-pages-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
         mcp={
             role: [item["name"] for item in controller.menu(role)]
-            for role in ("read", "prepare", "execute", "submit")
+            for role in ("read", "prepare", "execute", "submit", "report")
         },
     )
 

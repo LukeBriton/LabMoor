@@ -298,3 +298,22 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
   science 负责封存数值，agentclient 负责 MCP，workbench 负责 GUI 和浏览器。
   当前均在同一分支按独占文件开发，发行版测试只用冻结目录。后续须核对事务回滚、
   授权事件和分页边界，验证 dev11、dev12 到新根的迁移。
+
+## 20 · dev13 单份报告与授权故障
+
+- `candidate/p08-local` 自 `6ce856d` 开发，`3442cbc` 为 dev12 交付记录。
+  按 [0067](../../adr/0067-frozen-report-access.md) 新增 8006。主集成完成签发、
+  单报告可见性、凭据回滚、授权分页、审计和迁移。分工及测试见
+  [数值口径](report-share-values.md)、[MCP](report-share-mcp.md)与
+  [浏览器](report-share-ui.md)。原四种权限不增加报告权限。不更改 Runner。
+- science 交叉审查发现凭据提前落盘、授权事件戳漏验和异常游标遗漏。主集成用
+  `tests/test_controller_report_grants.py` 复现 10 项失败，修正后重跑均通过。
+  另复现同名文件被截断时的误清理，按实际写入长度与内容复核。提交已生效但丢确认
+  时保留原凭据，复用同一请求。测试 512 份真实合成权限，全量响应超限时提示分页。
+- 初次双端故障测试中，WSL 的五项模拟同时阻止了回滚时的目录同步，返回
+  GRANT_ROLLBACK_UNCONFIRMED。保留该拒绝，拆分单次故障和持续同步失败。
+  同一产品摘要 `eb031f628f4b17b88c081743c720fd912432c80dee659dd7eaf96aa51d2ae1da`
+  的九个定向文件在 Windows 通过 175 项、跳过一项 Unix 检查，WSL 通过 176 项。
+  覆盖报告授权、单计划、诊断、备份、升级历史、三组 Agent 与封存数值。
+  先期还从真实 dev12 安装恢复到 dev13 开发副本，49,152 字节前缀经过两次恢复后
+  续传并与原文件一致。下一步对冻结提交做安装、GUI、Codex、旧版与全量检查。

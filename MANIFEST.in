@@ -23,6 +23,8 @@ include tools/install-local.py
 include tools/workbench-browser.mjs
 include tools/controller-browser.mjs
 include tools/check-controller-mcp.py
+include tools/check-report-mcp.py
+include tools/check-report-share.mjs
 include tools/check-controller-mixed.mjs
 include tools/check-controller-upgrade.py
 include tools/check-storage-numbers.mjs

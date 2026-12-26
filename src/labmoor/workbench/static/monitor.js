@@ -48,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>health.schema===8002 || health.schema===8003 || health.schema===8004 || health.schema===8005;
+export const hasArchive=health=>[8002,8003,8004,8005,8006].includes(health.schema ?? 0);
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -134,6 +134,7 @@ export function diagnosticReview(receipt) {
       ${pairRow("平台与组件",d.platform+" · Python "+d.python+" · SQLite "+d.sqlite)}
       ${pairRow("待处理 / 上限",d.queue.pending+" / "+d.queue.limit)}
       ${pairRow("运行中",d.queue.running)}
+      ${d.schema===8006 && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
       ${pairRow("台账页总量",bytes(d.storage.ledger_bytes))}
       ${pairRow("报告正文",d.storage.reports+" 份 · "+bytes(d.storage.reports_bytes))}
       ${pairRow("备份大小上限",bytes(d.storage.backup_max_bytes))}
@@ -524,8 +525,8 @@ const warnings={
 };
 
 /** @param {LocalProject[]} projects @param {LocalComparison} report
- * @param {boolean} archival @param {LocalReport} [saved] */
-function statistics(projects,report,archival,saved) {
+ * @param {boolean} archival @param {LocalReport} [saved] @param {boolean} [share] */
+function statistics(projects,report,archival,saved,share=false) {
   return html`<section class="panel pad">
     <div class="spread">
       <div>
@@ -543,6 +544,18 @@ function statistics(projects,report,archival,saved) {
     ${saved?html`<div class="inline micro">报告 ${hash(saved.id)} · 摘要 ${hash(saved.sha256)} · ${saved.format}</div>`:
       html`<div class="inline micro">程序 ${hash(report.source)} · 证据 ${hash(report.evidence)} · ${report.format}</div>`}
     <div class="local-warnings">${(saved?.warnings || report.warnings).map(w=>note(warnings[w] || w,"warn"))}</div>
+    ${saved && share && html`<form id="share-report" class="local-share">
+      <div>
+        <h3>${icon("shield",17)}仅共享这份报告</h3>
+        <p class="micro">让本机 Agent 限时读取这份报告的数值和配对结果。项目及后续实验不在范围内。</p>
+      </div>
+      <div class="local-share-terms">
+        <label>有效时长（分钟）
+          <input name="minutes" type="number" min="1" max="1440" step="1" value="15" required>
+        </label>
+        <button class="btn" type="submit">核对共享范围${icon("right",16)}</button>
+      </div>
+    </form>`}
   </section>
   <section class="panel section">
     <header class="panel-heading"><h2>种子间统计</h2>
@@ -628,10 +641,11 @@ function sourceEvidence(t) {
   </details>`;
 }
 
-/** @param {LocalProject[]} projects @param {LocalArchive} archive @param {boolean} pairing */
-export function archiveDetail(projects,archive,pairing) {
+/** @param {LocalProject[]} projects @param {LocalArchive} archive @param {boolean} pairing
+ * @param {boolean} [share] */
+export function archiveDetail(projects,archive,pairing,share=false) {
   const {report:r,comparison:c,tasks,definitions}=archive;
-  return html`${statistics(projects,c,true,r)}
+  return html`${statistics(projects,c,true,r,share)}
   ${pairing && pairedPanel(archive)}
   <section class="panel section pad local-definitions">
     <details>

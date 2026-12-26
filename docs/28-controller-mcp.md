@@ -2,7 +2,8 @@
 
 [controller/1](adr/0055-local-controller.md) 的 MCP 委托限于独立候选根上的内置 CPU 分类实验。
 [手工导入的指标资料](32-local-measurements.md)不进入项目视图，也没有对应的 MCP 工具。
-每个 stdio 进程使用一份限时、限项目的本机授权。工作台、CLI 和这些进程读写同一控制器。
+每个 stdio 进程使用一份限时的本机授权，范围为单个项目或一份封存报告。
+工作台、CLI 和这些进程使用同一控制器。
 旧版[静态摘要与限时共享](24-local-agent.md)和[受托单机实验](25-reviewed-studies.md)
 保留原命令和原权限，不能用作本接口的授权。
 
@@ -49,13 +50,15 @@ tool_timeout_sec = 30
 | `prepare` | 增加向本项目提交待审草稿的能力，每份授权最多创建 64 个草稿 |
 | `execute` | 可读取、起草和提交此项目中任意已批准且未过期的普通计划 |
 | `submit` | 可读取整个项目，仅能提交一份已指定且未过期的普通计划，没有起草权限 |
+| `report` | 从 dev13 起，只读一份已封存报告的数值、曲线及配对结果。无项目读取权限 |
 
 申请时长为 60 至 86,400 秒。`submit` 还受本次审批期限约束，实际剩余时间可能更短。
 客户端不能自行批准、续期、签发、改项目、停止服务、
 取消任务、切换运行目标、选择文件或执行命令。若多个执行者不应互相消费批准，
 应使用不同项目或只给其中一个客户端 `execute`。共用授权也会共用撤销、写入预算和请求键。
 
-单项暂缓、调度优先级、续算、历史报告、按种子配对及本机诊断由操作员管理。
+单项暂缓、调度优先级、续算、保存和导出报告及本机诊断由操作员管理。
+四种项目角色均不能访问封存报告或报告内的配对结果。
 受托签名调用以及 MCP 均不返回队列明细 `dispatch`、`queue`、运行环境摘要、
 续算血缘、排程和报告事件。已授予的项目仍能读取审批优先级与任务原状态。
 任务在 QUEUED 状态停留时，联系操作员核对依赖、单项暂缓和服务模式。
@@ -63,7 +66,7 @@ tool_timeout_sec = 30
 不能用原 execute 权限发起或消费续算。恢复工具不会将原授权转到新控制器。
 
 所有工具名均带 `labmoor_controller_` 前缀。每次 `tools/list` 都复核服务与授权。
-客户端启动时根或授权无效会退出，运行中撤销会阻止后续调用。
+客户端启动时根或授权无效会退出，运行中撤销会阻止后续调用。下表只适用于项目角色。
 
 | 后缀 | 参数 | 结果或用途 |
 |---|---|---|
@@ -83,6 +86,53 @@ tool_timeout_sec = 30
 64 KiB。返回内容有 `untrusted=true`。项目名、授权 ID、操作者标识、文件路径、
 原始日志和任何凭据均不会作为工具结果发给模型。合成标识、参数和数值可关联同一项目
 的其他记录，已经披露的信息无法通过撤销收回。
+
+在「Agent 授权」按页核对，或使用 `grants --limit 20`，再将非空 `next` 传给
+`grants --limit 20 --before N`。8006 保留无参数的小列表，过大时提示
+`PAGINATION_REQUIRED`。一份控制根最多保留 512 份授权，撤销或过期不重置计数。
+凭据写入失败、收到 `GRANT_ROLLBACK_UNCONFIRMED` 或丢失响应时，先核对原根、
+授权列表与事件。请勿手改 credentials 目录或用新的请求值重签。相同请求的历史
+回执不能证明授权现在有效。异常断电可能留下没有台账记录的文件，本机接口不会接受它。
+
+## 仅共享一份封存报告
+
+适用 dev13、schema 8006。若只需复核一份[历史报告](31-controller-reports.md)，
+选择 `report`。项目 `read` 还会披露后续任务和任务标识。需要分别撤销时，请分别签发。
+
+在「历史报告」中查看已保存的报告，在「仅共享这份报告」中填写 1 至 1440 分钟，
+点击「核对共享范围」。核对项目、报告 ID、完整 SHA-256、样本数、计入与缺失、
+有效期，再「签发只读授权」。在「Agent 授权」中取授权引用，使用上方私有配置。
+
+也可在 CLI 先查列表和报告，核对 `report.project`、`report.id` 和 `report.sha256`。
+将这三个值分别填入最后一条命令。不要用输入或 CSV 摘要替代完整报告摘要。
+
+```powershell
+& $Python -I -B -m labmoor controller --home $Root reports --project PROJECT_ID
+& $Python -I -B -m labmoor controller --home $Root report --report REPORT_ID
+$Issue = [guid]::NewGuid().ToString('N')
+& $Python -I -B -m labmoor controller --home $Root grant --role report --project PROJECT_ID --report REPORT_ID --digest REPORT_SHA256 --seconds 900 --request $Issue
+```
+
+核对 `grant.snapshot` 后，给客户端配置 `grant.id`。只有以下四个工具，均无需传入
+授权、项目、报告或任务 ID。每次读取都应核对 `report_sha256` 和 `expires`。
+只有操作者拿到原报告，工具返回的摘要可供双方核对，不能据此重建或验证原文件。
+
+| 工具后缀 | 参数示例 | 读法 |
+|---|---|---|
+| `health` | `{}` | 核对角色、版本、目标和报告摘要。无项目、控制器标识、构建摘要或队列状态 |
+| `shared_summary` | `{}` | 查看保存时间、终态、末点和分组统计。`sample` 从 1 编号，只在这份报告中有效 |
+| `shared_series` | `{"sample":1,"limit":2}` | 读取完整或部分曲线。可选 `limit` 为 1 至 20，默认 20。下页把 `next` 作为 `after`，直至 `null` |
+| `shared_paired` | `{"epochs":3,"baseline":40,"candidate":80}` | 选同一目标轮次、两种不同学习率。按种子列出候选减基线的差值和未配对原因 |
+
+先查看分组再替换示例参数。学习率为 `rate / 1000`，40 表示 0.04。
+曲线保留续算时复用的前缀，未记录的轮次不补值。分组仅计成功终态的末轮。
+配对还要求两侧均为运行环境可核对的直接训练。差值中的损失单位为 nat，
+准确率、F1 和 UAR 使用比例。缺失不计零，少于两对时样本标准差为 `null`。
+统计由当前应用按封存证据计算，仅用于描述这份合成报告。
+
+授权和撤销留有记录，每次读取不会单独记账。撤销后其他独立授权仍然有效。
+摘要和数值可能与已知实验关联，已披露的数据无法撤回。详见
+[单份报告授权提案](adr/0067-frozen-report-access.md)。
 
 ## 仅委托一份计划
 
@@ -108,7 +158,7 @@ approval。Agent 先在 plans 核对组合范围、状态和期限，再使用 p
 先于相同请求的回执读取。若需继续观察可另行签发只读授权。参见
 [单计划授权提案](adr/0064-approved-plan-grant.md)。
 
-## 一个可复查的工作流
+## 项目协作工作流
 
 1. 通过 `health` 核对自己的角色、项目和过期时间。用 `projects` 查看内置程序摘要。
 2. 让准备客户端调用 `labmoor_controller_draft`。每个写入意图使用新的 32 位小写
@@ -147,7 +197,11 @@ approval。Agent 先在 plans 核对组合范围、状态和期限，再使用 p
 
 ```powershell
 & $Python -I -B tools/check-controller-mcp.py --require-wheel --codex (Get-Command codex.exe).Source
+& $Python -I -B tools/check-report-mcp.py --require-wheel --codex (Get-Command codex.exe).Source
 ```
 
 Windows 开发解释器已用 Codex 0.177.4 分别调用 execute 的九个工具和 submit 的
 八个工具，新增一项真实的合成 CPU 任务。错误计划、重复消费和撤销后访问被拒绝。测试不涉及真实研究服务器、外部模型或生产控制根。
+
+第二条命令另建临时控制根，核对同项目两份报告、两个独立 stdio 进程、重开与撤销。
+可省去 `--codex` 及其参数。见[四个报告工具的实测记录](evidence/P08/report-share-mcp.md)。

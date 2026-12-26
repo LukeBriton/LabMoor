@@ -5,7 +5,15 @@ from __future__ import annotations
 import sqlite3
 
 from ..private import require
-from . import GRANT_SCHEMA, PREVIOUS, READABLE, REPORT_SCHEMA, SCHEDULE_SCHEMA, SCHEMA
+from . import (
+    GRANT_SCHEMA,
+    PREVIOUS,
+    READABLE,
+    REPORT_SCHEMA,
+    SCHEDULE_SCHEMA,
+    SCHEMA,
+    SERIES_SCHEMA,
+)
 
 TABLES = {
     "controller": """(
@@ -118,6 +126,14 @@ for name in ("measurements", "measurement_steps"):
     DDL[name] = f"CREATE TABLE {name} {TABLES[name]}"
 
 
+SERIES_DDL = DDL.copy()
+TABLES["grant_reports"] = """(
+        grant_id TEXT PRIMARY KEY NOT NULL REFERENCES grants,
+        report TEXT NOT NULL REFERENCES reports, sha256 TEXT NOT NULL
+    )"""
+DDL["grant_reports"] = f"CREATE TABLE grant_reports {TABLES['grant_reports']}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
@@ -125,6 +141,7 @@ def layout(version: int) -> dict[str, str]:
         REPORT_SCHEMA: REPORT_DDL,
         SCHEDULE_SCHEMA: SCHEDULE_DDL,
         GRANT_SCHEMA: GRANT_DDL,
+        SERIES_SCHEMA: SERIES_DDL,
         SCHEMA: DDL,
     }[version]
 

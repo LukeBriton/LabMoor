@@ -91,11 +91,12 @@ def _projects(db: DB) -> None:
 
 
 def _grants(db: DB, version: int) -> None:
+    permits.check_index(db)
     for row in db.execute("SELECT * FROM grants"):
         data = dict(row)
         _hash(data.pop("fingerprint"))
         if version >= GRANT_SCHEMA:
-            data = permits.issued(db, data)
+            data = permits.issued(db, data, version=version)
         key = identifier(data["id"])
         codec.timestamp(data["expires"])
         events = db.execute(

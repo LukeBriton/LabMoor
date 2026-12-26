@@ -14,6 +14,7 @@ from .identity import OPERATOR, fields, identifier, number
 from .store import DB, Store
 
 READ = {"health", "projects", "plans", "tasks", "task", "events", "compare"}
+SHARED = {"shared-summary", "shared-series", "shared-paired"}
 MANAGE = {"pause", "resume", "drain", "stop"}
 STATES = (
     "QUEUED",
@@ -35,8 +36,10 @@ class Scope:
     project: str | None = None
     expires: str | None = None
     permit: Record | None = None
+    snapshot: Record | None = None
 
     def select(self, project: str | None) -> str | None:
+        require(self.snapshot is None and self.role != "report", "PERMISSION_DENIED", 3)
         if project is None:
             return self.project
         identifier(project)
@@ -47,8 +50,8 @@ class Scope:
 def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     if actor == OPERATOR:
         return Scope()
-    row = db.execute("SELECT * FROM grants WHERE id=?", (identifier(actor),)).fetchone()
-    require(row, "GRANT_DENIED", 3)
+    row = db.execute("SELECT rowid,* FROM grants WHERE id=?", (identifier(actor),)).fetchone()
+    require(row and 0 < row["rowid"] < permits.CURSOR_END, "GRANT_DENIED", 3)
     require(row["revoked"] is None, "GRANT_REVOKED", 3)
     summary = permits.issued(db, dict(row))
     require(
@@ -62,6 +65,9 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     require(row["expires"] > codec.now(), "GRANT_EXPIRED", 3)
     require(row["fingerprint"] == policy.hash_bytes(service.root.key(actor)), "GRANT_DENIED", 3)
     role = summary["role"]
+    if role == "report":
+        require(action in SHARED or action == "health", "PERMISSION_DENIED", 3)
+        return Scope(actor, role, row["project"], row["expires"], snapshot=summary["snapshot"])
     require(
         action in READ
         or (action == "draft" and role in ("prepare", "execute"))
@@ -337,7 +343,58 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
     return dict(items=items, next=items[-1]["seq"] if items else after, more=len(rows) > limit)
 
 
+def _grants(db: DB, args: Record) -> Record:
+    from .client import MAX_FRAME
+
+    fields(args, "", "before limit")
+    permits.check_index(db)
+    before = number(args.get("before", permits.CURSOR_END), 1, permits.CURSOR_END)
+    limit = number(args.get("limit", 20), 1, 50) if args else permits.MAX_GRANTS
+    rows = db.execute(
+        "SELECT rowid,id,project,role,expires,revoked FROM grants WHERE rowid<? "
+        "ORDER BY rowid DESC LIMIT ?",
+        (before, limit + 1),
+    ).fetchall()
+    page: Record = dict(grants=[permits.issued(db, dict(row)) for row in rows[:limit]])
+    if args:
+        page["next"] = rows[limit - 1]["rowid"] if len(rows) > limit else None
+    else:
+        # Preserve the original all-or-error contract. Never return a silent prefix.
+        require(
+            len(rows) <= limit and len(encode(page)) <= MAX_FRAME - 512,
+            "PAGINATION_REQUIRED",
+            3,
+        )
+    return page
+
+
+def _shared(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if scope.project is None or scope.snapshot is None or scope.role != "report":
+        raise Problem("PERMISSION_DENIED", 3)
+    if action == "health":
+        fields(args)
+        return dict(
+            api=API,
+            schema=service.root.schema,
+            version=__version__,
+            build=identity.build(),
+            controller=service.root.id,
+            instance=service.instance,
+            target=TARGET,
+            at=codec.now(),
+            role=scope.role,
+            expires=scope.expires,
+            report_sha256=scope.snapshot["sha256"],
+        )
+    require(action in SHARED, "PERMISSION_DENIED", 3)
+    from . import shared_report
+
+    return shared_report.read(db, scope.project, scope.snapshot, action, args)
+
+
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if scope.role == "report" or action in SHARED:
+        return _shared(db, service, scope, action, args)
     if action in series.READS:
         return series.read(db, scope.actor, action, args)
     if action == "diagnostics":
@@ -387,9 +444,8 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         )
         return dict(projects=[dict(r) for r in rows])
     if action == "grants":
-        fields(args)
-        rows = db.execute("SELECT id,project,role,expires,revoked FROM grants ORDER BY rowid DESC")
-        return dict(grants=[permits.issued(db, dict(row)) for row in rows])
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        return _grants(db, args)
     if action in ("plans", "tasks"):
         result = page(db, scope, action, args)
         if action == "plans" and scope.actor == OPERATOR and result["items"]:

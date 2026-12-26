@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev11 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev12 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -28,8 +28,9 @@ DEV8_PIN = "b4d57648ed6f7cb33a7e55cfa1c3bb66d86a9b9969018d2f37415345d993bddd"
 DEV9_PIN = "e1129cdeae9fc5e79522d0d968eff377d86e2ce673be2bdf725e8ab9fa39d9c5"
 DEV10_PIN = "de3693638bfa6e9d352ad1b130c327c0752ed99e6107de9ea1ddd2e2e7b02a2b"
 DEV11_PIN = "950c99dc76302f79d0849072b82094a8b7022d516b445598ae5d8e1282ce20d4"
-PINS = {7: OLD_PIN, 8: DEV8_PIN, 9: DEV9_PIN, 10: DEV10_PIN, 11: DEV11_PIN}
-SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005}
+DEV12_PIN = "8b34dbfe17c89590910bf90604988a527ac457ba8d0c77bd7e28005746d65983"
+PINS = {7: OLD_PIN, 8: DEV8_PIN, 9: DEV9_PIN, 10: DEV10_PIN, 11: DEV11_PIN, 12: DEV12_PIN}
+SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005, 13: 8006}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
@@ -264,6 +265,7 @@ def verify_rows(old, target, before, after, fixtures):
             (8002, "SELECT * FROM reports ORDER BY id"),
             (8003, "SELECT * FROM schedules ORDER BY task,revision"),
             (8004, "SELECT * FROM grant_plans ORDER BY grant_id"),
+            (8006, "SELECT * FROM grant_reports ORDER BY grant_id"),
             (
                 8005,
                 "SELECT id,label,format,size,sha256,received,created,rows,receipt,overview "
@@ -331,6 +333,7 @@ def migrate(
     retired,
     compatible,
     fixtures=(),
+    report_shares=0,
 ):
     """Check independent verification and both refusal directions without editing either root."""
     before, after = versions
@@ -345,7 +348,8 @@ def migrate(
     summary = cli(current, old, "backup", "--output", archive)
     assert summary["schema"] == before and summary["counts"]["queued"] == 1
     assert summary["counts"]["consumed"] == decisions
-    assert summary["counts"]["approved"] == summary["counts"]["shared"] == retired
+    assert summary["counts"]["approved"] == retired
+    assert summary["counts"]["shared"] == retired + report_shares
     assert summary["counts"]["reports"] == int(before >= 8002)
     measurement_counts(summary["counts"], before, fixtures, restoring=False)
     with archive.open("rb") as stream:
@@ -366,7 +370,8 @@ def migrate(
     assert restored["controller_tag"] != summary["controller_tag"]
     for result in (rehearsal, restored):
         assert result["blocked"] == 1
-        assert result["reset_approvals"] == result["revoked"] == retired
+        assert result["reset_approvals"] == retired
+        assert result["revoked"] == retired + report_shares
         measurement_counts(result["counts"], after, fixtures, restoring=True)
     assert all(restored["counts"][k] == 0 for k in ("queued", "approved", "shared"))
     for key in ("points", "tasks", "projects", "plans", "reports", "consumed", "grants"):
@@ -483,6 +488,30 @@ def limited_grant(program, home, project):
     return issued
 
 
+def share_frozen(program, home, summary):
+    """A frozen report grant must survive only as revoked history in the next restore."""
+    binding = dict(report=summary["id"], sha256=summary["sha256"])
+    grant = cli(
+        program,
+        home,
+        "grant",
+        "--role",
+        "report",
+        "--project",
+        summary["project"],
+        "--report",
+        binding["report"],
+        "--digest",
+        binding["sha256"],
+        "--seconds",
+        600,
+    )["grant"]
+    assert grant["role"] == "report" and grant["snapshot"] == binding and not grant["revoked"]
+    page = cli(program, home, "grants", "--limit", 1)
+    assert page["grants"] == [grant] and page["next"]
+    return grant
+
+
 def retired_grants(program, home, originals):
     items = cli(program, home, "grants")["grants"]
     grants = {g["id"]: g for g in items}
@@ -559,24 +588,30 @@ def series_change(program, home, action, item, *, refused=None):
     )
 
 
-def mixed_measurements(program, home, ready):
+def unfinished(program, home, i, label):
+    data = b"".join(
+        f'{{"step":{step},"split":"val","loss":{i}}}'.encode().ljust(127) + b"\n"
+        for step in range(512)
+    )
+    return import_measurement(program, home, label, "jsonl", data, partial=True)
+
+
+def mixed_measurements(program, home, ready, restored_prefix=None):
     """The verifier is globally paused. Exercise queued files and three open prefixes."""
     queued = import_measurement(program, home, "待核对", "csv", b"step,split,f1\n0,test,0.3\n")
-    fixtures = [ready, queued]
-    for i, label in enumerate(("接收中", "已暂停", "已取消")):
-        data = b"".join(
-            f'{{"step":{step},"split":"val","loss":{i}}}'.encode().ljust(127) + b"\n"
-            for step in range(512)
-        )
-        fixture = import_measurement(program, home, label, "jsonl", data, partial=True)
-        if i:
-            action = "series-pause" if i == 1 else "series-cancel"
-            fixture["item"] = series_change(program, home, action, fixture["item"])["series"]
+    if restored_prefix:
+        fixtures = [ready, restored_prefix, queued]
+    else:
+        fixtures = [ready, queued, unfinished(program, home, 0, "接收中")]
+    for i, label in enumerate(("已暂停", "已取消"), 1):
+        fixture = unfinished(program, home, i, label)
+        action = "series-pause" if i == 1 else "series-cancel"
+        fixture["item"] = series_change(program, home, action, fixture["item"])["series"]
         fixtures.append(fixture)
     assert [f["item"]["state"] for f in fixtures] == [
         "READY",
-        "QUEUED",
-        "RECEIVING",
+        "RECEIVING" if restored_prefix else "QUEUED",
+        "QUEUED" if restored_prefix else "RECEIVING",
         "PAUSED",
         "CANCELLED",
     ]
@@ -595,6 +630,9 @@ def series_budget(program, home, fixtures, reserved):
 
 def restored_measurements(program, home, fixtures):
     ready, queued, partial, paused, cancelled = fixtures
+    if queued["item"]["state"] == "RECEIVING":
+        queued, partial = partial, queued
+    assert queued["item"]["state"] == "QUEUED" and partial["item"]["state"] == "RECEIVING"
     old = partial["item"]
     key = ["--series", old["id"]]
     info = cli(program, home, "series-info", *key)
@@ -734,12 +772,16 @@ def check(base, args, release, wheel, successor):
         assert "local-measurements-1" in after["operator_features"]
     if successor >= 12:
         assert "local-maintenance-1" in after["operator_features"]
+    if version >= 8006:
+        assert {"frozen-report-grant-1", "grant-pages-1"} <= set(after["operator_features"])
+        assert len(after["mcp"]["report"]) == 4 and "report" not in before["mcp"]
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
     evidence = None
     prior_choices = []
     fixtures = []
+    predecessor_prefix = None
     with online(previous, old):
         key = cli(previous, old, "register", "--name", "历史实验")["project"]["id"]
         first = plan(previous, old, key, 1)
@@ -751,10 +793,14 @@ def check(base, args, release, wheel, successor):
             history.append(child)
             evidence = report(previous, old, child)
             assert "LEGACY_EVIDENCE" not in evidence["summary"]["warnings"]
-        if compatible:
+        if old_version >= 8005:
             ready = first_measurement(previous, old)
             ready_measurement(previous, old, ready)
             fixtures = [ready]
+            if not compatible:
+                predecessor_prefix = unfinished(previous, old, 0, "接收中")
+                fixtures.append(predecessor_prefix)
+                series_budget(previous, old, fixtures, 16384)
         assert cli(previous, old, "pause")["mode"] == "PAUSED"
         consumed = plan(previous, old, key, 2)
         pending = cli(previous, old, "enqueue", *consumed)["tasks"][0]
@@ -813,6 +859,17 @@ def check(base, args, release, wheel, successor):
     with online(current, target):
         assert cli(current, target, "health")["mode"] == "PAUSED"
         unchanged(current, target, history, version)
+        if predecessor_prefix:
+            prior = predecessor_prefix["item"]
+            item = cli(current, target, "series-info", "--series", prior["id"])["series"]
+            assert item == dict(
+                prior, revision=prior["revision"] + 1, state="PAUSED", updated=item["updated"]
+            )
+            series_change(current, target, "series-resume", prior, refused={"SERIES_CONFLICT"})
+            resumed = series_change(current, target, "series-resume", item)["series"]
+            assert resumed["state"] == "RECEIVING" and resumed["received"] == 49152
+            predecessor_prefix["item"] = resumed
+            series_budget(current, target, fixtures, 16384)
         blocked(current, target, pending)
         if prior_choices:
             assert schedule_events(current, target) == prior_choices
@@ -858,8 +915,8 @@ def check(base, args, release, wheel, successor):
         assert counts["BLOCKED"] == 1 and counts["SUCCEEDED"] == len(history)
         assert counts["QUEUED"] == 0
         if version >= 8005:
-            if compatible:
-                series_budget(current, target, fixtures, 0)
+            if old_version >= 8005:
+                series_budget(current, target, fixtures, 16384 if predecessor_prefix else 0)
             else:
                 ready = first_measurement(current, target)
             ready_measurement(current, target, ready)
@@ -879,8 +936,10 @@ def check(base, args, release, wheel, successor):
         if version >= 8004:
             grants.append(limited_grant(current, target, fresh))
         if version >= 8005:
-            fixtures = mixed_measurements(current, target, ready)
+            fixtures = mixed_measurements(current, target, ready, predecessor_prefix)
             series_budget(current, target, fixtures, 32768)
+        if version >= 8006:
+            grants.append(share_frozen(current, target, evidence["summary"]))
     if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
@@ -894,6 +953,7 @@ def check(base, args, release, wheel, successor):
             (version, version),
             len(history) + 2,
             retired=int(version >= 8004),
+            report_shares=int(version >= 8006),
             compatible=compatible,
             fixtures=fixtures,
         )
@@ -967,6 +1027,10 @@ def check(base, args, release, wheel, successor):
         print(
             "Five measurement states, exact prefixes, paused restore, explicit resume and exports"
         )
+    if version >= 8006:
+        print("Frozen report binding and receipt preserved without access on the new root")
+    if predecessor_prefix:
+        print("Original 49152-byte prefix restored twice, resumed and verified byte for byte")
     if has_reports:
         print("Continuation 3 -> 5 -> 7 preserved the original prefixes and distinct attempts")
 
@@ -981,13 +1045,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev11-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev12-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 12)
+    successor = pinned.get(args.candidate_sha256, 13)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

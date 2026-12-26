@@ -1,6 +1,7 @@
 /** Operator measurement flow, real disposable service and loopback Chromium.
  * node tools/measurements-browser.mjs --source
  * LABMOOR_TEST_PYTHON=/installed/python node tools/measurements-browser.mjs --require-wheel
+ * Add --dev11 or --dev12 for the two older schema 8005 releases.
  */
 import {strict as assert} from "node:assert";
 import {spawnSync} from "node:child_process";
@@ -11,8 +12,11 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const source=process.argv[2]==="--source";
-assert(process.argv.length===3 && (source || process.argv[2]==="--require-wheel"));
+const options=process.argv.slice(2);
+const source=options.includes("--source");
+const older=options.filter(x=>x==="--dev11" || x==="--dev12");
+assert(older.length<=1 && source!==options.includes("--require-wheel") && options.length===1+older.length);
+const schema=older.length?8005:8006;
 const root=resolve("src");
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");
@@ -59,7 +63,7 @@ import labmoor
 from labmoor import capabilities
 from labmoor.controller import identity,SCHEMA
 file=Path(labmoor.__file__).resolve()
-assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==8005
+assert sys.flags.isolated and sys.flags.dont_write_bytecode and SCHEMA==${schema}
 if source:
     assert capabilities.edition()=="development" and file==(Path(source)/"labmoor"/"__init__.py").resolve()
 else:
@@ -76,7 +80,8 @@ function start() {
   started=true;
   opening=false;
   assert.equal(service.service,"ONLINE");
-  assert.equal(service.schema,8005);
+  assert.equal(service.schema,schema);
+  if (older.length) assert.equal(service.version,"0.1.0."+older[0].slice(2));
   return service;
 }
 function stop() {
@@ -554,7 +559,7 @@ async function leavePage(data) {
 }
 async function test() {
   const code=identity();
-  assert.equal(cli("init").schema,8005);
+  assert.equal(cli("init").schema,schema);
   const service=start();
   assert.equal(service.version,code.version);
   assert.equal(service.build,code.build);

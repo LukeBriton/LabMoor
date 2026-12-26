@@ -159,16 +159,16 @@ def _statistics(pairs: list[Record]) -> Record:
     return result
 
 
-def read(db: DB, scope: Scope, args: Record) -> Record:
-    """Use the union of recorded seeds, never the unselected remainder of a plan grid."""
-    reports._operator(scope, args)
-    fields(args, "report epochs baseline candidate")
-    key = identifier(args["report"])
+def _selectors(args: Record) -> tuple[int, int, int]:
     epochs = number(args["epochs"], 1, 200)
     baseline = number(args["baseline"], 1, 1000)
     candidate = number(args["candidate"], 1, 1000)
     require(baseline != candidate, "INVALID_REQUEST")
-    summary, doc = _snapshot(db, key)
+    return epochs, baseline, candidate
+
+
+def _compare(summary: Record, doc: Record, epochs: int, baseline: int, candidate: int) -> Record:
+    """Use the union of recorded seeds, never the unselected remainder of a plan grid."""
     sides: dict[int, dict[int, Record]] = {baseline: {}, candidate: {}}
     runtimes = set()
     ignored = []
@@ -193,9 +193,9 @@ def read(db: DB, scope: Scope, args: Record) -> Record:
     warnings = ["INCOMPLETE"] if excluded else []
     if len(pairs) < 2:
         warnings.append("SINGLE_SEED" if pairs else "NO_PAIRS")
-    result = dict(
+    return dict(
         format=FORMAT,
-        report=key,
+        report=summary["id"],
         report_sha256=summary["sha256"],
         input_sha256=summary["input_sha256"],
         project=summary["project"],
@@ -215,4 +215,13 @@ def read(db: DB, scope: Scope, args: Record) -> Record:
         definitions=doc["definitions"],
         warnings=warnings,
     )
+
+
+def read(db: DB, scope: Scope, args: Record) -> Record:
+    reports._operator(scope, args)
+    fields(args, "report epochs baseline candidate")
+    key = identifier(args["report"])
+    selectors = _selectors(args)
+    summary, doc = _snapshot(db, key)
+    result = _compare(summary, doc, *selectors)
     return dict(paired=dict(result, evidence=digest(result)))

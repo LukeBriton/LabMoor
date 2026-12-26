@@ -16,7 +16,7 @@ from ..execution import codec, ledger
 from ..private import Problem, Record, digest, encode, require
 from ..research import access
 from ..snapshot import policy
-from . import SCHEMA, identity, schema
+from . import SCHEMA, grant_file, identity, schema
 from .identity import OPERATOR, Root, new_id
 
 DB = sqlite3.Connection
@@ -160,6 +160,12 @@ class Store:
         self.ready = threading.Condition(self.lock)
         self.failed = threading.Event()
         self.file_id = policy.identity(policy.plain(root.db))[:2]
+        self._pending: list[grant_file.Pending] | None = None
+
+    def stage_key(self, db: DB, actor: str, secret: bytes) -> None:
+        if db is not self.db or not db.in_transaction or self._pending is None:
+            raise Problem("TRANSACTION_REQUIRED", 5)
+        self._pending.append(grant_file.Pending(self.root, actor, secret))
 
     @contextmanager
     def transaction(self, *, write: bool = False) -> Iterator[DB]:
@@ -171,14 +177,21 @@ class Store:
                 3,
             )
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            self._pending = [] if write else None
             try:
                 row = db.execute("SELECT instance FROM controller").fetchone()
                 require(row is not None and row[0] == self.instance, "STALE_INSTANCE", 3)
                 yield db
+                for pending in self._pending or ():
+                    pending.publish(db)
                 db.commit()
             except BaseException:
                 db.rollback()
+                for pending in self._pending or ():
+                    pending.rolled_back(db, self.file_id)
                 raise
+            finally:
+                self._pending = None
 
     def shutdown(self, *, failed: bool = False) -> None:
         if failed:

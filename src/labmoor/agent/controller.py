@@ -1,10 +1,11 @@
-"""Grant-bound stdio adapter for one local synthetic project. No ledger access."""
+"""Grant-bound stdio adapter for a synthetic project or frozen report. No ledger access."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from ..controller import SCHEMA
 from ..private import Problem, Record, encode, local_file, require
 from . import stdio, tools
 from .contracts import FLAG, NUMBER, TIME, array, choices, fields, integer, matches, maybe, tool
@@ -19,7 +20,8 @@ ERRORS = frozenset(
         "QUEUE_FULL DRAINING INCOMPATIBLE SERVICE_UNAVAILABLE CONTROLLER_BUSY RESULT_LIMIT "
         "INVALID_COMPARISON INCOMPATIBLE_SOURCE DUPLICATE_TASK DUPLICATE_TRIAL "
         "DRAFT_LIMIT DEPENDENCY_MISMATCH SERVICE_STOPPING RATE_LIMIT METRICS_GAP "
-        "METRICS_CHANGED CHECKPOINT_CHANGED"
+        "METRICS_CHANGED CHECKPOINT_CHANGED REPORT_CHANGED "
+        "PAIRED_GROUP_MISSING PAIRED_RUNTIME_MISMATCH"
     ).split()
 )
 PREFIX = "labmoor_controller_"
@@ -116,6 +118,7 @@ EVENT = fields(
 )
 STATS = fields(mean=maybe(NUMBER), stdev=maybe(NUMBER))
 COUNT = integer(0, 16)
+GROUP_WARNINGS = ["INCOMPLETE", "SINGLE_SEED", "DIFFERENT_EPOCHS", "UNPAIRED_SEEDS"]
 GROUP = fields(
     rate=RATE,
     epochs=EPOCHS,
@@ -132,16 +135,103 @@ REPORT = fields(
     n=COUNT,
     missing=COUNT,
     groups=array(GROUP, 16, 1),
-    warnings=array(choices(["INCOMPLETE", "SINGLE_SEED", "DIFFERENT_EPOCHS", "UNPAIRED_SEEDS"]), 4),
+    warnings=array(choices(GROUP_WARNINGS), 4),
     source=SHA,
     evidence=SHA,
     training_samples=integer(1),
     validation_samples=integer(1),
 )
+SHARED_AUTHORITY: Record = dict(
+    api=AUTHORITY["api"],
+    target=AUTHORITY["target"],
+    schema=integer(SCHEMA, SCHEMA),
+    version=AUTHORITY["version"],
+    role=choices(["report"]),
+    report_sha256=SHA,
+)
+SHARED_SCOPE = fields(
+    **SHARED_AUTHORITY, controller=ID, instance=ID, build=SHA, at=TIME, expires=TIME
+)
+SAMPLE = integer(1, 16)
+INCOMPLETE = ["CANCELLED", "BLOCKED", "INTERRUPTED", "FAILED"]
+EXCLUSION = maybe(choices(["ABSENT", "CONTINUATION", "RUNTIME_UNVERIFIED", *INCOMPLETE]))
+
+
+def _shared_menu() -> list[Record]:
+    """No project menu entries or live task selectors in this separate role."""
+    return [
+        tool(
+            "controller_health",
+            "Check the local synthetic report digest and grant expiry with the operator.",
+            fields(),
+            **SHARED_AUTHORITY,
+        ),
+        tool(
+            "controller_shared_summary",
+            "Inspect one frozen local synthetic CPU report. Use sample numbers for series. "
+            "Learning rate = rate / 1000. Groups use successful final epochs only. "
+            "Statistics are mean and sample standard deviation. Missing values are excluded.",
+            fields(),
+            report_sha256=SHA,
+            created=TIME,
+            total=integer(1, 16),
+            n=COUNT,
+            missing=COUNT,
+            warnings=array(choices([*GROUP_WARNINGS, "LEGACY_EVIDENCE"]), 5),
+            samples=array(
+                fields(
+                    sample=SAMPLE,
+                    seed=SEED,
+                    rate=RATE,
+                    epochs=EPOCHS,
+                    state=choices(["SUCCEEDED", *INCOMPLETE]),
+                    epoch=integer(0, 200),
+                    metrics=maybe(POINT),
+                ),
+                16,
+                1,
+            ),
+            groups=array(GROUP, 16, 1),
+        ),
+        tool(
+            "controller_shared_series",
+            "Read recorded epochs for one synthetic sample, including any inherited prefix. "
+            "Use next as after. samples counts training examples including repeats. "
+            "loss and val_loss are train and validation binary cross-entropy in nats. "
+            "Validation accuracy (threshold 0.5), macro F1 and UAR are fractions.",
+            fields(("after", "limit"), sample=SAMPLE, after=integer(0, 200), limit=LIMIT),
+            report_sha256=SHA,
+            sample=SAMPLE,
+            points=array(POINT, 20),
+            next=maybe(EPOCHS),
+        ),
+        tool(
+            "controller_shared_paired",
+            "Compare two distinct synthetic rates (thousandths) at equal epochs by seed. "
+            "Deltas are candidate minus baseline for eligible direct runs. "
+            "Missing pairs are excluded. No statistical significance claim.",
+            fields(epochs=EPOCHS, baseline=RATE, candidate=RATE),
+            report_sha256=SHA,
+            epochs=EPOCHS,
+            baseline=RATE,
+            candidate=RATE,
+            direction=choices(["candidate_minus_baseline"]),
+            total=integer(1, 16),
+            n=COUNT,
+            missing=COUNT,
+            pairs=array(fields(seed=SEED, delta=fields(**dict.fromkeys(METRICS, NUMBER))), 8),
+            excluded=array(fields(seed=SEED, baseline=EXCLUSION, candidate=EXCLUSION), 16),
+            ignored=integer(0, 14),
+            metrics=fields(**dict.fromkeys(METRICS, STATS)),
+            warnings=array(choices(["INCOMPLETE", "SINGLE_SEED", "NO_PAIRS"]), 2),
+        ),
+    ]
 
 
 def menu(role: str) -> list[Record]:
     """Return this adapter's public static contract, independent of any installed grant."""
+    if role == "report":
+        return _shared_menu()
     authority = SUBMIT_AUTHORITY if role == "submit" else AUTHORITY
     require(matches(authority["role"], role), "GRANT_DENIED", 3)
     items = [
@@ -238,6 +328,11 @@ def _call(home: Path, key: str, action: str, args: Record) -> Record:
 
 def _scope(home: Path, key: str) -> Record:
     health = _call(home, key, "health", {})
+    if health.get("role") == "report" or "report_sha256" in health:
+        require(
+            matches(SHARED_SCOPE, health) and health["at"] < health["expires"], "GRANT_DENIED", 3
+        )
+        return dict(health)
     schema = SUBMIT_SCOPE if health.get("role") == "submit" else SCOPE
     scope = {name: health[name] for name in schema["properties"]}
     require(matches(schema, scope) and scope["at"] < scope["expires"], "GRANT_DENIED", 3)
@@ -257,13 +352,13 @@ def definitions(home: Path, key: str, typed: bool) -> list[Record]:
     return items
 
 
-def _project(schema: Record, value: Any, project: str) -> Any:
+def _project(schema: Record, value: Any, project: str | None) -> Any:
     """Copy only advertised fields, including inside nested training and report objects."""
     if "anyOf" in schema:
         return None if value is None else _project(schema["anyOf"][0], value, project)
     if schema["type"] == "object":
         if "project" in schema["properties"]:
-            require(value["project"] == project, "NOT_SHARED", 3)
+            require(project is not None and value["project"] == project, "NOT_SHARED", 3)
         return {
             field: _project(spec, value[field], project)
             for field, spec in schema["properties"].items()
@@ -276,10 +371,47 @@ def _project(schema: Record, value: Any, project: str) -> Any:
     return value
 
 
+def _check_shared(action: str, args: Record, data: Record) -> None:
+    """Check echoed selectors and pagination without inferring any missing observations."""
+    if action == "shared_series":
+        after, limit = args.get("after", 0), args.get("limit", 20)
+        points, cursor = data["points"], data["next"]
+        require(
+            data["sample"] == args["sample"]
+            and len(points) <= limit
+            and all(point["epoch"] == after + i for i, point in enumerate(points, 1))
+            and (cursor is None or (len(points) == limit and cursor == after + limit < 200)),
+            "INCOMPATIBLE",
+            3,
+        )
+        return
+    require(data["total"] == data["n"] + data["missing"], "INCOMPATIBLE", 3)
+    if action == "shared_summary":
+        require(
+            [row["sample"] for row in data["samples"]] == list(range(1, data["total"] + 1)),
+            "INCOMPATIBLE",
+            3,
+        )
+    else:
+        require(
+            all(data[key] == value for key, value in args.items())
+            and len(data["pairs"]) == data["n"]
+            and len(data["excluded"]) == data["missing"]
+            and data["ignored"] + data["total"] + data["n"] <= 16,
+            "INCOMPATIBLE",
+            3,
+        )
+
+
 def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) -> Record:
     action = item["name"].removeprefix(PREFIX)
-    project = scope["project"]
-    if action == "health":
+    project = scope.get("project")
+    if scope["role"] == "report":
+        if action == "shared_paired":
+            require(args["baseline"] != args["candidate"], "INVALID_ARGUMENTS", 3)
+        raw = scope if action == "health" else _call(home, key, action.replace("_", "-"), args)
+        require(raw.get("report_sha256") == scope["report_sha256"], "NOT_SHARED", 3)
+    elif action == "health":
         raw = dict(
             **scope,
             controller_tag=scope["controller"][:16],
@@ -307,6 +439,8 @@ def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) ->
     }
     data: Record = _project(item["outputSchema"], values, project)
     require(matches(item["outputSchema"], data), "INCOMPATIBLE", 3)
+    if scope["role"] == "report" and action != "health":
+        _check_shared(action, args, data)
     return data
 
 
@@ -326,7 +460,10 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
         require(len(encode(result)) <= 60000, "RESULT_LIMIT", 3)
         # If a grant closes or the serving instance changes mid-request, withhold the reply.
         current = _scope(home, key)
-        for field in ("project", "role", "expires", "controller", "instance", "build"):
+        binding = (
+            ("report_sha256", "schema", "version") if scope["role"] == "report" else ("project",)
+        )
+        for field in ("role", "expires", "controller", "instance", "build", *binding):
             require(current[field] == scope[field], "GRANT_DENIED", 3)
         return result
     except Problem as exc:

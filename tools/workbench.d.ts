@@ -448,8 +448,10 @@ type Filters = {query:string;status:string;group:string;host:string;project:stri
 type Series = {name: string; values: MetricValues[]; color: string; best?:number|string};
 
 // controller/1 is an explicitly isolated, paired local-CPU service.
-type LocalRole = "read"|"prepare"|"execute"|"submit";
+type LocalProjectRole = "read"|"prepare"|"execute";
+type LocalRole = LocalProjectRole|"submit"|"report";
 type LocalPermit = {plan:string;digest:string;approval:number;approved_until:string};
+type LocalReportScope = {report:string;sha256:string};
 type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
 type LocalTaskState = "QUEUED"|"RUNNING"|"CANCEL_REQUESTED"|"CANCELLED"|"SUCCEEDED"|
   "FAILED"|"INTERRUPTED"|"BLOCKED";
@@ -462,7 +464,7 @@ type LocalHealth = {
   queue?:LocalQueue;
   api:string; version:string; schema?:number; build:string; controller:string; instance:string; target:string;
   mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
-  at:string; role:"operator"|LocalRole; project:string|null; expires:string|null;
+  at:string; role:"operator"|Exclude<LocalRole,"report">; project:string|null; expires:string|null;
 };
 type LocalProject = {id:string;name:string;source:string;created:string};
 type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;priority:number;after?:string};
@@ -490,7 +492,16 @@ type LocalTrace = {
   task:LocalTask;points:LocalPoint[];next:number|null;checkpoint:string|null;
   can_continue?:boolean;continuation_reason?:string|null;
 };
-type LocalGrant = {id:string;project:string;role:LocalRole;expires:string;revoked:TimeValue;permit?:LocalPermit};
+type LocalGrant = {id:string;project:string;expires:string;revoked:TimeValue} & (
+  {role:LocalProjectRole;permit?:never;snapshot?:never} |
+  {role:"submit";permit:LocalPermit;snapshot?:never} |
+  {role:"report";snapshot:LocalReportScope;permit?:never}
+);
+type LocalGrantRequest = LocalRequest & {project:string;seconds:number} & (
+  {role:LocalProjectRole} |
+  {role:"submit";plan:string;digest:string;approved_until:string} |
+  {role:"report";report:string;digest:string}
+);
 type LocalEvent = {
   seq:number;at:string;kind:string;project:string|null;task:string|null;state:string|null;actor:string|null;
 };
@@ -595,8 +606,8 @@ type ControllerMap = {
   task:[{task:string;after?:number;limit?:number},LocalTrace];
   cancel:[LocalRequest & {task:string},{task:LocalTask}];
   events:[{project?:string;after?:number;limit?:number;latest?:boolean;milestones?:boolean},LocalEvents];
-  grants:[{},{grants:LocalGrant[]}];
-  grant:[LocalRequest & {project:string;role:LocalRole;seconds:number;plan?:string;digest?:string;approved_until?:string},{grant:LocalGrant}];
+  grants:[{limit?:number;before?:number},{grants:LocalGrant[];next?:number|null}];
+  grant:[LocalGrantRequest,{grant:LocalGrant}];
   revoke:[LocalRequest & {grant:string},{grant:LocalGrant}];
   compare:[{tasks:string[]},{report:LocalComparison}];
   "report-save":[LocalRequest & {tasks:string[]},{report:LocalReport}];

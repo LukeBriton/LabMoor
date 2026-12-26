@@ -8,7 +8,7 @@ import {pairAction, pairFilter} from "./paired.js";
 import * as files from "./measurements.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
-  readGrid, registrations, review, revokeReview, roleHelp
+  readGrid, registrations, review, revokeReview, roleHelp, shareReview
 } from "./planner.js";
 import {
   archiveDetail, archiveList, archiveSeries, basket, cancellation, continuationReasons, detail,
@@ -70,7 +70,10 @@ const tracking=()=>followUntil>performance.now();
 const filePage=()=>page==="measurements" || page==="measurement";
 const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
-const sinceDev10=()=>health.schema===8004 || health.schema===8005;
+/** @param {LocalHealth} service */
+const hasFiles=service=>service.schema===8005 || service.schema===8006;
+const sinceDev10=()=>health.schema===8004 || hasFiles(health);
+const reportSharing=()=>health.schema===8006;
 const title=()=>page==="measurement"?"指标详情":page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
@@ -82,7 +85,7 @@ function menu() {
       <span>LabMoor</span></a>
     <nav aria-label="主导航">
       ${Object.entries(routes).filter(([key])=>(key!=="reports" || archival()) &&
-        (key!=="measurements" || health.schema===8005)).map(([key,[glyph,label]])=>html`
+        (key!=="measurements" || hasFiles(health))).map(([key,[glyph,label]])=>html`
         ${key==="home" && html`<p>实验</p>`}${key==="events" && html`<p>控制器</p>`}
         <a href="#${key}" class="nav-item" aria-current="${current===key?"page":"false"}">
           ${icon(glyph,19)}${label}
@@ -140,7 +143,7 @@ function content() {
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
         ${link("reports","返回历史报告","back")}</section>`;
       return series?archiveSeries(projects,archive.report,series.task,series.points):
-        archiveDetail(projects,archive,sinceDev10());
+        archiveDetail(projects,archive,sinceDev10(),reportSharing());
     case "task":return trace?detail(projects,trace,archival()):html`<section class="panel pad">
       ${note(messages.UNKNOWN_TASK,"bad")}${link("tasks","返回任务中心","back")}</section>`;
     case "compare":return comparisonError?html`<section class="panel pad">
@@ -149,7 +152,8 @@ function content() {
     </section>`:report?results(projects,report,selected,archival()):html`<section class="panel">
       ${empty("还没有选择任务","在任务中心勾选同一项目下的变体，按学习率和训练轮数比较。","compare")}
       ${link("tasks","选择任务","list","btn center")}</section>`;
-    case "agents":return delegation(projects,scope,grants,sinceDev10());
+    case "agents":return delegation(projects,scope,grants,sinceDev10(),
+      reportSharing()?{index:cursors.length,more:next!==null}:undefined);
     case "settings":return settings(health);
   }
   throw new LocalError("INVALID_PAGE");
@@ -276,6 +280,24 @@ function route() {
   if (page==="home") scope="";
 }
 
+/** @param {LocalGrant} grant */
+function validGrant(grant) {
+  if (!/^[a-f0-9]{32}$/.test(grant.id) || !Number.isFinite(Date.parse(grant.expires))) return false;
+  if (grant.role==="report") return !!grant.snapshot && !grant.permit &&
+    /^[a-f0-9]{32}$/.test(grant.snapshot.report) && /^[a-f0-9]{64}$/.test(grant.snapshot.sha256);
+  return !grant.snapshot && (grant.role==="submit"?!!grant.permit:
+    ["read","prepare","execute"].includes(grant.role) && !grant.permit);
+}
+
+/** @param {string} id */
+function focusGrant(id) {
+  const item=shell.querySelector('[data-grant="'+id+'"]');
+  if (item instanceof HTMLElement) {
+    item.focus({preventScroll:true});
+    item.scrollIntoView({block:"nearest"});
+  }
+}
+
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   if (navigate) route();
@@ -285,7 +307,7 @@ async function load(navigate=false) {
     throw new LocalError("CONTROLLER_CHANGED");
   }
   if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
-  if (info.schema!==8005 && filePage()) page="home";
+  if (!hasFiles(info) && filePage()) page="home";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
@@ -353,9 +375,17 @@ async function load(navigate=false) {
       }
       if (!trace || !["RUNNING","QUEUED","CANCEL_REQUESTED"].includes(trace.task.state)) stopFollow();
       break;
-    case "agents":
-      grants=(await control("grants",{})).grants;
+    case "agents": {
+      const paged=info.schema===8006;
+      const result=await control("grants",paged?{limit:20,...(cursor?{before:cursor}:{})}:{});
+      const after=result.next;
+      if (paged && (result.grants.length>20 || !result.grants.every(validGrant) ||
+          (after!==null && (after===undefined || !Number.isSafeInteger(after) || after<=0 ||
+            (cursor>0 && after>=cursor))))) throw new LocalError("GRANT_CHANGED");
+      grants=result.grants;
+      next=paged?after ?? null:null;
       break;
+    }
     case "compare":
       comparisonError="";
       report=null;
@@ -399,6 +429,11 @@ const messages={
   PROJECT_EXISTS:"名称已登记，请区分新项目和原项目。",
   PROJECT_LIMIT:"已达合成项目登记上限。",
   GRANT_LIMIT:"已达授权记录上限。请核对原控制器的授权记录。",
+  GRANT_DENIED:"授权已变更或绑定证据无法核对。请刷新列表，核对原授权和撤销状态。",
+  GRANT_WRITE_INCOMPLETE:"凭据未能完整写入。请核对本机磁盘、授权列表与原请求。不要手动复制凭据。",
+  GRANT_ROLLBACK_UNCONFIRMED:"未证实授权凭据的回滚结果。请保留本机原根，核对授权列表与诊断，勿重复签发或删除文件。",
+  GRANT_CHANGED:"授权范围或回执与原记录不符。请重新读取原控制器核对，勿重复签发。",
+  PAGINATION_REQUIRED:"授权记录超过单次读取上限，请用支持授权分页的版本查看。",
   DEPENDENCY_MISMATCH:"前置任务必须与新计划属于同一登记项目。",
   INVALID_SEED:"种子须为 0 至 999999 之间的整数。",
   TASK_TERMINAL:"任务已结束，请重新读取原任务的最终状态。",
@@ -453,9 +488,10 @@ async function showError(error) {
     locked(code);
     return;
   }
-  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO"].includes(code);
+  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
-    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED"].includes(code) || stale) {
+    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
+    "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
@@ -559,8 +595,23 @@ const fileUI={
 /** @param {HTMLFormElement} form */
 async function submit(form) {
   if (stale || !connected) return;
-  if (form.id==="series-import" && filePage() && health.schema===8005) {
+  if (form.id==="series-import" && filePage() && hasFiles(health)) {
     await files.receive(form,fileKey,fileUI);
+  } else if (form.id==="share-report" && page==="report" && reportSharing() && archive && !seriesKey) {
+    const saved=archive.report;
+    const minutes=Number(input(form,"minutes"));
+    if (saved.id!==reportKey || !/^[a-f0-9]{64}$/.test(saved.sha256)) throw new LocalError("REPORT_CHANGED");
+    if (!Number.isInteger(minutes) || minutes<1 || minutes>1440) throw new LocalError("INVALID_REQUEST");
+    const seconds=minutes*60;
+    if (!await shareReview(saved,projects,seconds)) return;
+    const {grant}=await control("grant",{request:once(),project:saved.project,role:"report",
+      seconds,report:saved.id,digest:saved.sha256});
+    if (!validGrant(grant) || grant.role!=="report" || grant.revoked!==null ||
+        grant.project!==saved.project || grant.snapshot.report!==saved.id ||
+        grant.snapshot.sha256!==saved.sha256) throw new LocalError("GRANT_CHANGED");
+    written("已签发单份报告只读授权 · "+short(grant.id));
+    await go("agents");
+    focusGrant(grant.id);
   } else if (form.id==="registration") {
     const name=input(form,"name");
     const {project}=await control("register",{request:once(),name});
@@ -583,6 +634,7 @@ async function submit(form) {
     if (!await grantReview(project,role,seconds)) return;
     const {grant}=await control("grant",{request:once(),project:project.id,role,seconds});
     written("已签发授权 · "+short(grant.id));
+    cursors=[0];
     await load();
   }
 }
@@ -667,13 +719,15 @@ async function act(action,value) {
     notice("请重新读取控制器，再操作");
     return;
   }
-  if (action.startsWith("series-") && filePage() && health.schema===8005) {
+  if (action.startsWith("series-") && filePage() && hasFiles(health)) {
     await files.act(action,value,fileUI);
   } else if (action==="previous" || action==="next") {
     if (action==="next" && next!==null) cursors.push(next);
     if (action==="previous" && cursors.length>1) cursors.pop();
     await load();
-    (document.getElementById("series-rows") || byId("main")).focus();
+    const list=document.getElementById("grant-list");
+    (list || document.getElementById("series-rows") || byId("main")).focus();
+    if (list) list.scrollIntoView({block:"start"});
   } else if (action==="recent-events" || action==="first-events") {
     latest=action==="recent-events";
     cursors=[0];
@@ -716,16 +770,21 @@ async function act(action,value) {
     seed={project:t.project,seeds:[t.seed],rates:[t.rate],epochs:t.epochs,priority:t.priority,
       ...(action==="depend"?{after:t.id}:{})};
     await go("new");
-  } else if (action==="revoke") {
+  } else if (action==="revoke" && page==="agents") {
     const g=grants.find(item=>item.id===value);
     if (!g || !await revokeReview(g,projects)) return;
-    await control("revoke",{request:once(),grant:g.id});
+    const {grant}=await control("revoke",{request:once(),grant:g.id});
+    if (reportSharing() && (!validGrant(grant) || !grant.revoked || grant.id!==g.id ||
+        grant.role!==g.role || grant.project!==g.project || grant.snapshot?.report!==g.snapshot?.report ||
+        grant.snapshot?.sha256!==g.snapshot?.sha256)) throw new LocalError("GRANT_CHANGED");
     written("该授权已撤销");
     await load();
+    if (reportSharing()) focusGrant(g.id);
   } else if (action==="diagnostics" && page==="settings" && archival()) {
     const receipt=await control("diagnostics",{});
     const d=receipt.diagnostics;
     if (d.format!=="local-diagnostics-1" || d.build!==health.build ||
+        (reportSharing() && (!Number.isSafeInteger(d.active_grants?.report) || d.active_grants.report<0)) ||
         d.schema!==health.schema || d.version!==health.version || !/^[a-f0-9]{64}$/.test(receipt.sha256)) {
       throw new LocalError("DIAGNOSTICS_CHANGED");
     }
@@ -860,7 +919,8 @@ document.addEventListener("click",event=>{
   }
   if (action==="zone" && !busy && !stale) {
     toggleZone();
-    if (filePage() || ["new","projects","agents"].includes(page)) {
+    if (filePage() || ["new","projects","agents"].includes(page) ||
+        (page==="report" && reportSharing() && !seriesKey)) {
       target.textContent=zone();
       for (const node of shell.querySelectorAll("time")) {
         node.textContent=stamp(node.dateTime,node.textContent?.length===19);
@@ -888,7 +948,7 @@ shell.addEventListener("input",event=>{
 
 shell.addEventListener("change",event=>{
   const field=event.target;
-  if (filePage() && health.schema===8005 && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+  if (filePage() && hasFiles(health) && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
     if (!busy && !stale) void perform(()=>files.change(field));
     else files.restore(field);
   } else if (field instanceof HTMLSelectElement && field.id==="local-project") {

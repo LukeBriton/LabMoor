@@ -1,6 +1,6 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev12，controller/1，schema 8005。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev13，controller/1，schema 8006。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)。与已有 SSH 研究模式独立。
@@ -21,7 +21,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev12-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev13-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -49,7 +49,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev12-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev13-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -63,7 +63,7 @@ Windows 双击 `App\Manage-LabMoor.cmd`。Linux 可运行 `App/Manage-LabMoor`�
 [备份 CLI](30-controller-backup.md)。关闭维护窗口不停止服务。
 
 1. 「服务与安装」先核对控制器标识、包摘要和调度模式。启动后再选择打开工作台。
-   仅控制这份安装绑定的根。切换版本先用原应用停机，看到 `DIFFERENT_BUILD` 时
+   仅控制这份安装绑定的根。切换兼容版本先用原应用停机，看到 `DIFFERENT_BUILD` 时
    返回运行中的那份应用。服务或调度模式变化会使旧确认失效，请刷新再决定。
    未证实停机时，普通启动器不会自动恢复。核对原服务确已退出后才可选「核对并恢复服务」。
 2. 「离线备份」选择已停机的合成控制根，先核对身份和计数，再导出到新文件。
@@ -84,7 +84,9 @@ Windows 双击 `App\Manage-LabMoor.cmd`。Linux 可运行 `App/Manage-LabMoor`�
    详见同目录 `29-local-experiment.md`。
 5. 「Agent 授权」只勾选需要的项目、角色和期限。按同目录 `28-controller-mcp.md`
    配置独立的本机 stdio 客户端。Codex 0.177.4 需要显式 `--legacy`。
-   受托方不能批准、取消或操作服务。授权期间可以看到所选项目里的新旧合成任务。
+   受托方不能批准、取消或操作服务。项目授权期间可以看到所选项目里的新旧合成任务。
+   只让助手分析某份封存结果时，先在「历史报告」打开该报告，在「仅共享这份报告」
+   核对摘要和可读字段，再签发。报告授权无法读取实时项目或入队。
    授权过期或撤销不撤回已经消费的决定。
 
 ## 核对已有指标
@@ -201,7 +203,7 @@ INTERRUPTED 处理，核对已有检查点再决定是否另批续算。单项�
 `reports_bytes` 只统计库内保存的 JSON。上限不是剩余磁盘空间。
 报告是当前只读快照，不能代替完整性校验。
 `doctor` 另做全库核验，含控制器标识，结果仅留在本机。发现不一致时保留原根，
-勿改数据库或自动重试。dev7 至 dev10 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
+勿改数据库或自动重试。dev7 至 dev12 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
 
 ## 并存与移除
 

@@ -302,28 +302,35 @@ export async function review(p,projects) {
 }
 
 /** @type {Record<LocalRole,string>} */
-const roles={read:"只读",prepare:"准备草稿",execute:"执行已批准计划",submit:"仅此计划入队"};
+const roles={
+  read:"只读",prepare:"准备草稿",execute:"执行已批准计划",submit:"仅此计划入队",report:"单份报告只读"
+};
 
 /** @type {Record<LocalRole,string>} */
 const permissions={
   read:"查询此项目、计划、任务、事件和比较结果。",
   prepare:"除查询外，可在此项目创建待审草稿。没有审批和入队权限。",
+  report:"可读取报告内的参数、随机种子、任务状态、逐轮指标和统计结果，并按种子配对分析。",
   submit:"可查询整个项目，只能将下列一份普通计划入队。不能起草、批准、续训或取消任务。",
   execute:"可查询、准备普通草稿，并在有效期内执行本项目已批准的普通计划。续训仅限操作员。"
 };
 
-/** @param {LocalProject[]} projects @param {string} scope @param {LocalGrant[]} grants */
-export function delegation(projects,scope,grants,bound=false) {
+/** @param {LocalProject[]} projects @param {string} scope @param {LocalGrant[]} grants
+ * @param {boolean} [bound] @param {{index:number,more:boolean}} [page] */
+export function delegation(projects,scope,grants,bound=false,page) {
   return html`<div class="local-split">
     <form class="panel form-block" id="delegate">
-      <h2>签发限时权限</h2>
+      <h2>${page?"签发项目权限":"签发限时权限"}</h2>
       <p>一个 Agent 使用一份授权。使用外部模型前，请先核对允许披露的数据。</p>
+      ${page && html`<p class="local-scope-help">只共享一份报告？请在 ${link("reports","历史报告","box")}
+        打开原报告，选择「核对共享范围」。</p>`}
       ${bound && html`<p class="micro">只想委托一份计划？请在 ${link("plans","草稿与审批","right")} 打开已批准的普通计划，选择「委托入队」。</p>`}
       ${projects.length?html`
         <label>登记项目<select name="project" required>
           ${option("","请明确选择登记项目",scope)}${choices(projects,scope)}</select></label>
         <label>访问范围<select name="role" required>
-          ${Object.entries(roles).filter(([id])=>id!=="submit").map(([id,name])=>option(id,name,"read"))}
+          ${Object.entries(roles).filter(([id])=>id==="read" || id==="prepare" || id==="execute")
+            .map(([id,name])=>option(id,page && id==="read"?"项目只读":name,"read"))}
         </select></label>
         <p class="micro" id="role-help">${permissions.read}</p>
         <label>有效时长（分钟）
@@ -338,16 +345,27 @@ export function delegation(projects,scope,grants,bound=false) {
         <p>只在受信账号下使用，避免将配置或项目资料发送给未核准的服务。</p>
       </details>
     </form>
-    <section class="panel">
-      <header class="panel-heading"><h2>已签发的授权</h2><span class="muted">${grants.length} 份</span></header>
+    <section class="panel" id="grant-list" tabindex="-1">
+      <header class="panel-heading"><h2>已签发的授权</h2>
+        <span class="micro">${page?"本页 ":""}${grants.length} 份</span></header>
+      ${page && html`<nav class="local-grant-pages" aria-label="授权分页">
+        ${button("previous","上一页","back","small","",page.index===1)}
+        <span class="micro">第 ${page.index} 页</span>
+        ${button("next","下一页","right","small","",!page.more)}
+      </nav>`}
       ${grants.length?html`<ul class="local-list">${grants.map(g=>{
         const active=!g.revoked && Date.parse(g.expires)>Date.now();
-        return html`<li><div class="spread">
-            <strong>${projectName(projects,g.project)} · ${roles[g.role]}</strong>
+        return html`<li data-grant="${g.id}" data-role="${g.role}" tabindex="-1"><div class="spread">
+            <strong>${projectName(projects,g.project)} · ${page && g.role==="read"?"项目只读":roles[g.role]}</strong>
             ${active?status("FRESH","可用"):g.revoked?status("ARCHIVED","已撤销"):status("EXPIRED")}
           </div><div class="inline micro">项目 ${hash(g.project)} · 授权引用 ${hash(g.id)}</div>
           ${g.permit && html`<div class="inline micro">仅计划 ${hash(g.permit.plan)} · 审批 #${g.permit.approval} · 摘要 ${hash(g.permit.digest)}</div>
             <p class="micro">可读取整个项目。该计划最多入队一次。</p>`}
+          ${g.snapshot && html`<div class="local-grant-report">
+            <div class="inline">${link("report/"+g.snapshot.report,"报告 "+short(g.snapshot.report),"box")}
+              <span class="micro">SHA-256 ${hash(g.snapshot.sha256)}</span></div>
+            <p class="micro">仅限这份封存结果。不能查看项目、任务标识、指标文件或新增实验。</p>
+          </div>`}
           ${g.revoked && html`<span class="micro">撤销于 ${time(g.revoked,true)} <span data-zone>${zone()}</span></span>`}
           <div class="spread"><span class="micro">有效至 ${time(g.expires,true)} <span data-zone>${zone()}</span></span>
           ${active && button("revoke","撤销","","small danger",g.id)}</div>
@@ -357,7 +375,7 @@ export function delegation(projects,scope,grants,bound=false) {
   </div>`;
 }
 
-/** @param {string} role @returns {LocalRole} */
+/** @param {string} role @returns {LocalProjectRole} */
 export function grantRole(role) {
   if (role==="read" || role==="prepare" || role==="execute") return role;
   throw new LocalError("INVALID_ROLE");
@@ -366,7 +384,7 @@ export function grantRole(role) {
 /** @param {string} role */
 export const roleHelp=role=>permissions[grantRole(role)];
 
-/** @param {LocalProject} p @param {LocalRole} role @param {number} seconds */
+/** @param {LocalProject} p @param {LocalProjectRole} role @param {number} seconds */
 export function grantReview(p,role,seconds) {
   return open("核对 Agent 权限",html`
     <dl class="facts">
@@ -380,16 +398,38 @@ export function grantReview(p,role,seconds) {
   `,"签发授权","primary","我已核对项目、披露范围和有效期");
 }
 
+/** @param {LocalReport} report @param {LocalProject[]} projects @param {number} seconds */
+export function shareReview(report,projects,seconds) {
+  return open("核对单份报告授权",html`
+    <p>${permissions.report}只授予读取权限，不能操作训练任务。</p>
+    <dl class="facts">
+      ${pairRow("登记项目",projectName(projects,report.project))}
+      ${pairRow("报告 ID",html`<code class="local-grant-id">${report.id}</code>`)}
+      ${pairRow("保存于",stamp(report.created,true)+" "+zone())}
+      ${pairRow("封存内容",report.total+" 项 · "+report.rows+" 条逐轮记录")}
+      ${pairRow("计入 / 缺失",report.n+" / "+report.missing)}
+      ${pairRow("有效时长",seconds/60+" 分钟，不自动续期")}
+    </dl>
+    <p>完整报告 SHA-256</p><pre class="code-block confirm-digest">${report.sha256}</pre>
+    <p>受托方按报告内编号查看样本。不会取得项目名称、任务标识、检查点、导入文件或后续实验。</p>
+    ${note("只记录授权和撤销，不逐次记录读取。已披露的数据无法收回，同一系统账号下没有强隔离。","warn")}
+  `,"签发只读授权","primary","我已核对这份报告、披露范围和有效期");
+}
+
 /** @param {LocalGrant} grant @param {LocalProject[]} projects */
 export function revokeReview(grant,projects) {
   return open("撤销这份授权",html`
     <dl class="facts">
       ${pairRow("项目",projectName(projects,grant.project))}
       ${pairRow("权限",roles[grant.role])}
-      ${pairRow("授权引用",grant.id)}
+      ${pairRow("授权引用",html`<code class="local-grant-id">${grant.id}</code>`)}
       ${grant.permit && pairRow("限定计划",grant.permit.plan)}
+      ${grant.snapshot && pairRow("报告 ID",html`<code class="local-grant-id">${grant.snapshot.report}</code>`)}
     </dl>
-    <p>撤销后，该 Agent 不能再凭此授权调用控制器。已入队的任务仍保留，其他授权不受影响。</p>
+    ${grant.snapshot?html`<p>完整报告 SHA-256</p>
+      <pre class="code-block confirm-digest">${grant.snapshot.sha256}</pre>
+      <p>撤销后无法再凭此授权读取报告。已披露的数据无法收回，原报告与其他授权不受影响。</p>`:
+      html`<p>撤销后，该 Agent 不能再凭此授权调用控制器。已入队的任务仍保留，其他授权不受影响。</p>`}
   `,"确认撤销","danger-solid");
 }
 

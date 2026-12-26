@@ -2,11 +2,13 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7, --dev8, --dev9 or --dev10 to run against the corresponding older release.
+ * Add --dev7 through --dev12 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
  * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
  * LABMOOR_TEST_DEV10_PYTHON=/absolute/dev10/python ... --source --restore-dev10
+ * LABMOOR_TEST_DEV11_PYTHON=/absolute/dev11/python ... --source --restore-dev11
+ * LABMOOR_TEST_DEV12_PYTHON=/absolute/dev12/python ... --source --restore-dev12
  * Use matching interpreter builds and bundled training source for dev8 and newer.
  */
 import {strict as assert} from "node:assert";
@@ -18,17 +20,17 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004};
+const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004,dev11:8005,dev12:8005};
 const releases=Object.keys(builds).filter(key=>process.argv.includes("--"+key));
 const restores=Object.keys(builds).filter(key=>process.argv.includes("--restore-"+key));
 assert(releases.length<=1 && restores.length<=1);
-const schema=builds[releases[0]] || 8005;
+const schema=builds[releases[0]] || 8006;
 const legacy=schema===8001;
 const upgrade=restores.length===1;
 const oldSchema=builds[restores[0]];
 const verifiable=oldSchema>=8002;
 const previous=upgrade?process.env["LABMOOR_TEST_"+restores[0].toUpperCase()+"_PYTHON"]:null;
-const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|10)$/.test(arg));
+const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[012])$/.test(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;
@@ -946,6 +948,17 @@ async function restoredController() {
     assert.match(await page.locator(".local-warnings").innerText(),/部分旧记录/);
   }
   await shot(page,"restored-report-mobile");
+  assert.equal(await page.locator("#share-report").count(),schema>=8006?1:0);
+  if (schema>=8006 && verifiable) {
+    const before=cli("events","--latest").next;
+    await page.locator("#share-report [type=submit]").click();
+    await page.locator("dialog[open] .confirm-digest").waitFor();
+    assert.equal(await page.locator("dialog .confirm-digest").textContent(),history.report.sha256);
+    assert(await page.locator("#dialog-approve").isDisabled());
+    await page.locator("#dialog-close").click();
+    await ready(page);
+    assert.equal(cli("events","--latest").next,before);
+  }
   if (peer) {
     step("compare two historical rates without adding or replacing runtime evidence");
     if (!verifiable) {
@@ -1016,6 +1029,7 @@ async function run() {
     started=true;
     assert.equal(info.service,"ONLINE");
     assert.equal(info.target,"local-cpu");
+    if (releases.length) assert.equal(info.version,"0.1.0."+releases[0]);
     console.log("Version %s · build %s",info.version,info.build);
     path=launcher();
   } else {
@@ -1027,6 +1041,7 @@ async function run() {
   step("pair and check clean controller");
   let page=await paired(path);
   assert.equal(await page.locator('nav a[href="#reports"]').count(),legacy?0:1);
+  assert.equal(await page.locator('nav a[href="#measurements"]').count(),schema>=8005?1:0);
   assert.equal(await page.locator(".local-start").count(),1);
   await shot(page,"start");
   step("pause scheduling, register synthetic project");
@@ -1123,6 +1138,7 @@ async function run() {
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#menu-open").getAttribute("aria-expanded"),"false");
   await navigate(page,"agents","Agent 授权");
+  assert.equal(await page.locator('#delegate [name=role] option[value="report"]').count(),0);
   await page.locator("#delegate [name=role]").selectOption("execute");
   await page.locator("#delegate [type=submit]").click();
   await confirm(page,true);
@@ -1140,7 +1156,7 @@ async function run() {
     assert.equal(snapshot.diagnostics.format,"local-diagnostics-1");
     assert.equal(snapshot.diagnostics.schema,schema);
     assert.deepEqual(snapshot.diagnostics.active_grants,{
-      read:0,prepare:0,execute:0,...(schema>=8004?{submit:0}:{}),UNKNOWN:0
+      read:0,prepare:0,execute:0,...(schema>=8004?{submit:0}:{}),...(schema>=8006?{report:0}:{}),UNKNOWN:0
     });
     assert(snapshot.diagnostics.storage.ledger_bytes>0);
     assert.equal(snapshot.diagnostics.queue.states.QUEUED,15);

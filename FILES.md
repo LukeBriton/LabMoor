@@ -112,6 +112,7 @@ Project files, relative to the repository root.
 - `docs/adr/0064-approved-plan-grant.md`
 - `docs/adr/0065-local-measurements.md`
 - `docs/adr/0066-local-maintenance-center.md`
+- `docs/adr/0067-frozen-report-access.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -290,6 +291,9 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/mixed-clients.md`
 - `docs/evidence/P08/paired-browser.md`
 - `docs/evidence/P08/paired.md`
+- `docs/evidence/P08/report-share-mcp.md`
+- `docs/evidence/P08/report-share-ui.md`
+- `docs/evidence/P08/report-share-values.md`
 - `docs/evidence/P08/same-schema.md`
 - `docs/evidence/P08/scheduling-browser.md`
 - `docs/evidence/P08/series-browser.md`
@@ -375,6 +379,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/desktop.py`
 - `src/labmoor/controller/diagnostics.py`
 - `src/labmoor/controller/executor.py`
+- `src/labmoor/controller/grant_file.py`
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/launcher.py`
 - `src/labmoor/controller/lifecycle.py`
@@ -392,6 +397,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/series_store.py`
 - `src/labmoor/controller/series_worker.py`
 - `src/labmoor/controller/server.py`
+- `src/labmoor/controller/shared_report.py`
 - `src/labmoor/controller/store.py`
 - `src/labmoor/controller/training.py`
 - `src/labmoor/controller/worker.py`
@@ -584,6 +590,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_operations.py`
 - `tests/test_agent_processes.py`
 - `tests/test_agent_project_scope.py`
+- `tests/test_agent_report_access.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_agent_storage_numbers.py`
 - `tests/test_agent_study.py`
@@ -605,11 +612,13 @@ Project files, relative to the repository root.
 - `tests/test_controller_maintenance.py`
 - `tests/test_controller_paired.py`
 - `tests/test_controller_permits.py`
+- `tests/test_controller_report_grants.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_scheduling.py`
 - `tests/test_controller_series.py`
 - `tests/test_controller_series_cli.py`
 - `tests/test_controller_series_codec.py`
+- `tests/test_controller_shared_report.py`
 - `tests/test_controller_training.py`
 - `tests/test_controller_upgrade_history.py`
 - `tests/test_dispatch.py`
@@ -741,6 +750,8 @@ Project files, relative to the repository root.
 - `tools/check-controller-series.py`
 - `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
+- `tools/check-report-mcp.py`
+- `tools/check-report-share.mjs`
 - `tools/check-routes.py`
 - `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`
