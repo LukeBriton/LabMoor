@@ -68,10 +68,11 @@ def test_only_verified_experiment_records_and_original_frozen_inputs(peer, capsy
     ):
         info = call(capsys, root, "backup")["backup"]
         assert not info["saved"] and not info["restore"] and info["sensitive"]
-        assert not info["includes_large_objects"]
+        assert not info["includes_large_objects"] and not info["includes_transport"]
         assert info["sources"] == info["runners"] == info["runs"] == 1
         assert offline_state(root) == before
         result = call(capsys, root, "backup", "--confirm", info["confirm"])["backup"]
+        assert not result["includes_transport"]
         path = location(root, result["key"])
         assert path.is_file() and result["saved"] and not result["network"]
         assert result["key"] == hashlib.sha256(path.read_bytes()).hexdigest()
@@ -79,6 +80,7 @@ def test_only_verified_experiment_records_and_original_frozen_inputs(peer, capsy
         after = offline_state(root)
         verified = call(capsys, root, "backup-check", "--key", result["key"])["backup"]
         assert verified["verified"] and verified["same_ledger_file"]
+        assert not verified["includes_transport"]
         assert after == offline_state(root)
         assert all(after.get(k) == v for k, v in before.items())
         assert peer.host.id not in json.dumps(info)
@@ -89,7 +91,9 @@ def test_only_verified_experiment_records_and_original_frozen_inputs(peer, capsy
         assert f"routes/{route}.json" in archive_file.namelist()
         names = archive_file.namelist()
         assert len(names) == 7 and names[-1] == "manifest.json"
-        assert not any("inventory" in item or "sessions" in item for item in names)
+        assert not any(
+            "inventory" in item or "sessions" in item or "transport" in item for item in names
+        )
         assert archive_file.testzip() is None
     if os.name != "nt":
         assert path.stat().st_mode & 0o077 == 0

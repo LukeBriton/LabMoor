@@ -90,6 +90,7 @@ Project files, relative to the repository root.
 - `docs/adr/0048-submit-refusal.md`
 - `docs/adr/0049-handshake-absence.md`
 - `docs/adr/0050-reconciliation-evidence.md`
+- `docs/adr/0051-offline-settlement.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -229,6 +230,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/field_cpu.py`
 - `docs/evidence/P05/handshake-absence.md`
 - `docs/evidence/P05/local.md`
+- `docs/evidence/P05/offline-settlement.md`
 - `docs/evidence/P05/p05-b.md`
 - `docs/evidence/P05/qualification.md`
 - `docs/evidence/P05/reconciliation-evidence.md`
@@ -345,6 +347,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/admission.py`
 - `src/labmoor/research/backup.py`
 - `src/labmoor/research/backup_archive.py`
+- `src/labmoor/research/backup_settlement.py`
 - `src/labmoor/research/bindings.py`
 - `src/labmoor/research/bootstrap.py`
 - `src/labmoor/research/checkpoint_claim.py`
@@ -517,6 +520,7 @@ Project files, relative to the repository root.
 - `tests/test_research_access.py`
 - `tests/test_research_actions.py`
 - `tests/test_research_backup.py`
+- `tests/test_research_backup_settlement.py`
 - `tests/test_research_bindings.py`
 - `tests/test_research_budget.py`
 - `tests/test_research_capacity.py`

@@ -54,3 +54,4 @@
 | [0048](0048-submit-refusal.md) | proposed | 从原提交的准入拒绝回包核对未决预留 |
 | [0049](0049-handshake-absence.md) | proposed | 原提交握手失败、批准过期与原站点未受理的联合核验 |
 | [0050](0050-reconciliation-evidence.md) | proposed | 核销前后复核完整状态查询、撤销时序和原始证据 |
+| [0051](0051-offline-settlement.md) | proposed | 导出恢复记录前复核本机许可、调用及关闭审计 |

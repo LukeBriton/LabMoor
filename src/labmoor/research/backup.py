@@ -15,7 +15,16 @@ from ..inventory import token
 from ..private import Problem, Record, decode, digest, encode, local_file, require
 from ..snapshot import policy
 from . import backup_archive as archive
-from . import compatibility, deployment, offline, records, route_registry, verification, workspace
+from . import (
+    backup_settlement,
+    compatibility,
+    deployment,
+    offline,
+    records,
+    route_registry,
+    verification,
+    workspace,
+)
 from . import protocol as wire
 
 FORMAT = "records-1"
@@ -110,14 +119,10 @@ def members(home: Path, db: sqlite3.Connection) -> archive.Members:
 
 def preview(home: Path, db: sqlite3.Connection, identity: str) -> Record:
     facts = compatibility.inspect(db)
-    require(
-        not db.execute("SELECT 1 FROM research_grants WHERE revoked IS NULL LIMIT 1").fetchone()
-        and not db.execute(
-            "SELECT 1 FROM research_calls WHERE finished IS NULL LIMIT 1"
-        ).fetchone(),
-        "AUTHORITY_UNSETTLED",
-        3,
-    )
+    try:
+        backup_settlement.check(home, db)
+    except verification.DAMAGED as exc:
+        raise Problem("AUTHORITY_UNSETTLED", 3) from exc
     inventory = archive.inventory(members(home, db))
     require(verification.verify(home)["ok"], "LOCAL_CHECK_FAILED", 5)
     require(compatibility.identity(home) == identity, "CONTROLLER_CHANGED", 3)
@@ -144,6 +149,7 @@ def summary(body: Record) -> Record:
         bytes=body["inventory"]["bytes"],
         sensitive=True,
         includes_large_objects=False,
+        includes_transport=False,
         restore=False,
         network=False,
     )
