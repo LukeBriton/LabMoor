@@ -87,3 +87,10 @@ WSL 85 通过、2 跳过。无授权扩展、远端操作或终态变化。当�
 私钥头夹具，没有密钥内容。保留原拒绝测试和发行扫描，夹具拆分字面量，
 运行时输入不变。Windows `pytest -q tests/test_snapshot.py -k unicode_and_secret`
 1 passed、16 deselected，退出 0。自 `0d87010` 继续本机构建。
+
+## 05 · 回环传输
+
+`55f5638` 后并入合成[检查点故障注入](local-transfer.md)。非 root WSL，
+临时 Paramiko 端点固定 127.0.0.1，系统 OpenSSH 客户端严格验钥。
+覆盖 32 MiB 边界、截断、最后一字节暂扣、相同长度来源变化、断连隔离。
+相邻测试 52 通过。没有额外运行时依赖、现场访问或公共推送。

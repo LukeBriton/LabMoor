@@ -264,6 +264,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/sprint-20261219.md`
 - `docs/evidence/P07/local-agent.md`
 - `docs/evidence/P08/journal.md`
+- `docs/evidence/P08/local-transfer.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
@@ -654,6 +655,7 @@ Project files, relative to the repository root.
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
 - `tools/check-controller-mcp.py`
+- `tools/check-local-transfer.py`
 - `tools/check-routes.py`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`
