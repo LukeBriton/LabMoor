@@ -268,6 +268,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P07/local-agent.md`
 - `docs/evidence/P08/journal.md`
 - `docs/evidence/P08/local-transfer.md`
+- `docs/evidence/P09/dev7.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`

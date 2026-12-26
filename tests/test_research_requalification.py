@@ -45,20 +45,36 @@ def issue(peer, **overrides):
             approved=now.isoformat(),
             expires=(now + timedelta(seconds=90)).isoformat(),
         )
+        folder = policy.folder(home, "direct-reviews")
+        policy.publish(folder / (key + ".json"), encode(request))
+        ledger.audit(db, key, "direct-operator-request", digest(request))
         result = dict(
             id=key,
             review=digest(request),
             inspection="SYSTEM_OK",
-            closed=now.isoformat(),
+            closed=state.now().isoformat(),
             permit=False,
         )
-        folder = policy.folder(home, "direct-reviews")
-        policy.publish(folder / (key + ".json"), encode(request))
         path = folder / (key + ".result.json")
         policy.publish(path, encode(result))
-        ledger.audit(db, key, "direct-operator-request", digest(request))
         ledger.audit(db, key, "direct-operator-result", digest(result))
     return path
+
+
+def test_inspection_across_second_boundary(peer):
+    # A second elapses between the request document and its audit entry.
+    first = state.now()
+    second = first + timedelta(seconds=1)
+    current = first
+
+    def tick():
+        nonlocal current
+        current = second
+        return current.isoformat()
+
+    with patch.object(state, "now", lambda: current), patch.object(ledger, "now", tick):
+        issue(peer)
+        assert views.index(peer.home)["nodes"][0]["inspection"]["outcome"] == "SYSTEM_OK"
 
 
 def test_later_ssh_success_does_not_promote_missing_observations(peer):
