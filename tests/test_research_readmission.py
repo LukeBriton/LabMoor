@@ -6,14 +6,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from test_research_absence import act
+from test_research_absence import expired as expired
+from test_research_absence import lost as lost
 from test_research_control import Local
+from test_research_control import peer as peer
 from test_research_reading import begin, finish
+from test_research_refusals import historic
 from test_research_storage import component
 
 from labmoor import state, transport
 from labmoor.execution import codec, ledger
 from labmoor.private import Problem, digest, encode
 from labmoor.research import (
+    absence,
     access,
     control,
     deployment,
@@ -21,6 +27,7 @@ from labmoor.research import (
     planning,
     readmission,
     records,
+    refusals,
     requalification,
     verification,
     workspace,
@@ -185,6 +192,42 @@ def test_new_deployment_keeps_terminal_history_and_original_drift(old):
     )
     assert new.commands.count("submit") == old.commands.count("submit") == 1
     assert verification.verify(home)["ok"]
+
+
+def check_archived_evidence(peer, run, issue):
+    home = peer.home
+    plan, entry = control.existing(home, run)
+    key = plan["deployment"]
+
+    def idle():
+        with offline.calls(home) as db:
+            item = deployment.load(db, key)
+            return readmission._idle(db, home, {key: item}, {key}, item, item, None)
+
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        assert verification.verify(home, run)["ok"]
+        codec.sha(idle())
+        proof = entry["refusal"]
+        journal = proof["journals"][-1] if issue == absence.INVALID else proof["journal"]
+        (home / "transport" / (journal + ".json")).unlink()
+        assert issue in verification.verify(home, run)["runs"][0]["issues"]
+        with pytest.raises(Problem, match=issue):
+            idle()
+        assert control.existing(home, run) == (plan, entry)
+
+
+def test_idle_replays_submit_refusal(peer):
+    run = historic(peer)
+    preview = refusals.reconcile(peer.home, run, None)
+    refusals.reconcile(peer.home, run, preview["confirm"])
+    check_archived_evidence(peer, run, refusals.INVALID)
+
+
+def test_idle_replays_expired_handshake_inspection(expired):
+    act(expired, "inspect-absence", run=expired.run)
+    preview = absence.reconcile(expired.home, expired.run, None)
+    absence.reconcile(expired.home, expired.run, preview["confirm"])
+    check_archived_evidence(expired, expired.run, absence.INVALID)
 
 
 def test_failed_hello_needs_another_review_and_only_hello(old):
@@ -390,7 +433,7 @@ def test_unconfirmed_deployments_include_other_logical_names(old, match):
 
 
 @pytest.mark.parametrize(
-    "damage", ["audit", "baseline", "actor", "phase", "archive", "host", "run"]
+    "damage", ["audit", "baseline", "actor", "phase", "archive", "host", "run", "approval"]
 )
 def test_no_eligibility_on_incomplete_or_conflicting_evidence(old, damage):
     run = begin(old)
@@ -415,6 +458,12 @@ def test_no_eligibility_on_incomplete_or_conflicting_evidence(old, damage):
             archive.write_bytes(b"wrong")
         elif damage == "host":
             db.execute("UPDATE research_deployments SET host='unrelated'")
+        elif damage == "approval":
+            _, entry = records.load(db, run)
+            db.execute(
+                "DELETE FROM audit WHERE subject=? AND operation='research-authority'",
+                (entry["approval"]["grant"],),
+            )
         else:
             db.execute("DELETE FROM research_runs WHERE id=?", (run,))
     assert not diagnose(old)["eligible"]

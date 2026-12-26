@@ -318,14 +318,18 @@ def _idle(
             require(plan["capacity_group"] == groups[key], "DEPLOYMENT_CHANGED", 3)
             if key in related:
                 require(entry["phase"] in records.DONE, "DEPLOYMENT_BUSY", 3)
-                verification.approval(db, home, entry, item)
-                verification.preflight(entry, plan["contract"])
-                if entry["phase"] != "NOT_SENT":
+                if "refusal" in entry:
+                    verification.archived_refusal(home, db, plan, entry)
+                else:
+                    verification.approval(db, home, entry, item)
+                    verification.preflight(entry, plan["contract"])
                     require(
-                        "refusal" in entry or entry["status"]["execution"] == entry["phase"],
+                        entry["phase"] == "NOT_SENT"
+                        or entry["status"]["execution"] == entry["phase"],
                         _INVALID,
                         5,
                     )
+                if entry["phase"] != "NOT_SENT":
                     costs.append(limits.charge(plan, entry))
                 history.append(digest(entry))
     # Earlier direct and snapshot runs need not own a queue reservation.

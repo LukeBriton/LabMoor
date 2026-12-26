@@ -114,12 +114,23 @@ export function status(code, label="") {
 }
 
 /** @param {RunRow} row */
+export function localRefusal(row) {
+  if (!row.reconciled) return "";
+  switch (row.error) {
+    case "RUNNER_VRAM_LOW":return "显存不足 · 未受理";
+    case "RUNNER_GPU_BUSY":return "GPU 忙 · 未受理";
+    case "SUBMIT_NOT_DELIVERED":return "提交未送达";
+    default:return "已核销 · 未受理";
+  }
+}
+
+/** @param {RunRow} row */
 export function runState(row) {
   const key = ["AMBIGUOUS","IN_FLIGHT","PREPARING"].includes(row.phase) ? row.phase :
     row.held && row.control === "CANCEL_REQUESTED" ? row.control :
     row.held && row.attempt_stage==="ACCEPTED" ? "ACCEPTED" :
     row.needs_check ? "UNCERTAIN" : row.execution;
-  return status(key);
+  return status(key,localRefusal(row));
 }
 
 /** @param {Dashboard} data @param {string} key */
@@ -334,7 +345,11 @@ const errors = {
   GPU_DRIVER_UNKNOWN:"驱动版本未知",
   GPU_LOAD_UNKNOWN:"显卡利用率未知",
   GPU_BUSY:"现场检查未通过。请核对 GPU 利用率和节点的 Runner 版本。",
-  RUNNER_GPU_BUSY:"现场检查未通过。请核对 GPU 利用率和节点的 Runner 版本。",
+  RUNNER_GPU_BUSY:"GPU 利用率未满足 Runner 的准入条件。",
+  RUNNER_VRAM_LOW:"Runner 检查时空闲显存未满足申请要求。",
+  SUBMIT_NOT_DELIVERED:"SSH 握手中断，控制端已核实提交未送达。未收到 Runner 拒绝回执。",
+  REFUSAL_UNPROVEN:"无法核实提交时的 GPU 准入拒绝。请保留原始台账和传输记录。",
+  ABSENCE_UNPROVEN:"无法核实提交未送达。请保留原始台账和传输记录。",
   GPU_CHANGED:"设备身份、分区模式、容量或驱动与计划不符。",
   GPU_BUDGET:"旧计划的 GPU 并发额度已满，请重新评估。",
   HOST_GPU_HELD:"旧计划受单机并发限制，请重新评估。",
@@ -530,7 +545,7 @@ export function runTable(data,rows,compare=false,selected=[]) {
       <td data-name="原始放置">${nodeName(data,r.placement.host)}
         <span class="sub mono">${r.placement.devices.map(gpuName).join(", ") || "CPU"}</span></td>
       <td data-name="环境">${r.environment || "系统 Python"}</td><td class="num" data-name="核验副本">
-        <a class="text-link" href="#detail/${r.run}/outputs">${r.sync.verified} / ${r.sync.total}</a>
+        ${localRefusal(r)?"无输出":html`<a class="text-link" href="#detail/${r.run}/outputs">${r.sync.verified} / ${r.sync.total}</a>`}
         ${r.sync.indexed>0 && html`<span class="sub">另 ${r.sync.indexed} 份索引</span>`}</td>
       <td data-name="创建时间">${time(r.created_at)}</td><td data-name="入口时长">${r.held?html`${elapsed(r.observed_seconds,false)}<span class="sub">提交至上次核对</span>`:elapsed(r.entry_seconds,r.clock_reversed)}</td>
       <td><a class="icon-link" href="#detail/${r.run}" aria-label="打开 ${short(r.run)}">${icon("right")}</a></td>

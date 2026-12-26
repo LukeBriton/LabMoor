@@ -1,5 +1,5 @@
 import {
-  button, bytes, elapsed, explain, gpuName, hash, html, icon, link, mib, nodeName, runtimeLimit,
+  button, bytes, elapsed, explain, gpuName, hash, html, icon, link, localRefusal, mib, nodeName, runtimeLimit,
   note, option, pairRow, placement, projectOptions, registrationTag, runState, runTable, short, stamp, status, time, zone
 } from "./common.js";
 import {charts} from "./charts.js";
@@ -310,7 +310,8 @@ function timeline(d) {
       ${d.events.map(e=>html`<li><strong>${eventNames[e.kind] || e.kind}</strong>
         ${time(e.at,true)}${hash(e.digest)}</li>`)}
     </ol>
-    <p class="micro">批准和发送来自控制端。其余事件按原 Attempt 回放，时间来自 Runner，精确到秒。</p>
+    <p class="micro">${localRefusal(d)?"仅有控制端记录，没有 Runner 事件回执。":
+      "批准和发送来自控制端。其余事件按原 Attempt 回放，时间来自 Runner，精确到秒。"}</p>
     ${d.clock_reversed && note("节点事件的时钟有倒退。保留原始时刻和事件顺序，无法确认耗时。","warn")}
   </section>`;
 }
@@ -361,7 +362,7 @@ function proof(d) {
       ${pairRow("环境指纹",hash(d.environment_sha256))}${pairRow("部署摘要",hash(d.runner))}
       ${d.references.map(r=>pairRow(r.name,hash(r.identity)))}
       ${pairRow("已预检",d.preflight?"是":"无记录")}
-      ${pairRow("退出码",d.code ?? "未核实")}
+      ${!localRefusal(d) && pairRow("退出码",d.code ?? "未核实")}
       ${d.signal && pairRow("信号",eventNames[d.signal] || d.signal)}
     </dl></section>
     ${s && html`<section class="panel pad"><h3>已确认的项目配置</h3>
@@ -483,33 +484,42 @@ function alternatives(d) {
   </section>`;
 }
 
+/** @param {Dashboard} data @param {Detail} d */
+function historyPanel(data,d) {
+  return html`<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
+    <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
+    <div class="stack">${inputReview(d)}${proof(d)}</div></div>`;
+}
+
 /** @param {Dashboard} data @param {Detail} d @param {PaneName} pane
  * @param {"stdout"|"stderr"} stream @param {string} query @param {HistoryPage} log */
 export function experiment(data,d,pane,stream,query,log) {
-  return html`<section class="run-header panel pad">
+  const local=localRefusal(d);
+  const header=html`<section class="run-header panel pad">
     <div class="spread">
       <div class="run-heading"><h2>${d.project}</h2>${runState(d)}
         <span class="micro">${d.group}</span>${registrationTag(data,d.project_scope)}</div>
       <div class="actions">
         ${button("organize","整理实验","settings","small",d.run,!d.organization.available)}
-        ${d.can_retry && button("retry-draft","准备重试","refresh","small",d.run)}
+        ${!local && d.can_retry && button("retry-draft","准备重试","refresh","small",d.run)}
         ${button("duplicate","复用配置","copy","small",d.run,!d.settings || d.needs_check)}
         ${button("save-template","保存模板","source","small",d.run,!d.settings)}
-        ${button("report","生成报告","source","small",d.run,!d.finished_at,
+        ${!local && html`${button("report","生成报告","source","small",d.run,!d.finished_at,
           d.finished_at?"从本机核验结果生成私有报告":"需要已核实的终态回执")}
         ${button("status","核对状态","refresh","small",d.run,!d.can_recover)}
         ${d.routes?.length && pane!=="history"?link("detail/"+d.run+"/history","备用路线","shield","btn small"):html``}
         ${button("logs","同步日志","down","small primary",d.run,!d.can_recover)}
         ${button("cancel","请求取消","stop","small danger",d.run,!d.can_cancel,
-          d.can_cancel?"核对身份并请求终止":"仅支持已验证且状态新鲜的运行中实验")}
+          d.can_cancel?"核对身份并请求终止":"仅支持已验证且状态新鲜的运行中实验")}`}
       </div>
     </div>
     ${experimentLabel(d)}
     <div class="run-meta">
       <span>Run ${hash(d.run)}</span><span>Attempt ${hash(d.attempt)}</span>
-      <span>上次核对 ${time(d.observed_at,true)}</span>
-      <span>${d.execution} · ${d.observation}</span>
-      <span>尝试 1 / 1 · 自动重试 ${d.automatic_retries} 次</span>
+      ${local?html`<span>本机已核销 · ${d.error}</span>`:html`
+        <span>上次核对 ${time(d.observed_at,true)}</span>
+        <span>${d.execution} · ${d.observation}</span>
+        <span>尝试 1 / 1 · 自动重试 ${d.automatic_retries} 次</span>`}
       ${d.retry_of && link("detail/"+d.retry_of+"/history","重试来源 "+short(d.retry_of))}
     </div>
     ${d.accepted_at && !d.started_at && d.held && note("已收到接收回执，尚无入口放行记录。原尝试仍须核对。","warn")}
@@ -520,7 +530,11 @@ export function experiment(data,d,pane,stream,query,log) {
       ${d.organization.note && html`<span>${d.organization.note}</span>`}
     </div>`}
   </section>
-  <div id="transfer" hidden></div>
+  <div id="transfer" hidden></div>`;
+  if (local) return html`${header}
+    ${note(explain(d.error)+" 实验未启动，计算预留已释放。存储预算仍计入源码和元数据。再次运行需新建计划并另行批准。")}
+    ${historyPanel(data,d)}`;
+  return html`${header}
   ${pane==="overview" && diagnosis(d)}
   ${d.error && note(explain(d.error)+" · "+d.error,"bad")}
   ${d.recovery_error && html`<div class="attention-bar">${icon("shield")}
@@ -536,7 +550,5 @@ export function experiment(data,d,pane,stream,query,log) {
       <a href="#detail/${d.run}/${key}" aria-current="${pane===key?"page":"false"}">${label}</a>`)}
   </nav>
   ${pane==="training"?trainingPanel(d,false):pane==="logs"?logs(d,stream,query,log):pane==="outputs"?outputs(d):pane==="history"?
-    html`${alternatives(d)}<div class="detail-grid"><div class="stack">${timeline(d)}${admission(d)}
-      <section class="panel pad"><h3>提交时的候选节点</h3>${choices(data,d.choices)}</section></div>
-      <div class="stack">${inputReview(d)}${proof(d)}</div></div>`:overview(data,d)}`;
+    html`${alternatives(d)}${historyPanel(data,d)}`:overview(data,d)}`;
 }

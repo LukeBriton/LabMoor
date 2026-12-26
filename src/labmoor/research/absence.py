@@ -116,7 +116,7 @@ def chain(
     refusals.history(db, entry, refusals.NOT_SENT, final=archived)
     host = None if archived else deployment.recovery_target(home, db, item)
     known = entry["refusal"]["journals"] if archived else None
-    rows = evidence.calls(home, db, item, prior, known)
+    rows = evidence.calls(home, db, item, prior, known, archived=archived)
     first = next((j for j, c in enumerate(rows) if c.intent["operation"] == "absence"), len(rows))
     original = evidence.original(home, db, host, item, plan, prior, rows[:first])
     details = dict(
@@ -132,15 +132,17 @@ def chain(
         program=digest(command()),
     )
     checked = 0
+    revoked = original["statuses"][-1]["revoked"]
     for call in rows[first:]:
         # A fresh check cannot be reused as authority for a second query. An expired,
         # previously conclusive check may be superseded in another terminal review.
         ensure(
             call.intent["operation"] == "absence"
             and epoch(call.intent["at"]) > checked + MAX_AGE
-            and call.intent["at"] >= original["statuses"][-1]["revoked"]
+            and call.intent["at"] >= revoked
         )
         receipt = evidence.permission(home, db, [call], request(item, details))
+        revoked = receipt["revoked"]
         body = query(item, details)
         response = wire.unb64(call.envelope["stdout"]["base64"], 512)
         evidence.check(call, host, command(), encode(body), response)

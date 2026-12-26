@@ -53,3 +53,4 @@
 | [0047](0047-storage-budget.md) | proposed | 研究节点的存储预算、终态核算和留存证据 |
 | [0048](0048-submit-refusal.md) | proposed | 从原提交的准入拒绝回包核对未决预留 |
 | [0049](0049-handshake-absence.md) | proposed | 原提交握手失败、批准过期与原站点未受理的联合核验 |
+| [0050](0050-reconciliation-evidence.md) | proposed | 核销前后复核完整状态查询、撤销时序和原始证据 |

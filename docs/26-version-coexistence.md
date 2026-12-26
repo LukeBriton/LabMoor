@@ -22,6 +22,12 @@ dev4 与 dev1 的双向恢复限于 research-3.1 作业。dev5（`fcdfc51`）与
   100 GiB，可[按节点调整](23-research-workbench.md#节点存储预算)。不要求升级远端
   Runner 或迁移 SQLite。切换前核对站点授权，切换后先检查各节点的生效上限与余额，
   再重新评估旧计划。历史留存测量不会自动抵扣。原版应用不识别新的本机限额或核算记录。
+- **核对核销凭据格式。** 多个开发快照共用 dev6 包号及账本结构号。用
+  `research capabilities --json` 查看 `capabilities.research.reconciliation`。
+  本候选的 `read` 包含 `submit-refusal-v1`、`submit-refusal-v2` 和 `handshake-absence-v1`，
+  `write` 只含后两种。缺少此字段时不能推断旧包的读取能力。`check-controller`
+  检查原根和表结构，另用 `research capabilities --controller --json` 核对运行记录，
+  用 `research verify --json` 检查证据。写入 v2 后不要用仅支持 v1 的旧程序接管该根。
 - **双卡需要 dev6 与 research-3.4。** 升级只适用于原身份未变的闲置节点。
   如有启动或存储身份变化，先读[重启后的节点复核](23-research-workbench.md#重启后的节点复核)。
   未批准前不要更换关联或重新提交。

@@ -12,7 +12,7 @@ from test_research_control import Local
 from test_research_gpu_choices import GPU1, gpu, hardware
 
 from labmoor import state, transport
-from labmoor.execution import codec
+from labmoor.execution import codec, ledger
 from labmoor.private import Problem, decode, digest, encode
 from labmoor.research import (
     absence,
@@ -25,6 +25,7 @@ from labmoor.research import (
     records,
     refusals,
     verification,
+    views,
 )
 from labmoor.research import protocol as wire
 
@@ -54,6 +55,7 @@ def lost(tmp_path, monkeypatch):
     peer.hits = []
     monkeypatch.setattr(state, "now", lambda: peer.time)
     monkeypatch.setattr(codec, "now", lambda: peer.time.isoformat())
+    monkeypatch.setattr(ledger, "now", lambda: peer.time.isoformat())
     save = transport._save
 
     def journal(j, argv, payload, started, elapsed, result, pid):
@@ -158,6 +160,8 @@ def test_two_explicit_decisions_and_archived_proof(expired, capsys):
         assert not records.describe(plan, entry)["held"] and not records.addressable(entry)
         assert records.storage_charge(plan, entry)[0] > 0
     assert verification.verify(home, run)["ok"]
+    view = views.detail(home, run)
+    assert view["reconciled"] and not view["routes"] and view["error"] == refusals.NOT_SENT
     with pytest.raises(Problem):
         absence.reconcile(home, run, preview["confirm"])
     assert len(peer.hits) == n and peer.hits.count("absence") == peer.hits.count("submit") == 1
@@ -170,6 +174,41 @@ def test_post_expiry_status_cannot_be_replaced_by_passage_of_time(lost):
             act(lost, "inspect-absence", run=lost.run)
     assert "absence" not in lost.hits
     held(lost)
+
+
+def test_v1_site_program_source_is_frozen():
+    # Stored approvals and their request bodies reference this exact program.
+    assert digest(absence.command()) == (
+        "1c87061b7784a15f10f0131f11277b489f26a3f5195f05e9043f4620aee59ae2"
+    )
+
+
+@pytest.mark.parametrize("defect", ["future", "future-audit", "past-audit", "late-status"])
+def test_grant_times_must_agree_with_audits_and_latest_check(expired, defect):
+    peer = expired
+    peer.time += timedelta(seconds=10)
+    act(peer, "inspect-absence", run=peer.run)
+    preview = absence.reconcile(peer.home, peer.run, None)
+    peer.time += timedelta(seconds=30)
+    with records.transaction(peer.home) as db:
+        last, previous = db.execute(
+            "SELECT grant_id FROM research_calls ORDER BY rowid DESC LIMIT 2"
+        ).fetchall()
+        future = (peer.time + timedelta(seconds=60)).isoformat()
+        if defect == "future":
+            db.execute("UPDATE research_grants SET revoked=? WHERE id=?", (future, *last))
+        elif defect == "late-status":
+            db.execute("UPDATE research_grants SET revoked=? WHERE id=?", (codec.now(), *previous))
+        else:
+            when = future if defect == "future-audit" else "2000-01-01T00:00:00+00:00"
+            db.execute(
+                "UPDATE audit SET at=? WHERE subject=? AND operation='research-revoke'",
+                (when, *last),
+            )
+    for marker in (None, preview["confirm"]):
+        with pytest.raises(Problem):
+            absence.reconcile(peer.home, peer.run, marker)
+    held(peer)
 
 
 @pytest.mark.parametrize(

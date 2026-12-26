@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
 from ..execution import codec, ledger
-from ..private import Problem, Record, decode, digest, require
+from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
 from . import (
     checkpoint_claim,
@@ -53,25 +54,60 @@ def check(issues: list[str], code: str, test: Callable[[], object]) -> None:
 
 def approval(db: sqlite3.Connection, home: Path, entry: Record, item: Record) -> None:
     stamp = entry["approval"]
+    codec.fields(stamp, "plan grant operator at action authority id")
+    codec.uuid(stamp["id"])
+    codec.timestamp(stamp["at"])
+    require(re.fullmatch("[a-f0-9]{32}", stamp["grant"]), "APPROVAL_MISMATCH")
     row = db.execute(
         "SELECT digest,body FROM research_grants WHERE id=?", (stamp["grant"],)
     ).fetchone()
     require(row, "APPROVAL_MISSING")
     grant = decode(row[1])
+    codec.fields(
+        grant,
+        "policy operator home host binding actions issued expires authority scope "
+        "recovery max_storage",
+    )
+    codec.sha(grant["authority"])
+    codec.timestamp(grant["issued"])
+    codec.timestamp(grant["expires"])
+    codec.integer(grant["max_storage"], 1, storage_budget.MAX_GIB * storage_budget.GIB)
+    # A grant can have other audit events, but exactly one original issuance.
+    issued = db.execute(
+        "SELECT at,actor,outcome FROM audit WHERE subject=? AND operation='research-authority' "
+        "LIMIT 2",
+        (stamp["grant"],),
+    ).fetchall()
+    require(len(issued) == 1, "APPROVAL_MISMATCH")
+    at, actor, checksum = issued[0]
+    codec.timestamp(at)
     require(
-        row[0] == digest(grant) == stamp["authority"]
+        encode(grant) == row[1]
+        and row[0] == digest(grant) == stamp["authority"] == checksum
         and grant["scope"] == stamp["plan"]
-        and grant["operator"] == stamp["operator"] == ledger.actor()
+        and grant["operator"] == stamp["operator"] == actor == ledger.actor()
         and grant["home"] == str(home)
         and grant["binding"] == item["binding"]
         and grant["host"] == item["host"]
         and grant["recovery"] is None
         and grant["policy"] == "research-v1"
-        and grant["issued"] <= stamp["at"] < grant["expires"]
+        and grant["issued"] <= at <= stamp["at"] < grant["expires"]
+        and grant["actions"] == sorted(set(grant["actions"]))
         and {"hello", "preflight", "submit"} <= set(grant["actions"])
         and stamp["action"] == "v3-launch",
         "APPROVAL_MISMATCH",
     )
+
+
+def archived_refusal(home: Path, db: sqlite3.Connection, plan: Record, entry: Record) -> None:
+    """Replay the original evidence locally, retaining the verifier's public issue code."""
+    from . import absence
+
+    proof = absence if entry["refusal"]["version"] == refusals.ABSENCE else refusals
+    try:
+        proof.prove(home, db, plan, entry, archived=True)
+    except (*DAMAGED, sqlite3.Error) as exc:
+        raise Problem(proof.INVALID, 5) from exc
 
 
 def archive(home: Path, item: Record) -> None:
@@ -221,18 +257,11 @@ def attempt(
             check(issues, "APPROVAL_RECORD", lambda: approval(db, home, entry, item))
         check(issues, "SEND_FENCE", lambda: preflight(entry, plan["contract"]))
         check(issues, "SNAPSHOT_UNAVAILABLE", lambda: source(home, plan))
-        if "refusal" in entry and entry["refusal"]["version"] == refusals.ABSENCE:
-            from . import absence
-
-            check(
-                issues, absence.INVALID, lambda: absence.prove(home, db, plan, entry, archived=True)
-            )
-        elif "refusal" in entry:
-            check(
-                issues,
-                refusals.INVALID,
-                lambda: refusals.prove(home, db, plan, entry, archived=True),
-            )
+        if "refusal" in entry:
+            try:
+                archived_refusal(home, db, plan, entry)
+            except Problem as exc:
+                issues.append(exc.code)
         check(issues, "OUTPUT_CHANGED", lambda: outputs(db, entry, row))
     except DAMAGED:
         issues.append("LEDGER_CONFLICT")

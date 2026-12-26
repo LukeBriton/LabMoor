@@ -18,6 +18,7 @@ from .research import (
     offline,
     protocol,
     records,
+    refusals,
     storage_budget,
 )
 from .snapshot import policy
@@ -79,6 +80,10 @@ def local() -> Record:
             gpu_jobs_total=None,
             storage_policy=storage_budget.KIND,
             default_storage_bytes=access.MAX_STORAGE,
+            reconciliation=dict(
+                read=[refusals.LEGACY, refusals.FORMAT, refusals.ABSENCE],
+                write=[refusals.FORMAT, refusals.ABSENCE],
+            ),
             max_seconds=protocol.RUN_LIMIT,
             seconds_by_runner=dict(deployment.TIME_LIMITS),
             unlimited_seconds=0,

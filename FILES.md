@@ -87,6 +87,9 @@ Project files, relative to the repository root.
 - `docs/adr/0045-dual-gpu.md`
 - `docs/adr/0046-training-progress.md`
 - `docs/adr/0047-storage-budget.md`
+- `docs/adr/0048-submit-refusal.md`
+- `docs/adr/0049-handshake-absence.md`
+- `docs/adr/0050-reconciliation-evidence.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -224,13 +227,16 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/field-results.md`
 - `docs/evidence/P05/field-v.md`
 - `docs/evidence/P05/field_cpu.py`
+- `docs/evidence/P05/handshake-absence.md`
 - `docs/evidence/P05/local.md`
 - `docs/evidence/P05/p05-b.md`
 - `docs/evidence/P05/qualification.md`
+- `docs/evidence/P05/reconciliation-evidence.md`
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
 - `docs/evidence/P05/storage-budget.md`
 - `docs/evidence/P05/study-field.md`
+- `docs/evidence/P05/submit-refusal.md`
 - `docs/evidence/P05/training.md`
 - `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/offline-input-review.md`
@@ -331,6 +337,9 @@ Project files, relative to the repository root.
 - `src/labmoor/private.py`
 - `src/labmoor/provider.py`
 - `src/labmoor/research/__init__.py`
+- `src/labmoor/research/absence.py`
+- `src/labmoor/research/absence_evidence.py`
+- `src/labmoor/research/absence_site.py`
 - `src/labmoor/research/access.py`
 - `src/labmoor/research/actions.py`
 - `src/labmoor/research/admission.py`
@@ -394,6 +403,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/readmission.py`
 - `src/labmoor/research/receipts.py`
 - `src/labmoor/research/records.py`
+- `src/labmoor/research/refusals.py`
 - `src/labmoor/research/registration.py`
 - `src/labmoor/research/reporting.py`
 - `src/labmoor/research/requalification.py`
@@ -502,6 +512,8 @@ Project files, relative to the repository root.
 - `tests/test_production.py`
 - `tests/test_provider.py`
 - `tests/test_queue.py`
+- `tests/test_research_absence.py`
+- `tests/test_research_absence_site.py`
 - `tests/test_research_access.py`
 - `tests/test_research_actions.py`
 - `tests/test_research_backup.py`
@@ -551,6 +563,7 @@ Project files, relative to the repository root.
 - `tests/test_research_readmission.py`
 - `tests/test_research_readmission_cli.py`
 - `tests/test_research_recovery.py`
+- `tests/test_research_refusals.py`
 - `tests/test_research_registration.py`
 - `tests/test_research_reporting.py`
 - `tests/test_research_requalification.py`

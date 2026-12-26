@@ -33,6 +33,8 @@ class Call:
     finished: str
     journal: str
     envelope: Record
+    opened: int
+    closed: int
 
     def stamp(self) -> str:
         return digest(
@@ -40,11 +42,20 @@ class Call:
         )
 
 
-def audit(db: sqlite3.Connection, key: str, *rows: tuple[str, str]) -> None:
+def audit(db: sqlite3.Connection, key: str, *rows: tuple[str, str]) -> list[tuple[int, str]]:
     found = db.execute(
-        "SELECT actor,operation,outcome FROM audit WHERE subject=? ORDER BY rowid", (key,)
+        "SELECT rowid,at,actor,operation,outcome FROM audit WHERE subject=? ORDER BY rowid", (key,)
     ).fetchall()
-    ensure(found == [(ledger.actor(), name, value) for name, value in rows])
+    actor = ledger.actor()
+    ensure([row[2:] for row in found] == [(actor, name, value) for name, value in rows])
+    stamps = [(row[0], row[1]) for row in found]
+    previous = ""
+    now = codec.now()
+    for _, at in stamps:
+        codec.timestamp(at)
+        ensure(previous <= at <= now)
+        previous = at
+    return stamps
 
 
 def find(home: Path, attempt: str, ids: set[str]) -> dict[str, str]:
@@ -72,21 +83,30 @@ def find(home: Path, attempt: str, ids: set[str]) -> dict[str, str]:
 
 
 def calls(
-    home: Path, db: sqlite3.Connection, item: Record, entry: Record, known: list[str] | None
+    home: Path,
+    db: sqlite3.Connection,
+    item: Record,
+    entry: Record,
+    known: list[str] | None,
+    *,
+    archived: bool,
 ) -> list[Call]:
     attempt = entry["submission"]["attempt"]
     rows = db.execute(
-        "SELECT * FROM research_calls WHERE grant_id=? OR instr(intent,?)>0 ORDER BY rowid",
+        "SELECT * FROM research_calls WHERE grant_id=? OR instr(intent,?)>0 "
+        "ORDER BY rowid LIMIT 65",
         (entry["approval"]["grant"], attempt.encode("ascii")),
     ).fetchall()
-    ensure(5 <= len(rows) <= 64)
+    ensure(3 <= len(rows) <= 64)
     keys = {row[0] for row in rows}
     ensure(len(keys) == len(rows))
     if known is None:
         found = find(home, attempt, keys)
         known = [found[row[0]] for row in rows]
     ensure(len(rows) == len(known))
-    result = []
+    root = home / "transport"
+    policy.tree(root)
+    result: list[Call] = []
     previous = entry["approval"]["at"]
     for (key, host, grant, raw, outcome, size, end), journal in zip(rows, known, strict=True):
         intent = decode(raw)
@@ -114,13 +134,56 @@ def calls(
             and intent["stderr_limit"] == 8192
         )
         previous = end
-        audit(db, key, ("research-" + op, digest(intent)), ("research-transport", outcome))
-        _, env = refusals.journal(home, intent, journal)
-        result.append(Call(intent, outcome, size, end, journal, env))
+        opened, closed = audit(
+            db, key, ("research-" + op, digest(intent)), ("research-transport", outcome)
+        )
+        ensure(intent["at"] <= opened[1] <= end <= closed[1])
+        if result:
+            ensure(result[-1].closed < opened[0])
+        codec.uuid(journal)
+        raw_envelope = policy.stable(root / (journal + ".json"), refusals.LIMIT)
+        env = decode(raw_envelope)
+        ensure(encode(env) == raw_envelope and encode(env["context"]) == raw)
+        result.append(Call(intent, outcome, size, end, journal, env, opened[0], closed[0]))
+    fences(db, entry, result, archived=archived)
     return result
 
 
-def mandate(db: sqlite3.Connection, key: str, grant: Record, expected: Record) -> None:
+def fences(db: sqlite3.Connection, prior: Record, rows: list[Call], *, archived: bool) -> None:
+    """Compare audit order as well as UTC seconds, including multiple calls in one second."""
+    run = prior["submission"]["run"]
+    events = db.execute(
+        "SELECT rowid,at,operation FROM audit WHERE subject=? AND operation IN "
+        "('research-reserve','research-send-fence','research-submit-uncertain',"
+        "'research-reconcile-refusal') ORDER BY rowid",
+        (run,),
+    ).fetchall()
+    expected = ["research-reserve", "research-send-fence", "research-submit-uncertain"]
+    if archived:
+        expected.append("research-reconcile-refusal")
+    ensure([event[2] for event in events] == expected)
+    for _, at, _ in events:
+        codec.timestamp(at)
+    reserve, send, failed = events[:3]
+    ensure(
+        reserve[0] < rows[0].opened
+        and prior["approval"]["at"] <= reserve[1] <= rows[0].intent["at"]
+        and rows[1].closed < send[0] < rows[2].opened
+        and prior["release_at"] <= send[1] <= rows[2].intent["at"]
+        and rows[2].closed < failed[0]
+        and rows[2].finished <= failed[1] <= codec.now()
+    )
+    if len(rows) > 3:
+        ensure(failed[0] < rows[3].opened and failed[1] <= rows[3].intent["at"])
+    if archived:
+        ensure(
+            rows[-1].closed < events[-1][0] and rows[-1].finished <= events[-1][1] <= codec.now()
+        )
+
+
+def mandate(
+    db: sqlite3.Connection, key: str, grant: Record, expected: Record, *, terminal: bool = True
+) -> tuple[int, str]:
     row = db.execute(
         "SELECT id,body FROM research_decisions WHERE digest=?", (grant["authority"],)
     ).fetchone()
@@ -128,6 +191,7 @@ def mandate(db: sqlite3.Connection, key: str, grant: Record, expected: Record) -
     ident, raw = row
     body = decode(raw)
     review = body["review"]
+    channel = body["channel"]
     codec.uuid(ident)
     for stamp in (review["issued"], review["expires"], grant["issued"], grant["expires"]):
         codec.timestamp(stamp)
@@ -135,8 +199,8 @@ def mandate(db: sqlite3.Connection, key: str, grant: Record, expected: Record) -
         digest(body) == grant["authority"]
         and encode(body) == raw
         and ident == review["id"]
-        and body["channel"] == "terminal"
-        and body["source"] == digest(dict(id=ident, channel="terminal"))
+        and (channel == "terminal" or (not terminal and channel == "workbench"))
+        and body["source"] == digest(dict(id=ident, channel=channel))
         and body["until"] == grant["expires"]
         and review["operator"] == grant["operator"] == ledger.actor()
         and review["home"] == grant["home"]
@@ -145,12 +209,21 @@ def mandate(db: sqlite3.Connection, key: str, grant: Record, expected: Record) -
         <= spec.timestamp(review["issued"]) + timedelta(seconds=90)
         and encode(review["request"]) == encode(expected)
     )
-    audit(db, ident, ("research-decision", digest(body)))
     ensure(re.fullmatch("[a-f0-9]{32}", key))
+    (decision,) = audit(db, ident, ("research-decision", digest(body)))
+    ensure(grant["issued"] <= decision[1] < grant["expires"])
+    return decision
 
 
-def permission(home: Path, db: sqlite3.Connection, group: list[Call], expected: Record) -> Record:
-    """Every call belongs to one closed, terminal-only grant with no other uses."""
+def permission(
+    home: Path,
+    db: sqlite3.Connection,
+    group: list[Call],
+    expected: Record,
+    *,
+    terminal: bool = True,
+) -> Record:
+    """Every call belongs to one closed grant. Site inspections require a terminal."""
     key = group[0].intent["grant"]
     row = db.execute(
         "SELECT digest,body,revoked FROM research_grants WHERE id=?", (key,)
@@ -177,8 +250,16 @@ def permission(home: Path, db: sqlite3.Connection, group: list[Call], expected: 
         ).fetchall()
         == [(c.intent["id"],) for c in group]
     )
-    mandate(db, key, grant, expected)
-    audit(db, key, ("research-authority", checksum), ("research-revoke", "REVOKED"))
+    decision = mandate(db, key, grant, expected, terminal=terminal)
+    opened, closed = audit(
+        db, key, ("research-authority", checksum), ("research-revoke", "REVOKED")
+    )
+    ensure(
+        decision[0] < opened[0] < group[0].opened
+        and decision[1] <= opened[1] <= group[0].intent["at"]
+        and group[-1].closed < closed[0]
+        and revoked <= closed[1]
+    )
     return dict(key=key, digest=checksum, revoked=revoked, expires=grant["expires"])
 
 
@@ -193,7 +274,15 @@ def diagnostic(host: Host) -> bytes:
     ).encode("ascii")
 
 
-def check(call: Call, host: Host | None, command: str, payload: bytes, answer: bytes) -> None:
+def check(
+    call: Call,
+    host: Host | None,
+    command: str,
+    payload: bytes,
+    answer: bytes,
+    *,
+    lost_submit: bool = False,
+) -> None:
     """Only the lost submit lacks an echoed RPC id. Never invent it or infer sent bytes."""
     i, env = call.intent, call.envelope
     start = datetime.fromisoformat(env["started_at"])
@@ -225,11 +314,12 @@ def check(call: Call, host: Host | None, command: str, payload: bytes, answer: b
     )
     if host is not None:
         ensure(i["argv"] == digest([*transport.client_args(host), command]))
-    if i["operation"] == "submit":
+    if lost_submit:
         # Archived replay binds the previously reviewed endpoint through the entire sealed envelope.
         stderr = wire.unb64(env["stderr"]["base64"], 1024)
         ensure(
-            call.result == env["outcome"] == refusals.HANDSHAKE
+            i["operation"] == "submit"
+            and call.result == env["outcome"] == refusals.HANDSHAKE
             and call.size is None
             and env["exit_status"] == 255
             and answer == b""
@@ -286,7 +376,62 @@ def rpc(home: Path, host: Host | None, item: Record, entry: Record, call: Call) 
     payload = deployment.header("rpc", item["target"], item["proof"]) + wire.frame(
         msg, wire.REQUEST if op == "submit" else wire.CONTROL
     )
-    check(call, host, deployment.command(), payload, answer)
+    check(call, host, deployment.command(), payload, answer, lost_submit=op == "submit")
+
+
+def status_pairs(
+    home: Path,
+    db: sqlite3.Connection,
+    item: Record,
+    plan: Record,
+    prior: Record,
+    rows: list[Call],
+    first_error: str,
+    revoked: str | None,
+) -> list[Record]:
+    """Match every state failure to a complete, separately approved status exchange."""
+    run = plan["run"]
+    sub = prior["submission"]
+    ensure(len(rows) % 2 == 0)
+    statuses = []
+    for idx in range(0, len(rows), 2):
+        ensure(revoked is not None and revoked <= rows[idx].intent["at"])
+        prev = dict(prior, error=first_error) if idx == 0 else prior
+        request = dict(
+            host=item["host"],
+            binding=item["binding"],
+            operation="status",
+            args=dict(run=run),
+            actions=["hello", "status"],
+            scope=wire.h("recovery", wire.reference(sub)),
+            recovery=sub["attempt"],
+            seconds=0,
+            details=dict(
+                state=digest(prev),
+                submission=prior["submission_digest"],
+                run=run,
+                project=plan["settings"]["project"],
+                placement=plan["placement"],
+            ),
+        )
+        receipt = permission(
+            home, db, rows[idx : idx + 2], request, terminal=first_error == refusals.HANDSHAKE
+        )
+        statuses.append(receipt)
+        revoked = receipt["revoked"]
+    failures = db.execute(
+        "SELECT rowid,at FROM audit WHERE subject=? AND operation='research-status-uncertain' "
+        "ORDER BY rowid",
+        (run,),
+    ).fetchall()
+    ensure(len(failures) == len(statuses))
+    for idx, (order, at) in enumerate(failures):
+        call = rows[2 * idx + 1]
+        codec.timestamp(at)
+        ensure(call.closed < order and call.finished <= at <= statuses[idx]["revoked"])
+        if idx + 1 < len(statuses):
+            ensure(order < rows[2 * idx + 2].opened)
+    return statuses
 
 
 def original(
@@ -300,7 +445,6 @@ def original(
 ) -> Record:
     """Verify every launch and status pair before accepting any site proof."""
     sub = prior["submission"]
-    run = plan["run"]
     ensure(len(rows) >= 5 and len(rows) % 2 == 1)
     shared = dict(host=item["host"], binding=item["binding"])
     request = dict(
@@ -321,34 +465,10 @@ def original(
         and rows[1].finished <= prior["release_at"] <= rows[2].intent["at"]
         and rows[2].finished < sub["expires"]
     )
-    statuses = []
-    for idx in range(3, len(rows), 2):
-        prev = dict(prior, error=refusals.HANDSHAKE) if idx == 3 else prior
-        request = dict(
-            **shared,
-            operation="status",
-            args=dict(run=run),
-            actions=["hello", "status"],
-            scope=wire.h("recovery", wire.reference(sub)),
-            recovery=sub["attempt"],
-            seconds=0,
-            details=dict(
-                state=digest(prev),
-                submission=prior["submission_digest"],
-                run=run,
-                project=plan["settings"]["project"],
-                placement=plan["placement"],
-            ),
-        )
-        statuses.append(permission(home, db, rows[idx : idx + 2], request))
-    ensure(
-        db.execute(
-            "SELECT COUNT(*) FROM audit WHERE subject=? AND operation='research-status-uncertain'",
-            (run,),
-        ).fetchone()
-        == (len(statuses),)
-        and rows[-2].intent["at"] > max(launch["revoked"], sub["expires"])
+    statuses = status_pairs(
+        home, db, item, plan, prior, rows[3:], refusals.HANDSHAKE, launch["revoked"]
     )
+    ensure(rows[-2].intent["at"] > max(launch["revoked"], sub["expires"]))
     for call in rows:
         rpc(home, host, item, prior, call)
     return dict(

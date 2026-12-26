@@ -326,6 +326,8 @@ def summary(
     status = entry["status"] or {}
     events = status.get("events", [])
     submitted = records.addressable(entry)
+    if "refusal" in entry:
+        row["reconciled"] = True
     problem = recovery_error(db, cat.home, plan, checked) if submitted else None
     row.update(
         context=progress.context(cat, plan),
@@ -932,7 +934,7 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
         return dict(
             **view,
             source=provenance.reference(plan, provenance.sealed(plan, entry)),
-            routes=route_recovery.projection(home, db, plan),
+            routes=route_recovery.projection(home, db, plan) if records.addressable(entry) else [],
             baseline=preview_data["baseline"],
             variant=preview_data["variant"],
             can_follow=view["can_recover"]

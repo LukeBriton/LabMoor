@@ -13,7 +13,7 @@ from test_research_reading import begin, finish
 from labmoor import transport
 from labmoor.execution import codec, controller
 from labmoor.private import Problem, digest, encode
-from labmoor.research import control, deployment, offline, onboarding, records, verification
+from labmoor.research import access, control, deployment, offline, onboarding, records, verification
 from labmoor.workbench.service import Service
 
 
@@ -123,6 +123,38 @@ def test_unsent_and_uncertain_are_not_retried(peer):
     report = verification.verify(peer.home)
     assert report["ok"] and not report["runs"][0]["reconcile"]
     assert report["runs"][0]["phase"] == "NOT_SENT" and peer.commands == original
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing", "duplicate", "actor", "digest", "timestamp", "late", "body"]
+)
+def test_original_issuance_is_unique_and_bound_to_the_approval(peer, fault):
+    home = peer.home
+    run = begin(peer)
+    _, entry = control.existing(home, run)
+    key = entry["approval"]["grant"]
+    access.revoke(home, key)
+    assert verification.verify(home, run)["ok"]
+    with records.transaction(home) as db:
+        where = " WHERE subject=? AND operation='research-authority'"
+        if fault == "missing":
+            db.execute("DELETE FROM audit" + where, (key,))
+        elif fault == "duplicate":
+            db.execute("INSERT INTO audit SELECT * FROM audit" + where, (key,))
+        elif fault == "actor":
+            db.execute("UPDATE audit SET actor=?" + where, (digest("other"), key))
+        elif fault == "digest":
+            db.execute("UPDATE audit SET outcome=?" + where, (digest("other"), key))
+        elif fault == "timestamp":
+            db.execute("UPDATE audit SET at='invalid'" + where, (key,))
+        elif fault == "late":
+            db.execute("UPDATE audit SET at=?" + where, (entry["submission"]["expires"], key))
+        else:
+            body = db.execute("SELECT body FROM research_grants WHERE id=?", (key,)).fetchone()[0]
+            db.execute("UPDATE research_grants SET body=? WHERE id=?", (body + b" ", key))
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        report = verification.verify(home, run)
+    assert not report["ok"] and report["runs"][0]["issues"] == ["APPROVAL_RECORD"]
 
 
 @pytest.mark.parametrize(

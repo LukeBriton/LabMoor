@@ -170,10 +170,8 @@ function render() {
     fileSelection(form);
     paintCheck();
   }
-  if (route.page==="detail" && route.pane==="logs") {
-    const log=byId("log-text");
-    log.scrollTop=log.scrollHeight;
-  }
+  const log=document.getElementById("log-text");
+  if (log) log.scrollTop=log.scrollHeight;
 }
 
 async function refreshTransfer() {

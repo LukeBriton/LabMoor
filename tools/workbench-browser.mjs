@@ -123,6 +123,58 @@ async function missingBindings(page) {
   });
   assert.deepEqual(refused,Array(8).fill("MISSING_BINDING"));
 }
+async function localRefusals(page) {
+  stage("local reconciliation projections and original recovery controls");
+  // Substitute only the detail view of this disposable run. No recovery or release is requested.
+  const original=await page.evaluate(async()=>{
+    const {call}=await import("/api.js");
+    return call("detail",{run:location.hash.split("/")[1]});
+  });
+  const local={...original,phase:"REJECTED",execution:"REJECTED",attempt_stage:"REJECTED",
+    observation:"NEVER_OBSERVED",held:false,needs_check:false,can_recover:false,recovery_error:null,
+    can_retry:false,can_follow:false,can_cancel:false,events:[],accepted_at:null,observed_at:null,
+    ready_at:null,started_at:null,spawned_at:null,finished_at:null,runtime:null,routes:[]};
+  let row=original;
+  const endpoint="**/v1/action";
+  const respond=route=>route.request().postDataJSON().action==="detail"?
+    route.fulfill({json:{result:row}}):route.continue();
+  await page.route(endpoint,respond);
+  const show=async(pane,props,label)=>{
+    row={...local,...props};
+    await page.evaluate(hash=>{location.hash=hash;},"detail/"+row.run+"/"+pane);
+    await page.locator("#shell:not([aria-busy]) .run-heading").getByText(label,{exact:true}).waitFor();
+  };
+  try {
+    for (const [pane,error,label,hint] of [
+      ["history","RUNNER_VRAM_LOW","显存不足 · 未受理",/空闲显存/],
+      ["outputs","RUNNER_GPU_BUSY","GPU 忙 · 未受理",/GPU 利用率/],
+      ["logs","SUBMIT_NOT_DELIVERED","提交未送达",/SSH 握手中断.*未收到 Runner 拒绝回执/]
+    ]) {
+      const routes=pane==="history"?[]:[{key:"a".repeat(64),network:"native",priority:1,state:"UNTESTED"}];
+      await show(pane,{error,routes,reconciled:true},label);
+      const main=page.locator("main");
+      const text=await main.textContent();
+      assert.match(text,hint);
+      assert.match(text,/计算预留已释放.*存储预算仍计入源码和元数据/);
+      assert.doesNotMatch(text,/备用路线|register-route|退出状态待核对|Runner 接受/);
+      for (const action of ["status","route-status","retry-draft","logs","follow","cancel","sync-selected","collect"]) {
+        assert.equal(await main.locator('[data-action="'+action+'"]').count(),0);
+      }
+      assert(await main.locator('[data-action="verify"]').isEnabled());
+      assert.equal(await main.locator(".timeline li").count(),2);
+      await width(page);
+    }
+    await show("history",{error:"RUNNER_GPU_BUSY",phase:"AMBIGUOUS",execution:"UNKNOWN",
+      held:true,can_recover:true,needs_check:true},"提交待核对");
+    assert(await page.locator('[data-action="status"]').isEnabled());
+    assert.match(await page.locator("main").textContent(),/register-route/);
+    await show("overview",{error:"RUNNER_VRAM_LOW",observation:"STALE",accepted_at:original.created_at,
+      finished_at:original.created_at,can_recover:true,can_retry:true},"已拒绝");
+    assert(await page.locator('[data-action="retry-draft"]').isEnabled());
+  } finally {
+    await page.unroute(endpoint,respond);
+  }
+}
 async function projectSession(page) {
   stage("project history, source changes and scoped file counts");
   const ready=()=>page.locator("#shell:not([aria-busy])").waitFor();
@@ -451,6 +503,7 @@ try {
   await title(page,"实验详情");
   const old=page.url().split("#")[1];
   assert(old.startsWith("detail/"));
+  await localRefusals(page);
   await page.close();
   controller.stdin.write("continue\n");
   stage("reopen");

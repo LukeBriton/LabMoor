@@ -26,8 +26,9 @@
 | P05 · 同卡预算与可选时限 | candidate | dev5 `fcdfc51` 配合 research-3.3 使用剩余显存和同卡预算，普通任务默认不限时。无可共用预留时启动利用率上限 80%，与本控制器已确认运行的任务共用时为 100%。[本地验证与限制](evidence/P06/coexistence.md#dev5-同卡显存预算与可选时限)及[操作说明](23-research-workbench.md#多核与多项单卡实验)。没有变更既有安装或部署，现场 GPU 共用和长时训练未验证 |
 | P05 · 重接入、同机双卡与训练追踪 | candidate | dev6 本地开发快照。新增原节点重启变化的只读诊断和独立重接入流程，research-3.4 支持单进程双卡，工作台与 CLI 可读取运行日志中的时间、进度与评测指标。[操作步骤](23-research-workbench.md#训练追踪)和[本地检查](evidence/P05/training.md)。未切换现用安装，未进行远端重接入或真实双卡训练 |
 | P05 · 节点存储预算 | candidate | [ADR-0047](adr/0047-storage-budget.md) 提议本机默认 100 GiB，按节点调整，按终态证据和另批的留存核算更新占用。[操作步骤](23-research-workbench.md#节点存储预算)与[本地检查](evidence/P05/storage-budget.md)。未切换现用控制端或更改站点配额 |
+| P05 · 本机核销证据 | candidate | 已有[显卡准入拒绝](evidence/P05/submit-refusal.md)和[握手中断](evidence/P05/handshake-absence.md)两份历史验证记录。[本轮离线复核](evidence/P05/reconciliation-evidence.md)覆盖状态调用、核销凭据、重新准入和工作台提示。未在现用控制端办理新核销 |
 
-**现场最后状态**　2026-12-19 UTC [原通道复核](evidence/P05/connection-recheck.md)、
+**2026-12-19 UTC 现场快照**　[原通道复核](evidence/P05/connection-recheck.md)、
 [分类头验证](evidence/P05/classifier-head-field.md)、[受托实验和目录核验](evidence/P05/study-field.md)。
 本轮含追加授权共 90 次 SSH 发起，86 次传输成功。3 次超时及 1 次本机客户端
 异常均保留独立核对证据。三台系统巡检恢复，两台原部署通过，另一台启动和存储身份

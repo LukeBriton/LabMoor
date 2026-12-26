@@ -134,6 +134,7 @@ type TrainingStream = Heartbeat & {
   count:number;offset:number;available:MaybeNumber;truncated:boolean;conflict:boolean;
 };
 type RunRow = {
+  reconciled?:true;
   context:{description:string;dataset_label:string;datasets:string[];entry:string};
   heartbeat?:Heartbeat|null; observed_seconds:MaybeNumber;
   project_scope:string|null;

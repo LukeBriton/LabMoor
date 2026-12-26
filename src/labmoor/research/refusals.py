@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import os
-import re
 import sqlite3
 from pathlib import Path
 
-from .. import transport
 from ..execution import codec, ledger
-from ..private import Problem, Record, decode, digest, encode, require
+from ..inventory import Host
+from ..private import Problem, Record, decode, digest, require
 from ..snapshot import policy
+from . import absence_evidence as evidence
 from . import access, deployment, offline
 from . import protocol as wire
 
@@ -18,7 +17,8 @@ from . import protocol as wire
 # Never infer the same ordering for an unreviewed Runner with the same version label.
 RUNNER = "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc"
 CODES = frozenset({"RUNNER_VRAM_LOW", "RUNNER_GPU_BUSY"})
-FORMAT = "submit-refusal-v1"
+LEGACY = "submit-refusal-v1"
+FORMAT = "submit-refusal-v2"
 ABSENCE = "handshake-absence-v1"
 NOT_SENT = "SUBMIT_NOT_DELIVERED"
 HANDSHAKE = "SSH_TRUST_AUTH_OR_CONNECTION_FAILED"
@@ -30,13 +30,15 @@ def before(entry: Record) -> Record:
     proof = entry["refusal"]
     fields = "version code prior_error prior_state call journal envelope response"
     absent = proof["version"] == ABSENCE
-    codec.fields(proof, fields + (" journals" if absent else ""))
-    if absent:
+    sealed = proof["version"] == FORMAT
+    if sealed:
+        fields += " trace"
+        codec.sha(proof["trace"])
+    codec.fields(proof, fields + (" journals" if absent or sealed else ""))
+    if absent or sealed:
         require(
-            proof["code"] == NOT_SENT
-            and proof["prior_error"] == "RUNNER_UNAVAILABLE"
-            and type(proof["journals"]) is list
-            and 6 <= len(proof["journals"]) <= 64
+            type(proof["journals"]) is list
+            and (6 if absent else 3) <= len(proof["journals"]) <= 64
             and proof["journals"][2] == proof["journal"]
             and len(set(proof["journals"])) == len(proof["journals"]),
             INVALID,
@@ -44,8 +46,12 @@ def before(entry: Record) -> Record:
         )
         for key in proof["journals"]:
             codec.uuid(key)
+    if absent:
+        require(
+            proof["code"] == NOT_SENT and proof["prior_error"] == "RUNNER_UNAVAILABLE", INVALID, 5
+        )
     else:
-        require(proof["version"] == FORMAT and proof["code"] in CODES, INVALID, 5)
+        require(proof["version"] in (LEGACY, FORMAT) and proof["code"] in CODES, INVALID, 5)
     codec.uuid(proof["journal"])
     for k in ("prior_state", "call", "envelope", "response"):
         codec.sha(proof[k])
@@ -92,6 +98,8 @@ def history(db: sqlite3.Connection, entry: Record, code: str, *, final: bool) ->
     ]
     rest = len(rows) - len(expected) - (2 if final else 0)
     require(rest >= 0 and rest % 2 == 0, INVALID, 5)
+    if final and entry["refusal"]["version"] == FORMAT:
+        require(len(entry["refusal"]["journals"]) == 3 + rest, INVALID, 5)
     for _ in range(rest // 2):
         expected.extend(
             [
@@ -110,116 +118,53 @@ def history(db: sqlite3.Connection, entry: Record, code: str, *, final: bool) ->
     require(rows == expected, INVALID, 5)
 
 
-def call(db: sqlite3.Connection, entry: Record, item: Record) -> tuple[Record, int]:
+def launch(
+    db: sqlite3.Connection, plan: Record, entry: Record, calls: list[evidence.Call]
+) -> str | None:
+    """Automatic review runs before the launch grant is revoked. Recovery uses new grants."""
+    stamp = entry["approval"]
     sub = entry["submission"]
-    grant = entry["approval"]["grant"]
-    calls = []
-    for key, host, grant_id, raw, result, size, finished in db.execute(
-        "SELECT * FROM research_calls WHERE grant_id=? OR instr(intent,?)>0 ORDER BY rowid",
-        (grant, sub["attempt"].encode("ascii")),
-    ):
-        data = decode(raw)
-        if grant_id != grant:
-            require(
-                data["operation"] in ("hello", "status")
-                and data["grant"] == grant_id
-                and data["attempt"] == sub["attempt"],
-                INVALID,
-                5,
-            )
-            continue
-        require(
-            encode(data) == raw
-            and key == data["id"]
-            and re.fullmatch("[0-9a-f]{32}", key)
-            and grant_id == data["grant"]
-            and data["attempt"] == sub["attempt"]
-            and data["scope"] == sub["plan"]
-            and data["binding"] == item["binding"]
-            and host == data["host"] == item["host"]
-            and result == "TRANSPORT_OK"
-            and type(size) is int
-            and size > 0
-            and entry["approval"]["at"] <= data["at"] <= finished,
-            INVALID,
-            5,
-        )
-        require(
-            list(
-                db.execute(
-                    "SELECT actor,operation,outcome FROM audit WHERE subject=? ORDER BY rowid",
-                    (key,),
-                )
-            )
-            == [
-                (ledger.actor(), "research-" + data["operation"], digest(data)),
-                (ledger.actor(), "research-transport", "TRANSPORT_OK"),
-            ],
-            INVALID,
-            5,
-        )
-        calls.append((data, size))
-    require([v["operation"] for v, _ in calls] == ["hello", "preflight", "submit"], INVALID, 5)
-    intent, received = calls[-1]
+    key = stamp["grant"]
+    raw, revoked = db.execute(
+        "SELECT body,revoked FROM research_grants WHERE id=?", (key,)
+    ).fetchone()
+    grant = decode(raw)
+    actions = ["hello", "preflight", "submit"]
     require(
-        entry["release_at"] <= intent["at"] < sub["expires"]
-        and intent["timeout"] == 90
-        and intent["response_limit"] == transport.RESEARCH_OUT
-        and intent["stderr_limit"] == 8192
-        and 0 < received <= 512,
+        grant["actions"] == [c.intent["operation"] for c in calls] == actions
+        and all(c.intent["grant"] == key and c.intent["scope"] == sub["plan"] for c in calls)
+        and grant["issued"] <= stamp["at"] <= calls[0].intent["at"]
+        and calls[1].finished <= entry["release_at"] <= calls[2].intent["at"]
+        and calls[2].intent["at"] < sub["expires"] == min(plan["expires"], grant["expires"])
+        and calls[2].finished < grant["expires"],
         INVALID,
         5,
     )
-    return intent, received
-
-
-def journal(home: Path, intent: Record, known: str | None) -> tuple[str, Record]:
-    """The original transport assigns UUIDs independently of the RPC and invocation IDs."""
-    root = home / "transport"
-    policy.tree(root)
-    if known is not None:
-        codec.uuid(known)
-        data = policy.stable(root / (known + ".json"), LIMIT)
-        value = decode(data)
-        require(encode(value) == data and value["context"] == intent, INVALID, 5)
-        return known, value
-    found = None
-    match = intent["id"].encode("ascii")
-    with os.scandir(root) as entries:
-        for path in entries:
-            if not re.fullmatch(r"[a-f0-9-]{36}\.json", path.name):
-                continue
-            if path.stat(follow_symlinks=False).st_size > LIMIT:
-                continue
-            raw = policy.stable(root / path.name, LIMIT)
-            if match not in raw:
-                continue
-            envelope = decode(raw)
-            if envelope["context"].get("id") != intent["id"]:
-                continue
-            require(
-                found is None and envelope["context"] == intent and raw == encode(envelope),
-                INVALID,
-                5,
-            )
-            key = path.name[:-5]
-            codec.uuid(key)
-            found = key, envelope
-    if found is None:
-        raise Problem(INVALID, 5)
-    return found
+    events = [("research-authority", stamp["authority"])]
+    if revoked is not None:
+        codec.timestamp(revoked)
+        events.append(("research-revoke", "REVOKED"))
+    stamps = evidence.audit(db, key, *events)
+    require(
+        stamps[0][0] < calls[0].opened
+        and grant["issued"] <= stamps[0][1] <= stamp["at"]
+        and (
+            revoked is None
+            or (calls[-1].closed < stamps[-1][0] and calls[-1].finished <= revoked <= stamps[-1][1])
+        ),
+        INVALID,
+        5,
+    )
+    return None if revoked is None else str(revoked)
 
 
 def response(
-    home: Path, entry: Record, item: Record, intent: Record, size: int, envelope: Record
+    home: Path, host: Host | None, entry: Record, item: Record, call: evidence.Call
 ) -> tuple[str, str]:
-    """Rebuild both wire frames. No acceptance based on a string in a log or last error."""
+    """Rebuild both wire frames. A string in a log or the last error is insufficient."""
     sub = entry["submission"]
-    command = deployment.command()
-    answer = wire.unb64(envelope["stdout"]["base64"], 512)
+    answer = wire.unb64(call.envelope["stdout"]["base64"], 512)
     parsed = wire.parse(answer)
-    msg = dict(id=parsed["id"], op="submit", body={}, v=3)
-    wire.operation(msg)
     code = parsed["body"]["code"]
     require(isinstance(code, str) and "RUNNER_" + code in CODES, INVALID, 5)
     snapshot = sub["contract"]["snapshot"]
@@ -228,35 +173,14 @@ def response(
     manifest = sub["contract"]["inputs"]["manifest"]
     require(wire.manifest(manifest) == snapshot, INVALID, 5)
     wire.unpack(manifest, source)
-    msg["body"] = dict(submission=sub, source=wire.b64(source))
+    body = dict(submission=sub, source=wire.b64(source))
+    msg = dict(id=parsed["id"], op="submit", body=body, v=3)
+    wire.operation(msg)
     payload = deployment.header("rpc", item["target"], item["proof"]) + wire.frame(
         msg, wire.REQUEST
     )
-    require(
-        envelope["version"] == 1
-        and envelope["argv_sha256"] == intent["argv"]
-        and envelope["command_bytes"] == len(command.encode())
-        and envelope["command_sha256"] == policy.hash_bytes(command.encode())
-        and envelope["stdin_bytes"] == len(payload) == intent["sent_bytes"]
-        and envelope["stdin_sha256"] == policy.hash_bytes(payload) == intent["stdin"]
-        and envelope["stdin_complete"] is True
-        and envelope["launched"] is True
-        and type(envelope["client_pid"]) is int
-        and envelope["client_pid"] > 0
-        and type(envelope["exit_status"]) is int
-        and envelope["exit_status"] == 0
-        and envelope["outcome"] == "OK"
-        and size == len(answer)
-        and envelope["stdout"]
-        == dict(
-            bytes=size, overflow=False, base64=wire.b64(answer), sha256=policy.hash_bytes(answer)
-        )
-        and envelope["stderr"]
-        == dict(bytes=0, overflow=False, base64="", sha256=policy.hash_bytes(b""))
-        and answer == wire.reply(msg, {"code": code}, ok=False),
-        INVALID,
-        5,
-    )
+    require(answer == wire.reply(msg, {"code": code}, ok=False), INVALID, 5)
+    evidence.check(call, host, deployment.command(), payload, answer)
     return "RUNNER_" + code, policy.hash_bytes(answer)
 
 
@@ -284,7 +208,12 @@ def prove(
         and item["version"] == "research-3.4"
         and item["target"]["runner"] == RUNNER
         and deployment.supported(item)
-        and item["bootstrap"] == digest(deployment.command()),
+        and item["bootstrap"] == digest(deployment.command())
+        and db.execute(
+            "SELECT host FROM research_deployments WHERE id=?", (plan["deployment"],)
+        ).fetchone()
+        == (item["host"],)
+        and plan["snapshot"] == plan["contract"]["snapshot"],
         INVALID,
         5,
     )
@@ -292,28 +221,37 @@ def prove(
     verification.approval(db, home, prior, item)
     verification.archive(home, item)
     verification.preflight(prior, plan["contract"])
-    intent, size = call(db, prior, item)
-    if not archived:
-        host = deployment.recovery_target(home, db, item)
-        require(
-            digest([*transport.client_args(host), deployment.command()]) == intent["argv"],
-            INVALID,
-            5,
-        )
-    known = entry["refusal"]["journal"] if archived else None
-    key, envelope = journal(home, intent, known)
-    code, sha = response(home, prior, item, intent, size, envelope)
-    history(db, entry, code, final=archived)
+    host = None if archived else deployment.recovery_target(home, db, item)
+    previous = entry["refusal"] if archived else {}
+    legacy = previous.get("version") == LEGACY
+    try:
+        rows = evidence.calls(home, db, item, prior, previous.get("journals"), archived=archived)
+        revoked = launch(db, plan, prior, rows[:3])
+        submit = rows[2]
+        code, sha = response(home, host, prior, item, submit)
+        history(db, entry, code, final=archived)
+        statuses = evidence.status_pairs(home, db, item, plan, prior, rows[3:], code, revoked)
+        for call in rows[:2] + rows[3:]:
+            evidence.rpc(home, host, item, prior, call)
+    except Problem as exc:
+        if exc.code == evidence.INVALID:
+            raise Problem(INVALID, 5) from exc
+        raise
     proof = dict(
-        version=FORMAT,
+        version=LEGACY if legacy else FORMAT,
         code=code,
         prior_error=prior["error"],
         prior_state=digest(prior),
-        call=digest(intent),
-        journal=key,
-        envelope=digest(envelope),
+        call=digest(submit.intent),
+        journal=submit.journal,
+        envelope=digest(submit.envelope),
         response=sha,
     )
+    if not legacy:
+        proof.update(
+            journals=[row.journal for row in rows],
+            trace=digest([statuses, [row.stamp() for row in rows]]),
+        )
     if archived:
         require(entry["refusal"] == proof, INVALID, 5)
     return proof
