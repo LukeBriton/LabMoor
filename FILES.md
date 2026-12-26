@@ -291,6 +291,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/series-browser.md`
 - `docs/evidence/P08/series-cli.md`
 - `docs/evidence/P08/series-codec.md`
+- `docs/evidence/P08/series-scale.md`
 - `docs/evidence/P08/series-upgrade.md`
 - `docs/evidence/P09/dev10.md`
 - `docs/evidence/P09/dev7.md`
@@ -733,6 +734,7 @@ Project files, relative to the repository root.
 - `tools/controller-browser.mjs`
 - `tools/install-local.py`
 - `tools/measure-controller.py`
+- `tools/measure-series.py`
 - `tools/measurements-browser.mjs`
 - `tools/workbench-browser.mjs`
 - `tools/workbench.d.ts`
