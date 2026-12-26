@@ -70,3 +70,51 @@ A  docs/evidence/P05/storage-upgrade.md
 A  docs/evidence/P05/storage_upgrade.py
 M  docs/glossary.md
 ```
+
+## 节点与计划的临界值显示
+
+接续 `b69fce1`。在合成节点页上，1,040 MiB 与上限 1 GiB 原先都显示成 1 GiB，
+但页面同时提示超额 16 MiB。另有余额与申请只差一个字节、取整后看起来足够的情况。
+现在保留后端所有判断，前端只调整格式。数值可安全精确表示时，临界值和缺口
+使用整单位加零头字节或完整字节数。
+
+| 需求 | 验证 |
+|---|---|
+| R13、R20 | Chromium 加载节点页，检查占用 1,040 MiB、上限 1 GiB、超额 16 MiB、基础缺口 81 MiB 加 4 字节。复核 390 像素宽页面，无横向溢出 |
+| R14、R23 | 渲染放置候选，申请 65 MiB 加 4 字节、余额 65 MiB 加 3 字节，显示还差 1 字节。另检查比 100 GiB 少 1 字节的显示 |
+
+`npm.cmd run build`、`npm.cmd test` 通过。Chromium 141.0.7390.37 完成桌面与移动
+宽度流程，另在一次性测试控制根运行带截图的浏览器检查，复核节点页和超额提示。
+`python -m ruff check .`、`python -m ruff format --check .` 和 `python -m mypy src`
+在暂存树通过，检查了 566 份文件的格式和 176 份源码的类型。`git diff --cached --check` 通过。
+
+本次只改浏览器格式、断言和文档。与[计划核算回归](plan-replay.md)相同的 Python 源码
+已在 Windows 完整复跑，1,919 项通过，107 项跳过，118 个子测试通过，765.81 秒。
+本轮采用支持长路径的临时目录清理，pytest 和包装器均返回 0。未将两轮数字相加。
+
+最终静态资源随 `python -m build --no-isolation` 的源码包和 wheel 复核。204 个包文件
+与源码一致，217 项 RECORD、七个归档和命令及八个示例均通过。解包后独立导入，
+`pytest -q -o pythonpath=` 指定以下七份文件，51 项通过，22.80 秒。未安装或分发。
+单位显示只影响浏览器，计划、台账、预算判断和原部署不变。
+
+```text
+tests/test_research_storage_breakdown.py
+tests/test_research_measurement_scope.py
+tests/test_research_plan_replay.py
+tests/test_workbench_http.py
+tests/test_workbench_observations.py
+tests/test_capabilities.py
+tests/test_research_views.py
+```
+
+本次 `git status --short --branch --untracked-files=all` 如下。
+
+```text
+## main...origin/main
+M  docs/23-research-workbench.md
+M  docs/evidence/P05/storage-upgrade.md
+M  src/labmoor/workbench/static/common.js
+M  src/labmoor/workbench/static/compose.js
+M  src/labmoor/workbench/static/dashboard.js
+M  tools/workbench-browser.mjs
+```

@@ -1,5 +1,5 @@
 import {
-  button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
+  budgetBytes, button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName,
   note, observationError, pairRow, registrationTag, runState, runTable, short, status, time, zone
 } from "./common.js";
 import {recipes} from "./templates.js";
@@ -112,9 +112,9 @@ function nextReview(n) {
 function capacityWarning(n) {
   const b=n.budget;
   if (!b || !b.base_shortfall_bytes) return html``;
-  const balance=b.over_limit_bytes?"存储预算已超出 "+bytes(b.over_limit_bytes):
-    b.remaining?"存储预算仅余 "+bytes(b.remaining):"存储预算已用完";
-  return note(balance+"，再提交一项基础申请还差 "+bytes(b.base_shortfall_bytes)+"。请核对留存和预算上限。",
+  const balance=b.over_limit_bytes?"存储预算已超出 "+budgetBytes(b.over_limit_bytes):
+    b.remaining?"存储预算仅余 "+budgetBytes(b.remaining,b.minimum_job_bytes):"存储预算已用完";
+  return note(balance+"，再提交一项基础申请还差 "+budgetBytes(b.base_shortfall_bytes)+"。请核对留存和预算上限。",
     b.over_limit_bytes?"bad":"warn");
 }
 
@@ -455,14 +455,14 @@ function budget(data,n) {
       <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。</p>
     </details>`}
     <p class="micro">research-3.3 及以上允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。</p>
-    <div class="spread allowance"><label for="declarations">存储预算占用 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
-      <strong>剩余 ${bytes(b.remaining)}</strong></div>
+    <div class="spread allowance"><label for="declarations">存储预算占用 ${budgetBytes(b.storage,b.limit)} / ${bytes(b.limit)}</label>
+      <strong>剩余 ${budgetBytes(b.remaining,b.minimum_job_bytes)}</strong></div>
     <progress id="declarations" class="capacity${b.base_shortfall_bytes?" low":""}"
       value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
     ${capacityWarning(n)}
     <div class="budget-grid">
       <div><span>上限来源</span><strong>${sources[b.limit_source]}</strong></div>
-      <div><span>单项基础申请</span><strong>${bytes(b.minimum_job_bytes)}</strong></div>
+      <div><span>单项基础申请</span><strong>${budgetBytes(b.minimum_job_bytes)}</strong></div>
       <div><span>在途存储预留</span><strong>${bytes(b.pending_bytes)}</strong></div>
       <div><span>累计原始声明</span><strong>${bytes(b.declared)}</strong></div>
     </div>

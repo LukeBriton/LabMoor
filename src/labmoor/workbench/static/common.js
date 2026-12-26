@@ -147,12 +147,29 @@ export function placement(data,item) {
   return nodeName(data,item.host)+" / "+(item.devices.map(gpuName).join(", ") || "CPU");
 }
 
+const BYTE_UNITS=["B","KiB","MiB","GiB","TiB"];
+
 /** @param {number|null|undefined} n */
 export function bytes(n) {
   if (n == null) return "—";
   if (n < 1024) return n+" B";
   const unit = Math.min(Math.floor(Math.log(n)/Math.log(1024)), 4);
-  return (n/1024**unit).toFixed(1).replace(/\.0$/,"")+" "+["B","KiB","MiB","GiB","TiB"][unit];
+  return (n/1024**unit).toFixed(1).replace(/\.0$/,"")+" "+BYTE_UNITS[unit];
+}
+
+/** Show exact thresholds, and keep close balances distinct after rounding.
+ * @param {number} n @param {number} [compare] */
+export function budgetBytes(n,compare) {
+  if (!Number.isSafeInteger(n)) return "约 "+bytes(n);
+  if (n<1024 || (compare!==undefined && (n===compare || bytes(n)!==bytes(compare)))) return bytes(n);
+  const tail=n%1024;
+  for (let i=BYTE_UNITS.length-1;i>0;i--) {
+    const whole=(n-tail)/1024**i;
+    if (Number.isInteger(whole) && whole<10000) {
+      return whole.toLocaleString("en-US")+" "+BYTE_UNITS[i]+(tail?" + "+tail+" B":"");
+    }
+  }
+  return n.toLocaleString("en-US")+" B";
 }
 
 /** @param {number|null|undefined} n */

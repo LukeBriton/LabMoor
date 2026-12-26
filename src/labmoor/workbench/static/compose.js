@@ -1,5 +1,5 @@
 import {
-  button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName, note,
+  budgetBytes, button, bytes, empty, explain, gpuName, hash, html, icon, link, mib, nodeName, note,
   option, pairRow, placement, status, time
 } from "./common.js";
 import {LocalError} from "./api.js";
@@ -215,8 +215,8 @@ export function choices(data,rows) {
     <div class="spread"><strong>${nodeName(data,c.host)}</strong>${status(c.status)}</div>
     <div class="micro">剩余 ${c.available.cpu ?? "—"} 核 · ${mib(c.available.memory_mib)}
       ${c.held ? " · "+c.held+" 项预留":""}</div>
-    ${c.budget && html`<div class="micro">拟声明 ${bytes(c.budget.requested)} ·
-      剩余额度 ${bytes(c.budget.remaining)}${c.budget.shortfall ? " · 还差 "+bytes(c.budget.shortfall) : ""}</div>`}
+    ${c.budget && html`<div class="micro">拟声明 ${budgetBytes(c.budget.requested,c.budget.remaining)} ·
+      剩余额度 ${budgetBytes(c.budget.remaining,c.budget.requested)}${c.budget.shortfall ? " · 还差 "+budgetBytes(c.budget.shortfall) : ""}</div>`}
     ${c.devices.map(g=>html`<div class="candidate-device">
       <div class="spread micro"><code>${gpuName(g)}</code>
         <span>${g.selected?"目标卡 · ":""}${mib(g.free_mib)} 空闲</span></div>

@@ -200,6 +200,18 @@ async function storageBreakdown(page) {
   const key=page.url().split("#nodes/")[1];
   const node=original.nodes.find(n=>n.key===key);
   const mib=1024**2;
+  const nearLimit=await page.evaluate(async({data,host,mib})=>{
+    const {choices}=await import("/compose.js");
+    const {mount,budgetBytes}=await import("/common.js");
+    const row={host,status:"BLOCKED",available:{},held:0,devices:[],blocked:["STORAGE_BUDGET"],
+      waiting:[],observed_at:data.at,budget:{requested:65*mib+4,remaining:65*mib+3,shortfall:1}};
+    const wrap=document.createElement("div");
+    mount(wrap,choices(data,[row]));
+    return [wrap.textContent.replace(/\s+/g," "),budgetBytes(100*1024*mib-1,100*1024*mib)];
+  },{data:original,host:key,mib});
+  assert.match(nearLimit[0],/拟声明 65 MiB \+ 4 B · 剩余额度 65 MiB \+ 3 B · 还差 1 B/);
+  assert.equal(nearLimit[1],"107,374,182,399 B");
+  assert.match(await budget.innerText(),/单项基础申请\s*65 MiB \+ 4 B/);
   const part=(size,attempts,deployments=0)=>({bytes:size*mib,attempts,deployments});
   const endpoint="**/v1/action";
   let index;
@@ -255,13 +267,16 @@ async function storageBreakdown(page) {
     assert.match(await retention.innerText(),/核算于/);
     assert.match(await retention.locator("table").innerText(),/合计 · 1 次实验\s*3\s*2\s*5 KiB\s*16 KiB/);
     await show({limit_source:"configured",storage:1024*mib,remaining:0,over_limit_bytes:0,
-      base_shortfall_bytes:65*mib+4},240,/存储预算已用完.*还差 65 MiB/);
+      base_shortfall_bytes:65*mib+4},240,/存储预算已用完.*还差 65 MiB \+ 4 B/);
     assert.match(await budget.innerText(),/上限来源\s*本入口设置/);
     assert.equal(await budget.locator(".note.bad").count(),0);
     await show({limit_source:"configured",storage:1023*mib,remaining:mib,over_limit_bytes:0,
-      base_shortfall_bytes:64*mib+4},239,/存储预算仅余 1 MiB.*还差 64 MiB/);
+      base_shortfall_bytes:64*mib+4},239,/存储预算仅余 1 MiB.*还差 64 MiB \+ 4 B/);
+    await show({limit_source:"configured",storage:959*mib-3,remaining:65*mib+3,over_limit_bytes:0,
+      base_shortfall_bytes:1},175-3/mib,/存储预算仅余 65 MiB \+ 3 B.*还差 1 B/);
     await show({limit_source:"related",storage:1040*mib,remaining:0,over_limit_bytes:16*mib,
-      base_shortfall_bytes:81*mib+4},256,/存储预算已超出 16 MiB.*还差 81 MiB/);
+      base_shortfall_bytes:81*mib+4},256,/存储预算已超出 16 MiB.*还差 81 MiB \+ 4 B/);
+    assert.match(await budget.innerText(),/存储预算占用 1,040 MiB \/ 1 GiB/);
     assert.match(await budget.innerText(),/上限来源\s*关联入口的较低上限/);
     assert.equal(await budget.locator(".note.bad").count(),1);
     assert.equal(await page.locator("#declarations").getAttribute("value"),String(1024*mib));
