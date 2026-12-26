@@ -262,6 +262,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/study-field.md`
 - `docs/evidence/P05/submit-refusal.md`
 - `docs/evidence/P05/training.md`
+- `docs/evidence/P06/coexistence-numbers.md`
 - `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/dual-copy.md`
 - `docs/evidence/P06/historical-report.md`
@@ -558,6 +559,7 @@ Project files, relative to the repository root.
 - `tests/test_capabilities.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
+- `tests/test_coexistence_numbers.py`
 - `tests/test_controller_analysis.py`
 - `tests/test_controller_backup.py`
 - `tests/test_controller_compatibility.py`

@@ -140,14 +140,66 @@ def original_budget_schema(schema):
         return [original_budget_schema(item) for item in schema]
     if isinstance(schema, dict):
         result = {k: original_budget_schema(v) for k, v in schema.items()}
-        if result.get("cpu") == dict(type="integer", minimum=1, maximum=2**20):
+        if "cpu" in result and same_json(
+            result["cpu"], dict(type="integer", minimum=1, maximum=2**20)
+        ):
             result["cpu"]["maximum"] = 2
-        if result.get("memory_mib") == dict(
-            type="integer", minimum=64, maximum=8192
-        ) and result.get("seconds") == dict(type="integer", minimum=0, maximum=2**53 - 1):
+        if (
+            "memory_mib" in result
+            and same_json(result["memory_mib"], dict(type="integer", minimum=64, maximum=8192))
+            and same_json(result.get("seconds"), dict(type="integer", minimum=0, maximum=2**53 - 1))
+        ):
             result["seconds"].update(minimum=1, maximum=7200)
         return result
     return schema
+
+
+def same_json(left, right):
+    """Keep JSON booleans distinct from numbers and preserve all array ordering."""
+    return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(
+        right, sort_keys=True, allow_nan=False
+    )
+
+
+def require_compatible(baseline, candidate):
+    """Allow only the complete ADR-0060 transition, directed from baseline to candidate."""
+    expected = original_budget_schema(baseline)
+    actual = original_budget_schema(candidate)
+    if same_json(expected, actual):
+        return
+
+    files = "labmoor_list_artifacts"
+    sync = "labmoor_list_sync_tasks"
+    if isinstance(expected, list):
+        # Real tools/list also compares descriptions, annotations and tool order.
+        menu = {item["name"]: item for item in expected}
+        assert len(menu) == len(expected) and {files, sync} <= menu.keys()
+        note = " Byte counts above 9007199254740991 are exact decimal strings."
+        for name in (files, sync):
+            menu[name]["description"] += note
+        outputs = {name: menu[name]["outputSchema"] for name in (files, sync)}
+    else:
+        # The installed peer's full catalog maps names to [inputSchema, outputSchema].
+        assert isinstance(expected, dict) and {files, sync} <= expected.keys()
+        outputs = {name: expected[name][1] for name in (files, sync)}
+
+    count = dict(type="integer", minimum=0, maximum=2**53 - 1)
+    nullable = dict(type="null")
+    items = outputs[files]["properties"]["items"]["items"]["properties"]
+    assert same_json(items["bytes"], dict(anyOf=[count, nullable]))
+    file_bytes = dict(type="string", pattern=r"^[1-9][0-9]{15,18}$", maxLength=19)
+    items["bytes"] = dict(anyOf=[count, file_bytes, nullable])
+
+    progress = outputs[sync]["properties"]["items"]["items"]["properties"]["progress"]
+    fields = progress["properties"]
+    assert same_json(fields["pending_bytes"], count)
+    total_bytes = dict(type="string", pattern=r"^[1-9][0-9]{15,19}$", maxLength=20)
+    fields["pending_bytes"] = dict(anyOf=[count, total_bytes])
+    # Building the new field outside the count group swapped these two required keys.
+    required = progress["required"]
+    assert required[-3:] == ["pending_bytes", "unknown_sizes", "complete"]
+    required[-3:-1] = ["unknown_sizes", "pending_bytes"]
+    assert same_json(expected, actual), "Unexpected MCP contract change"
 
 
 async def shared(root, versions, state):
@@ -157,7 +209,8 @@ async def shared(root, versions, state):
         client(root / "new", key, versions["new"]) as (new, b),
         client(root / "new", state["monitor"], versions["new"]) as (reader, c),
     ):
-        assert original_budget_schema(a) == original_budget_schema(b) and len(a) > len(c)
+        require_compatible(a, b)
+        assert len(a) > len(c)
         assert all(row["annotations"]["readOnlyHint"] for row in c)
         assert (await reader("create_draft", run=1))["isError"]
         first, reading = await asyncio.gather(
@@ -208,7 +261,10 @@ def exercise(root, args, first, second):
     other_hash = state.pop("catalog")
     state = simulate(root / first, "resume", state)
     assert (state["catalog"] if first == "new" else other_hash) == info["mcp"]["typed_contract"]
-    assert original_budget_schema(other_schema) == original_budget_schema(state["schemas"])
+    if first == "old":
+        require_compatible(state["schemas"], other_schema)
+    else:
+        require_compatible(other_schema, state["schemas"])
     print(f"{version}: one send fence, original Attempt, 512 KiB log and 32 MiB object", flush=True)
     asyncio.run(shared(root, versions, state))
     for name in versions:
