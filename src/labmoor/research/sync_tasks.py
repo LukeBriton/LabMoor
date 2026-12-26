@@ -151,7 +151,8 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
         verified = saved_copy or bool(transfer.get("checksum"))
         offset = max(offset, stored)
         error = code(src.get("error"))
-        if not verified and segments.seal_conflict(local, src):
+        conflict = not saved_copy and segments.seal_conflict(local, src)
+        if not verified and conflict:
             error = "OUTPUT_CHANGED"
         if error or entry["phase"] in ("NOT_SENT", "REJECTED"):
             state = "UNAVAILABLE"
@@ -180,11 +181,14 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
                 and cat.clean(name)
                 and bool(src.get("identity"))
                 and not error,
+                # Only an independently verified text cursor supplies analysis data.
+                # A raw range replica may already account for every byte.
                 can_collect=cat.clean(name)
                 and kind in ("log", "artifact")
                 and bool(src)
                 and not error
-                and not verified,
+                and not conflict
+                and not saved_copy,
                 offset=offset,
                 available=available,
                 pending=pending,
@@ -214,6 +218,7 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
                 and state not in ("UNAVAILABLE", "VERIFIED"),
                 can_read=cat.clean(name)
                 and state != "UNAVAILABLE"
+                and not conflict
                 and (kind == "log" or (kind == "artifact" and bool(src))),
                 indexed=kind == "checkpoint" and bool(src.get("identity")) and not error,
             )
@@ -313,7 +318,7 @@ def listing(
                     recovery_error=error,
                     can_download=item["can_download"] and not error,
                     can_read=item["can_read"]
-                    and not item["verified"]
+                    and not item["saved_copy"]
                     and not error
                     and entry["phase"] not in ("PREPARING", "IN_FLIGHT", "AMBIGUOUS"),
                     can_collect=entry["phase"] in records.DONE

@@ -20,6 +20,11 @@ const operations={RANGE:"已校验分段",SEALED:"待本机发布",PAUSED:"已�
   FAILED:"取回中断",VERIFIED:"已发布副本"};
 
 /** @param {Output} file */
+export function needsText(file) {
+  return file.kind==="artifact" && !file.saved_copy && (file.download?.offset??0)>0;
+}
+
+/** @param {Output} file */
 export function objectButtons(file) {
   const activity=file.download;
   return html`
@@ -38,6 +43,7 @@ function row(data,item,sync,picking) {
   const source=item.kind==="checkpoint";
   const key=item.key;
   const hint=item.recovery_error || item.last_error;
+  const text=needsText(item);
   return html`<tr class="sync-row" data-kind="${item.kind}">
     <td data-name="文件">
       ${picking && item.can_collect && html`<label class="batch-pick">
@@ -51,6 +57,7 @@ function row(data,item,sync,picking) {
       <span class="sub">${item.group} · <code title="${item.run}">${short(item.run,8)}</code></span></td>
     <td data-name="状态"><span class="state ${tone}" title="${item.state}">${label}</span>
       ${item.truncated && html`<span class="sub danger-text">已截断</span>`}
+      ${text && html`<span class="sub">分析需另批补齐文本</span>`}
       ${item.error && html`<span class="sub">${explain(item.error)}</span>`}
       ${sync && !item.verified && !item.error && html`<span class="sub">${hint?explain(hint):
         item.can_finalize?"本机可发布":item.can_download?"需单独批准":source?"先核对索引与大小":
@@ -69,8 +76,8 @@ function row(data,item,sync,picking) {
     <td data-name="操作"><div class="task-actions">
       ${(item.can_save || (item.saved && !item.verified)) && button("task-save",item.saved?"移出待办":"加入待办",
         "","small",key,!data.sync_available,"只更改本机待办，未授权联网")}
-      ${item.can_read && button("task-read",item.can_collect?(item.offset?"继续取回":"核对取回"):"增量读取",
-        "down","small",key,false,"先核对本次范围和连接预算")}
+      ${item.can_read && button("task-read",text?"补齐文本":item.can_collect?(item.offset?"继续取回":"核对取回"):"增量读取",
+        "down","small",key,false,text?"从原节点另行读取，保留区间副本":"先核对本次范围和连接预算")}
       ${objectButtons(item)}
       ${link("detail/"+item.run+"/"+pane,item.verified?"查看":"核对","right","text-link small")}
     </div></td>

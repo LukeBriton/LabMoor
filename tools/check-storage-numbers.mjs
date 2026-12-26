@@ -56,9 +56,16 @@ with TemporaryDirectory(prefix="lm-numbers-") as folder:
             assert first.row()["pending"]==1 and first.row()["state"]=="PARTIAL"
         peer.events.clear()
         peer.live=True
-        peer.payloads.clear()
+        peer.payloads={"metrics.json":b'{"loss":0.5}'}
         big=index(peer,2**53+1)
-    with patch.object(transport,"_run",side_effect=first.read), live(peer.home) as app:
+        metrics=Output(peer,kind="artifact",existing_run=big)
+        before=len(peer.commands)
+    def receive(argv,payload,timeout,**limits):
+        if "object_limit" in limits:
+            selected=metrics if json.loads(payload)["object"]["kind"]=="artifact" else first
+            return selected.read(argv,payload,timeout,**limits)
+        return peer.receive(argv,payload,timeout,**limits)
+    with patch.object(transport,"_run",side_effect=receive), live(peer.home) as app:
         data=views.index(peer.home)
         expected=dict(storage=str(data["nodes"][0]["budget"]["storage"]),
                       pending=str(data["sync"]["pending_bytes"]))
@@ -66,6 +73,9 @@ with TemporaryDirectory(prefix="lm-numbers-") as folder:
         assert sys.stdin.readline().strip()=="verify"
         assert [req["offset"] for req in first.calls]==[0,object_reader.RANGE]
         assert first.target.read_bytes()==first.payload and first.row()["verified"]
+        assert len(metrics.calls)==1 and metrics.target.read_bytes()==metrics.payload
+        assert peer.commands[before:]==["hello","read"]
+        assert views.detail(peer.home,big)["metrics"]["values"]["loss"]==0.5
         saved=peer.home/"research"/"locations"/(big+".json")
         assert json.loads(saved.read_bytes())["files"][-1]["bytes"]==2**53+1
 `;
@@ -148,8 +158,44 @@ try {
   await page.locator("#dialog-close").click();
   await page.locator("#shell:not([aria-busy])").waitFor();
 
-  stage="one-byte remaining and full resume";
+  stage="raw metrics file and independent text review";
+  const metric=page.locator("tr").filter({has:page.locator('input[name="outputs"][value="metrics.json"]')});
+  await metric.getByRole("button",{name:"按区间取回"}).click();
+  await page.locator("#acknowledge").check();
+  await page.locator("#dialog-approve").click();
+  await metric.getByRole("button",{name:"核对副本"}).waitFor();
+  await metric.getByText("分析需另批补齐文本").waitFor();
+  await page.locator("#shell:not([aria-busy])").waitFor();
+  stage="decline detail read without parsing a raw copy";
+  const selected=metric.locator('input[name="outputs"]');
+  assert(await selected.isEnabled());
+  await selected.check();
+  await page.getByRole("button",{name:"补齐已选文件"}).click();
+  await page.locator("dialog[open]").getByText(/按文本进度读取/).waitFor();
+  await page.locator("#dialog-close").click();
+  await page.locator("#shell:not([aria-busy])").waitFor();
+  assert(await page.evaluate(async()=>{
+    const {call}=await import("/api.js");
+    const d=await call("detail",{run:location.hash.split("/")[1]});
+    const item=d.files.find(f=>f.name==="metrics.json");
+    return !d.metrics && item.verified && !item.saved_copy;
+  }));
+  stage="approve text read on the verified tab";
   await page.setViewportSize({width:1440,height:960});
+  await sync();
+  await page.locator('a[href="#sync/verified"]').click();
+  const verified=page.locator('.sync-row[data-kind="artifact"]').filter({hasText:"metrics.json"});
+  await verified.getByRole("button",{name:"补齐文本"}).click();
+  await page.locator("dialog[open]").getByText(/按文本进度读取/).waitFor();
+  await page.locator("#dialog-approve").click();
+  await verified.getByRole("button",{name:"补齐文本"}).waitFor({state:"hidden"});
+  await page.locator("#shell:not([aria-busy])").waitFor();
+  await verified.locator("a.run-link").click();
+  await metric.getByRole("button",{name:"导出"}).waitFor();
+  assert(await selected.isDisabled());
+  assert(await metric.getByRole("button",{name:"核对副本"}).isVisible());
+
+  stage="one-byte remaining and full resume";
   await sync();
   assert.equal(await partial.locator(".progress-size").innerText(),"32 MiB / 32 MiB + 1 B");
   assert.match(await partial.innerText(),/核验 32 MiB · 余 1 B/);
@@ -171,9 +217,10 @@ try {
   child.stdin.end("verify\n");
   assert.equal(await bounded(exit,15000),0);
   assert.equal(errors,0);
-  console.log("Storage numbers passed · %s · exact index, location and 1 B resume",wheel?"wheel":"source");
-} catch {
-  console.error("Storage numbers failed during %s",stage);
+  console.log("Storage numbers passed · %s · exact index, dual copies and 1 B resume",wheel?"wheel":"source");
+} catch (error) {
+  const line=error.stack?.match(/check-storage-numbers\.mjs:(\d+)/)?.[1] || "?";
+  console.error("Storage numbers failed during %s at test line %s",stage,line);
   process.exitCode=1;
 } finally {
   if (browser) await browser.close().catch(()=>{});

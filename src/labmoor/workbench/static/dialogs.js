@@ -354,6 +354,7 @@ export function authorize(data,review) {
         (plan?.cooperative?" 本次环境使用单独批准的协作信任。":""),"warn")}`}
     ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}
     ${op==="sync" && note("仅向原 Attempt 请求所选文件的下一个片段。每项最多 512 KiB，终态封存后才能验证完整内容。")}
+    ${op==="collect" && note("从原节点按文本进度读取。已有的区间副本保留，不代替本次读取。")}
     ${review.window && note("仅从原 Attempt 续读。停止、离开实验、隐藏页面或连接中断时不再请求下一轮。已发出的读取可能完成，已校验的片段会保留。")}
     ${review.download && note("分段证据与最终副本存放在本机，需预留约两倍文件空间。旧检查点缺少封存摘要，无法排除首次下载前发生过的同大小修改。取回后请保持私有，不要直接加载不可信模型。","warn")}
     ${op==="status" && note("只核对原节点留存的执行证据，不会重新提交。")}
@@ -474,9 +475,9 @@ export function verification(data,report) {
         pairRow("其他计划",report.plans.closed+" 份关闭 · "+report.plans.open+" 份未关闭（含过期）")
       ]}
       ${pairRow("Runner 归档",hash(report.runner_sha256))}
-      ${pairRow("本机已存",bytes(sums.local_bytes)+" · "+sums.verified+" 项完整核验")}
-      ${pairRow("部分取回",sums.partial+" 项")}
-      ${pairRow("可补齐",sums.remaining+" 项封存文件")}
+      ${pairRow("本机日志和文本",bytes(sums.local_bytes)+" · "+sums.verified+" 项完整核验")}
+      ${pairRow("部分取回",sums.partial+" 项日志或文本")}
+      ${pairRow("可补齐",sums.remaining+" 项封存日志或文本")}
       ${pairRow("检查点索引",sums.checkpoints+" 项 · 远端封存记录")}
       ${pairRow("分段取回",report.downloads.verified+" 份已核验 · "+report.downloads.partial+" 份部分取回 · "+bytes(report.downloads.bytes))}
       ${pairRow("异常输出",sums.unavailable+" 项不可用 · "+sums.truncated+" 项截断")}
@@ -490,7 +491,7 @@ export function verification(data,report) {
     ${uncertain.length>0 && note("需要单独核对原状态 · "+uncertain.map(r=>short(r.run)).join("、"),"warn")}
     ${report.runs.length>0 && html`<details><summary>逐项查看</summary>
       <dl class="facts">${report.runs.map(r=>pairRow(short(r.run),r.issues.length?"需核对":
-        r.verified+" 项完整 · "+r.remaining+" 项可补齐 · "+bytes(r.local_bytes)))}</dl></details>`}
+        "日志和文本 · "+r.verified+" 项完整 · "+r.remaining+" 项可补齐 · "+bytes(r.local_bytes)))}</dl></details>`}
     <p class="micro verify-foot">核对原授权、事件、程序归档、冻结源码和本机结果片段。
       执行失败、文件尚未取回或有远端检查点都可能出现在完整记录中。当前运行状态需另行核对。</p>`);
 }

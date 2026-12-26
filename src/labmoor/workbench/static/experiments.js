@@ -7,7 +7,7 @@ import {tray} from "./compare.js";
 import {trainingPanel,experimentLabel} from "./training.js";
 import {matrix,overviewMetrics,progress,samples} from "./metrics.js";
 import {choices} from "./compose.js";
-import {objectButtons} from "./library.js";
+import {needsText,objectButtons} from "./library.js";
 import {ancestry,variantTag} from "./templates.js";
 
 /** @param {string} value */
@@ -269,7 +269,7 @@ function outputs(d) {
         <th>完整性</th><th>文件身份</th><th>操作</th></tr></thead>
       <tbody>${d.files.map(f=>html`<tr>
         <td><input type="checkbox" name="outputs" value="${f.name}" aria-label="选择 ${f.name}"
-          ${!f.can_read || !d.can_recover || f.verified ? "disabled":""}></td>
+          ${!f.can_read || !d.can_recover || f.saved_copy ? "disabled":""}></td>
         <td><strong class="mono">${f.name}</strong><span class="sub">${{log:"日志",artifact:"文本结果",checkpoint:"远端检查点"}[f.kind]}</span></td>
         <td>${transferBytes(f.bytes ?? f.available,f.offset)}${f.truncated && html`<span class="sub">已截断</span>`}</td>
         <td>${f.kind==="checkpoint" && !f.offset?"未取回":transferBytes(f.offset,f.bytes ?? f.available)}
@@ -279,12 +279,14 @@ function outputs(d) {
           f.verified?status("VERIFIED","完整核验"): f.can_finalize?"待本机发布":
           f.download?.offset?"部分取回":f.kind==="checkpoint" && f.identity?"仅元数据":
           f.identity?"远端已封存":f.synced_at?"已校验片段":"尚待核实"}
+          ${needsText(f) && html`<span class="sub">分析需另批补齐文本</span>`}
           ${f.download?.checksum?html`<span class="sub">本机 SHA-256 ${hash(f.download.checksum,10)}</span>`:
           f.sha256 && html`<span class="sub">SHA-256 ${hash(f.sha256,10)}</span>`}</td>
         <td>${hash(f.identity,10)}</td>
         <td><div class="task-actions">${f.saved_copy ? button("export","导出","down","small",f.name):
           f.kind==="checkpoint" ? button("location","定位","source","small",f.name,!f.can_locate):
-          !f.verified && button("sync-one","同步","down","small",f.name,!f.can_read || !d.can_recover)}
+          button("sync-one",needsText(f)?"同步文本":"同步","down","small",f.name,!f.can_read || !d.can_recover,
+            needsText(f)?"从原节点另读一段，或勾选后补齐文本":"同步下一段")}
           ${objectButtons(f)}</div></td>
       </tr>`)}</tbody>
     </table></div>
