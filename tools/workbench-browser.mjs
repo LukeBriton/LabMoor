@@ -175,6 +175,75 @@ async function localRefusals(page) {
     await page.unroute(endpoint,respond);
   }
 }
+async function storageBreakdown(page) {
+  stage("storage charges, shared limits and offline shortfalls");
+  const budget=page.locator(".budget");
+  const details=budget.locator(".storage-charges");
+  assert.match(await budget.innerText(),/上限来源\s*默认值/);
+  assert.equal(await budget.locator(".note").count(),0);
+  assert.equal(await details.locator("summary span").count(),0);
+  assert.equal(await details.getAttribute("open"),null);
+  await details.locator("summary").click();
+  assert.match(await details.innerText(),/在途与未决\s*1 项作业\s*74 MiB/);
+  assert.match(await details.innerText(),/未核算部署费\s*1 个部署/);
+  await details.locator("summary").click();
+  // Change only the projection of this disposable node. No quota changes or measurements.
+  const original=await page.evaluate(async()=>{
+    const {call}=await import("/api.js");
+    return call("index",{});
+  });
+  const key=page.url().split("#nodes/")[1];
+  const node=original.nodes.find(n=>n.key===key);
+  const mib=1024**2;
+  const part=(size,attempts,deployments=0)=>({bytes:size*mib,attempts,deployments});
+  const endpoint="**/v1/action";
+  let index;
+  const respond=route=>route.request().postDataJSON().action==="index"?
+    route.fulfill({json:{result:index}}):route.continue();
+  const show=async(props,estimated,message)=>{
+    const view={...node.budget,...props,limit:1024*mib,pending_bytes:74*mib,declared:5000*mib,
+      measured_attempts:6,breakdown:{
+        pending:part(74,1),reconciled:part(6,3),estimated:part(estimated,2),installations:part(2,0,2),
+        measured:part(512,6,1),fallback:part(190,1,1)
+      }};
+    index={...original,nodes:original.nodes.map(n=>n===node?{...n,budget:view}:n)};
+    await click(page,"reload");
+    await budget.getByText(message).waitFor();
+    await page.locator("#shell:not([aria-busy])").waitFor();
+  };
+  await page.route(endpoint,respond);
+  try {
+    await show({limit_source:"configured",storage:1024*mib,remaining:0,over_limit_bytes:0,
+      base_shortfall_bytes:65*mib+4},240,/存储预算已用完.*还差 65 MiB/);
+    assert.match(await budget.innerText(),/上限来源\s*本入口设置/);
+    assert.equal(await budget.locator(".note.bad").count(),0);
+    await show({limit_source:"configured",storage:1023*mib,remaining:mib,over_limit_bytes:0,
+      base_shortfall_bytes:64*mib+4},239,/存储预算仅余 1 MiB.*还差 64 MiB/);
+    await show({limit_source:"related",storage:1040*mib,remaining:0,over_limit_bytes:16*mib,
+      base_shortfall_bytes:81*mib+4},256,/存储预算已超出 16 MiB.*还差 81 MiB/);
+    assert.match(await budget.innerText(),/上限来源\s*关联入口的较低上限/);
+    assert.equal(await budget.locator(".note.bad").count(),1);
+    assert.equal(await page.locator("#declarations").getAttribute("value"),String(1024*mib));
+    assert.match(await details.innerText(),/复测失败 · 保守计入 190 MiB/);
+    await details.locator("summary").click();
+    const text=await details.innerText();
+    assert.match(text,/未受理保留\s*3 项作业\s*6 MiB/);
+    assert.match(text,/其他终态估算\s*2 项作业\s*256 MiB/);
+    assert.match(text,/未核算部署费\s*2 个部署\s*2 MiB/);
+    assert.match(text,/已核算留存\s*6 项作业 · 1 个部署\s*512 MiB/);
+    assert.match(text,/复测失败保留\s*1 项作业 · 1 个部署\s*190 MiB/);
+    assert.equal(await details.locator("button,a").count(),0);
+    await page.setViewportSize({width:390,height:844});
+    await width(page);
+    await inspect(page,"storage-breakdown");
+  } finally {
+    await page.unroute(endpoint,respond);
+    await page.setViewportSize({width:1440,height:960});
+    await click(page,"reload");
+    await budget.getByText("默认值",{exact:true}).waitFor();
+    await page.locator("#shell:not([aria-busy])").waitFor();
+  }
+}
 async function projectSession(page) {
   stage("project history, source changes and scoped file counts");
   const ready=()=>page.locator("#shell:not([aria-busy])").waitFor();
@@ -520,6 +589,7 @@ try {
   assert.match(await page.locator(".budget").innerText(),/在途存储预留\s*74 MiB/);
   assert(Number(await page.locator("#declarations").getAttribute("value"))>64*1024*1024);
   await inspect(page,"budget");
+  await storageBreakdown(page);
   await page.setViewportSize({width:390,height:844});
   await width(page);
   await page.setViewportSize({width:1440,height:960});

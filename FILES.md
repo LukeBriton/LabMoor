@@ -92,6 +92,7 @@ Project files, relative to the repository root.
 - `docs/adr/0050-reconciliation-evidence.md`
 - `docs/adr/0051-offline-settlement.md`
 - `docs/adr/0052-storage-identity.md`
+- `docs/adr/0053-storage-breakdown.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -237,6 +238,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/reconciliation-evidence.md`
 - `docs/evidence/P05/research-pilot.md`
 - `docs/evidence/P05/residual_cpu.py`
+- `docs/evidence/P05/storage-breakdown.md`
 - `docs/evidence/P05/storage-budget.md`
 - `docs/evidence/P05/storage-identity.md`
 - `docs/evidence/P05/study-field.md`
@@ -580,6 +582,7 @@ Project files, relative to the repository root.
 - `tests/test_research_selection.py`
 - `tests/test_research_source_review.py`
 - `tests/test_research_storage.py`
+- `tests/test_research_storage_breakdown.py`
 - `tests/test_research_storage_budget.py`
 - `tests/test_research_survey.py`
 - `tests/test_research_sync_recovery.py`

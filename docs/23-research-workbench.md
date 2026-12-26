@@ -427,8 +427,23 @@ Attempt。不能用新控制根绕过预留。
 | 明确拒绝且没有启动子进程 | 保留可能已写入的源码和元数据 |
 | 成功、失败或确认取消 | 核验终态后按封存日志和产物字节计入，另保留源码、元数据及至少 64 MiB 工作区。检查点合计大于工作区时按较大的值计入。启动或文件大小未核实时保守保留 |
 
-节点卡片分别列出在途、部署与已结束作业、累计原始声明和余额。计划显示本次申请和
-不足的字节数。`STORAGE_BUDGET` 表示本机预算不足，`STORAGE_LOW` 表示目录观测的
+**查看余额去了哪里。** 在节点卡片展开「存储占用明细」，或在原控制端离线查询
+`research storage-budget --host worker --json`。`breakdown` 将当前计费分成六类。
+各类分别列出占用字节、作业数和部署数，累计原始声明只供对照。
+
+| 明细 | 含义 |
+|---|---|
+| `pending` | 仍在预留的作业，包括提交结果未明和未确认取消 |
+| `reconciled` | 原控制端已核实提交未获受理，只保留源码和元数据 |
+| `estimated` | 已有终态回执、尚未纳入目录核算的作业 |
+| `installations` | 尚未纳入目录核算的部署 |
+| `measured` | 核算成功的整批部署和作业，含已知留存下限 |
+| `fallback` | 复测失败后保守计入的整批部署和作业 |
+
+`over_limit_bytes` 是超过上限的字节数。`base_shortfall_bytes` 是再申请 **65 MiB 加
+4 字节** 所差的总量，已包含超额部分。4 字节对应源码、两路日志和产物各 1 字节。
+工作台按可读单位取整，命令行 JSON 保留精确字节。具体实验以计划显示的实际申请
+和缺口为准。`STORAGE_BUDGET` 表示本机预算不足，`STORAGE_LOW` 表示目录观测的
 可用空间不足。等待、归档队列和下载结果均不证明远端文件已释放。
 
 **核算留存。** 当前关联的部署空闲时，可单独批准 `research measure --host worker`。
@@ -451,7 +466,10 @@ Invoke-LabMoor research storage-budget --host worker --limit-gib 200 --json
 
 核对 `capabilities.research.storage_policy` 为 `storage-budget-v1`。查看 `budget` 中的
 `limit_bytes`、`charged_bytes`、`remaining_bytes` 以及预计的 `next_limit_bytes`、
-`next_remaining_bytes`。如确认变更，在最后一条原命令上追加 `--confirm DIGEST`，
+`next_remaining_bytes`。`limit_source` 和 `next_limit_source` 分别解释当前和预期的
+有效上限，`default` 为默认值，`configured` 为本入口配置，`related` 表示关联记录
+设有更低的上限。即使两次查询的余额均为零，也应对照 `next_over_limit_bytes`
+和 `next_base_shortfall_bytes`。如确认变更，在最后一条原命令上追加 `--confirm DIGEST`，
 将 `DIGEST` 替换为本次返回的完整 `budget.confirm`。返回 `saved=true` 后重新查询。
 `--limit-gib` 取 1 至 8,388,607 的整数。改用 `--reset` 同样先预览再确认，
 恢复默认值并保留历史。初次部署前若尚无部署台账，查询只返回限额信息。

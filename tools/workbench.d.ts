@@ -24,6 +24,10 @@ type EnvironmentRow = {
   runtime: (Runtime & { at: string; fingerprint: string; run:string; released:boolean }) | null;
 };
 type StorageCounts = {files: number; directories: number; logical: number; allocated: number};
+type StorageCharge = {bytes:number; attempts:number; deployments:number};
+type StorageBreakdown = Record<
+  "pending"|"reconciled"|"estimated"|"installations"|"measured"|"fallback", StorageCharge
+>;
 type Budget = {
   storage: number; remaining: number; limit: number;
 };
@@ -59,6 +63,8 @@ type NodeRow = {
   storage: StorageRoot | null;
   budget: (Budget & {minimum_job_bytes:number;held:number; cpu:number; memory_mib:number; legacy:number;
     declared:number; pending_bytes:number; measured_attempts:number;
+    limit_source:"default"|"configured"|"related"; over_limit_bytes:number;
+    base_shortfall_bytes:number; breakdown:StorageBreakdown;
     gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
   runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
@@ -264,6 +270,7 @@ type Dashboard = {
       max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
       gpu_jobs_per_host:null;gpu_jobs_total:null;
       storage_policy:"storage-budget-v1";default_storage_bytes:number;
+      reconciliation:{read:string[];write:string[]};
       log_stream_bytes:number;artifact_bytes:number;read_bytes:number;object_protocol:string;
       object_bytes:number;range_bytes:number;ranges_per_review:number};
   };

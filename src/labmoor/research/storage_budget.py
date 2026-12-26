@@ -154,18 +154,28 @@ def revision(policies: dict[str, Record], name: str, group: str, boots: set[str]
     return digest([KIND, sorted(stamps)])
 
 
+def setting(
+    policies: dict[str, Record], name: str, binding: str, group: str, boots: set[str]
+) -> tuple[int, str]:
+    """A larger allowance belongs only to its reviewed endpoint. Aliases share restrictions."""
+    own = policies.get(name.lower())
+    limit, source = access.MAX_STORAGE, "default"
+    if own and own["binding"] == binding and own["limit_gib"] is not None:
+        limit, source = own["limit_gib"] * GIB, "configured"
+    for row in policies.values():
+        if (
+            row["limit_gib"] is not None
+            and row["limit_gib"] * GIB < limit
+            and _matches(row, name, group, boots)
+        ):
+            limit, source = row["limit_gib"] * GIB, "related"
+    return limit, source
+
+
 def resolve(
     policies: dict[str, Record], name: str, binding: str, group: str, boots: set[str]
 ) -> int:
-    """A larger allowance belongs only to its reviewed endpoint. Aliases share restrictions."""
-    own = policies.get(name.lower())
-    limit = access.MAX_STORAGE
-    if own and own["binding"] == binding and own["limit_gib"] is not None:
-        limit = own["limit_gib"] * GIB
-    for row in policies.values():
-        if row["limit_gib"] is not None and _matches(row, name, group, boots):
-            limit = min(limit, row["limit_gib"] * GIB)
-    return limit
+    return setting(policies, name, binding, group, boots)[0]
 
 
 def effective(db: sqlite3.Connection, item: Record, *, home: Path | None = None) -> int:
@@ -226,6 +236,8 @@ def _review(
     change: bool,
     confirm: str | None,
 ) -> Record:
+    from . import limits
+
     host = controller.target(home, token(name))
     profile = workspace.host_profile(home, name)
     binding = profile["binding"]
@@ -243,16 +255,16 @@ def _review(
     policies = history(db, home=home)
     previous = policies.get(name.lower(), {})
     boots = {boot} if boot else set()
+    limit, source = setting(policies, name, binding, group, boots)
     result: Record = dict(
         node=ref("node", name),
         default_bytes=access.MAX_STORAGE,
         configured_gib=previous.get("limit_gib"),
-        limit_bytes=resolve(policies, name, binding, group, boots),
+        limit_bytes=limit,
+        limit_source=source,
         saved=False,
     )
     if offline.optional(db, "research_deployments", "research-install"):
-        from . import limits
-
         usage = limits.budget(
             name, group, boot or "", limits.allocations(db, home=home), limit=result["limit_bytes"]
         )
@@ -262,6 +274,10 @@ def _review(
             pending_bytes=usage["pending_bytes"],
             measured_attempts=usage["measured_attempts"],
             remaining_bytes=usage["remaining"],
+            breakdown=usage["breakdown"],
+            over_limit_bytes=usage["over_limit_bytes"],
+            minimum_job_bytes=usage["minimum_job_bytes"],
+            base_shortfall_bytes=usage["base_shortfall_bytes"],
         )
     if not change:
         return result
@@ -275,12 +291,16 @@ def _review(
     )
     prior = revision(policies, name, group, boots)
     policies[name.lower()] = row
+    next_limit, next_source = setting(policies, name, binding, group, boots)
     result.update(
-        requested_gib=limit_gib, next_limit_bytes=resolve(policies, name, binding, group, boots)
+        requested_gib=limit_gib, next_limit_bytes=next_limit, next_limit_source=next_source
     )
     if "charged_bytes" in result:
-        result["next_remaining_bytes"] = max(
-            0, result["next_limit_bytes"] - result["charged_bytes"]
+        next_room = limits.headroom(result["charged_bytes"], next_limit)
+        result.update(
+            next_remaining_bytes=next_room["remaining"],
+            next_over_limit_bytes=next_room["over_limit_bytes"],
+            next_base_shortfall_bytes=next_room["base_shortfall_bytes"],
         )
     stamp = digest([KIND, compatibility.identity(home), profile, prior, row, result])
     if confirm is None:

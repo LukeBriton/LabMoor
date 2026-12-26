@@ -558,7 +558,12 @@ def test_failed_measurement_withdraws_savings_until_verified_again(peer):
     assert counted["storage"] < estimate["storage"]
     with pytest.raises(Problem, match="MEASURE_UNEXPECTED_OBJECT"):
         measure(peer, refused=True)
-    assert room(peer) == estimate
+    rolled_back = room(peer)
+    # The original cost returns, but the reason for the charge is now different.
+    parts = dict(estimate["breakdown"])
+    parts["estimated"] = parts["installations"] = parts["measured"]
+    parts["fallback"] = dict(bytes=estimate["storage"], deployments=1, attempts=1)
+    assert rolled_back == dict(estimate, breakdown=parts)
     measure(peer)
     assert room(peer) == counted
 

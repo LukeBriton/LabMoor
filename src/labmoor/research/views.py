@@ -179,8 +179,11 @@ def node(
                     if assessment is not None
                     else storage_budget.history(db, home=cat.home)
                 )
-                limit = storage_budget.resolve(policies, name, profile["binding"], group, {boot})
+                limit, source = storage_budget.setting(
+                    policies, name, profile["binding"], group, {boot}
+                )
                 row["budget"] = limits.overview(name, group, boot, past, holds, limit=limit)
+                row["budget"]["limit_source"] = source
             stored = access.latest(db, name, "retained")
             if (
                 stored

@@ -27,6 +27,7 @@ class Allocation:
     receipt: str | None = None
     floor: int = 0
     measurement: usage.Measurement | None = None
+    reconciled: bool = False
 
 
 def invocation(inputs: Record) -> str:
@@ -68,6 +69,7 @@ def charge(plan: Record, entry: Record) -> Allocation:
         held=held,
         receipt=receipt,
         floor=floor,
+        reconciled="refusal" in entry,
     )
 
 
@@ -121,11 +123,29 @@ def allocations(
 
 def storage_totals(nearby: list[Allocation]) -> Record:
     """Replace only a measured deployment and its exact set of immutable receipts."""
-    storage = sum(item.storage for item in nearby)
-    pending = sum(item.storage for item in nearby if item.held)
+    parts = {
+        name: dict(bytes=0, deployments=0, attempts=0)
+        for name in ("pending", "reconciled", "estimated", "installations", "measured", "fallback")
+    }
     declared = sum(item.storage if item.declared is None else item.declared for item in nearby)
-    receipts = {item.receipt: item for item in nearby if item.receipt}
-    measured = 0
+    receipts: dict[str, Allocation] = {}
+    for item in nearby:
+        if item.receipt:
+            require(item.receipt not in receipts, "MEASUREMENT_CONFLICT", 5)
+            receipts[item.receipt] = item
+            continue
+        if item.measurement is not None:
+            continue
+        if item.held:
+            group = "pending"
+        elif item.reconciled:
+            group = "reconciled"
+        elif item.declared is None:
+            group = "installations"
+        else:
+            group = "estimated"
+        parts[group]["bytes"] += item.storage
+        parts[group]["deployments" if group == "installations" else "attempts"] += 1
     for install in nearby:
         meter = install.measurement
         if meter is None:
@@ -135,11 +155,29 @@ def storage_totals(nearby: list[Allocation]) -> Record:
         estimate = install.storage + sum(item.storage for item in covered)
         minimum = install.storage + sum(item.floor for item in covered)
         # A failed recheck cannot prove a saving or erase a larger known footprint.
-        storage += max(minimum if meter.allow_credit else estimate, meter.size) - estimate
-        if meter.allow_credit:
-            measured += len(covered)
+        part = parts["measured" if meter.allow_credit else "fallback"]
+        part["bytes"] += max(minimum if meter.allow_credit else estimate, meter.size)
+        part["attempts"] += len(covered)
+        part["deployments"] += 1
+    parts["estimated"]["bytes"] += sum(item.storage for item in receipts.values())
+    parts["estimated"]["attempts"] += len(receipts)
     return dict(
-        storage=storage, declared=declared, pending_bytes=pending, measured_attempts=measured
+        storage=sum(part["bytes"] for part in parts.values()),
+        declared=declared,
+        pending_bytes=parts["pending"]["bytes"],
+        measured_attempts=parts["measured"]["attempts"],
+        breakdown=parts,
+    )
+
+
+def headroom(storage: int, limit: int) -> Record:
+    """The minimum covers one source byte, two one-byte logs and one artifact byte."""
+    minimum = records.SCRATCH_BYTES + records.METADATA_BYTES + 4
+    return dict(
+        remaining=max(0, limit - storage),
+        over_limit_bytes=max(0, storage - limit),
+        minimum_job_bytes=minimum,
+        base_shortfall_bytes=max(0, storage + minimum - limit),
     )
 
 
@@ -159,7 +197,7 @@ def budget(
         limit = access.MAX_STORAGE
     return dict(
         **totals,
-        remaining=max(0, limit - totals["storage"]),
+        **headroom(totals["storage"], limit),
         limit=limit,
         gpu_held=any(
             item.active_gpu
@@ -210,8 +248,6 @@ def overview(
     local = planner.local_holds(holds, host, group, boot)
     return dict(
         **budget(host, group, boot, past, limit=limit),
-        # Source, two logs and the artifact allowance each require at least one byte.
-        minimum_job_bytes=records.SCRATCH_BYTES + records.METADATA_BYTES + 4,
         held=len(local),
         cpu=sum(row["cpu"] for row in local),
         memory_mib=sum(row["memory_mib"] for row in local),

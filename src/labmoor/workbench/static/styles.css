@@ -282,6 +282,11 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .budget-grid span { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .allowance { border-top: 1px solid var(--fine); padding-top: 13px; font-size: 13px; }
 .budget .capacity { margin: 8px 0; }
+.storage-charges { border-block: 1px solid var(--fine); padding: 11px 0; margin: 12px 0; }
+.storage-charges summary span { margin-left: 10px; color: var(--warn); }
+.storage-charges dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 12px; }
+.storage-charges strong { min-width: 6em; font-variant-numeric: tabular-nums; }
+.storage-charges p { margin-top: 8px; }
 .reservations { border-block: 1px solid var(--line); margin: 12px 0 18px; padding: 12px 0; }
 .reservations ul { margin: 8px 0; }
 .reservations li, .reservations li>div {

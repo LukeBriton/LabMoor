@@ -111,8 +111,11 @@ function nextReview(n) {
 /** @param {NodeRow} n */
 function capacityWarning(n) {
   const b=n.budget;
-  return b && b.remaining<b.minimum_job_bytes?
-    note("存储预算仅余 "+bytes(b.remaining)+"，不足一次新作业的基础预留。请核对留存和节点限额，硬盘空闲量另计。","warn"):html``;
+  if (!b || !b.base_shortfall_bytes) return html``;
+  const balance=b.over_limit_bytes?"存储预算已超出 "+bytes(b.over_limit_bytes):
+    b.remaining?"存储预算仅余 "+bytes(b.remaining):"存储预算已用完";
+  return note(balance+"，再提交一项基础申请还差 "+bytes(b.base_shortfall_bytes)+"。请核对留存和预算上限。",
+    b.over_limit_bytes?"bad":"warn");
 }
 
 /** @param {NodeRow} n */
@@ -398,11 +401,36 @@ function storage(n) {
   </section>`;
 }
 
+/** @param {StorageBreakdown} parts */
+function storageCharges(parts) {
+  /** @param {string} title @param {StorageCharge} cost */
+  const row=(title,cost)=>pairRow(title,html`
+    <span class="micro">${[cost.attempts?cost.attempts+" 项作业":null,
+      cost.deployments?cost.deployments+" 个部署":null].filter(Boolean).join(" · ")}</span>
+    <strong>${bytes(cost.bytes)}</strong>`);
+  return html`<details class="storage-charges">
+    <summary>存储占用明细${parts.fallback.deployments>0 && html`
+      <span>复测失败 · 保守计入 ${bytes(parts.fallback.bytes)}</span>`}</summary>
+    <dl class="facts">
+      ${row("在途与未决",parts.pending)}
+      ${row("未受理保留",parts.reconciled)}
+      ${row("其他终态估算",parts.estimated)}
+      ${row("未核算部署费",parts.installations)}
+      ${row("已核算留存",parts.measured)}
+      ${row("复测失败保留",parts.fallback)}
+    </dl>
+    <p class="micro">未受理作业只保留源码和元数据费用。留存按部署整批核算，包含部署费。
+      ${parts.fallback.deployments>0?"复测失败时，按上次核算与原估算中较大的值计入。":""}
+      累计原始声明仅供对照，不重复计入。</p>
+  </details>`;
+}
+
 /** @param {Dashboard} data @param {NodeRow} n */
 function budget(data,n) {
   if (!n.runner) return null;
   const b=n.budget;
   if (!b) return note("本机预算记录不可用。请先核对本机部署与队列。","warn");
+  const sources={default:"默认值",configured:"本入口设置",related:"关联入口的较低上限"};
   const reasons={host:"同节点",group:"同一资源组",boot:"同一启动身份",legacy:"旧地址待核对"};
   const runs=new Map(data.runs.map(r=>[r.run,r]));
   return html`<section class="panel pad budget" aria-label="本机资源预留">
@@ -426,18 +454,21 @@ function budget(data,n) {
       })}</ul>
       <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。</p>
     </details>`}
-    ${capacityWarning(n)}
     <p class="micro">research-3.3 及以上允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。</p>
     <div class="spread allowance"><label for="declarations">存储预算占用 ${bytes(b.storage)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${bytes(b.remaining)}</strong></div>
-    <progress id="declarations" class="capacity" value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
+    <progress id="declarations" class="capacity${b.base_shortfall_bytes?" low":""}"
+      value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
+    ${capacityWarning(n)}
     <div class="budget-grid">
+      <div><span>上限来源</span><strong>${sources[b.limit_source]}</strong></div>
+      <div><span>单项基础申请</span><strong>${bytes(b.minimum_job_bytes)}</strong></div>
       <div><span>在途存储预留</span><strong>${bytes(b.pending_bytes)}</strong></div>
-      <div><span>部署与已结束作业</span><strong>${bytes(b.storage-b.pending_bytes)}</strong></div>
       <div><span>累计原始声明</span><strong>${bytes(b.declared)}</strong></div>
-      <div><span>已核算目录的作业</span><strong>${b.measured_attempts} 项</strong></div>
     </div>
-    <p class="micro">终态回执可释放未用的日志和产物预算。工作区余量需在对应部署空闲时核算留存。调整本机预算请用 research storage-budget。磁盘空闲量、账号配额和显存另计。</p>
+    ${storageCharges(b.breakdown)}
+    <p class="micro">具体实验以计划申请量为准。部署空闲时可核算留存。调整本机预算请用 research storage-budget。
+      磁盘空闲量、账号配额和显存另计。</p>
   </section>`;
 }
 
