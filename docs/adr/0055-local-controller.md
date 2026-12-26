@@ -58,3 +58,12 @@ created, updated, epoch, state (QUEUED/RUNNING/CANCEL_REQUESTED/CANCELLED/SUCCEE
 FAILED/INTERRUPTED/BLOCKED), reason (或 null), metrics (最后一条点或 null)。
 read 仅查询授权项目和相关计划、任务与事件。prepare 另可建草稿，execute 另可
 消费该项目中操作者明确批准的计划。MCP 无审批、授权、服务控制、取消或任意路径能力。
+
+事件接口另支持 latest=true 从末页读取，不能同时传 after。milestones=true
+省略逐轮 PROGRESS 事件。compare 按 tasks 中同一登记的 1–16 个任务 ID 返回
+report。写入只允许经过身份及角色核对的操作。CLI 和 MCP 通过系统分配的回环端口的
+`/controller/1` 认证请求携带 controller、instance、actor、nonce、issued、action 和
+args。使用标准库 HMAC-SHA256，方向与 API 分域，每次应答绑定对应请求签名。
+30 秒时差、单实例去重、每秒至多 128 个已认证操作、单帧 128 KiB、最多 12 个连接。
+本机浏览器只接受同源工作台动作，不支持通过浏览器调用 IPC 端点。隐私及工具
+边界见[受托接口](../28-controller-mcp.md)。

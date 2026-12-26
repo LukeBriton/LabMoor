@@ -92,7 +92,11 @@ def binding(app: Path, pin: str) -> Record:
     require(policy.hash_bytes(raw) == pin, "BINDING_CHANGED", 3)
     link = decode(raw)
     codec.fields(link, "format version home controller wheel sha256 launcher entry")
-    require(link["format"] == "local-2" and link["version"] == __version__, "APP_VERSION", 3)
+    require(
+        link["format"] in ("local-2", "local-cpu-1") and link["version"] == __version__,
+        "APP_VERSION",
+        3,
+    )
     path = link["home"]
     require(isinstance(path, str) and path.isprintable(), "INVALID_ROOT", 3)
     root = local_file(Path(path))
@@ -117,6 +121,26 @@ def check(app: Path, pin: str) -> tuple[Path, Record]:
     link = binding(app, pin)
     package(app, link["wheel"], link["sha256"])
     home = Path(link["home"])
+    if link["format"] == "local-cpu-1":
+        from .controller import API, TARGET, identity, store
+
+        root = identity.load(home)
+        require(root.id == link["controller"], "CONTROLLER_CHANGED", 3)
+        local = store.offline(root)
+        return home, dict(
+            ok=True,
+            version=__version__,
+            edition=capabilities.edition(),
+            api=API,
+            build=identity.build(),
+            target=TARGET,
+            wheel_sha256=link["sha256"],
+            controller_tag=root.id[:16],
+            runs=sum(local["counts"].values()),
+            schema=local["schema"],
+            migration=False,
+            network=False,
+        )
     facts = compatibility.review(home)
     require(facts["controller"] == link["controller"], "CONTROLLER_CHANGED", 3)
     return home, dict(

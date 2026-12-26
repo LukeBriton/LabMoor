@@ -220,3 +220,51 @@ def test_platform_launcher_uses_its_own_interpreter_without_forwarded_input(sele
         args, cwd=app, timeout=15, stdin=subprocess.DEVNULL, capture_output=True
     )
     assert result.returncode == 0 and result.stdout.strip() == b"selected"
+
+
+def test_cpu_install_requires_new_or_explicitly_verified_root(selection):
+    wheel, app, home = selection
+    result = invoke("--wheel", wheel, "--sha256", SHA, "--app", app, "--home", home, "--local-cpu")
+    assert result.returncode == 3 and "CPU_ROOT_REQUIRED" in result.stderr
+    assert not app.exists() and not home.exists()
+
+
+def test_checked_cpu_entry_never_auto_migrates_and_refuses_other_build(selection, capsys):
+    from labmoor.controller import identity, lifecycle, store
+
+    _, app, home = selection
+    app.mkdir()
+    root = store.initialize(home)
+    INSTALLER["bind"](app, home, root.id, __version__, "test.whl", SHA, local_cpu=True)
+    entry = app / "workbench.py"
+
+    def launch(*args):
+        with patch.object(sys, "argv", [str(entry), *args]):
+            with pytest.raises(SystemExit) as raised:
+                runpy.run_path(str(entry), run_name="__main__")
+            return raised.value.code
+
+    before = root.db.read_bytes()
+    with (
+        patch.object(installation, "package"),
+        patch.object(lifecycle, "start") as start,
+        patch.object(lifecycle, "open_page", return_value={"opened": True}) as opened,
+        patch.object(cli, "main", return_value=0) as command,
+    ):
+        assert launch("--check") == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["target"] == "local-cpu" and report["controller_tag"] == root.id[:16]
+        assert report["build"] == identity.build()
+        assert not report["migration"] and not report["network"]
+        assert launch("--status") == 0
+        command.assert_called_once_with(["controller", "--home", str(home), "status"])
+        start.assert_not_called()
+        start.return_value = {"build": "0" * 64}
+        assert "Different service build" in launch()
+        opened.assert_not_called()
+        start.return_value = {"build": identity.build()}
+        assert launch() == 0
+        opened.assert_called_once_with(home, browser=True)
+        assert launch("--stop") == 0
+        command.assert_called_with(["controller", "--home", str(home), "stop"])
+    assert root.db.read_bytes() == before

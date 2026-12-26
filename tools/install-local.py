@@ -35,8 +35,8 @@ import sys
 from pathlib import Path
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--no-open"], ["--check"]):
-        raise SystemExit("Only --check or --no-open is supported here.")
+    if sys.argv[1:] not in ([], ["--no-open"], ["--check"], ["--status"], ["--stop"]):
+        raise SystemExit("Only --check, --no-open, --status or --stop is supported here.")
     try:
         from labmoor import installation
         from labmoor.private import Problem
@@ -48,6 +48,22 @@ if __name__ == "__main__":
             print(json.dumps(report, sort_keys=True))
             raise SystemExit(0)
         from labmoor.cli import main
+        if report.get("target") == "local-cpu":
+            if sys.argv[1:] in (["--status"], ["--stop"]):
+                raise SystemExit(main(["controller", "--home", str(root), sys.argv[1][2:]]))
+            from labmoor.controller import lifecycle
+            try:
+                status = lifecycle.start(root)
+                if status["build"] != report["build"]:
+                    raise SystemExit("Different service build. Check the original installation.")
+                opened = lifecycle.open_page(root, browser=not sys.argv[1:])
+            except Problem as exc:
+                raise SystemExit("Local controller unavailable. " + exc.code) from None
+            if not opened["opened"]:
+                print("Open within 3 min under the controller root:", opened["launcher"])
+            raise SystemExit(0)
+        if sys.argv[1:] in (["--status"], ["--stop"]):
+            raise SystemExit("This installation has no background controller.")
     except Exception:
         raise SystemExit("Invalid installation or private controller.") from None
     raise SystemExit(main(["--home", str(root), "workbench", *sys.argv[1:]]))
@@ -67,6 +83,15 @@ from pathlib import Path
 import sys
 from labmoor.research import compatibility
 print(compatibility.review(Path(sys.argv[1]))["controller"])
+"""
+
+CPU_CONTROLLER = """
+from pathlib import Path
+import sys
+from labmoor.controller import identity, store
+root = identity.load(Path(sys.argv[1]))
+store.offline(root)
+print(root.id)
 """
 
 
@@ -197,13 +222,25 @@ def create(path: Path, data: bytes) -> None:
         os.fsync(stream.fileno())
 
 
-def bind(app: Path, home: Path, controller: str, version: str, wheel: str, sha256: str) -> None:
-    check(re.fullmatch(r"[0-9a-f]{64}", controller), "INVALID_CONTROLLER")
+def bind(
+    app: Path,
+    home: Path,
+    controller: str,
+    version: str,
+    wheel: str,
+    sha256: str,
+    *,
+    local_cpu: bool = False,
+) -> None:
+    length = 32 if local_cpu else 64
+    check(
+        len(controller) == length and re.fullmatch(r"[0-9a-f]+", controller), "INVALID_CONTROLLER"
+    )
     windows = os.name == "nt"
     launcher = app / ("Open-LabMoor.cmd" if windows else "Open-LabMoor")
     body = (WINDOWS.replace("\n", "\r\n") if windows else POSIX).encode("ascii")
     link = dict(
-        format="local-2",
+        format="local-cpu-1" if local_cpu else "local-2",
         home=str(home),
         controller=controller,
         version=version,
@@ -228,8 +265,11 @@ def install(
     home: Path,
     initialize: bool,
     expect_controller: str | None = None,
+    *,
+    local_cpu: bool = False,
 ) -> str:
     check(sys.version_info >= (3, 11) and sys.flags.isolated, "USE_PYTHON_311_WITH_ISOLATION")
+    check(not local_cpu or initialize or expect_controller is not None, "CPU_ROOT_REQUIRED")
     if expect_controller is not None:
         check(
             not initialize and re.fullmatch("[a-f0-9]{16}", expect_controller),
@@ -266,15 +306,17 @@ def install(
     version = command(python, ["-c", VERIFY, str(saved), sha256.lower()], "INSTALLED_FILES_INVALID")
     check(re.fullmatch(r"[a-zA-Z0-9.]+", version), "INVALID_VERSION")
     if initialize:
-        command(
-            python,
-            ["-m", "labmoor", "--home", str(home), "research", "init", "--json"],
-            "INITIALIZATION_FAILED",
+        init = (
+            ["controller", "--home", str(home), "init", "--json"]
+            if local_cpu
+            else ["--home", str(home), "research", "init", "--json"]
         )
-    controller = command(python, ["-c", CONTROLLER, str(home)], "CONTROLLER_UNAVAILABLE")
+        command(python, ["-m", "labmoor", *init], "INITIALIZATION_FAILED")
+    review = CPU_CONTROLLER if local_cpu else CONTROLLER
+    controller = command(python, ["-c", review, str(home)], "CONTROLLER_UNAVAILABLE")
     if expect_controller is not None:
         check(controller[:16] == expect_controller, "CONTROLLER_CHANGED")
-    bind(app, home, controller, version, wheel.name, sha256)
+    bind(app, home, controller, version, wheel.name, sha256, local_cpu=local_cpu)
     raw = command(python, [str(app / "workbench.py"), "--check"], "APP_CHECK_FAILED")
     report = json.loads(raw)
     check(
@@ -293,6 +335,11 @@ def main() -> int:
     parser.add_argument("--sha256", required=True, help="independently reviewed wheel digest")
     parser.add_argument("--app", type=Path, required=True, help="new local application directory")
     parser.add_argument("--home", type=Path, required=True, help="private controller root")
+    parser.add_argument(
+        "--local-cpu",
+        action="store_true",
+        help="isolated local CPU service (requires --initialize or --expect-controller)",
+    )
     binding = parser.add_mutually_exclusive_group()
     binding.add_argument("--initialize", action="store_true", help="create a new controller only")
     binding.add_argument(
@@ -302,7 +349,13 @@ def main() -> int:
     args = parser.parse_args()
     try:
         version = install(
-            args.wheel, args.sha256, args.app, args.home, args.initialize, args.expect_controller
+            args.wheel,
+            args.sha256,
+            args.app,
+            args.home,
+            args.initialize,
+            args.expect_controller,
+            local_cpu=args.local_cpu,
         )
     except Refused as exc:
         print("Installation stopped.", str(exc), file=sys.stderr)

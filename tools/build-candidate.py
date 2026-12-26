@@ -1,0 +1,307 @@
+"""Build offline from a named local Git commit. Never tag, upload or install a package."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+from email.parser import BytesParser
+from importlib import metadata
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parent.parent
+MARKERS = (
+    b"-----BEGIN " + b"OPENSSH PRIVATE KEY-----",
+    b"-----BEGIN " + b"RSA PRIVATE KEY-----",
+    b"-----BEGIN " + b"EC PRIVATE KEY-----",
+)
+WINDOWS = r"""@echo off
+setlocal DisableDelayedExpansion
+cd /d "%~dp0"
+if errorlevel 1 goto failed
+py -3 -I -B -X utf8 install-local.py --wheel "WHEEL" --sha256 SHA256 ^
+  --app App --home Controller --local-cpu --initialize
+if errorlevel 1 goto failed
+echo Open App\Open-LabMoor.cmd to start LabMoor.
+pause
+exit /b 0
+:failed
+echo Installation stopped. Use a new private folder and Python 3.11 or newer.
+pause
+exit /b 1
+"""
+
+
+def verify(ok, label):
+    if not ok:
+        raise SystemExit("Candidate check failed: " + label)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*argv):
+    return subprocess.check_output(["git", "-C", str(ROOT), *argv], stderr=subprocess.DEVNULL)
+
+
+def safe(name, data):
+    path = PurePosixPath(name)
+    verify(
+        not path.is_absolute()
+        and not {"..", ".", ".ssh", ".git", ".venv", "__pycache__"}.intersection(path.parts)
+        and path.as_posix() == name
+        and "\\" not in name
+        and ":" not in name
+        and not name.lower().endswith(
+            (
+                ".pem",
+                ".key",
+                ".sqlite",
+                ".sqlite3",
+                ".db",
+                ".pyc",
+                ".local.json",
+                ".local.toml",
+                ".env",
+                ".log",
+                ".pth",
+                ".pt",
+            )
+        )
+        and not re.search(r"/(?:id_rsa|id_ed25519|auth\.json|known_hosts)$", name.lower()),
+        "member name",
+    )
+    private = str(Path.home())
+    verify(
+        not any(marker in data for marker in MARKERS)
+        and not re.search(
+            rb"(?:ghp_[a-zA-Z0-9]{36}|github_pat_[A-Za-z0-9_]{70,}|"
+            rb"#pair=[0-9a-f]{64})",
+            data,
+        )
+        and all(
+            part.encode() not in data
+            for part in (private, private.replace("\\", "/"))
+            if len(part) > 5
+        ),
+        "private content",
+    )
+
+
+def inspect_wheel(source, wheel, version):
+    prefix = f"labmoor-{version}.dist-info/"
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+        verify(len(set(n.casefold() for n in names)) == len(names), "duplicate member")
+        for info in archive.infolist():
+            verify(not info.is_dir() and info.file_size <= 8 * 1024**2, "unexpected wheel member")
+            verify(
+                info.filename.startswith(
+                    ("labmoor/", prefix, f"labmoor-{version}.data/data/share/labmoor/research/")
+                ),
+                "unknown wheel payload",
+            )
+            safe(info.filename, archive.read(info))
+        record = prefix + "RECORD"
+        rows = list(csv.reader(io.StringIO(archive.read(record).decode())))
+        verify(len(rows) == len(names) and {r[0] for r in rows} == set(names), "wheel inventory")
+        for name, check, size in rows:
+            if name == record:
+                verify(not check and not size, "RECORD self-reference")
+                continue
+            data = archive.read(name)
+            expected = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+            verify(check == "sha256=" + expected and size == str(len(data)), "wheel integrity")
+        meta = BytesParser().parsebytes(archive.read(prefix + "METADATA"))
+        verify(
+            meta["Name"] == "labmoor"
+            and meta["Version"] == version
+            and meta["Requires-Python"] == ">=3.11",
+            "package metadata",
+        )
+        verify(
+            all("extra ==" in req and "dev" in req for req in meta.get_all("Requires-Dist", [])),
+            "unknown dependency",
+        )
+        installed = {}
+        for file in (source / "src" / "labmoor").rglob("*"):
+            if file.is_file() and file.suffix in (".py", ".js", ".css", ".html", ".svg", ".txt"):
+                name = file.relative_to(source / "src").as_posix()
+                verify(name in names and file.read_bytes() == archive.read(name), "source parity")
+                installed[name.removeprefix("labmoor/")] = sha(file.read_bytes())
+        verify(
+            set("labmoor/" + name for name in installed)
+            == {n for n in names if n.startswith("labmoor/")},
+            "extra package file",
+        )
+        return dict(
+            build=sha(json.dumps(installed, sort_keys=True, separators=(",", ":")).encode()),
+            training=installed["controller/training.py"],
+            wheel_files=len(names),
+        )
+
+
+def inspect_sdist(source, package, version):
+    files = set()
+    with tarfile.open(package, "r:gz") as archive:
+        for member in archive:
+            verify(member.isdir() or member.isfile(), "sdist special file")
+            if member.isdir():
+                continue
+            verify(member.name.startswith(f"labmoor-{version}/"), "sdist root")
+            name = member.name.split("/", 1)[1]
+            verify(name.casefold() not in files and member.size <= 8 * 1024**2, "sdist inventory")
+            files.add(name.casefold())
+            data = archive.extractfile(member).read()
+            safe(name, data)
+            path = source / name
+            generated = name in {"PKG-INFO", "setup.cfg"} or name.startswith(
+                "src/labmoor.egg-info/"
+            )
+            verify(generated or (path.is_file() and path.read_bytes() == data), "sdist parity")
+    verify(
+        {
+            "tools/install-local.py",
+            "src/labmoor/controller/worker.py",
+            "tools/check-controller-mcp.py",
+            "tools/controller-browser.mjs",
+        }
+        <= files,
+        "sdist incomplete",
+    )
+    return len(files)
+
+
+def export(commit, folder):
+    with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", commit))) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            path = PurePosixPath(info.filename)
+            verify(
+                not path.is_absolute()
+                and ".." not in path.parts
+                and "\\" not in info.filename
+                and ":" not in info.filename
+                and (info.external_attr >> 28) != 10,
+                "source member",
+            )
+            dest = folder / path
+            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with dest.open("xb") as stream:
+                stream.write(archive.read(info))
+
+
+def build(commit, dest):
+    verify(not dest.exists() and not os.path.lexists(dest), "destination exists")
+    verify(re.fullmatch("[a-f0-9]{40}", commit), "expected full local commit")
+    with tempfile.TemporaryDirectory(prefix="labmoor-build-") as temporary:
+        src = Path(temporary) / "source"
+        export(commit, src)
+        project = tomllib.loads((src / "pyproject.toml").read_text(encoding="utf8"))["project"]
+        version = project["version"]
+        verify(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+", version), "candidate version")
+        timestamp = git("show", "-s", "--format=%ct", commit).decode().strip()
+        output = Path(temporary) / "packages"
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k.upper()
+            in {
+                "PATH",
+                "SYSTEMROOT",
+                "WINDIR",
+                "SYSTEMDRIVE",
+                "COMSPEC",
+                "LANG",
+                "LC_ALL",
+                "TMP",
+                "TEMP",
+                "TMPDIR",
+                "USERPROFILE",
+                "HOME",
+                "LOCALAPPDATA",
+                "APPDATA",
+            }
+        }
+        env.update(SOURCE_DATE_EPOCH=timestamp, PIP_NO_INDEX="1", PIP_CONFIG_FILE=os.devnull)
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-m", "build", "--no-isolation", "--outdir", str(output)],
+            cwd=src,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=180,
+        )
+        verify(result.returncode == 0, "offline build (requires build, setuptools and wheel)")
+        wheel = output / f"labmoor-{version}-py3-none-any.whl"
+        package = output / f"labmoor-{version}.tar.gz"
+        files = [wheel, package]
+        report = dict(
+            format="labmoor-build-1",
+            commit=commit,
+            version=version,
+            python=sys.version.split()[0],
+            tools={n: metadata.version(n) for n in ("build", "setuptools", "wheel")},
+            components=inspect_wheel(src, wheel, version),
+            sdist_files=inspect_sdist(src, package, version),
+            wheel_sha256=sha(wheel.read_bytes()),
+            sdist_sha256=sha(package.read_bytes()),
+        )
+        manifest = output / "build.json"
+        manifest.write_bytes((json.dumps(report, indent=2, sort_keys=True) + "\n").encode())
+        cmd = output / "Install-LabMoor.cmd"
+        cmd.write_bytes(
+            WINDOWS.replace("WHEEL", wheel.name)
+            .replace("SHA256", report["wheel_sha256"])
+            .replace("\n", "\r\n")
+            .encode("ascii")
+        )
+        support = [manifest, cmd]
+        for path in (
+            "tools/install-local.py",
+            "docs/27-local-controller.md",
+            "docs/28-controller-mcp.md",
+            "docs/29-local-experiment.md",
+        ):
+            data = (src / path).read_bytes()
+            safe(path, data)
+            target = output / Path(path).name
+            target.write_bytes(data)
+            support.append(target)
+        kit = output / f"LabMoor-{version}-offline.zip"
+        with zipfile.ZipFile(kit, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+            for item in [wheel, *support]:
+                archive.write(item, item.name)
+        files.extend([*support, kit])
+        checks = output / "SHA256SUMS"
+        checks.write_bytes("".join(f"{sha(p.read_bytes())}  {p.name}\n" for p in files).encode())
+        dest.mkdir(mode=0o700, parents=True, exist_ok=False)
+        for file in [*files, checks]:
+            shutil.copyfile(file, dest / file.name)
+            verify(
+                sha((dest / file.name).read_bytes()) == sha(file.read_bytes()), "copy verification"
+            )
+        print(json.dumps(report, sort_keys=True))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--commit", required=True, help="full SHA of reviewed local commit")
+    parser.add_argument("--dest", required=True, type=Path, help="new local output directory")
+    args = parser.parse_args()
+    verify(sys.flags.isolated and __debug__, "use python -I without optimization")
+    build(args.commit, args.dest)

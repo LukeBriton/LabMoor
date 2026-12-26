@@ -59,3 +59,4 @@
 | [0053](0053-storage-breakdown.md) | proposed | 离线查看节点存储上限的来源、占用构成和基础缺口 |
 | [0054](0054-measurement-scope.md) | proposed | 区分当前部署的核算范围与节点总占用，兼容旧统计 |
 | [0055](0055-local-controller.md) | proposed | 独立本机根、唯一写者与持久合成研究任务 |
+| [0057](0057-candidate-install.md) | proposed | 独立试用包、安装绑定和本机发行范围 |

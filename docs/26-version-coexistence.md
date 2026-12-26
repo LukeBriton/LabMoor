@@ -1,5 +1,12 @@
 # 版本共存、核对与切换
 
+**dev7 增加独立的本机合成模式。** [安装器](27-local-controller.md) 的
+`--local-cpu` 建立 controller/1 根，SQLite user_version 8001。仅由同根服务
+消费内置 CPU 任务。旧式研究根仍为 v1，不能用旧版或 `research` 直接写合成根。
+合成服务不导入 v1、不扫描生产配置、不经 SSH 领取工作。
+完整身份见 `controller capabilities` 的 build、安装器 `--check` 的 wheel_sha256
+及包内 build.json 的提交。无需更换现有研究 Runner。原环境切换须另批。
+
 **现有研究继续使用原应用、原控制器和原授权。** 更新仓库不改变已有 wheel 安装。
 试用 0.1.0.dev6 请按[隔离安装说明](23-research-workbench.md#安装和启动)新建两个目录。
 不要复制活动账本、凭据或研究数据。两个独立控制器之间没有资源互锁，只能用合成环境试用。

@@ -64,3 +64,12 @@ Windows 四个独立 MCP 进程，2 个项目，4 项实跑，32 个可见事件
 Codex 0.177.4 默认发现失败，显式 `--legacy` 后原 2/22/5 工具和新 9 工具各自通过。
 无模型调用。开发版测试与下一次安装验证分开。检验命令见
 [客户端指南](../../28-controller-mcp.md)。仍在本地候选分支，远端未改动。
+
+## 03 · 候选安装与构建
+
+从 `b3fed86` 开始，`--local-cpu` 强制新建或核对同模式的短标识。
+`python -m pytest -q tests/test_local_installer.py` 在 Windows 12 passed，
+1 项 POSIX 符号链接条件跳过，退出 0。支持独立应用、启动器摘要、服务构建
+核对及只读检查。构建由 `tools/build-candidate.py` 对指定本机提交执行，
+给出 SHA-256、RECORD、包内源码、依赖与敏感项检查。后续按安装版实测记录级别。
+候选分支未发布，main 和 origin/main 仍为 `75906a4`。

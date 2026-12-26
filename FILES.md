@@ -40,6 +40,9 @@ Project files, relative to the repository root.
 - `docs/25-recovery-routes.md`
 - `docs/25-reviewed-studies.md`
 - `docs/26-version-coexistence.md`
+- `docs/27-local-controller.md`
+- `docs/28-controller-mcp.md`
+- `docs/29-local-experiment.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -94,6 +97,8 @@ Project files, relative to the repository root.
 - `docs/adr/0052-storage-identity.md`
 - `docs/adr/0053-storage-breakdown.md`
 - `docs/adr/0054-measurement-scope.md`
+- `docs/adr/0055-local-controller.md`
+- `docs/adr/0057-candidate-install.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -256,6 +261,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/research-workbench.md`
 - `docs/evidence/P06/sprint-20261219.md`
 - `docs/evidence/P07/local-agent.md`
+- `docs/evidence/P08/journal.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
@@ -295,6 +301,7 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/__init__.py`
 - `src/labmoor/agent/briefs.py`
 - `src/labmoor/agent/contracts.py`
+- `src/labmoor/agent/controller.py`
 - `src/labmoor/agent/grants.py`
 - `src/labmoor/agent/inbox.py`
 - `src/labmoor/agent/live.py`
@@ -316,6 +323,19 @@ Project files, relative to the repository root.
 - `src/labmoor/capabilities.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
+- `src/labmoor/controller/__init__.py`
+- `src/labmoor/controller/analysis.py`
+- `src/labmoor/controller/client.py`
+- `src/labmoor/controller/commands.py`
+- `src/labmoor/controller/identity.py`
+- `src/labmoor/controller/lifecycle.py`
+- `src/labmoor/controller/operations.py`
+- `src/labmoor/controller/records.py`
+- `src/labmoor/controller/schema.py`
+- `src/labmoor/controller/server.py`
+- `src/labmoor/controller/store.py`
+- `src/labmoor/controller/training.py`
+- `src/labmoor/controller/worker.py`
 - `src/labmoor/easytier.py`
 - `src/labmoor/environments/__init__.py`
 - `src/labmoor/environments/builder.py`
@@ -478,6 +498,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/common.js`
 - `src/labmoor/workbench/static/compare.js`
 - `src/labmoor/workbench/static/compose.js`
+- `src/labmoor/workbench/static/controller.js`
 - `src/labmoor/workbench/static/dashboard.js`
 - `src/labmoor/workbench/static/dialogs.js`
 - `src/labmoor/workbench/static/experiments.js`
@@ -486,6 +507,8 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/logbook.js`
 - `src/labmoor/workbench/static/mark.svg`
 - `src/labmoor/workbench/static/metrics.js`
+- `src/labmoor/workbench/static/monitor.js`
+- `src/labmoor/workbench/static/planner.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
 - `src/labmoor/workbench/static/training.js`
@@ -493,6 +516,8 @@ Project files, relative to the repository root.
 - `tests/browser_fixture.py`
 - `tests/installed_peer.py`
 - `tests/test_agent_briefs.py`
+- `tests/test_agent_controller.py`
+- `tests/test_agent_controller_service.py`
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
 - `tests/test_agent_processes.py`
@@ -502,7 +527,11 @@ Project files, relative to the repository root.
 - `tests/test_capabilities.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
+- `tests/test_controller_analysis.py`
 - `tests/test_controller_compatibility.py`
+- `tests/test_controller_decisions.py`
+- `tests/test_controller_lifecycle.py`
+- `tests/test_controller_training.py`
 - `tests/test_dispatch.py`
 - `tests/test_environments.py`
 - `tests/test_execution.py`
@@ -617,11 +646,14 @@ Project files, relative to the repository root.
 - `tests/test_workbench_observations.py`
 - `tests/test_workbench_ports.py`
 - `tests/test_workbench_reopen.py`
+- `tools/build-candidate.py`
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
+- `tools/check-controller-mcp.py`
 - `tools/check-routes.py`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`
+- `tools/controller-browser.mjs`
 - `tools/install-local.py`
 - `tools/workbench-browser.mjs`
 - `tools/workbench.d.ts`

@@ -1,0 +1,128 @@
+# LabMoor · 本机后台候选
+
+**0.1.0.dev7，controller/1，schema 8001。** 用内置分类实验验证审批、后台执行、
+断线重连和结果比较。仅在本机使用合成数据和 CPU。与已有 SSH 研究模式独立。
+生产研究继续使用原安装、原控制根和原许可。
+
+## 快速试用
+
+选择只有自己可访问、空间充足的本地目录。Windows 需要 Python 3.11 或更新版本、
+venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立交付的 SHA-256 核对
+压缩包，解压到**新的空目录**。双击 `Install-LabMoor.cmd`，会在同一目录下建立独立的
+`App` 和 `Controller`。安装成功后双击 `App\Open-LabMoor.cmd`。
+若浏览器没有自动打开，从该目录用 PowerShell 执行下方的 `--no-open` 命令。
+不要在原安装上解压，不要分享安装后的目录、启动文件或控制根。
+
+命令行安装可自选路径。以下命令在已解压的目录运行，使用与交付清单独立核对过的摘要。
+`$App`、`$Root` 都必须不存在，父目录必须存在。
+
+```powershell
+$App = Join-Path $PWD 'App'
+$Root = Join-Path $PWD 'Controller'
+$Wheel = (Get-Item .\labmoor-0.1.0.dev7-py3-none-any.whl).FullName
+$Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
+py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
+```
+
+安装一次后可从解压目录执行下列操作。最后一行用于停止服务，按需单独执行。
+
+```powershell
+$Python = (Resolve-Path .\App\Scripts\python.exe).Path
+$Root = (Resolve-Path .\Controller).Path
+& $Python -I -B .\App\workbench.py --check
+& $Python -I -B .\App\workbench.py --no-open
+& $Python -I -B .\App\workbench.py --status
+```
+
+`--no-open` 会启动或重用本机构建，在控制根下返回相对路径。
+三分钟内打开该一次性文件。重新配对撤销旧页访问，不影响 MCP。
+关闭浏览器不会停机，重新打开双击启动器即可。服务没有系统启动项。
+停止时等待已运行的任务完成，保留待执行队列。用以下命令确认 `STOPPED`。
+
+```powershell
+& $Python -I -B .\App\workbench.py --stop
+```
+
+Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目录及带 pip 的
+Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
+
+```sh
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev7-py3-none-any.whl \
+  --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
+App/bin/python -I -B App/workbench.py --check
+App/bin/python -I -B App/workbench.py --no-open
+```
+
+## 第一次实验
+
+1. 在「项目登记」输入一个合成项目名。登记冻结内置程序字节与摘要，不读取用户代码。
+2. 在「新建实验」选择项目，输入种子 `17,23,41`、学习率 `0.05,0.1`、40 轮。
+   保存草稿后检查全部 6 个组合、优先级和依赖。需要先观察队列时，在总览暂停调度。
+3. 在「草稿与审批」单独批准这个摘要，再入队。批准 300 秒内可消费一次。
+   工作台、CLI 与该项目的 execute 授权可能竞争消费同一批准。
+4. 恢复调度。任务中心显示独立 Run 与 Attempt。点击详情，核对逐轮记录和检查点摘要。
+   在结果对比中按种子与学习率核对样本数、缺失、均值和样本标准差。可导出私有文件。
+   详见同目录 `29-local-experiment.md`。
+5. 「Agent 授权」只勾选需要的项目、角色和期限。按同目录 `28-controller-mcp.md`
+   配置独立的本机 stdio 客户端。Codex 0.177.4 需要显式 `--legacy`。
+   受托方不能批准、取消或操作服务。授权期间可以看到所选项目里的新旧合成任务。
+   授权过期或撤销不撤回已经消费的决定。
+
+## 独立 CLI
+
+使用已安装的解释器。下面的函数名仅供本次 PowerShell 会话，指定实际控制根。
+
+```powershell
+function Invoke-LabMoorCandidate {
+    & $Python -I -B -m labmoor controller --home $Root @args
+}
+Invoke-LabMoorCandidate start
+Invoke-LabMoorCandidate status
+Invoke-LabMoorCandidate projects
+Invoke-LabMoorCandidate tasks --limit 10
+Invoke-LabMoorCandidate events --latest --milestones --limit 20
+Invoke-LabMoorCandidate doctor
+```
+
+从独立 CLI 也能完成一次训练。先执行到打印草稿为止。选择唯一的新项目名。
+CLI 的学习率单位为千分之一，50 表示 0.05。
+
+```powershell
+$p = (Invoke-LabMoorCandidate register --name 'CPU comparison' | ConvertFrom-Json).project
+$d = (Invoke-LabMoorCandidate draft --project $p.id --seeds 17 23 41 --rates 50 100 --epochs 40 | ConvertFrom-Json).plan
+$d | Format-List
+```
+
+逐项核对范围、来源、摘要和任务量后，按需分别执行。若入队应交由受托方，仅执行批准。
+
+```powershell
+Invoke-LabMoorCandidate approve --plan $d.id --digest $d.digest
+Invoke-LabMoorCandidate enqueue --plan $d.id --digest $d.digest
+```
+
+- `pause` 仅暂停领取。`resume` 恢复领取。`drain` 拒绝新入队，现有队列处理完后暂停。
+  `stop` 停机，`restart` 重开。暂停状态持久化。`serve` 在前台持锁，Ctrl+C 优雅停止。
+  单根默认一个工作线程。新根可用 `init --capacity 2` 选择 1–4 个线程，不能保证多核加速。
+  使用 `init` 的空根与安装器 `--initialize` 二选一。
+- `tasks --before N` 向前翻页。`task --task ID --after N` 查看该轮后的指标。
+  `events --after N` 补读。`compare --tasks ID1 ID2` 比较。
+  `cancel --task ID` 取消排队或请求中止当前计算。只有 CANCELLED 表示确认。
+- 需要幂等重放时，写入前用 `[guid]::NewGuid().ToString('N')` 创建并保留
+  `--request`。同一操作者对完全相同的决定重用该值。重放返回原始回执。
+  超时后先核对计划、任务和事件。不能把网络不可达、失联或关闭页面解释为失败。
+- 服务异常中断后先查看 `status` 和 `doctor`。`UNCONFIRMED` 不证明服务死亡。
+  用原应用和原根 `start`，锁冲突时不强制解除。已领取的未完成任务保留原记录并
+  标记 INTERRUPTED。未领取的已批准任务按原调度状态处理。不要按发现文件中的 PID 杀进程。
+- 此版不支持真实服务器派发、用户脚本、自动重启、跨根资源仲裁或外部通知。
+  同一登录账号下的其他进程具有同等文件访问能力。本地授权仅约束应用通道。
+
+## 并存与移除
+
+应用、账本和历史 Runner 不原位升级。旧版本 `research` 账本仍用 v1。
+合成根和旧根互不接管。检查 `--check` 的 wheel、构建摘要与控制器短标识。
+若未来在同一合成根切换应用，先核对当前任务与备份、排空并停机。仅在新版本明确
+兼容时才可另建应用，使用 `--local-cpu --expect-controller` 指定已核验的 16 位标识。
+不要手改 SQLite 版本或复制活动库。生产版切换仍需单独维护窗口与授权。
+
+结束试用时先停机，确认本根无活动服务。保留 `Controller` 和安装包便于追溯。
+如需移除应用，仅处理新建的 `App` 目录。不要删除实际控制根、研究数据或已有程序。

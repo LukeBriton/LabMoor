@@ -1,5 +1,10 @@
 # Protocol and state contract · P02 v1 / P03 v2 / Research Pilot v3
 
+[controller/1](adr/0055-local-controller.md) 用于独立本机合成任务。
+CLI 和受托 stdio 以私有本机凭据核验回环服务请求与应答，浏览器仍使用
+一次性配对文件。工作台和 MCP 共享下述既有研究协议的客户端代码，
+合成控制根不持有 Runner 执行权。
+
 **研究试点 v3 为独立候选**。仅限 [ADR-0020](adr/0020-research-pilot.md)
 记录的单机单进程范围。dev6 按 [ADR-0042](adr/0042-resource-capacity.md)、
 [ADR-0043](adr/0043-research-runtime.md) 与 [ADR-0045](adr/0045-dual-gpu.md)
