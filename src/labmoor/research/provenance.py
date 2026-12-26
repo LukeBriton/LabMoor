@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Problem, Record, digest, require
-from . import offline, records, workspace
+from . import offline, project_scope, records, workspace
 from . import protocol as wire
 
 
@@ -69,14 +69,18 @@ def select(home: Path, settings: Record, source: Record | None) -> tuple[Record,
         previous = base(db, source)
         require(previous["settings"]["project"] == settings["project"], "PROJECT_CHANGED", 3)
         if source["mode"] == "frozen":
+            require(set(files) <= set(project["files"]), "FROZEN_FILE_SCOPE", 3)
+        require(
+            project_scope.associated(db, home, previous) == digest(project), "REVIEW_REQUIRED", 3
+        )
+        if source["mode"] == "frozen":
             inputs = frozen_inputs(db, previous)
     if source["mode"] == "current":
         info, raw = workspace.select(home, project, files)
     else:
         manifest = inputs["manifest"]
         require(
-            sorted(files) == [f["path"] for f in manifest["files"]]
-            and set(files) <= set(project["files"]),
+            sorted(files) == [f["path"] for f in manifest["files"]],
             "FROZEN_FILE_SCOPE",
             3,
         )

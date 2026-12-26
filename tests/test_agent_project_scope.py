@@ -6,6 +6,7 @@ import pytest
 from test_agent_live import ask, denied, options, share
 from test_research_control import peer as peer
 from test_research_reading import begin, finish
+from test_research_registration_compare import registration_pair as registration_pair
 from test_research_worker import SAMPLE
 
 from labmoor import transport
@@ -179,3 +180,22 @@ def test_missing_or_inconsistent_registration_preserves_only_run_access(peer, ru
     denied(home, key, "list_projects", "SHARE_CHANGED")
     denied(home, key, "create_draft", "SHARE_CHANGED", run=1)
     assert not ask(peer, key, "list_drafts")["items"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_comparison_keeps_run_scope_private_across_registrations(peer, registration_pair, missing):
+    key = share(peer.home, list(registration_pair), metrics=True)
+    if missing:
+        with records.transaction(peer.home) as db:
+            db.execute(
+                "DELETE FROM audit WHERE operation='research-projects' AND subject='example'"
+            )
+    result = ask(peer, key, "get_comparison", runs=[2, 1])
+    assert result["warnings"].count("DIFFERENT_PROJECT") == 1
+    assert [row["scores"]["loss"] for row in result["items"]] == [0.5, 0.25]
+    assert result["rows"] and all(row["deltas"] is None for row in result["rows"])
+    assert result["snapshots_match"]
+    for private in ("example", "REGISTRATION", "project_scope", *registration_pair):
+        assert private not in str(result)
+    assert ask(peer, key, "scope")["projects"] == 0
+    denied(peer.home, key, "list_projects", "NOT_SHARED")

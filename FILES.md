@@ -100,6 +100,7 @@ Project files, relative to the repository root.
 - `docs/adr/0055-local-controller.md`
 - `docs/adr/0056-historical-report.md`
 - `docs/adr/0057-candidate-install.md`
+- `docs/adr/0058-registration-comparison.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -260,6 +261,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
+- `docs/evidence/P06/registration-comparison.md`
+- `docs/evidence/P06/registration-report.md`
 - `docs/evidence/P06/research-workbench.md`
 - `docs/evidence/P06/sprint-20261219.md`
 - `docs/evidence/P07/local-agent.md`
@@ -614,6 +617,8 @@ Project files, relative to the repository root.
 - `tests/test_research_recovery.py`
 - `tests/test_research_refusals.py`
 - `tests/test_research_registration.py`
+- `tests/test_research_registration_compare.py`
+- `tests/test_research_registration_report.py`
 - `tests/test_research_reporting.py`
 - `tests/test_research_requalification.py`
 - `tests/test_research_reservation_view.py`

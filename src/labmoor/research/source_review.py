@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
-from . import offline, provenance, records, workspace
+from . import offline, project_scope, provenance, records, workspace
 from . import protocol as wire
 from .exposure import Catalog
 
@@ -105,4 +105,9 @@ def inspect(home: Path, args: Record, *, confirm: str | None = None) -> Record:
             previous = records.load(db, args["against"])[0]
         elif prior:
             previous = provenance.base(db, prior)
+        if previous is not None:
+            scope = project_scope.historical(db, cat, current)
+            require(
+                scope and scope == project_scope.historical(db, cat, previous), "PROJECT_CHANGED", 3
+            )
         return compare(cat, current, previous)

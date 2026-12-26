@@ -495,14 +495,16 @@ function historyPanel(data,d) {
  * @param {"stdout"|"stderr"} stream @param {string} query @param {HistoryPage} log */
 export function experiment(data,d,pane,stream,query,log) {
   const local=localRefusal(d);
+  const current=data.project_groups.some(g=>g.current && g.project_scope===d.project_scope);
+  const blocked=current?"":"实验登记与当前项目无法匹配，不能复用配置或准备重试。";
   const header=html`<section class="run-header panel pad">
     <div class="spread">
       <div class="run-heading"><h2>${d.project}</h2>${runState(d)}
         <span class="micro">${d.group}</span>${registrationTag(data,d.project_scope)}</div>
       <div class="actions">
         ${button("organize","整理实验","settings","small",d.run,!d.organization.available)}
-        ${!local && d.can_retry && button("retry-draft","准备重试","refresh","small",d.run)}
-        ${button("duplicate","复用配置","copy","small",d.run,!d.settings || d.needs_check)}
+        ${!local && d.can_retry && button("retry-draft","准备重试","refresh","small",d.run,!current,blocked)}
+        ${button("duplicate","复用配置","copy","small",d.run,!d.settings || d.needs_check || !current,blocked)}
         ${button("save-template","保存模板","source","small",d.run,!d.settings)}
         ${!local && html`${button("report","生成报告","source","small",d.run,!d.finished_at,
           d.finished_at?"从本机核验结果生成私有报告":"需要已核实的终态回执")}
@@ -513,6 +515,7 @@ export function experiment(data,d,pane,stream,query,log) {
           d.can_cancel?"核对身份并请求终止":"仅支持已验证且状态新鲜的运行中实验")}`}
       </div>
     </div>
+    ${!current && note(blocked,"warn")}
     ${experimentLabel(d)}
     <div class="run-meta">
       <span>Run ${hash(d.run)}</span><span>Attempt ${hash(d.attempt)}</span>

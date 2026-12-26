@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
-from . import measurement, views
+from . import measurement, offline, views
+from .exposure import Catalog
 
 SCORES = measurement.RATES | frozenset(
     "loss train_loss val_loss test_loss eval_loss validation_loss perplexity mae mse rmse "
@@ -22,12 +24,18 @@ def values(detail: Record) -> Record:
     return dict(samples[-1]) if samples else {}
 
 
-def summary(items: list[Record]) -> Record:
+def summary(items: list[Record], *, legacy: bool = False) -> Record:
     """Describe observed arithmetic, never rank runs or infer a missing dataset split."""
     points = [values(d) for d in items]
     warnings = []
     if len({d["project"] for d in items}) != 1 or any(d["settings"] is None for d in items):
         warnings.append("DIFFERENT_PROJECT")
+    elif not legacy:  # Only saved v1/v2 reports used name-only comparisons.
+        bindings = [d.get("project_scope") for d in items]
+        if not all(isinstance(b, str) and re.fullmatch("[0-9a-f]{64}", b) for b in bindings):
+            warnings.append("REGISTRATION_UNKNOWN")
+        elif len(set(bindings)) != 1:
+            warnings.append("DIFFERENT_REGISTRATION")
     if len({p.get("task") for p in points}) > 1:
         warnings.append("DIFFERENT_TASK")
     if any(d["execution"] != "SUCCEEDED" for d in items):
@@ -89,5 +97,7 @@ def select(home: Path, items: list[Record]) -> Record:
         codec.uuid(item["run"])
         require(item["metric"] is None or type(item["metric"]) is str, "INVALID_COMPARISON", 3)
     require(len({item["run"] for item in items}) == len(items), "INVALID_COMPARISON", 3)
-    experiments = [views.detail(home, it["run"], metric=it["metric"]) for it in items]
+    cat = Catalog(home)
+    with offline.view(home) as db:
+        experiments = [views.detail_at(db, cat, it["run"], metric=it["metric"]) for it in items]
     return dict(experiments=experiments, comparison=summary(experiments))

@@ -204,6 +204,7 @@ def results(db: sqlite3.Connection, scope: Record, indexes: list[int], *, single
                 run=i,
                 execution=entry["phase"],
                 project=plan["settings"]["project"],
+                project_scope=project_scope.original(db, plan),
                 settings=plan["settings"],
                 references=contract["references"],
                 snapshot=plan["snapshot"],
@@ -215,7 +216,11 @@ def results(db: sqlite3.Connection, scope: Record, indexes: list[int], *, single
     if single:
         return dict(item=items[0])
     info = comparison.summary(details)
-    warnings = info["warnings"]
+    # The shared schema discloses neither registration evidence nor its availability.
+    warnings = [
+        "DIFFERENT_PROJECT" if w in ("DIFFERENT_REGISTRATION", "REGISTRATION_UNKNOWN") else w
+        for w in info["warnings"]
+    ]
     if any(row["status"] != "REPORTED" for row in items):
         warnings.append("SCORES_UNAVAILABLE")
     if not all(any(ref["kind"] == "dataset" for ref in row["references"]) for row in details):

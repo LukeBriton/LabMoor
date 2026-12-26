@@ -17,6 +17,7 @@ def example(key="a"):
     return dict(
         run=key,
         project="suite",
+        project_scope="a" * 64,
         settings={},
         execution="SUCCEEDED",
         snapshot="abc",
@@ -137,3 +138,24 @@ def test_distinct_completed_runs_shared_by_cli_and_api(peer, capsys):
         with pytest.raises(Problem):
             app.handle("compare", dict(items=bad))
     assert len(peer.commands) == count
+
+
+@pytest.mark.parametrize("scope", [None, "", "a" * 63, "A" * 64, "z" * 64, 1, ["a" * 64]])
+def test_missing_or_invalid_scopes_do_not_match_even_each_other(scope):
+    a, b = example(), example("b")
+    a["project_scope"] = b["project_scope"] = scope
+    result = comparison.summary([a, b])
+    assert result["warnings"] == ["REGISTRATION_UNKNOWN"]
+    assert all(row["deltas"] is None for row in result["rows"])
+
+
+def test_every_column_needs_registration_evidence_even_when_two_align():
+    a, b, c = example(), example("b"), example("c")
+    del c["project_scope"]
+    assert comparison.summary([a, b, c])["warnings"] == ["REGISTRATION_UNKNOWN"]
+    c["project_scope"] = "b" * 64
+    for items in ([a, b, c], [c, a, b]):
+        result = comparison.summary(items)
+        assert result["warnings"] == ["DIFFERENT_REGISTRATION"]
+        assert all(row["deltas"] is None for row in result["rows"])
+        assert result["snapshots_match"] and result["environments_match"]

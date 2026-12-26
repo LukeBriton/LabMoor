@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..execution import codec
 from ..private import Record, require
-from . import access, planning, provenance, records
+from . import access, planning, project_scope, provenance, records
 from .exposure import Catalog
 
 
@@ -29,8 +29,9 @@ def prepare(
         with records.transaction(home) as db:
             parent = records.plan(db, plan_id)
             records.open_plan(db, plan_id)
+            require(confirm == records.plan_digest(parent), "REVIEW_REQUIRED", 3)
+            require(project_scope.associated(db, home, parent), "REVIEW_REQUIRED", 3)
         settings = parent["settings"]
-        require(confirm == records.plan_digest(parent), "REVIEW_REQUIRED", 3)
         require(cat.settings(settings) is not None, "PRIVATE_INPUT", 3)
         require(
             type(position) is int and 1 <= position <= len(settings["argv"]), "INVALID_POSITION", 3

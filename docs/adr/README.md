@@ -61,3 +61,4 @@
 | [0055](0055-local-controller.md) | proposed | 独立本机根、唯一写者与持久合成研究任务 |
 | [0056](0056-historical-report.md) | proposed | 补同步后的历史快照与导出 |
 | [0057](0057-candidate-install.md) | proposed | 独立试用包、安装绑定和本机发行范围 |
+| [0058](0058-registration-comparison.md) | proposed | 同名项目登记、比较可比性和历史报告 v3 |

@@ -48,6 +48,21 @@ function section(title,size) {
   return html`<tr class="compare-group"><th colspan="${size+1}">${title}</th></tr>`;
 }
 
+/** @param {string} code */
+function warning(code) {
+  if (code==="DIFFERENT_REGISTRATION") return "项目同名，但登记的目录或允许文件不同";
+  if (code==="REGISTRATION_UNKNOWN") return "部分实验的项目登记无法核对";
+  return explain(code);
+}
+
+/** @param {Dashboard} data @param {Detail} detail */
+function registration(data,detail) {
+  const key=detail.project_scope;
+  if (!key) return "登记待核对";
+  const group=data.project_groups.find(g=>g.project_scope===key);
+  return html`<span class="sub">${group?group.current?"当前登记":"历史登记":"登记待核对"}</span>${hash(key)}`;
+}
+
 /** @param {Dashboard} data @param {Detail[]} details */
 function configuration(data,details) {
   const length=Math.max(...details.map(d=>d.settings?.argv.length || 0));
@@ -95,7 +110,7 @@ export function comparison(data,result,only) {
         ${button("report","生成对比报告","source","small","",details.some(d=>!d.finished_at),
           details.every(d=>d.finished_at)?"按当前顺序和指标来源导出":"需要所有实验的终态回执")}</div>
     </header>
-    ${summary.warnings.length?note("仅并列显示。"+summary.warnings.map(explain).join("，")+"。","warn"):
+    ${summary.warnings.length?note("仅并列显示。"+summary.warnings.map(warning).join("，")+"。","warn"):
       note("分数下方为相对首列的算术差。引用身份和样本数相同也无法保证样本内容一致。")}
     ${invalid.length>0 && note("以下比例未明确为 0 至 1，按原值展示，不计算差值。"+invalid.join("、"),"warn")}
     <div class="panel table-wrap compare-wrap" role="region" aria-label="对比数值与配置" tabindex="0">
@@ -105,11 +120,13 @@ export function comparison(data,result,only) {
             html`<span class="reference">对照</span>`}</div>
           ${link("detail/"+d.run,short(d.run))}</th>`)}
       </tr></thead><tbody>
+        ${line("项目登记",details.map(d=>registration(data,d)))}
         <tr><th scope="row">快照文件</th>${details.map((d,i)=>html`<td>
           ${i===0?button("run-files","查看对照","list","small",d.run,!d.settings):
             button("compare-files","与首列核对","compare","small",d.run,
-              !d.settings || !details[0].settings || d.project!==details[0].project,
-              "只核对同一项目的已记录清单")}</td>`)}</tr>
+              !d.settings || !details[0].settings || d.project!==details[0].project ||
+              !d.project_scope || d.project_scope!==details[0].project_scope,
+              "只核对同一项目登记下的快照清单")}</td>`)}</tr>
         <tr><th scope="row">指标来源</th>${details.map(d=>html`<td>${source(d)}
           ${chooseSource(d)}</td>`)}</tr>
         ${line("状态",details.map(runState))}

@@ -910,74 +910,79 @@ def detail(home: Path, run: str, *, metric: str | None = None) -> Record:
     require(metric is None or type(metric) is str, "INVALID_REQUEST")
     cat = Catalog(home)
     with offline.view(home) as db:
-        plan, entry = records.load(db, run)
-        status = entry["status"] or {}
-        ready = status.get("ready")
-        view = summary(db, cat, plan, entry, {})
-        view["organization"] = organization.lookup(organization.read(db, cat), "run", run)
-        files = sync_tasks.objects(cat, entry, sync_tasks.inventory(db))
-        view["sync"] = sync_tasks.progress(files)
-        if not view["can_recover"]:
-            for item in files:
-                item.update(can_read=False, can_collect=False, can_download=False)
-        logs = {}
-        traces: list[Record] = []
-        for name in wire.LOGS:
-            logs[name] = logbook.page(db, entry, name, cat.blocked, diagnose=True, monitor=True)
-            traces.append(logs[name].pop("training"))
-        sources, metrics = reports(db, cat, entry, metric, traces)
-        diagnosis = logs["stderr"].pop("diagnosis", None)
-        stages = []
-        if metrics:
-            stages = measurement.stages([*metrics["history"], metrics["values"]], metrics["source"])
-        if not stages:
-            stages = measurement.stages(logs["stdout"]["samples"], "stdout")
-        events = [
-            dict(at=e["at"], kind=e["kind"], digest=e["digest"]) for e in status.get("events", [])
+        return detail_at(db, cat, run, metric=metric)
+
+
+def detail_at(db: sqlite3.Connection, cat: Catalog, run: str, *, metric: str | None) -> Record:
+    """Use the caller's read snapshot for run, source and registration evidence."""
+    plan, entry = records.load(db, run)
+    status = entry["status"] or {}
+    ready = status.get("ready")
+    view = summary(db, cat, plan, entry, {})
+    view["organization"] = organization.lookup(organization.read(db, cat), "run", run)
+    files = sync_tasks.objects(cat, entry, sync_tasks.inventory(db))
+    view["sync"] = sync_tasks.progress(files)
+    if not view["can_recover"]:
+        for item in files:
+            item.update(can_read=False, can_collect=False, can_download=False)
+    logs = {}
+    traces: list[Record] = []
+    for name in wire.LOGS:
+        logs[name] = logbook.page(db, entry, name, cat.blocked, diagnose=True, monitor=True)
+        traces.append(logs[name].pop("training"))
+    sources, metrics = reports(db, cat, entry, metric, traces)
+    diagnosis = logs["stderr"].pop("diagnosis", None)
+    stages = []
+    if metrics:
+        stages = measurement.stages([*metrics["history"], metrics["values"]], metrics["source"])
+    if not stages:
+        stages = measurement.stages(logs["stdout"]["samples"], "stdout")
+    events = [
+        dict(at=e["at"], kind=e["kind"], digest=e["digest"]) for e in status.get("events", [])
+    ]
+    env = plan["contract"]["env"]
+    preview_data = preview(cat, plan)
+    return dict(
+        **view,
+        source=provenance.reference(plan, provenance.sealed(plan, entry)),
+        routes=route_recovery.projection(cat.home, db, plan) if records.addressable(entry) else [],
+        baseline=preview_data["baseline"],
+        variant=preview_data["variant"],
+        can_follow=view["can_recover"]
+        and results.followable(entry)
+        and view["observation"] == "FRESH",
+        files=files,
+        logs=logs,
+        training=traces,
+        diagnosis=diagnosis,
+        events=events,
+        metrics=metrics,
+        metric_sources=sources,
+        progress=stages[-1] if stages else None,
+        stages=stages,
+        settings=preview_data["settings"],
+        references=preview_data["references"],
+        choices=preview_data["choices"],
+        runtime=runtime(ready) if ready else None,
+        packages=[
+            dict(name=cat.title(p["name"]), version=version(p["version"]))
+            for p in ready["packages"]
         ]
-        env = plan["contract"]["env"]
-        preview_data = preview(cat, plan)
-        return dict(
-            **view,
-            source=provenance.reference(plan, provenance.sealed(plan, entry)),
-            routes=route_recovery.projection(home, db, plan) if records.addressable(entry) else [],
-            baseline=preview_data["baseline"],
-            variant=preview_data["variant"],
-            can_follow=view["can_recover"]
-            and results.followable(entry)
-            and view["observation"] == "FRESH",
-            files=files,
-            logs=logs,
-            training=traces,
-            diagnosis=diagnosis,
-            events=events,
-            metrics=metrics,
-            metric_sources=sources,
-            progress=stages[-1] if stages else None,
-            stages=stages,
-            settings=preview_data["settings"],
-            references=preview_data["references"],
-            choices=preview_data["choices"],
-            runtime=runtime(ready) if ready else None,
-            packages=[
-                dict(name=cat.title(p["name"]), version=version(p["version"]))
-                for p in ready["packages"]
-            ]
-            if ready
-            else [],
-            environment_sha256=env["fingerprint"] if env else None,
-            input_review=input_review.review(db, cat, plan, trusted=view["can_recover"]),
-            cooperative=bool(env and env["cooperative"]),
-            reason=status.get("reason"),
-            signal=status.get("signal"),
-            pending=status.get("pending", False),
-            approval=entry["submission"]["approval"],
-            preflight=bool(entry["preflight"]),
-            checks=launch_view.checks(plan["contract"], entry),
-            source_bytes=preview_data["bytes"],
-            runner=plan["contract"]["deployment"],
-            input=plan["input_identity"],
-            release_at=entry.get("release_at"),
-            origin=plan["origin"],
-            git=plan["git"],
-        )
+        if ready
+        else [],
+        environment_sha256=env["fingerprint"] if env else None,
+        input_review=input_review.review(db, cat, plan, trusted=view["can_recover"]),
+        cooperative=bool(env and env["cooperative"]),
+        reason=status.get("reason"),
+        signal=status.get("signal"),
+        pending=status.get("pending", False),
+        approval=entry["submission"]["approval"],
+        preflight=bool(entry["preflight"]),
+        checks=launch_view.checks(plan["contract"], entry),
+        source_bytes=preview_data["bytes"],
+        runner=plan["contract"]["deployment"],
+        input=plan["input_identity"],
+        release_at=entry.get("release_at"),
+        origin=plan["origin"],
+        git=plan["git"],
+    )

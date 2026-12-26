@@ -7,7 +7,17 @@ from pathlib import Path
 
 from ..execution import codec, ledger
 from ..private import Record, digest, encode, require
-from . import access, composition, organization, planning, provenance, records, views, workspace
+from . import (
+    access,
+    composition,
+    organization,
+    planning,
+    project_scope,
+    provenance,
+    records,
+    views,
+    workspace,
+)
 from .exposure import Catalog
 
 PAGE = 12
@@ -108,6 +118,8 @@ def change(home: Path, action: str, key: str, confirm: str) -> Record:
     with access.writer(home):
         with records.transaction(home) as db:
             parent = pending(db, key, confirm)
+            if action == "replan":
+                require(project_scope.associated(db, home, parent), "DRAFT_CHANGED", 3)
         cat = Catalog(home)
         settings = parent["settings"]
         source = None

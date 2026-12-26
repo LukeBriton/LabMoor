@@ -19,6 +19,7 @@ from . import (
     evidence,
     historical_report,
     offline,
+    project_scope,
     records,
     telemetry,
     verification,
@@ -29,6 +30,7 @@ from .exposure import Catalog
 
 SCHEMA = "labmoor-research-report-v1"
 MIXED_SCHEMA = "labmoor-research-report-v2"
+COMPARISON_SCHEMA = "labmoor-research-report-v3"
 MAX_REPORT = 12 * 1024**2
 CSV_NAME = "measurements.csv"
 JSON_NAME = "report.json"
@@ -71,7 +73,6 @@ def _experiment(
     metric: str | None,
     index: int,
 ) -> tuple[Record, Record]:
-    require(entry["phase"] in evidence.TERMINAL, "REPORT_REQUIRES_TERMINAL", 3)
     contract = plan["contract"]
     status = entry["status"]
     events = status["events"]
@@ -160,10 +161,10 @@ def capture(home: Path, items: list[Record]) -> tuple[Record, bytes, bytes]:
     return _capture(home, items, None)
 
 
-def _capture(
-    home: Path, items: list[Record], saved: list[Record] | None
-) -> tuple[Record, bytes, bytes]:
+def _capture(home: Path, items: list[Record], saved: Record | None) -> tuple[Record, bytes, bytes]:
     select(items)
+    legacy = saved is not None and saved["schema"] in (SCHEMA, MIXED_SCHEMA)
+    previous = saved["experiments"] if saved is not None else None
     experiments = []
     runners = []
     context = []
@@ -187,32 +188,44 @@ def _capture(
             require(entry["phase"] in evidence.TERMINAL, "REPORT_REQUIRES_TERMINAL", 3)
             plans.append(plan)
             entries.append(entry)
-        if saved is not None:
+        if previous is not None:
             entries = historical_report.project(
-                db, entries, saved, [file_records(entry) for entry in entries]
+                db, entries, previous, [file_records(entry) for entry in entries]
             )
         for i, (plan, entry, item) in enumerate(zip(plans, entries, items, strict=True), 1):
             metric = item["metric"]
-            if saved is not None and saved[i - 1]["metrics"] is not None:
+            if previous is not None and previous[i - 1]["metrics"] is not None:
                 files = entry["status"]["files"]
-                index = saved[i - 1]["metrics"]["file_index"]
+                index = previous[i - 1]["metrics"]["file_index"]
                 codec.integer(index, 1, len(files))
                 metric = files[index - 1]["name"]
             data, row = _experiment(db, catalog, plan, entry, metric, i)
             experiments.append(data)
             context.append(row)
+        aligned = len(context) > 1 and all(row["metrics"] for row in context)
+        proof = None
+        if aligned and not legacy:
+            # Bind ordered comparisons to the plans without exporting registration IDs.
+            pairs = []
+            for plan, data, row in zip(plans, experiments, context, strict=True):
+                scope = project_scope.historical(db, catalog, plan)
+                row["project_scope"] = scope
+                pairs.append([data["plan"], scope])
+            proof = digest(["report-comparison-v1", pairs])
     table, count = series(context)
-    aligned = len(context) > 1 and all(row["metrics"] for row in context)
     report = dict(
         schema=SCHEMA,
         experiments=experiments,
-        comparison=comparison.summary(context) if aligned else None,
+        comparison=comparison.summary(context, legacy=legacy) if aligned else None,
         csv=dict(file=CSV_NAME, sha256=policy.hash_bytes(table), rows=count, bytes=len(table)),
     )
-    if all(runner == runners[0] for runner in runners):
+    if proof is None and all(runner == runners[0] for runner in runners):
         report.update(runners[0])
     else:
-        report["schema"] = MIXED_SCHEMA
+        if proof is None:
+            report["schema"] = MIXED_SCHEMA
+        else:
+            report.update(schema=COMPARISON_SCHEMA, comparison_sha256=proof)
         for experiment_row, identity in zip(experiments, runners, strict=True):
             experiment_row.update(identity)
     document = encode(report) + b"\n"
@@ -229,11 +242,11 @@ def restore(home: Path, key: str) -> tuple[Record, bytes]:
         document = policy.stable(root / JSON_NAME, MAX_REPORT)
         require(policy.hash_bytes(document) == key, failure, 3)
         saved = decode(document, failure)
-        require(saved["schema"] in (SCHEMA, MIXED_SCHEMA), failure, 3)
+        require(saved["schema"] in (SCHEMA, MIXED_SCHEMA, COMPARISON_SCHEMA), failure, 3)
         values = saved["experiments"]
         require(type(values) is list and 1 <= len(values) <= 4, failure, 3)
         selected = [dict(run=row["run"], metric=None) for row in values]
-        report, expected, table = _capture(home, selected, values)
+        report, expected, table = _capture(home, selected, saved)
         require(document == expected, "REPORT_CHANGED", 3)
         require(policy.stable(root / CSV_NAME, MAX_REPORT) == table, failure, 3)
         return report, table

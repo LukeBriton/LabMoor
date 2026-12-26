@@ -924,6 +924,7 @@ def route(home: Path, args: argparse.Namespace) -> Record:
             sources=[
                 dict(
                     run=d["run"],
+                    project_scope=d["project_scope"],
                     snapshot=d["snapshot"],
                     environment=d["environment_sha256"],
                     file=d["metrics"]["source"] if d["metrics"] else None,
