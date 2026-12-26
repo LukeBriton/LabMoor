@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LabMoor · 本机候选使用指南</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7f8;--paper:#fff;--ink:#142c40;--muted:#486076;--rule:#d6e1e5;--accent:#006c60}
+@media(prefers-color-scheme:dark){:root{--bg:#101b23;--paper:#152733;--ink:#edf6f8;--muted:#b4cdd7;--rule:#314754;--accent:#80decd}}
+*{box-sizing:border-box}body{font:16px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);margin:0}
+main{max-width:900px;padding:clamp(18px,4vw,50px);margin:auto}header{display:flex;gap:1rem;justify-content:space-between;align-items:center;flex-wrap:wrap}
+header strong{color:var(--accent);font-size:24px}h1{font-size:clamp(24px,4vw,34px);line-height:1.3;margin:1.4em 0 .35em}
+h2{font-size:19px;margin:.6em 0 .35em}a{color:var(--accent);text-underline-offset:.25em}a:focus-visible{outline:3px solid currentColor}
+section{border:1px solid var(--rule);background:var(--paper);border-radius:12px;padding:clamp(14px,3vw,28px);margin:1.6em 0}
+p{margin:.45em 0}ol{padding-left:1.5em}li{margin:.65em 0}li::marker{color:var(--accent);font-weight:700}
+code,pre{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:var(--bg);padding:14px;border-radius:8px}
+dt{color:var(--muted);font-size:.92em}dd{margin:0 0 .6em}small{color:var(--muted)}nav{display:flex;gap:.55em 1.2em;flex-wrap:wrap}
+</style>
+<main>
+<header><strong>LabMoor</strong><small>本机 CPU · VERSION_TEXT</small></header>
+<h1>在独立目录运行一次分类实验</h1>
+<p>这个离线包使用合成数据和随包程序。无需连接研究服务器。原研究应用、控制根和凭据请留在原位置。</p>
+<section>
+<h2>Windows 初次安装</h2>
+<ol>
+<li>先用独立交付的 SHA-256 核对压缩包，解压到新的私有本地目录。电脑需要 Python 3.11 或以上版本、py 启动器、venv 和支持 --python 的 pip。</li>
+<li>双击 <code>Install-LabMoor.cmd</code>。仅安装一次。安装会新建 <code>App</code> 与 <code>Controller</code>。若已存在同名目录，请改用其他空目录。</li>
+<li>双击 <code>App\Open-LabMoor.cmd</code>。在「项目登记」创建一个合成项目。打开「新建实验」，选择几个种子和学习率，保存草稿。</li>
+<li>在「草稿与审批」核对组合数、轮数、程序摘要，确认后再批准和入队。在「任务中心」追踪指标，完成后保存历史报告。</li>
+</ol>
+<p>关闭浏览器后，已获批准的任务继续在后台运行。重新打开启动器可重新配对，旧页面随即失效。</p>
+<h2>查看状态和停机</h2>
+<p>在解压目录打开 PowerShell，先查看状态。需要维护时，在工作台暂停派发或排空队列，确认后再执行第二行。</p>
+<pre>.\App\Scripts\python.exe -I -B .\App\workbench.py --status
+.\App\Scripts\python.exe -I -B .\App\workbench.py --stop</pre>
+<p>出现 <code>STOPPED</code> 后才可备份。请勿复制活动库或分享配对文件、安装后的目录及私人报告。</p>
+</section>
+<h2>详细操作说明</h2>
+<nav aria-label="离线文档">
+<a href="27-local-controller.md">启动与 Linux 安装</a>
+<a href="28-controller-mcp.md">MCP 受托协作</a>
+<a href="29-local-experiment.md">指标和续算</a>
+<a href="30-controller-backup.md">备份和恢复</a>
+<a href="31-controller-reports.md">历史报告</a>
+</nav>
+<p><small>上述文件可以用文本编辑器阅读。原有控制根继续由原版管理，本包不会自动迁移或切换正式安装。</small></p>
+<section>
+<h2>核对本次构建</h2>
+<dl>
+<dt>Git 提交</dt><dd><code>COMMIT_TEXT</code></dd>
+<dt>安装后代码和界面 SHA-256</dt><dd><code>BUILD_TEXT</code></dd>
+<dt>Wheel SHA-256</dt><dd><code>WHEEL_TEXT</code></dd>
+</dl>
+<p>安装后运行下列命令，核对 <code>version</code>、<code>build</code> 和 <code>wheel_sha256</code>。</p>
+<pre>.\App\Scripts\python.exe -I -B .\App\workbench.py --check</pre>
+</section>
+</main>
+</html>

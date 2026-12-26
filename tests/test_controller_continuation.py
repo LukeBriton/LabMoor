@@ -305,3 +305,26 @@ def test_signed_scope_keeps_old_fields_and_redacts_new_provenance_on_retry(servi
             )
         )
     assert operations.handle(service, "plans", {})["items"][0]["continuation"]["task"] == task["id"]
+
+
+def test_plan_page_reads_source_once_without_reusing_evidence_on_approval(service, monkeypatch):
+    key = project(service)
+    for _ in range(21):
+        write(service, "draft", project=key, seeds=[1], rates=[2], epochs=1)
+    source = training.source()
+    calls = []
+
+    def changing():
+        calls.append(1)
+        return source if len(calls) == 1 else "b" * 64
+
+    monkeypatch.setattr(training, "source", changing)
+    first = operations.handle(service, "plans", {"limit": 20})
+    assert len(calls) == 1 and len(first["items"]) == 20
+    assert all(row["review_blocker"] is None for row in first["items"])
+    with pytest.raises(Problem, match="INPUT_CHANGED"):
+        write(service, "approve", **approval(first["items"][0]))
+    assert len(calls) == 2
+    second = operations.handle(service, "plans", {"before": first["next"]})
+    assert len(calls) == 3 and second["items"][0]["review_blocker"] == "INPUT_CHANGED"
+    assert not operations.handle(service, "plans", {"before": 1})["items"] and len(calls) == 3

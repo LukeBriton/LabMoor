@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
+from datetime import UTC, datetime
 from email.parser import BytesParser
 from importlib import metadata
 from pathlib import Path, PurePosixPath
@@ -178,6 +179,10 @@ def inspect_sdist(source, package, version):
             "src/labmoor/controller/worker.py",
             "tools/check-controller-mcp.py",
             "tools/controller-browser.mjs",
+            "tools/check-controller-upgrade.py",
+            "tools/check-controller-mixed.mjs",
+            "src/labmoor/controller/backup.py",
+            "src/labmoor/controller/reports.py",
         }
         <= files,
         "sdist incomplete",
@@ -203,6 +208,36 @@ def export(commit, folder):
             dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with dest.open("xb") as stream:
                 stream.write(archive.read(info))
+
+
+def offline_kit(output, version, timestamp, items):
+    """Package flat files with source-controlled times and independently check each byte."""
+    kit = output / f"LabMoor-{version}-offline.zip"
+    expected = {}
+    for file in items:
+        data = file.read_bytes()
+        safe(file.name, data)
+        verify(
+            file.name.casefold() != "sha256sums"
+            and file.name.casefold() not in {n.casefold() for n in expected},
+            "kit collision",
+        )
+        expected[file.name] = data
+    expected["SHA256SUMS"] = "".join(
+        f"{sha(data)}  {name}\n" for name, data in expected.items()
+    ).encode()
+    stamp = datetime.fromtimestamp(int(timestamp), UTC).timetuple()[:6]
+    with zipfile.ZipFile(kit, "x") as archive:
+        for name, data in expected.items():
+            info = zipfile.ZipInfo(name, date_time=stamp)
+            info.create_system = 3
+            info.external_attr = 0o100600 << 16
+            archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(kit) as archive:
+        verify(archive.namelist() == list(expected), "kit inventory")
+        for name, data in expected.items():
+            verify(archive.read(name) == data, "kit content")
+    return kit
 
 
 def build(commit, dest):
@@ -270,22 +305,32 @@ def build(commit, dest):
             .replace("\n", "\r\n")
             .encode("ascii")
         )
-        support = [manifest, cmd]
+        guide = output / "START-HERE.html"
+        template = (src / "tools" / "candidate-start.html").read_text(encoding="utf-8")
+        for key, value in (
+            ("VERSION_TEXT", version),
+            ("COMMIT_TEXT", commit),
+            ("BUILD_TEXT", report["components"]["build"]),
+            ("WHEEL_TEXT", report["wheel_sha256"]),
+        ):
+            verify(template.count(key) == 1, "guide placeholders")
+            template = template.replace(key, value)
+        guide.write_bytes(template.encode("utf-8"))
+        support = [manifest, cmd, guide]
         for path in (
             "tools/install-local.py",
             "docs/27-local-controller.md",
             "docs/28-controller-mcp.md",
             "docs/29-local-experiment.md",
+            "docs/30-controller-backup.md",
+            "docs/31-controller-reports.md",
         ):
             data = (src / path).read_bytes()
             safe(path, data)
             target = output / Path(path).name
             target.write_bytes(data)
             support.append(target)
-        kit = output / f"LabMoor-{version}-offline.zip"
-        with zipfile.ZipFile(kit, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-            for item in [wheel, *support]:
-                archive.write(item, item.name)
+        kit = offline_kit(output, version, timestamp, [wheel, *support])
         files.extend([*support, kit])
         checks = output / "SHA256SUMS"
         checks.write_bytes("".join(f"{sha(p.read_bytes())}  {p.name}\n" for p in files).encode())

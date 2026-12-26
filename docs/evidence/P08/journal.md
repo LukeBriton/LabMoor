@@ -128,3 +128,21 @@ S2、S3、S6。先在 4 类损伤样例稳定复现，修复后会发现共享�
 `tools/check-controller-upgrade.py --dev7-wheel <已核对包>` 真实安装到开发树的升级
 复验退出 0。16 × 200 轮共 3200 个验证点在两端均通过保存、导出、重启与重新导出。
 首次新根备份可能建立空协作锁。仅有本地合成、离线和回环证据。
+
+## 09 · dev8 UI、诊断、安装资料与协作验证
+
+`b8d10d2` 之后整合[浏览器操作](controller-browser.md)、
+[三 MCP 与 GUI 协作](mixed-clients.md)及[千项规模测量](controller-scale.md)。
+覆盖 S1–S4、S6、S7。最终开发树的 20 条计划页在一个读快照只读取一次内置程序。
+新决定与下一页重新取证。配对测量 Windows 22.107 → 2.152 ms，
+WSL 3.184 → 0.881 ms。此前完整规模结果与专项复测分开。
+新增操作员主动生成的汇总诊断。浏览器提供预览与下载，CLI 可运行
+`controller --home ROOT diagnostics`。完整校验仍使用 doctor。
+
+Windows 执行 Ruff 全树检查及格式检查（623 文件），`mypy src`（196 模块），
+`npm run build`（22 资产）均退出 0。pytest 的 controller_continuation、
+controller_diagnostics、controller_lifecycle、candidate_package、controller_backup
+五文件 71 通过、1 个 Unix 条件跳过。归档指南和内部校验和按提交时间打包。
+当前工作树构建 SHA-256 为
+`55d0b986c53eb59a2503c8b700fe0297c3270f0e8877280fb20d3322ffeac8b8`。
+准备按本提交从 Git 独立导出、构建、安装、执行双系统回归。不推送公开仓库。

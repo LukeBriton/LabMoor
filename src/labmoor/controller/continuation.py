@@ -22,12 +22,12 @@ def runtime() -> str:
     return digest([sys.implementation.name, sys.version, sysconfig.get_platform(), sys.byteorder])
 
 
-def review_blocker(plan: Record) -> str | None:
+def review_blocker(plan: Record, *, current: str | None = None) -> str | None:
     if "runtime" not in plan:
         return "RUNTIME_UNVERIFIED"
     if plan["runtime"] != runtime():
         return "RUNTIME_CHANGED"
-    if plan["source"] != training.source():
+    if plan["source"] != (training.source() if current is None else current):
         return "INPUT_CHANGED"
     return None
 

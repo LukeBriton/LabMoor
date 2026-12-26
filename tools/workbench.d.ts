@@ -450,15 +450,20 @@ type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
 type LocalTaskState = "QUEUED"|"RUNNING"|"CANCEL_REQUESTED"|"CANCELLED"|"SUCCEEDED"|
   "FAILED"|"INTERRUPTED"|"BLOCKED";
 type LocalHealth = {
-  api:string; version:string; build:string; controller:string; instance:string; target:string;
+  api:string; version:string; schema?:number; build:string; controller:string; instance:string; target:string;
   mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
   at:string; role:"operator"|LocalRole; project:string|null; expires:string|null;
 };
 type LocalProject = {id:string;name:string;source:string;created:string};
 type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;priority:number;after?:string};
+type LocalContinuation = {
+  task:string;run:string;attempt:string;plan:string;epoch:number;checkpoint:string;series:string;
+};
 type LocalPlan = Omit<LocalGrid,"after"> & {
   id:string;source:string;created:string;actor:string;digest:string;after:string|null;
   state:"DRAFT"|"APPROVED"|"CONSUMED";expires:TimeValue;
+  runtime?:string|null;continuation?:LocalContinuation|null;
+  review_blocker?:"RUNTIME_UNVERIFIED"|"RUNTIME_CHANGED"|"INPUT_CHANGED"|null;
 };
 type LocalPoint = {
   epoch:number;loss:number;val_loss:number;accuracy:number;f1:number;uar:number;lr:number;samples:number;
@@ -468,8 +473,12 @@ type LocalTask = {
   source:string;
   epochs:number;priority:number;after:string|null;created:string;updated:string;epoch:number;
   state:LocalTaskState;reason:string|null;metrics:LocalPoint|null;
+  continuation?:LocalContinuation|null;
 };
-type LocalTrace = {task:LocalTask;points:LocalPoint[];next:number|null;checkpoint:string|null};
+type LocalTrace = {
+  task:LocalTask;points:LocalPoint[];next:number|null;checkpoint:string|null;
+  can_continue?:boolean;continuation_reason?:string|null;
+};
 type LocalGrant = {id:string;project:string;role:LocalRole;expires:string;revoked:TimeValue};
 type LocalEvent = {
   seq:number;at:string;kind:string;project:string|null;task:string|null;state:string|null;actor:string|null;
@@ -485,15 +494,42 @@ type LocalComparison = {
   }[];
 };
 type LocalPage<T> = {items:T[];next:number|null};
+type LocalReport = {
+  id:string;project:string;created:string;format:"local-report-1";sha256:string;input_sha256:string;
+  csv_sha256:string;rows:number;total:number;n:number;missing:number;warnings:string[];
+};
+type LocalReportTask = LocalTask & {
+  plan_sha256:string;runtime:string|null;checkpoint:string|null;history_sha256:string;
+};
+type LocalArchive = {
+  report:LocalReport;comparison:LocalComparison;definitions:Record<keyof LocalPoint,string>;
+  tasks:LocalReportTask[];
+};
+type LocalArchiveSeries = {report:string;task:string;points:LocalPoint[];next:number|null};
+type LocalExportFile = {file:string;bytes:number;sha256:string};
+type LocalReportExport = {
+  report:LocalReport;directory:string;json:LocalExportFile;csv:LocalExportFile;
+};
+type LocalDiagnostics = {
+  sha256:string;
+  diagnostics:{
+    format:"local-diagnostics-1";at:string;schema:number;version:string;build:string;
+    platform:string;python:string;sqlite:string;active_grants:Record<LocalRole|"UNKNOWN",number>;event_cursor:number;
+    queue:{pending:number;limit:number;running:number};
+    storage:{ledger_bytes:number;reports_bytes:number;backup_max_bytes:number;reports:number};
+  };
+};
 type LocalQuery = {project?:string;before?:number;limit?:number};
 type LocalRequest = {request:string};
 type LocalDecision = LocalRequest & {plan:string;digest:string};
 type ServiceOperation = "pause"|"resume"|"drain"|"stop";
 type ControllerMap = {
   health:[{},LocalHealth];
+  diagnostics:[{},LocalDiagnostics];
   projects:[{},{projects:LocalProject[]}];
   register:[LocalRequest & {name:string},{project:LocalProject}];
   draft:[LocalRequest & LocalGrid,{plan:LocalPlan}];
+  continuation:[LocalRequest & {task:string;epochs:number;priority?:number},{plan:LocalPlan}];
   plans:[LocalQuery,LocalPage<LocalPlan>];
   approve:[LocalDecision,{plan:LocalPlan}];
   enqueue:[LocalDecision,{tasks:LocalTask[]}];
@@ -505,4 +541,9 @@ type ControllerMap = {
   grant:[LocalRequest & {project:string;role:LocalRole;seconds:number},{grant:LocalGrant}];
   revoke:[LocalRequest & {grant:string},{grant:LocalGrant}];
   compare:[{tasks:string[]},{report:LocalComparison}];
+  "report-save":[LocalRequest & {tasks:string[]},{report:LocalReport}];
+  reports:[LocalQuery,LocalPage<LocalReport>];
+  report:[{report:string},LocalArchive];
+  "report-series":[{report:string;task:string;after?:number;limit?:number},LocalArchiveSeries];
+  "report-export":[{report:string},LocalReportExport];
 } & Record<ServiceOperation,[LocalRequest,{mode:ControllerMode}]>;

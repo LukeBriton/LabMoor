@@ -23,6 +23,16 @@ include tools/install-local.py
 include tools/workbench-browser.mjs
 include tools/controller-browser.mjs
 include tools/check-controller-mcp.py
+include tools/check-controller-mixed.mjs
+include tools/check-controller-upgrade.py
+include tools/measure-controller.py
+include tools/build-candidate.py
+include tools/candidate-start.html
+include docs/27-local-controller.md
+include docs/28-controller-mcp.md
+include docs/29-local-experiment.md
+include docs/30-controller-backup.md
+include docs/31-controller-reports.md
 include tests/browser_fixture.py
 include tests/installed_peer.py
 include examples/experiment.target.toml.example

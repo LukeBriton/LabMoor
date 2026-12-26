@@ -5,18 +5,19 @@ import {
 } from "./common.js";
 import {copy, notice, open} from "./dialogs.js";
 import {
-  delegation, editor, grantReview, grantRole, gridSummary, input, projectFilter, proposals,
+  continueDraft, delegation, editor, grantReview, grantRole, gridSummary, input, projectFilter, proposals,
   readGrid, registrations, review, revokeReview, roleHelp
 } from "./planner.js";
 import {
-  basket, cancellation, detail, events, mode, overview, results, sample, serviceReview,
+  archiveDetail, archiveList, archiveSeries, basket, cancellation, continuationReasons, detail,
+  diagnosticReview, events, exportReceipt, exportReview, mode, overview, results, sample, saveReview, serviceReview,
   settings, taskRows
 } from "./monitor.js";
 
 const routes={
   home:["home","总览"],projects:["source","项目登记"],new:["plus","新建实验"],
   plans:["flask","草稿与审批"],tasks:["list","任务中心"],compare:["compare","结果对比"],
-  events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
+  reports:["box","历史报告"],events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
 };
 const shell=byId("shell");
 const modal=/** @type {HTMLDialogElement} */(byId("dialog"));
@@ -24,6 +25,7 @@ const rows=12;
 const maxSelection=16;
 const request=()=>crypto.randomUUID().replaceAll("-","");
 let page="home", taskKey="", scope="";
+let reportKey="", seriesKey="", archiveError="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
 let comparisonError="";
 let latest=true, milestones=true;
@@ -47,6 +49,12 @@ let grants=[];
 let trace=null;
 /** @type {LocalComparison|null} */
 let report=null;
+/** @type {LocalReport[]} */
+let archived=[];
+/** @type {LocalArchive|null} */
+let archive=null;
+/** @type {{task:LocalReportTask,points:LocalPoint[]}|null} */
+let series=null;
 /** @type {LocalEvents} */
 let records={items:[],next:0,more:false};
 /** @type {LocalGrid|null} */
@@ -54,15 +62,18 @@ let seed=null;
 
 const tracking=()=>followUntil>performance.now();
 const trackable=()=>page==="tasks" || page==="task";
-const title=()=>page==="task"?"任务详情":routes[/** @type {keyof typeof routes} */(page)][1];
+const archival=()=>health.schema===8002;
+const title=()=>page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
+  routes[/** @type {keyof typeof routes} */(page)][1];
+const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
 
 function menu() {
-  const current=page==="task"?"tasks":page;
+  const current=page==="task"?"tasks":page==="report"?"reports":page;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
     <nav aria-label="主导航">
-      ${Object.entries(routes).map(([key,[glyph,label]])=>html`
+      ${Object.entries(routes).filter(([key])=>key!=="reports" || archival()).map(([key,[glyph,label]])=>html`
         ${key==="home" && html`<p>实验</p>`}${key==="events" && html`<p>控制器</p>`}
         <a href="#${key}" class="nav-item" aria-current="${current===key?"page":"false"}">
           ${icon(glyph,19)}${label}
@@ -91,7 +102,7 @@ function paginated() {
     </div>`}
     ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected)}</div>`}
   </div>
-  ${page==="plans"?proposals(projects,plans):
+  ${page==="plans"?proposals(projects,plans):page==="reports"?archiveList(projects,archived):
     eventPage?events(projects,records):html`<section class="panel">${taskRows(projects,tasks,selected)}</section>`}
   ${eventPage && latest?html`<p class="micro local-pager">仅显示最近一页。选择「从头读取」可依序翻阅全部记录。</p>`:
     html`<nav class="actions end local-pager" aria-label="分页">
@@ -108,13 +119,18 @@ function content() {
     case "new":return editor(projects,scope,seed);
     case "plans":
     case "tasks":
+    case "reports":
     case "events":return paginated();
-    case "task":return trace?detail(projects,trace):html`<section class="panel pad">
+    case "report":
+      if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
+        ${link("reports","返回历史报告","back")}</section>`;
+      return series?archiveSeries(projects,archive.report,series.task,series.points):archiveDetail(projects,archive);
+    case "task":return trace?detail(projects,trace,archival()):html`<section class="panel pad">
       ${note(messages.UNKNOWN_TASK,"bad")}${link("tasks","返回任务中心","back")}</section>`;
     case "compare":return comparisonError?html`<section class="panel pad">
       ${note(messages[comparisonError] || comparisonError,"bad")}
       <div class="actions">${link("tasks","调整选择","back")}${button("clear-selection","清空选择","","small")}</div>
-    </section>`:report?results(projects,report,selected):html`<section class="panel">
+    </section>`:report?results(projects,report,selected,archival()):html`<section class="panel">
       ${empty("还没有选择任务","在任务中心勾选同一项目下的变体，按学习率和训练轮数比较。","compare")}
       ${link("tasks","选择任务","list","btn center")}</section>`;
     case "agents":return delegation(projects,scope,grants);
@@ -129,6 +145,9 @@ function headline() {
     ${button("follow",tracking()?"停止跟踪":"跟踪 2 分钟",tracking()?"stop":"pulse","small")}
   </div>`;
   if (page==="new") return link("projects","登记项目","source");
+  if (page==="reports") return link("tasks","选择任务","list","btn small");
+  if (page==="report") return seriesKey?link("report/"+reportKey,"返回报告","back","btn small"):
+    link("reports","历史报告","back","btn small");
   if (page==="home" && !projects.length) return "";
   if (["home","projects","plans"].includes(page)) return link("new","新建实验","plus","btn primary");
   return "";
@@ -201,14 +220,35 @@ async function readTrace(key) {
   throw new LocalError("METRICS_GAP");
 }
 
+/** Read the immutable series, never the live task as a fallback.
+ * @param {LocalArchive} record @param {string} key */
+async function readSeries(record,key) {
+  const found=record.tasks.find(t=>t.id===key);
+  if (!found) throw new LocalError("UNKNOWN_TASK");
+  /** @type {LocalPoint[]} */
+  const points=[];
+  for (let round=0;round<4;round++) {
+    const result=await control("report-series",{report:record.report.id,task:key,after:points.length,limit:50});
+    if (result.report!==record.report.id || result.task!==key ||
+        result.points.some((p,i)=>p.epoch!==points.length+i+1)) break;
+    points.push(...result.points);
+    if (result.next===null && points.length===found.epoch) return {task:found,points};
+    if (result.next!==points.length || !result.points.length) break;
+  }
+  throw new LocalError("REPORT_CHANGED");
+}
+
 function route() {
   const raw=location.hash.slice(1);
   if (raw==="main") return;
   const match=/^task\/([a-f0-9]{32})$/.exec(raw);
-  const nextPage=match?"task":Object.hasOwn(routes,raw)?raw:"home";
+  const saved=/^report\/([a-f0-9]{32})(?:\/([a-f0-9]{32}))?$/.exec(raw);
+  const nextPage=match?"task":saved?"report":Object.hasOwn(routes,raw)?raw:"home";
   if (nextPage!==page) cursors=[0];
   page=nextPage;
   taskKey=match?.[1] ?? "";
+  reportKey=saved?.[1] ?? "";
+  seriesKey=saved?.[2] ?? "";
   if (page!=="new") seed=null;
   if (page==="home") scope="";
 }
@@ -221,6 +261,7 @@ async function load(navigate=false) {
       (health && (health.controller!==info.controller || health.instance!==info.instance))) {
     throw new LocalError("CONTROLLER_CHANGED");
   }
+  if (info.schema!==8002 && (page==="reports" || page==="report")) page="home";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
@@ -237,6 +278,28 @@ async function load(navigate=false) {
       const result=await control("plans",query);
       plans=result.items;
       next=result.next;
+      break;
+    }
+    case "reports": {
+      const result=await control("reports",query);
+      archived=result.items;
+      next=result.next;
+      break;
+    }
+    case "report": {
+      archive=null;
+      series=null;
+      archiveError="";
+      try {
+        const result=await control("report",{report:reportKey});
+        if (result.report.id!==reportKey) throw new LocalError("REPORT_CHANGED");
+        if (seriesKey) series=await readSeries(result,seriesKey);
+        archive=result;
+      } catch (error) {
+        if (!(error instanceof LocalError) ||
+            !["UNKNOWN_REPORT","REPORT_CHANGED","UNKNOWN_TASK"].includes(error.code)) throw error;
+        archiveError=error.code;
+      }
       break;
     }
     case "tasks": {
@@ -283,6 +346,15 @@ async function load(navigate=false) {
 
 /** @type {Record<string,string>} */
 const messages={
+  ...continuationReasons,
+  UNKNOWN_REPORT:"找不到这份历史报告，请返回列表核对。",
+  DIAGNOSTICS_CHANGED:"诊断记录与当前服务构建不一致，请重新读取控制器。",
+  PERMISSION_DENIED:"当前会话没有执行此操作的权限。",
+  REPORT_CHANGED:"历史报告或逐轮记录核对失败，已停止显示该报告。",
+  REPORT_FILE_CHANGED:"导出目录中的文件与记录不符。已停止导出，请核对原文件并保留现场。",
+  REPORT_LIMIT:"已达到本机报告数量或大小限制。请核对控制根的存储情况。",
+  REPORT_REQUIRES_TERMINAL:"请等待所有选中的任务结束，再保存报告。可以先下载当前的对比结果。",
+  INVALID_CONTINUATION:"续训总轮数必须高于已完成的轮次，最多 200 轮。",
   CONTROLLER_CHANGED:"服务版本、角色或实例已更换，请使用原控制根重新配对。",
   CONNECTION_LOST:"无法联系控制器。先检查同一根的服务状态，再重新读取。",
   INVALID_GRID:"请核对参数范围。每项取值不可重复，每份计划最多 16 个组合。",
@@ -348,7 +420,7 @@ async function showError(error) {
   }
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
-    "METRICS_CHANGED","INPUT_CHANGED"].includes(code) || stale) {
+    "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
@@ -483,6 +555,36 @@ async function inspect(plan) {
   }
 }
 
+/** @param {string[]} tasks */
+async function saveReport(tasks) {
+  const {report:current}=await control("compare",{tasks});
+  if (page==="compare" && report?.evidence!==current.evidence) {
+    report=current;
+    render(false);
+    await open("对比结果已更新",note("任务状态或指标发生变化。请核对最新结果，再选择保存报告。","warn"));
+    return;
+  }
+  if (!await saveReview(projects,current)) return;
+  const saved=await control("report-save",{tasks,request:once()});
+  written("已保存本机报告 · "+short(saved.report.id));
+  if (scope && scope!==saved.report.project) chooseScope(saved.report.project);
+  await go("report/"+saved.report.id);
+}
+
+/** @param {LocalReport} saved */
+async function exportReport(saved) {
+  if (!await exportReview(saved)) return;
+  writing=true;
+  const result=await control("report-export",{report:saved.id});
+  writing=false;
+  if (result.report.id!==saved.id || result.directory!=="reports/"+saved.sha256 ||
+      result.json.sha256!==saved.sha256 || result.csv.sha256!==saved.csv_sha256 ||
+      result.json.file!=="report.json" || result.csv.file!=="measurements.csv") {
+    throw new LocalError("REPORT_CHANGED");
+  }
+  await exportReceipt(result);
+}
+
 /** @param {string} action @param {string} value */
 async function act(action,value) {
   if (!connected) return;
@@ -516,6 +618,13 @@ async function act(action,value) {
         priority:plan.priority,...(plan.after?{after:plan.after}:{})};
       await go("new");
     }
+  } else if (action==="continue-task" && trace?.task.id===value && page==="task") {
+    const settings=await continueDraft(projects,trace);
+    if (!settings) return;
+    const {plan}=await control("continuation",{...settings,request:once()});
+    written("已保存续训草稿 · "+short(plan.id));
+    chooseScope(plan.project);
+    await go("plans");
   } else if (action==="clone-task" || action==="depend") {
     if (page!=="task" || !trace) return;
     const t=trace.task;
@@ -528,6 +637,14 @@ async function act(action,value) {
     await control("revoke",{request:once(),grant:g.id});
     written("该授权已撤销");
     await load();
+  } else if (action==="diagnostics" && page==="settings" && archival()) {
+    const receipt=await control("diagnostics",{});
+    const d=receipt.diagnostics;
+    if (d.format!=="local-diagnostics-1" || d.build!==health.build ||
+        d.schema!==health.schema || d.version!==health.version || !/^[a-f0-9]{64}$/.test(receipt.sha256)) {
+      throw new LocalError("DIAGNOSTICS_CHANGED");
+    }
+    if (await diagnosticReview(receipt)) download("diagnostics-"+short(receipt.sha256,16),receipt);
   } else if (action==="pause" || action==="drain" || action==="resume" || action==="stop") {
     if (!await serviceReview(health,action)) return;
     await control(action,{request:once()});
@@ -556,6 +673,12 @@ async function act(action,value) {
     await load();
   } else if (action==="compare-local") {
     await go("compare");
+  } else if (action==="report-save" && page==="compare" && report && archival()) {
+    await saveReport(selected.map(t=>t.id));
+  } else if (action==="save-task" && trace?.task.id===value && page==="task" && archival()) {
+    await saveReport([value]);
+  } else if (action==="report-export" && page==="report" && archive?.report.id===value) {
+    await exportReport(archive.report);
   } else if (action==="export-trace" && trace && page==="task") {
     download("task-"+trace.task.id,{format:"local-trace-1",at:health.at,build:health.build,...trace});
   } else if (action==="export-csv" && trace && page==="task") {
@@ -620,8 +743,8 @@ document.addEventListener("click",event=>{
     return;
   }
   const point=el.closest("[data-sample]");
-  if (point && trace && page==="task" && !busy) {
-    const row=trace.points[Number(point.getAttribute("data-sample"))];
+  if (point && !busy && !stale) {
+    const row=visiblePoints()?.[Number(point.getAttribute("data-sample"))];
     if (row) void sample(row);
     return;
   }
@@ -696,10 +819,10 @@ document.addEventListener("keydown",event=>{
   if (event.key==="Escape" && document.body.classList.contains("menu-open")) menuOpen(false);
   if (!connected || busy || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing) return;
   const el=event.target;
-  if (el instanceof SVGElement && el.hasAttribute("data-sample") && trace && page==="task" &&
+  if (el instanceof SVGElement && el.hasAttribute("data-sample") && !stale &&
     (event.key==="Enter" || event.key===" ")) {
     event.preventDefault();
-    const row=trace.points[Number(el.getAttribute("data-sample"))];
+    const row=visiblePoints()?.[Number(el.getAttribute("data-sample"))];
     if (row) void sample(row);
     return;
   }

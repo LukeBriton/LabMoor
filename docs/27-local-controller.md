@@ -1,7 +1,9 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev7，controller/1，schema 8001。** 用内置分类实验验证审批、后台执行、
-断线重连和结果比较。仅在本机使用合成数据和 CPU。与已有 SSH 研究模式独立。
+**0.1.0.dev8，controller/1，schema 8002。** 用内置分类实验验证审批、后台执行、
+断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
+[保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
+仅在本机使用合成数据和 CPU。与已有 SSH 研究模式独立。
 生产研究继续使用原安装、原控制根和原许可。
 
 ## 快速试用
@@ -19,7 +21,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev7-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev8-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -47,7 +49,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev7-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev8-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -115,6 +117,24 @@ Invoke-LabMoorCandidate enqueue --plan $d.id --digest $d.digest
   标记 INTERRUPTED。未领取的已批准任务按原调度状态处理。不要按发现文件中的 PID 杀进程。
 - 此版不支持真实服务器派发、用户脚本、自动重启、跨根资源仲裁或外部通知。
   同一登录账号下的其他进程具有同等文件访问能力。本地授权仅约束应用通道。
+
+## 诊断和交接
+
+在「服务与诊断」显式生成诊断记录，也可运行以下命令。先检查内容再决定是否分享。
+
+```powershell
+& $Python -I -B -m labmoor controller --home $Root diagnostics
+& $Python -I -B -m labmoor controller --home $Root doctor
+```
+
+`diagnostics` 需要运行中的服务和操作员身份，返回 `local-diagnostics-1` 文档及其
+规范 JSON 的 SHA-256。汇总当前的版本、UTC 时间、任务、审批、授权角色计数和存储。
+不收集名称、原始路径、主机名、操作者 ID、逐任务 ID 或凭据。
+`ledger_bytes` 是数据库页数乘以页大小，含空闲页，未含外部导出或临时文件。
+`reports_bytes` 只统计库内保存的 JSON。上限不是剩余磁盘空间。
+报告是当前只读快照，不能代替完整性校验。
+`doctor` 另做全库核验，含控制器标识，结果仅留在本机。发现不一致时保留原根，
+勿改数据库或自动重试。dev7 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
 
 ## 并存与移除
 

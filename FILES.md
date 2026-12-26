@@ -269,8 +269,11 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/research-workbench.md`
 - `docs/evidence/P06/sprint-20261219.md`
 - `docs/evidence/P07/local-agent.md`
+- `docs/evidence/P08/controller-browser.md`
+- `docs/evidence/P08/controller-scale.md`
 - `docs/evidence/P08/journal.md`
 - `docs/evidence/P08/local-transfer.md`
+- `docs/evidence/P08/mixed-clients.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
@@ -340,6 +343,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/client.py`
 - `src/labmoor/controller/commands.py`
 - `src/labmoor/controller/continuation.py`
+- `src/labmoor/controller/diagnostics.py`
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/lifecycle.py`
 - `src/labmoor/controller/operations.py`
@@ -539,6 +543,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_project_scope.py`
 - `tests/test_agent_stdio.py`
 - `tests/test_agent_study.py`
+- `tests/test_candidate_package.py`
 - `tests/test_capabilities.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
@@ -547,6 +552,7 @@ Project files, relative to the repository root.
 - `tests/test_controller_compatibility.py`
 - `tests/test_controller_continuation.py`
 - `tests/test_controller_decisions.py`
+- `tests/test_controller_diagnostics.py`
 - `tests/test_controller_lifecycle.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_training.py`
@@ -668,9 +674,11 @@ Project files, relative to the repository root.
 - `tests/test_workbench_ports.py`
 - `tests/test_workbench_reopen.py`
 - `tools/build-candidate.py`
+- `tools/candidate-start.html`
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
 - `tools/check-controller-mcp.py`
+- `tools/check-controller-mixed.mjs`
 - `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
 - `tools/check-routes.py`
@@ -678,6 +686,7 @@ Project files, relative to the repository root.
 - `tools/check-ui.mjs`
 - `tools/controller-browser.mjs`
 - `tools/install-local.py`
+- `tools/measure-controller.py`
 - `tools/workbench-browser.mjs`
 - `tools/workbench.d.ts`
 - `tsconfig.json`

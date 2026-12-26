@@ -144,11 +144,75 @@ export function editor(projects,scope,seed) {
   </div>`;
 }
 
+/** @param {LocalContinuation} source @param {boolean} [inDialog] */
+export function lineage(source,inDialog=false) {
+  return html`<section class="local-lineage">
+    <div class="spread">
+      <h3>续训来源 · 第 ${source.epoch} 轮</h3>
+      ${inDialog?hash(source.task):link("task/"+source.task,"原任务 "+short(source.task),"back")}
+    </div>
+    <dl class="facts">
+      ${pairRow("原 Run",hash(source.run))}
+      ${pairRow("原 Attempt",hash(source.attempt))}
+      ${pairRow("原计划摘要",hash(source.plan))}
+      ${pairRow("原检查点",hash(source.checkpoint))}
+      ${pairRow("原逐轮记录",hash(source.series))}
+    </dl>
+  </section>`;
+}
+
+/** @param {LocalProject[]} projects @param {LocalTrace} trace */
+export async function continueDraft(projects,trace) {
+  const t=trace.task;
+  if (!trace.can_continue || !trace.checkpoint) throw new LocalError(trace.continuation_reason || "CHECKPOINT_MISSING");
+  const decision=open("从检查点续训",html`
+    <p>从原任务第 ${t.epoch} 轮的检查点继续，沿用原种子、学习率和训练记录。原任务保持不变。</p>
+    <dl class="facts">
+      ${pairRow("项目",projectName(projects,t.project))}
+      ${pairRow("原任务",hash(t.id))}
+      ${pairRow("种子 / 学习率",t.seed+" / "+rate(t.rate))}
+      ${pairRow("检查点",hash(trace.checkpoint))}
+    </dl>
+    <div class="dialog-fields local-continue">
+      <label>目标总轮数
+        <input id="continue-epochs" type="number" min="${t.epoch+1}" max="200" required
+          value="${Math.min(200,t.epoch+10)}" aria-describedby="continue-range">
+        <span class="micro" id="continue-range">含已完成的 ${t.epoch} 轮</span>
+      </label>
+      <label>队列优先级
+        <input id="continue-priority" type="number" min="0" max="9" required value="${t.priority}">
+        <span class="micro">0–9，数值越高越优先</span>
+      </label>
+    </div>
+    <output id="continue-total" for="continue-epochs" class="local-remainder"></output>
+    ${note("仅保存一份续训草稿。需要操作员另行批准和入队，使用新的 Run 和 Attempt。")}
+  `,"保存续训草稿");
+  const target=document.getElementById("continue-epochs");
+  const priority=document.getElementById("continue-priority");
+  const added=document.getElementById("continue-total");
+  if (!(target instanceof HTMLInputElement && priority instanceof HTMLInputElement && added)) return null;
+  const update=()=>{added.textContent=target.validity.valid?
+    "从第 "+(t.epoch+1)+" 轮开始，新增 "+(target.valueAsNumber-t.epoch)+" 轮。":
+    "请输入 "+(t.epoch+1)+" 至 200 的整数。";};
+  target.oninput=update;
+  update();
+  if (!await decision) return null;
+  return {task:t.id,epochs:target.valueAsNumber,priority:priority.valueAsNumber};
+}
+
 /** @param {LocalPlan} plan */
 const expired=plan=>!!plan.expires && Date.parse(plan.expires)<=Date.now();
 
+const reviewReasons={
+  RUNTIME_UNVERIFIED:"旧计划没有记录可核验的运行环境。请复制参数重建草稿，从第 1 轮训练，并重新审阅。",
+  RUNTIME_CHANGED:"运行环境已改变。请核对环境，复制参数重建草稿并重新审阅。",
+  INPUT_CHANGED:"内置程序已改变。请重新登记项目，核对参数后另建草稿。"
+};
+
 /** @param {LocalPlan} plan */
-function planVerb(plan) {
+export function planVerb(plan) {
+  if (plan.state==="CONSUMED") return "计划详情";
+  if (plan.review_blocker) return "查看原因";
   if (plan.state==="DRAFT") return "审阅计划";
   if (plan.state==="APPROVED") return expired(plan)?"重新审阅":"核对并入队";
   return "计划详情";
@@ -156,6 +220,7 @@ function planVerb(plan) {
 
 /** @param {LocalPlan} plan */
 function planState(plan) {
+  if (plan.review_blocker && plan.state!=="CONSUMED") return status("BLOCKED","需重新准备");
   if (plan.state==="DRAFT") return status("DRAFT","待审阅");
   if (plan.state==="CONSUMED") return status("SUCCEEDED","已入队");
   if (expired(plan)) return status("EXPIRED","批准已过期");
@@ -175,12 +240,18 @@ export function proposals(projects,plans) {
           ${p.state==="APPROVED" && p.expires && html` · 批准至 ${time(p.expires,true)}`}</p>
       </div>
       <div>
-        <strong>${p.seeds.length*p.rates.length} 个变体 · ${p.epochs} 轮 · 优先级 ${p.priority}</strong>
+        <strong>${p.continuation?"续训 · 第 "+(p.continuation.epoch+1)+"–"+p.epochs+" 轮":
+          p.seeds.length*p.rates.length+" 个变体 · "+p.epochs+" 轮"} · 优先级 ${p.priority}</strong>
         <p class="micro">种子 ${p.seeds.join(", ")} · 学习率 ${p.rates.map(rate).join(", ")}</p>
+        ${p.review_blocker && p.state!=="CONSUMED" &&
+          html`<p class="micro local-blocked">${reviewReasons[p.review_blocker]}</p>`}
+        ${p.continuation && link("task/"+p.continuation.task,"原任务 "+short(p.continuation.task),"back")}
       </div>
       <div class="actions">
-        ${button("clone","复制为新草稿","copy","small subtle",p.id)}
-        ${button("inspect-plan",planVerb(p),"right",p.state==="CONSUMED"?"small":"small primary",p.id)}
+        ${button("clone",p.review_blocker?"复制参数重建":p.continuation?"复制为普通草稿":"复制为新草稿",
+          "copy",p.review_blocker?"small":"small subtle",p.id,
+          false,"复制参数到新草稿，从第 1 轮开始训练")}
+        ${button("inspect-plan",planVerb(p),"right",p.state==="CONSUMED" || p.review_blocker?"small":"small primary",p.id)}
       </div>
     </li>`)}</ul>
   </section>`;
@@ -189,14 +260,19 @@ export function proposals(projects,plans) {
 /** @param {LocalPlan} p @param {LocalProject[]} projects
  * @returns {Promise<"approve"|"enqueue"|null>} */
 export async function review(p,projects) {
-  const renew=p.state==="APPROVED" && expired(p);
-  const draft=p.state==="DRAFT" || renew;
-  const ready=p.state==="APPROVED" && !renew;
+  const renew=!p.review_blocker && p.state==="APPROVED" && expired(p);
+  const draft=!p.review_blocker && (p.state==="DRAFT" || renew);
+  const ready=!p.review_blocker && p.state==="APPROVED" && !renew;
   const ok=await open(renew?"重新审阅已过期计划":draft?"审阅本机计划":ready?"核对入队范围":"计划详情",html`
-    <p>${p.seeds.length*p.rates.length} 个独立任务，均使用内置合成分类程序及本机 CPU。</p>
-    ${draft?note("批准后，操作员或持本项目执行权限的 Agent 可在期限内将以上组合入队一次。","warn"):
+    <p>${p.continuation?"使用本机 CPU 从第 "+(p.continuation.epoch+1)+" 轮继续，新增 "+
+      (p.epochs-p.continuation.epoch)+" 轮。原任务及检查点保留。":
+      p.seeds.length*p.rates.length+" 个独立任务，均使用内置合成分类程序及本机 CPU。"}</p>
+    ${p.review_blocker?note(reviewReasons[p.review_blocker],"warn"):
+      draft?note(p.continuation?"仅操作员可将这份续训计划入队一次，Agent 无权执行续训。":
+      "批准后，操作员或持本项目执行权限的 Agent 可在期限内将以上组合入队一次。","warn"):
       ready?note("确认后消耗本次批准。即使关闭工作台，控制器也会按队列状态调度。","warn"):
-        note("如需再次运行，请复制为新草稿并重新审阅。")}
+        note(p.continuation?"如需再次续训，请打开原任务，另存续训草稿。":"如需再次运行，请复制为新草稿并重新审阅。")}
+    ${p.continuation && lineage(p.continuation,true)}
     <dl class="facts">
       ${pairRow("项目",projectName(projects,p.project))}
       ${pairRow("登记 / 计划",html`<span class="inline end">${hash(p.project)} / ${hash(p.id)}</span>`)}
@@ -205,6 +281,7 @@ export async function review(p,projects) {
       ${pairRow("学习率",p.rates.map(rate).join(", "))}
       ${pairRow("轮数 / 优先级",p.epochs+" 轮 / "+p.priority)}
       ${pairRow("前置任务",p.after || "无")}
+      ${p.runtime && pairRow("运行环境摘要",hash(p.runtime))}
       ${pairRow("状态",planState(p))}
       ${p.expires && pairRow("批准至",stamp(p.expires,true)+" "+zone())}
     </dl>
@@ -228,7 +305,7 @@ const roles={read:"只读",prepare:"准备草稿",execute:"执行已批准计划
 const permissions={
   read:"查询此项目、计划、任务、事件和比较结果。",
   prepare:"除查询外，可在此项目创建待审草稿。没有审批和入队权限。",
-  execute:"可查询、准备草稿，并在有效期内消费本项目任何一份未过期的一次性批准。"
+  execute:"可查询、准备普通草稿，并在有效期内执行本项目已批准的普通计划。续训仅限操作员。"
 };
 
 /** @param {LocalProject[]} projects @param {string} scope @param {LocalGrant[]} grants */

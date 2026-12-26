@@ -330,6 +330,10 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
 
 
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action == "diagnostics":
+        from . import diagnostics
+
+        return diagnostics.snapshot(db, service, scope, args)
     if action == "health":
         fields(args)
         counts = dict.fromkeys(STATES, 0)
@@ -371,11 +375,13 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         return dict(grants=[dict(row) for row in rows])
     if action in ("plans", "tasks"):
         result = page(db, scope, action, args)
-        if action == "plans" and scope.actor == OPERATOR:
-            from . import continuation
+        if action == "plans" and scope.actor == OPERATOR and result["items"]:
+            from . import continuation, training
 
+            # One current file observation for this page only. Decisions recheck independently.
+            current = training.source()
             for plan in result["items"]:
-                plan["review_blocker"] = continuation.review_blocker(plan)
+                plan["review_blocker"] = continuation.review_blocker(plan, current=current)
         return result
     if action == "task":
         return task_detail(db, scope, args)

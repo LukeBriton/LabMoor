@@ -29,6 +29,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "serve",
         "status",
         "doctor",
+        "diagnostics",
         "backup",
         "verify-backup",
         "restore",
@@ -128,7 +129,12 @@ def capabilities() -> Record:
         source=training.source(),
         automatic_migration=False,
         offline_backup_schemas=[PREVIOUS, SCHEMA],
-        operator_features=["continuation", "local-report-1", "local-backup-1"],
+        operator_features=[
+            "continuation",
+            "local-report-1",
+            "local-backup-1",
+            "local-diagnostics-1",
+        ],
         remote=False,
         queue=operations.MAX_QUEUE,
         mcp={

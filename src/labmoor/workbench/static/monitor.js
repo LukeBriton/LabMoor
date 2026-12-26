@@ -1,9 +1,9 @@
 import {
-  button, empty, hash, html, icon, link, metricLabel, note, pairRow, percent, short, status, time, zone
+  button, bytes, empty, hash, html, icon, link, metricLabel, note, pairRow, percent, short, status, time, zone
 } from "./common.js";
 import {chart} from "./charts.js";
 import {open} from "./dialogs.js";
-import {projectName,rate} from "./planner.js";
+import {lineage,planVerb,projectName,rate} from "./planner.js";
 
 /** @type {Record<ControllerMode,string>} */
 const modes={RUNNING:"正常调度",PAUSED:"调度已暂停",DRAINING:"正在排空",STOPPING:"正在停止"};
@@ -11,7 +11,19 @@ const modes={RUNNING:"正常调度",PAUSED:"调度已暂停",DRAINING:"正在排
 const reasons={
   CANCELLED_BY_OPERATOR:"操作员取消",DEPENDENCY_FAILED:"前置任务未成功",
   SERVICE_INTERRUPTED:"控制器中断",TIME_LIMIT:"超过时限",
-  TRAINING_FAILED:"训练失败",INPUT_CHANGED:"输入已改变"
+  TRAINING_FAILED:"训练失败",INPUT_CHANGED:"输入已改变",
+  RESTORED_REVIEW_REQUIRED:"恢复后需要重新审阅",
+  CHECKPOINT_CHANGED:"检查点校验失败",RUNTIME_CHANGED:"运行环境已更换"
+};
+
+/** @type {Record<string,string>} */
+export const continuationReasons={
+  TASK_NOT_TERMINAL:"任务尚未结束，结束后再核对检查点。",
+  CHECKPOINT_MISSING:"没有可用的已完成轮次和检查点。",
+  CHECKPOINT_AT_LIMIT:"已完成 200 轮，达到本机程序上限。",
+  RUNTIME_UNVERIFIED:"旧记录缺少运行环境证据，无法续训。可选择「复制参数」，核对新草稿后从第 1 轮训练。",
+  RUNTIME_CHANGED:"当前运行环境与原任务不一致，无法续训。可复制参数，核对环境后从第 1 轮训练。",
+  INPUT_CHANGED:"当前内置程序与原任务不一致，无法续训。"
 };
 
 /** @param {string} code */
@@ -79,6 +91,7 @@ export function settings(health) {
         ${pairRow("应用版本",health.version)}
         ${pairRow("构建",html`<code>${health.build}</code>`)}
         ${pairRow("服务契约",health.api)}
+        ${health.schema && pairRow("台账版本",health.schema)}
         ${pairRow("会话角色","本机操作员")}
       </dl>
       <p>${stateNotes[health.mode]}</p>
@@ -93,8 +106,37 @@ labmoor controller --home ROOT open</pre>
       <pre class="code-block">labmoor controller --home ROOT start</pre>
       <p>重新配对会撤销原标签页的访问。控制器和 MCP 客户端独立运行，关闭浏览器不会终止它们。</p>
       <p>此根只运行随包的合成 CPU 程序。原项目请继续从原启动器进入，勿复制活动台账。</p>
+      ${health.schema===8002 && html`<div class="local-client">
+        <h3>本机诊断</h3>
+        <p>读取构建、组件版本、队列和存储计数、采样时间。下载前可核对全部内容，请私下保管。</p>
+        <div class="actions">${button("diagnostics","预览诊断","pulse","small")}</div>
+      </div>`}
     </article>
   </section>`;
+}
+
+/** @param {LocalDiagnostics} receipt */
+export function diagnosticReview(receipt) {
+  const d=receipt.diagnostics;
+  return open("核对本机诊断",html`
+    <p>只读采样于 ${time(d.at,true)} ${zone()}。导出前可展开完整 JSON 检查内容。</p>
+    <dl class="facts">
+      ${pairRow("应用 / 台账",d.version+" / "+d.schema)}
+      ${pairRow("构建",hash(d.build))}
+      ${pairRow("平台与组件",d.platform+" · Python "+d.python+" · SQLite "+d.sqlite)}
+      ${pairRow("待处理 / 上限",d.queue.pending+" / "+d.queue.limit)}
+      ${pairRow("运行中",d.queue.running)}
+      ${pairRow("台账页总量",bytes(d.storage.ledger_bytes))}
+      ${pairRow("报告正文",d.storage.reports+" 份 · "+bytes(d.storage.reports_bytes))}
+      ${pairRow("备份大小上限",bytes(d.storage.backup_max_bytes))}
+      ${pairRow("诊断摘要",hash(receipt.sha256))}
+    </dl>
+    <p class="micro">台账总量包含空闲页和报告正文。大小上限不代表可用磁盘空间。</p>
+    <details class="local-client"><summary>检查完整 JSON</summary>
+      <pre class="code-block" id="diagnostic-data">${JSON.stringify(receipt,null,2)}</pre>
+    </details>
+    ${note("包含本机运行时间、版本和活动计数。下载后请保存在私有目录，分享前再次核对。","warn")}
+  `,"下载诊断 JSON");
 }
 
 /** @param {LocalTask} task */
@@ -143,6 +185,7 @@ export function taskRows(projects,tasks,selected) {
         <div>
           <a class="run-link" href="#task/${t.id}">${projectName(projects,t.project)} · ${short(t.id,8)}</a>
           <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · 优先级 ${t.priority}</p>
+          ${t.continuation && html`<span class="sub local-origin">从第 ${t.continuation.epoch} 轮检查点续训</span>`}
         </div>
       </div>
       <div class="local-condition">${taskStatus(t)}
@@ -189,7 +232,7 @@ export function overview(h,projects,tasks,plans) {
         ${plans.length?html`<ul class="local-list">${plans.map(p=>html`<li>
           <div class="spread"><strong>${projectName(projects,p.project)}</strong>${hash(p.id)}</div>
           <div class="spread"><span class="micro">${p.seeds.length*p.rates.length} 项 · ${p.epochs} 轮 · ${time(p.created)}</span>
-            ${button("inspect-plan",p.state==="DRAFT"?"审阅计划":"计划详情","right","small",p.id)}
+            ${button("inspect-plan",planVerb(p),"right","small",p.id)}
           </div>
         </li>`)}</ul>`:empty("还没有计划","新建实验并保存草稿，执行前可以逐项核对。","flask")}
       </article>
@@ -235,28 +278,43 @@ function measure(key,n) {
   return key==="loss" || key==="val_loss"?metricLabel(n):percent(n);
 }
 
-/** @param {LocalPoint[]} points */
-function measurements(points) {
+/** @param {LocalPoint[]} points @param {boolean} archived @param {number} inherited */
+function measurements(points,archived,inherited) {
   return html`<section class="panel section sample-table">
     <header class="panel-heading"><h2>逐轮记录</h2>
-      <div class="actions">
+      ${archived?html`<span class="micro">报告保存时的原值</span>`:html`<div class="actions">
         ${button("export-csv","导出 CSV","down","small")}
         ${button("export-trace","导出 JSON","down","small")}
-      </div>
+      </div>`}
     </header>
     <div class="table-wrap" tabindex="0" role="region" aria-label="逐轮指标原值">
       <table><thead><tr><th scope="col">epoch</th>
         ${metrics.map(([key,label])=>html`<th scope="col">${label}<span class="sub">${key}</span></th>`)}
         <th scope="col">学习率</th><th scope="col">累计训练样本</th>
       </tr></thead><tbody>
-        ${points.map(point=>html`<tr>
-          <th scope="row">${point.epoch}</th>
+        ${points.map(point=>html`<tr class="${point.epoch<=inherited?"local-inherited":""}">
+          <th scope="row">${point.epoch}${point.epoch<=inherited && html`<span class="micro"> · 沿用</span>`}</th>
           ${metrics.map(([key])=>html`<td>${point[key]}</td>`)}
           <td>${point.lr}</td><td>${point.samples}</td>
         </tr>`)}
       </tbody></table>
     </div>
   </section>`;
+}
+
+/** @param {LocalTask} task @param {LocalPoint[]} points @param {boolean} archived */
+function curves(task,points,archived) {
+  const inherited=task.continuation?.epoch || 0;
+  const series=[{name:archived?"历史报告":"本机 CPU",values:points,color:"#0a8074"}];
+  return html`<section class="section">
+    <header class="section-heading"><div><h2>${archived?"已保存的训练曲线":"训练曲线"}</h2>
+      <span class="micro">已读取 ${points.length} 轮 · 选择采样点可核对原值</span></div>
+    </header>
+    ${inherited>0 && note("前 "+inherited+" 轮沿用原任务记录，此次新增 "+(points.length-inherited)+" 轮。")}
+    <div class="chart-grid">
+      ${metrics.map(([key,label])=>chart(series,key,label))}
+    </div>
+  </section>${measurements(points,archived,inherited)}`;
 }
 
 /** @param {LocalPoint} point */
@@ -268,10 +326,11 @@ export function sample(point) {
   </dl>`);
 }
 
-/** @param {LocalProject[]} projects @param {LocalTrace} trace */
-export function detail(projects,trace) {
+/** @param {LocalProject[]} projects @param {LocalTrace} trace @param {boolean} archival */
+export function detail(projects,trace,archival) {
   const t=trace.task;
-  const series=[{name:"本机 CPU",values:trace.points,color:"#0a8074"}];
+  const cause=trace.continuation_reason;
+  const reason=cause?(continuationReasons[cause] || cause):"目前无法核对续训条件。";
   return html`<section class="panel pad">
     <div class="spread">
       <div>
@@ -279,8 +338,10 @@ export function detail(projects,trace) {
         <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · 优先级 ${t.priority}</p>
       </div>
       <div class="actions">
-        ${button("clone-task","复制参数","copy","small")}
+        ${button("clone-task","复制参数","copy","small","",false,"复制参数，从第 1 轮开始训练")}
         ${button("depend","设为前置任务","plus","small")}
+        ${archival && !cancellable(t) && t.state!=="CANCEL_REQUESTED" &&
+          button("save-task","保存报告","box","small",t.id)}
         ${cancellable(t) && button("cancel","请求取消","stop","danger small",t.id)}
       </div>
     </div>
@@ -288,6 +349,13 @@ export function detail(projects,trace) {
     ${t.reason && note((reasons[t.reason] || "控制器记录的原因")+" · "+t.reason,"warn")}
     ${t.state==="CANCEL_REQUESTED" && note("正在等待执行方确认。请刷新核对最终结果。","warn")}
     ${t.state==="INTERRUPTED" && note("未取得完整终态。控制器不会自动重投，重新运行需另建计划。","warn")}
+    ${typeof trace.can_continue==="boolean" && html`<div class="local-resume">
+      <div><h3>${trace.can_continue?"可续训 · 已完成 "+t.epoch+" 轮":"检查点续训"}</h3>
+        <p class="micro">${trace.can_continue?
+          "另存草稿，保留原任务。需要操作员再次批准和入队。":reason}</p></div>
+      ${button("continue-task","从检查点续训","run","small primary",t.id,!trace.can_continue,
+        trace.can_continue?"沿用当前检查点，另建草稿":reason)}
+    </div>`}
     <div class="detail-grid">
       <dl class="facts">
         ${pairRow("任务 ID",hash(t.id))}
@@ -303,16 +371,9 @@ export function detail(projects,trace) {
         ${pairRow("检查点 SHA-256",trace.checkpoint?hash(trace.checkpoint):"暂无封存摘要")}
       </dl>
     </div>
+    ${t.continuation && lineage(t.continuation)}
   </section>
-  ${trace.points.length?html`<section class="section">
-    <header class="section-heading"><div><h2>训练曲线</h2>
-      <span class="micro">已读取 ${trace.points.length} 轮 · 选择采样点可核对原值</span></div>
-    </header>
-    <div class="chart-grid">
-      ${metrics.map(([key,label])=>chart(series,key,label))}
-    </div>
-  </section>
-  ${measurements(trace.points)}`:html`<div class="panel section">
+  ${trace.points.length?curves(t,trace.points,false):html`<div class="panel section">
     ${empty("尚无逐轮记录","等待执行后读取。任务状态、控制器连接和指标可用性分别显示。","chart")}
   </div>`}`;
 }
@@ -322,20 +383,30 @@ const warnings={
   INCOMPLETE:"部分任务缺少成功终态或完整指标，未纳入统计。",
   SINGLE_SEED:"部分组只有一个有效种子，无法估计组内标准差。",
   DIFFERENT_EPOCHS:"训练轮数不同，比较时请核对每组设置。",
-  UNPAIRED_SEEDS:"各组使用的种子不完全一致，不能按配对试验解释。"
+  UNPAIRED_SEEDS:"各组使用的种子不完全一致，不能按配对试验解释。",
+  LEGACY_EVIDENCE:"部分旧记录缺少运行环境或逐轮检查点证据，无法按新版核对全部来源。"
 };
 
-/** @param {LocalProject[]} projects @param {LocalComparison} report @param {LocalTask[]} selected */
-export function results(projects,report,selected) {
+/** @param {LocalProject[]} projects @param {LocalComparison} report
+ * @param {boolean} archival @param {LocalReport} [saved] */
+function statistics(projects,report,archival,saved) {
   return html`<section class="panel pad">
     <div class="spread">
-      <h2>${projectName(projects,report.project)} · ${report.groups.length} 组参数</h2>
-      ${button("export-report","导出报告 JSON","down","small")}
+      <div>
+        <h2>${projectName(projects,report.project)} · ${report.groups.length} 组参数</h2>
+        ${saved && html`<p class="micro">保存于 ${time(saved.created,true)} · ${saved.rows} 条逐轮记录</p>`}
+      </div>
+      ${saved?button("report-export","导出 JSON 和 CSV","down","small primary",saved.id):
+        html`<div class="actions">
+          ${button("export-report","下载对比 JSON","down","small")}
+          ${archival && button("report-save","保存报告","box","small primary")}
+        </div>`}
     </div>
     <p>所选 ${report.total} 项中有 ${report.n} 项计入，${report.missing} 项缺失。
       仅统计成功任务最后一轮。样本量来自内置合成数据，每轮训练 ${report.training_samples} 例、验证 ${report.validation_samples} 例。</p>
-    <div class="inline micro">程序 ${hash(report.source)} · 证据 ${hash(report.evidence)} · ${report.format}</div>
-    <div class="local-warnings">${report.warnings.map(w=>note(warnings[w] || w,"warn"))}</div>
+    ${saved?html`<div class="inline micro">报告 ${hash(saved.id)} · 摘要 ${hash(saved.sha256)} · ${saved.format}</div>`:
+      html`<div class="inline micro">程序 ${hash(report.source)} · 证据 ${hash(report.evidence)} · ${report.format}</div>`}
+    <div class="local-warnings">${(saved?.warnings || report.warnings).map(w=>note(warnings[w] || w,"warn"))}</div>
   </section>
   <section class="panel section">
     <header class="panel-heading"><h2>种子间统计</h2>
@@ -351,7 +422,13 @@ export function results(projects,report,selected) {
           ${measure(key,g.metrics[key].mean)} ± ${measure(key,g.metrics[key].stdev)}</td>`)}
       </tr>`)}</tbody></table>
     </div>
-  </section>
+  </section>`;
+}
+
+/** @param {LocalProject[]} projects @param {LocalComparison} report
+ * @param {LocalTask[]} selected @param {boolean} archival */
+export function results(projects,report,selected,archival) {
+  return html`${statistics(projects,report,archival)}
   <section class="panel section">
     <header class="panel-heading"><h2>来源任务</h2>${link("tasks","调整选择","back")}</header>
     <ul class="local-list">${selected.map(t=>html`<li><div class="spread">
@@ -360,6 +437,142 @@ export function results(projects,report,selected) {
       ${button("unselect","从对比移除","close","small subtle",t.id)}
     </div></li>`)}</ul>
   </section>`;
+}
+
+/** @param {LocalProject[]} projects @param {LocalComparison} report */
+export function saveReview(projects,report) {
+  return open("保存本机报告",html`
+    <p>保存全部 ${report.total} 项任务的终态、来源、检查点、逐轮记录和统计结果。任务必须全部结束。</p>
+    <dl class="facts">
+      ${pairRow("项目",projectName(projects,report.project))}
+      ${pairRow("计入 / 缺失",report.n+" / "+report.missing)}
+      ${pairRow("比较证据",hash(report.evidence))}
+    </dl>
+    ${report.warnings.map(w=>note(warnings[w] || w,"warn"))}
+    ${note("报告保存在本机控制根。保存后不能修改，重复保存同一组任务会打开原报告。")}
+  `,"确认保存");
+}
+
+/** @param {LocalProject[]} projects @param {LocalReport[]} reports */
+export function archiveList(projects,reports) {
+  if (!reports.length) return html`<section class="panel">
+    ${empty("尚无匹配的历史报告","在已结束任务的详情或结果对比页选择「保存报告」。","box")}
+    ${link("tasks","选择任务","list","btn center")}
+  </section>`;
+  return html`<section class="panel">
+    <header class="panel-heading"><h2>本机存档</h2><span class="micro">按保存时间倒序 · 本页 ${reports.length} 份</span></header>
+    <ul class="local-list local-archive">${reports.map(r=>html`<li data-report="${r.id}">
+      <div><div class="inline"><strong>${projectName(projects,r.project)}</strong> ${hash(r.id)}</div>
+        <p class="micro">${time(r.created,true)} · ${r.rows} 条逐轮记录</p></div>
+      <div><strong>${r.total} 项任务 · ${r.n} 项计入</strong>
+        <p class="micro">${r.missing} 项缺失 · ${r.warnings.length} 条说明</p></div>
+      ${link("report/"+r.id,"查看报告","right","btn small")}
+    </li>`)}</ul>
+  </section>`;
+}
+
+/** @param {LocalReportTask} t */
+function sourceEvidence(t) {
+  return html`<details class="local-proof"><summary>任务来源与摘要</summary>
+    <div class="detail-grid">
+      <dl class="facts">
+        ${pairRow("任务",hash(t.id))}
+        ${pairRow("计划",hash(t.plan))}
+        ${pairRow("Run",hash(t.run))}
+        ${pairRow("Attempt",hash(t.attempt))}
+      </dl>
+      <dl class="facts">
+        ${pairRow("计划摘要",hash(t.plan_sha256))}
+        ${pairRow("运行环境摘要",t.runtime?hash(t.runtime):"旧记录未提供")}
+        ${pairRow("逐轮记录摘要",hash(t.history_sha256))}
+        ${pairRow("检查点",t.checkpoint?hash(t.checkpoint):"无")}
+      </dl>
+    </div>
+    ${t.continuation && lineage(t.continuation)}
+  </details>`;
+}
+
+/** @param {LocalProject[]} projects @param {LocalArchive} archive */
+export function archiveDetail(projects,archive) {
+  const {report:r,comparison:c,tasks,definitions}=archive;
+  return html`${statistics(projects,c,true,r)}
+  <section class="panel section pad local-definitions">
+    <details>
+      <summary>查看指标定义和报告摘要</summary>
+      <div class="detail-grid">
+        <dl class="facts">
+          ${pairRow("程序 SHA-256",hash(c.source))}
+          ${pairRow("比较证据",hash(c.evidence))}
+          ${pairRow("任务输入",hash(r.input_sha256))}
+          ${pairRow("CSV 摘要",hash(r.csv_sha256))}
+        </dl>
+        <p>每轮结束后用固定验证集评估。损失为平均二元交叉熵，单位为 nat。
+          准确率使用 0.5 阈值。F1 和 UAR 分别取两类 F1 与召回率的算术平均。
+          样本数包含同一样本在不同轮次的重复训练。</p>
+      </div>
+      <dl class="facts local-terms">${Object.entries(definitions).map(([k,v])=>pairRow(k,v))}</dl>
+    </details>
+  </section>
+  <section class="panel section">
+    <header class="panel-heading"><h2>保存的任务</h2><span class="micro">按保存时的记录查看</span></header>
+    <ul class="local-list">${tasks.map(t=>html`<li data-record="${t.id}">
+      <div class="spread">
+        <div>
+          <div class="inline">
+            <strong>种子 ${t.seed} · 学习率 ${rate(t.rate)}</strong>
+            ${taskStatus(t)}
+          </div>
+          <p class="micro">${short(t.id)} · 完成 ${t.epoch} / ${t.epochs} 轮
+            ${t.continuation && html` · 沿用 ${t.continuation.epoch} 轮`}
+            ${t.reason && html` · ${reason(t.reason)}`}</p>
+        </div>
+        <div class="local-final">
+          ${t.metrics?html`<span>末轮准确率 ${percent(t.metrics.accuracy)}</span>
+            <span class="sub">验证损失 ${metricLabel(t.metrics.val_loss)}</span>`:
+            html`<span class="micro">无逐轮记录</span>`}
+        </div>
+        <div class="actions">
+          ${link("task/"+t.id,"原任务","flask","btn subtle small")}
+          ${t.epoch>0 && link("report/"+r.id+"/"+t.id,"报告曲线","chart","btn small")}
+        </div>
+      </div>${sourceEvidence(t)}
+    </li>`)}</ul>
+  </section>`;
+}
+
+/** @param {LocalProject[]} projects @param {LocalReport} report
+ * @param {LocalReportTask} t @param {LocalPoint[]} points */
+export function archiveSeries(projects,report,t,points) {
+  return html`<section class="panel pad">
+    <div class="spread">
+      <h2>${projectName(projects,t.project)} · 种子 ${t.seed} · 学习率 ${rate(t.rate)}</h2>${taskStatus(t)}
+    </div>
+    <div class="inline micro"><span>报告 ${hash(report.id)}</span><span>任务 ${hash(t.id)}</span>
+      ${time(report.created,true)}</div>
+    ${sourceEvidence(t)}
+  </section>
+  ${points.length?curves(t,points,true):note("报告里没有这项任务的逐轮记录。","warn")}`;
+}
+
+/** @param {LocalReport} report */
+export function exportReview(report) {
+  return open("导出到本机控制根",html`
+    <p>在控制根下写入 report.json 和 measurements.csv，共 ${report.rows} 条逐轮记录。
+      若文件已存在，控制器将核对原内容，冲突时停止。</p>
+    <pre class="code-block">reports/${report.sha256}</pre>
+    ${note("JSON 含计划、检查点和任务记录。请保存在私有目录，勿公开分享。","warn")}
+  `,"确认导出");
+}
+
+/** @param {LocalReportExport} result */
+export function exportReceipt(result) {
+  return open("本机报告已导出",html`
+    <p>文件位于本机控制根下，以下是相对目录和文件摘要。</p>
+    <pre class="code-block local-report-path">${result.directory}</pre>
+    ${[result.json,result.csv].map(f=>html`<div class="spread"><strong>${f.file}</strong>
+      <span class="micro">${bytes(f.bytes)}</span></div>
+      <pre class="code-block local-file-hash">${f.sha256}</pre>`)}
+  `);
 }
 
 /** @param {LocalProject[]} projects @param {LocalEvents} records */

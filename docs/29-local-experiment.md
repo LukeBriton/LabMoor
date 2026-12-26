@@ -70,3 +70,36 @@
 先前轮次。摘要校验只能检测内容变化，来源、归属和许可仍由原控制器负责。
 崩溃后保留原 Attempt 的中断状态，不自动重投。内核测试限同一运行环境，跨系统
 和 Python 版本的浮点结果不承诺逐字节一致。
+
+## 用已核验的检查点创建新计划
+
+dev8 可在「任务详情」选择续算，输入新的**总轮数**和优先级。工作台显示原 Run、
+Attempt、已保存轮次、检查点摘要和新设置。创建后先检查草稿，再分别批准和入队。
+仅操作员可行使这三个动作。核对完成后从「历史报告」或原任务回查同一个来源。
+
+| 观察 | 下一步 |
+|---|---|
+| 已成功、中断、失败或确认取消，且有 1–199 轮已保存指标 | 同项目、同源码、同解释器、同种子和学习率另建续算草稿 |
+| 取消请求尚未确认或仍在执行 | 先等待终态，不重投 |
+| 无检查点、已完成 200 轮 | 不能续算。若需独立复验，从头审阅参数 |
+| 旧根没有 runtime 证据，或程序、运行环境已变化 | 保留历史。复用参数前核对程序和登记，在新草稿中重审，不载入旧权重 |
+
+命令行在已启动的候选上使用。先按安装说明设置 `$Python` 与 `$Root`。
+下例只创建草稿，未批准和入队。保留 `$Request` 以及返回的计划摘要。
+
+```powershell
+$Task = Read-Host "Task ID"
+$Study = & $Python -I -B -m labmoor controller --home $Root task --task $Task
+if ($LASTEXITCODE) { throw "Task unavailable" }
+$Review = $Study | ConvertFrom-Json
+if (-not $Review.can_continue) { throw $Review.continuation_reason }
+$Review.task | Format-List
+$Total = [int](Read-Host "New final epoch")
+$Request = [guid]::NewGuid().ToString("N")
+& $Python -I -B -m labmoor controller --home $Root continuation --request $Request --task $Task --epochs $Total
+```
+
+新计划只含一个组合。未领取时没有点，领取事务完整复制前缀再按绝对轮次计算。
+例如在第 3 轮后中断，新目标为 8，仍展示第 1–8 轮，实际新增第 4–8 轮。
+新任务再次中断不会自动重投。原任务和新任务具有不同标识。相同种子、学习率和
+目标轮数的两次运行不能当作独立重复来放大样本数。
