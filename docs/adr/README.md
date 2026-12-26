@@ -62,3 +62,4 @@
 | [0056](0056-historical-report.md) | proposed | 补同步后的历史快照与导出 |
 | [0057](0057-candidate-install.md) | proposed | 独立试用包、安装绑定和本机发行范围 |
 | [0058](0058-registration-comparison.md) | proposed | 同名项目登记、比较可比性和历史报告 v3 |
+| [0059](0059-offline-maintenance.md) | proposed | 本机控制器的离线恢复、独立续算与可复核报告 |

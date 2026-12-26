@@ -43,6 +43,8 @@ Project files, relative to the repository root.
 - `docs/27-local-controller.md`
 - `docs/28-controller-mcp.md`
 - `docs/29-local-experiment.md`
+- `docs/30-controller-backup.md`
+- `docs/31-controller-reports.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -101,6 +103,7 @@ Project files, relative to the repository root.
 - `docs/adr/0056-historical-report.md`
 - `docs/adr/0057-candidate-install.md`
 - `docs/adr/0058-registration-comparison.md`
+- `docs/adr/0059-offline-maintenance.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -332,12 +335,16 @@ Project files, relative to the repository root.
 - `src/labmoor/commands.py`
 - `src/labmoor/controller/__init__.py`
 - `src/labmoor/controller/analysis.py`
+- `src/labmoor/controller/audit.py`
+- `src/labmoor/controller/backup.py`
 - `src/labmoor/controller/client.py`
 - `src/labmoor/controller/commands.py`
+- `src/labmoor/controller/continuation.py`
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/lifecycle.py`
 - `src/labmoor/controller/operations.py`
 - `src/labmoor/controller/records.py`
+- `src/labmoor/controller/reports.py`
 - `src/labmoor/controller/schema.py`
 - `src/labmoor/controller/server.py`
 - `src/labmoor/controller/store.py`
@@ -536,9 +543,12 @@ Project files, relative to the repository root.
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
 - `tests/test_controller_analysis.py`
+- `tests/test_controller_backup.py`
 - `tests/test_controller_compatibility.py`
+- `tests/test_controller_continuation.py`
 - `tests/test_controller_decisions.py`
 - `tests/test_controller_lifecycle.py`
+- `tests/test_controller_reports.py`
 - `tests/test_controller_training.py`
 - `tests/test_dispatch.py`
 - `tests/test_environments.py`
@@ -661,6 +671,7 @@ Project files, relative to the repository root.
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
 - `tools/check-controller-mcp.py`
+- `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
 - `tools/check-routes.py`
 - `tools/check-tensorboard.py`

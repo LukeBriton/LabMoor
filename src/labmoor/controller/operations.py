@@ -11,12 +11,22 @@ from secrets import token_bytes
 from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
-from . import TARGET, records, store, training
+from . import TARGET, continuation, records, store, training
 from .identity import OPERATOR, fields, identifier, new_id, number
 from .records import Scope, plan_info, project_info, task_info
 from .store import DB, Store, event
 
-WRITES = {"register", "draft", "approve", "enqueue", "cancel", "grant", "revoke"} | records.MANAGE
+WRITES = {
+    "register",
+    "draft",
+    "approve",
+    "enqueue",
+    "cancel",
+    "grant",
+    "revoke",
+    "continuation",
+    "report-save",
+} | records.MANAGE
 MAX_QUEUE = 128
 APPROVAL_SECONDS = 300
 
@@ -59,7 +69,7 @@ def check_source(db: DB, source: str) -> None:
     require(row and policy.hash_bytes(row[0]) == source == training.source(), "INPUT_CHANGED", 3)
 
 
-def draft(db: DB, scope: Scope, args: Record) -> Record:
+def draft(db: DB, scope: Scope, args: Record, *, lineage: Record | None = None) -> Record:
     fields(args, "project seeds rates epochs", "priority after")
     project = project_info(db, scope, args["project"])
     check_source(db, project["source"])
@@ -88,8 +98,9 @@ def draft(db: DB, scope: Scope, args: Record) -> Record:
         ).fetchone()[0]
         require(count < 64, "DRAFT_LIMIT", 3)
     key = new_id()
-    body = dict(
+    body: Record = dict(
         id=key,
+        runtime=continuation.runtime(),
         project=project["id"],
         source=project["source"],
         created=codec.now(),
@@ -101,6 +112,9 @@ def draft(db: DB, scope: Scope, args: Record) -> Record:
         after=after,
         target=TARGET,
     )
+    if lineage is not None:
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        body["continuation"] = lineage
     stamp = digest(body)
     db.execute(
         "INSERT INTO plans VALUES(?,?,?,?,'DRAFT',NULL)", (key, project["id"], encode(body), stamp)
@@ -126,6 +140,12 @@ def reviewed(db: DB, scope: Scope, args: Record) -> Record:
     project = project_info(db, scope, plan["project"])
     require(project["source"] == plan["source"], "INPUT_CHANGED", 3)
     check_source(db, plan["source"])
+    if "continuation" in plan:
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        continuation.check(db, plan)
+    blocker = continuation.review_blocker(plan)
+    if blocker:
+        raise Problem(blocker, 3)
     return plan
 
 
@@ -274,6 +294,15 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
 
 
 def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action == "continuation":
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        settings, lineage = continuation.prepare(db, args)
+        return draft(db, scope, settings, lineage=lineage)
+    if action == "report-save":
+        from . import reports
+
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        return reports.save(db, scope, args)
     if action == "register":
         return register(db, args)
     if action == "draft":
@@ -305,7 +334,7 @@ def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> 
         with service.transaction(write=mutation) as db:
             scope = records.authorize(db, service, actor, action)
             if not mutation:
-                return records.read(db, service, scope, action, args)
+                return records.visible(scope, records.read(db, service, scope, action, args))
             params = args.copy()
             request = identifier(params.pop("request", None))
             stamp = digest([action, params])
@@ -314,13 +343,14 @@ def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> 
             ).fetchone()
             if row:
                 require(stamp == row["args_digest"], "REQUEST_CONFLICT", 3)
+                require(action == row["action"], "REQUEST_CHANGED", 5)
                 result = decode(row["response"])
                 require(
                     row["stamp"] == digest([actor, request, stamp, result]), "REQUEST_CHANGED", 5
                 )
-                return result
+                return records.visible(scope, result)
             require(not service.stopping.is_set(), "SERVICE_STOPPING", 4)
-            result = write(db, service, scope, action, params)
+            result = records.visible(scope, write(db, service, scope, action, params))
             db.execute(
                 "INSERT INTO requests VALUES(?,?,?,?,?,?)",
                 (

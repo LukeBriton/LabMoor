@@ -12,7 +12,7 @@ from typing import TypeVar
 
 from .. import __version__
 from ..private import Problem, Record, encode, require
-from . import API, SCHEMA, TARGET, client, identity, lifecycle, operations, store
+from . import API, PREVIOUS, SCHEMA, TARGET, client, identity, lifecycle, operations, store
 
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
@@ -29,6 +29,15 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "serve",
         "status",
         "doctor",
+        "backup",
+        "verify-backup",
+        "restore",
+        "continuation",
+        "report-save",
+        "reports",
+        "report",
+        "report-series",
+        "report-export",
         "open",
         "pause",
         "resume",
@@ -56,35 +65,46 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         op.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
         if name in operations.WRITES and name != "stop":
             op.add_argument("--request", help="stable 32-hex request ID for this decision")
+        if name == "backup":
+            op.add_argument("--output", type=Path, required=True)
+        if name in ("restore", "verify-backup"):
+            op.add_argument("--file", type=Path, required=True)
+            op.add_argument("--sha256", required=True)
+        if name == "restore":
+            op.add_argument("--dry-run", action="store_true")
         if name == "init":
             op.add_argument("--capacity", type=int, default=1, help="1–4 local consumer threads")
         if name == "open":
             op.add_argument("--no-browser", action="store_true")
         if name == "register":
             op.add_argument("--name", required=True)
-        if name in ("draft", "grant", "plans", "tasks", "events"):
+        if name in ("draft", "grant", "plans", "tasks", "events", "reports"):
             op.add_argument("--project", required=name in ("draft", "grant"))
-        if name in ("plans", "tasks"):
+        if name in ("plans", "tasks", "reports"):
             op.add_argument("--before", type=int)
-        if name in ("task", "events"):
+        if name in ("task", "events", "report-series"):
             op.add_argument("--after", type=int)
         if name == "events":
             op.add_argument("--latest", action="store_true", help="most recent page")
             op.add_argument("--milestones", action="store_true", help="omit per-epoch updates")
-        if name in ("task", "tasks", "events", "plans"):
+        if name in ("task", "tasks", "events", "plans", "report-series", "reports"):
             op.add_argument("--limit", type=int)
         if name == "draft":
             op.add_argument("--seeds", type=int, nargs="+", required=True)
             op.add_argument("--rates", type=int, nargs="+", required=True, help="thousandths")
-            op.add_argument("--epochs", type=int, required=True)
+        if name in ("draft", "continuation"):
+            op.add_argument("--epochs", type=int, required=True, help="absolute final epoch")
             op.add_argument("--priority", type=int)
+        if name == "draft":
             op.add_argument("--after", help="task which must succeed first")
         if name in ("approve", "enqueue"):
             op.add_argument("--plan", required=True)
             op.add_argument("--digest", required=True, help="exact reviewed grid digest")
-        if name in ("task", "cancel"):
+        if name in ("report", "report-series", "report-export"):
+            op.add_argument("--report", required=True)
+        if name in ("task", "cancel", "report-series", "continuation"):
             op.add_argument("--task", required=True)
-        if name == "compare":
+        if name in ("compare", "report-save"):
             op.add_argument("--tasks", nargs="+", required=True)
         if name == "grant":
             op.add_argument("--role", choices=("read", "prepare", "execute"), required=True)
@@ -107,6 +127,8 @@ def capabilities() -> Record:
         build=identity.build(),
         source=training.source(),
         automatic_migration=False,
+        offline_backup_schemas=[PREVIOUS, SCHEMA],
+        operator_features=["continuation", "local-report-1", "local-backup-1"],
         remote=False,
         queue=operations.MAX_QUEUE,
         mcp={
@@ -120,8 +142,18 @@ def execute(args: argparse.Namespace) -> Record:
     name = args.operation
     if name == "capabilities":
         return dict(capabilities=capabilities())
+    if name == "verify-backup":
+        from . import backup
+
+        return backup.verify(args.file, args.sha256)
     require(args.root is not None, "EXPLICIT_ROOT_REQUIRED", 3)
     home = identity.location(args.root)
+    if name in ("backup", "restore"):
+        from . import backup
+
+        if name == "backup":
+            return backup.export(home, args.output)
+        return backup.restore(home, args.file, args.sha256, dry_run=args.dry_run)
     if name == "init":
         root = store.initialize(home, args.capacity)
         return dict(controller=root.id, target=TARGET, capacity=root.capacity, schema=SCHEMA)
@@ -131,10 +163,13 @@ def execute(args: argparse.Namespace) -> Record:
     if name == "open":
         return lifecycle.open_page(home, browser=not args.no_browser)
     if name == "doctor":
+        root = identity.load(home, accept_previous=True)
         return dict(
             installation=capabilities(),
-            ledger=store.offline(identity.load(home)),
-            status=lifecycle.status(home),
+            ledger=store.offline(root),
+            status=lifecycle.status(home)
+            if root.schema == SCHEMA
+            else dict(service="OFFLINE_ONLY"),
         )
     if name in ("start", "status", "stop", "restart"):
         return {

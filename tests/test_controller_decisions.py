@@ -80,7 +80,7 @@ def tree(path: Path):
 @pytest.mark.parametrize(
     "sql",
     [
-        "PRAGMA user_version=8002",
+        "PRAGMA user_version=8999",
         "DROP INDEX project_tasks",
         "CREATE TABLE other(k BLOB)",
         "UPDATE controller SET identity='bad'",

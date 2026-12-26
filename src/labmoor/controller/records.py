@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from .. import __version__
 from ..execution import codec
-from ..private import Problem, Record, decode, digest, require
+from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
 from . import API, TARGET, identity, store
 from .identity import OPERATOR, fields, identifier, number
@@ -78,6 +78,21 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     return Scope(actor, role, row["project"], row["expires"])
 
 
+def visible(scope: Scope, result: Record) -> Record:
+    """Keep operator-only provenance out of both signed grant responses and retries."""
+    if scope.actor == OPERATOR:
+        return result
+    for name in ("plan", "task"):
+        if name in result:
+            result[name].pop("runtime", None)
+            result[name].pop("continuation", None)
+    for name in ("items", "tasks"):
+        for row in result.get(name, []):
+            row.pop("runtime", None)
+            row.pop("continuation", None)
+    return result
+
+
 def project_info(db: DB, scope: Scope, key: str) -> Record:
     project = scope.select(identifier(key))
     row = db.execute("SELECT * FROM projects WHERE id=?", (project,)).fetchone()
@@ -90,8 +105,10 @@ def plan_info(db: DB, scope: Scope, key: str) -> Record:
     require(row and row["project"] == (scope.project or row["project"]), "UNKNOWN_PLAN")
     data = decode(row["body"])
     require(
-        data["id"] == row["id"]
-        and data["project"] == row["project"]
+        data.get("id") == row["id"]
+        and data.get("project") == row["project"]
+        and encode(data) == row["body"]
+        and not {"state", "digest", "expires"}.intersection(data)
         and digest(data) == row["digest"],
         "INPUT_CHANGED",
         3,
@@ -102,7 +119,9 @@ def plan_info(db: DB, scope: Scope, key: str) -> Record:
 def point(row: sqlite3.Row) -> Record:
     data = decode(row["body"])
     require(
-        data["epoch"] == row["epoch"] and row["stamp"] == digest([row["task"], data]),
+        type(data.get("epoch")) is int
+        and data["epoch"] == row["epoch"]
+        and row["stamp"] == digest([row["task"], data]),
         "METRICS_CHANGED",
         5,
     )
@@ -130,6 +149,8 @@ def task_info(db: DB, scope: Scope, key: str) -> Record:
         3,
     )
     task["source"] = plan["source"]
+    if "continuation" in plan:
+        task["continuation"] = plan["continuation"]
     require(
         0 <= task["epoch"] <= task["epochs"]
         and (task["state"] == "SUCCEEDED") == (task["epoch"] == task["epochs"])
@@ -163,22 +184,103 @@ def task_info(db: DB, scope: Scope, key: str) -> Record:
     return task
 
 
+def check_transitions(db: DB, task: Record) -> None:
+    queued = dict(task, epoch=0, updated=task["created"], state="QUEUED", reason=None, metrics=None)
+    rows = db.execute(
+        "SELECT actor,project,subject,evidence,state FROM events "
+        "WHERE task=? AND kind='TASK' ORDER BY seq",
+        (task["id"],),
+    ).fetchall()
+    require(
+        rows
+        and rows[0]["state"] == "QUEUED"
+        and rows[0]["subject"] == task["plan"]
+        and rows[0]["evidence"] == digest(queued)
+        and all(row["project"] == task["project"] for row in rows),
+        "INPUT_CHANGED",
+        5,
+    )
+    transitions = {
+        "QUEUED": ("RUNNING", "BLOCKED", "CANCELLED"),
+        "RUNNING": ("CANCEL_REQUESTED", "FAILED", "INTERRUPTED", "SUCCEEDED"),
+        "CANCEL_REQUESTED": ("CANCELLED", "FAILED", "INTERRUPTED"),
+    }
+    state = "QUEUED"
+    for row in rows[1:]:
+        require(row["state"] in transitions.get(state, ()), "TASK_CHANGED", 5)
+        state = row["state"]
+    reason = (
+        rows[-1]["evidence"]
+        if state in ("FAILED", "BLOCKED")
+        else {
+            "CANCELLED": "CANCELLED_BY_OPERATOR",
+            "INTERRUPTED": "SERVICE_INTERRUPTED",
+        }.get(state)
+    )
+    require(
+        state == task["state"]
+        and reason == task["reason"]
+        and (task["epoch"] == 0 or any(row["state"] == "RUNNING" for row in rows)),
+        "TASK_CHANGED",
+        5,
+    )
+
+
+def history(db: DB, task: Record) -> list[Record]:
+    """Verify all committed measurements. Old plans only sealed the latest frame in full."""
+    check_transitions(db, task)
+    key = task["id"]
+    plan = plan_info(db, Scope(), task["plan"])
+    proofs = db.execute(
+        "SELECT actor,project,state,subject,evidence FROM events "
+        "WHERE task=? AND kind='PROGRESS' ORDER BY seq",
+        (key,),
+    ).fetchall()
+    rows = db.execute("SELECT * FROM points WHERE task=? ORDER BY epoch", (key,)).fetchall()
+    require(len(rows) == len(proofs) == task["epoch"], "METRICS_GAP", 5)
+    points = []
+    for epoch, (row, proof) in enumerate(zip(rows, proofs, strict=True), 1):
+        data = point(row)
+        require(
+            data["epoch"] == epoch
+            and encode(data) == row["body"]
+            and proof["project"] == task["project"]
+            and proof["actor"] == "worker"
+            and proof["state"] == "RUNNING",
+            "METRICS_CHANGED",
+            5,
+        )
+        if "runtime" in plan:
+            require(
+                isinstance(proof["subject"], str)
+                and len(proof["subject"]) == 64
+                and proof["evidence"] == digest([row["stamp"], proof["subject"]]),
+                "METRICS_CHANGED",
+                5,
+            )
+        else:
+            require(proof["subject"] is None, "METRICS_CHANGED", 5)
+        points.append(data)
+    return points
+
+
 def task_detail(db: DB, scope: Scope, args: Record) -> Record:
     fields(args, "task", "after limit")
     task = task_info(db, scope, args["task"])
     after = number(args.get("after", 0), 0, task["epoch"])
     limit = number(args.get("limit", 20), 1, 50)
-    rows = db.execute(
-        "SELECT * FROM points WHERE task=? AND epoch>? ORDER BY epoch LIMIT ?",
-        (task["id"], after, limit),
-    )
-    points = [point(row) for row in rows]
     end = min(task["epoch"], after + limit)
-    require([p["epoch"] for p in points] == list(range(after + 1, end + 1)), "METRICS_GAP", 5)
+    points = history(db, task)[after:end]
     stamp = db.execute("SELECT stamp FROM tasks WHERE id=?", (task["id"],)).fetchone()[0]
-    return dict(
+    result: Record = dict(
         task=task, points=points, next=end if end < task["epoch"] else None, checkpoint=stamp
     )
+    if scope.actor == OPERATOR:
+        from . import continuation
+
+        reason = continuation.reason(db, task)
+        result.update(can_continue=reason is None, continuation_reason=reason)
+    return result
 
 
 def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
@@ -215,6 +317,8 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
     if project:
         query += " AND project=?"
         params.append(project)
+    if scope.actor != OPERATOR:
+        query += " AND kind NOT IN ('REPORT','INHERITED')"
     if milestones:
         query += " AND kind != 'PROGRESS'"
     if latest:
@@ -240,6 +344,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         )
         return dict(
             api=API,
+            schema=service.root.schema,
             version=__version__,
             build=identity.build(),
             controller=service.root.id,
@@ -265,11 +370,24 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         rows = db.execute("SELECT id,project,role,expires,revoked FROM grants ORDER BY rowid DESC")
         return dict(grants=[dict(row) for row in rows])
     if action in ("plans", "tasks"):
-        return page(db, scope, action, args)
+        result = page(db, scope, action, args)
+        if action == "plans" and scope.actor == OPERATOR:
+            from . import continuation
+
+            for plan in result["items"]:
+                plan["review_blocker"] = continuation.review_blocker(plan)
+        return result
     if action == "task":
         return task_detail(db, scope, args)
     if action == "events":
         return events(db, scope, args)
+    if action in ("reports", "report", "report-series", "report-export"):
+        from . import reports
+
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        if action == "report-export":
+            return reports.export(db, service.root, scope, args)
+        return reports.read(db, scope, action, args)
     if action == "compare":
         from . import analysis
 

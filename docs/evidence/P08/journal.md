@@ -111,3 +111,20 @@ Windows 100 通过 1 跳过、WSL 99 通过 2 跳过。统计互有交集。Chro
 两端 `pytest -q tests/test_research_requalification.py` 分别 12 通过。
 第二次 fetch 后 `origin/main` 保持 `75906a4`，HEAD 左右差 8/0，GitHub 再次显示
 public。无推送、远端标签、可见性变更和托管运行。新根维护与报告仍在并行开发。
+
+## 08 · dev8 的恢复、续算与报告核心
+
+从 `1cf2cf7` 并入 [0059](../../adr/0059-offline-maintenance.md)，支持
+[新根恢复](../../30-controller-backup.md)和[历史报告](../../31-controller-reports.md)。
+控制器 schema 8002，SSH 研究台账、协议与旧归档保持不变。Windows 3.13.7
+`pytest -q -p no:cacheprovider --tb=short` 运行 test_controller*、test_agent_controller*
+及 test_local_installer，246 通过、2 个 Unix 条件跳过，46.67 s。非 root WSL
+3.12.3 使用临时源码副本运行前两组，235 通过，34.89 s。两者退出 0。控制器
+17 个 Python 模块通过严格 mypy，Ruff 通过。此批未包括诊断包与新版前端。
+
+S2、S3、S6。先在 4 类损伤样例稳定复现，修复后会发现共享记录丢失、模式被改、
+旧实例冒充在线和请求操作不符。对完整、失败、取消及中断的第 3 轮继续到第 8 轮，
+检查实际更新函数仅收到第 4–8 轮，所有指标、权重与直接训练一致。旧审批在恢复后失效。
+`tools/check-controller-upgrade.py --dev7-wheel <已核对包>` 真实安装到开发树的升级
+复验退出 0。16 × 200 轮共 3200 个验证点在两端均通过保存、导出、重启与重新导出。
+首次新根备份可能建立空协作锁。仅有本地合成、离线和回环证据。

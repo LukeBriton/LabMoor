@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 from ..execution import codec
 from ..private import Problem, Record, digest, encode, require
-from . import operations, records, store, training
+from . import continuation, operations, records, store, training
 from .records import Scope, task_info
 from .store import DB, Store, event
 
@@ -38,6 +38,7 @@ def claim(service: Store) -> Record | None:
             "SELECT id,project,dependency,priority FROM tasks WHERE state='QUEUED' ORDER BY rowid"
         ).fetchall()
         ready = []
+        waiting = []
         for row in rows:
             if row["dependency"] is not None:
                 parent = task_info(db, Scope(), row["dependency"])
@@ -45,6 +46,8 @@ def claim(service: Store) -> Record | None:
                 if parent["state"] != "SUCCEEDED":
                     if parent["state"] not in records.PENDING:
                         transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
+                    else:
+                        waiting.append(row)
                     continue
             ready.append(row)
         for row in sorted(ready, key=lambda r: -r["priority"]):
@@ -54,13 +57,25 @@ def claim(service: Store) -> Record | None:
                 (item["id"],),
             ).fetchall()
             require(len(evidence) == 1 and evidence[0][0] == digest(item), "INPUT_CHANGED", 3)
+            plan = records.plan_info(db, Scope(), item["plan"])
             try:
                 operations.check_source(db, item["source"])
-            except Problem:
-                transition(db, item, "BLOCKED", "INPUT_CHANGED")
+                require(plan.get("runtime") == continuation.runtime(), "RUNTIME_CHANGED", 3)
+                inherited = continuation.check(db, plan) if "continuation" in plan else None
+            except Problem as exc:
+                if exc.code not in ("INPUT_CHANGED", "RUNTIME_CHANGED"):
+                    raise
+                transition(db, item, "BLOCKED", exc.code)
                 continue
             transition(db, item, "RUNNING")
+            if inherited:
+                continuation.inherit(db, item, *inherited)
             return item
+        # A ready parent can become blocked during its input check. Propagate before sleeping.
+        for row in waiting:
+            parent = task_info(db, Scope(), row["dependency"])
+            if parent["state"] == "BLOCKED":
+                transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
         if (
             mode == "DRAINING"
             and not db.execute(
@@ -88,22 +103,10 @@ def persist(service: Store, item: Record, point: Record, checkpoint: Record) -> 
             "CHECKPOINT_CHANGED",
             5,
         )
-        stamp = digest([key, point])
-        db.execute(
-            "INSERT INTO points VALUES(?,?,?,?)", (key, point["epoch"], encode(point), stamp)
-        )
+        continuation.progress(db, item, point, digest(checkpoint))
         db.execute(
             "UPDATE tasks SET epoch=?,updated=?,checkpoint=?,stamp=? WHERE id=?",
             (point["epoch"], codec.now(), encode(checkpoint), digest(checkpoint), key),
-        )
-        event(
-            db,
-            "worker",
-            "PROGRESS",
-            project=item["project"],
-            task=key,
-            state="RUNNING",
-            evidence=digest([stamp, digest(checkpoint)]),
         )
         if point["epoch"] == item["epochs"]:
             transition(db, item, "SUCCEEDED")
@@ -114,7 +117,16 @@ def persist(service: Store, item: Record, point: Record, checkpoint: Record) -> 
 def execute(service: Store, item: Record) -> None:
     deadline = time.monotonic() + TIME_LIMIT
     try:
-        for point, checkpoint in training.train(item["seed"], item["rate"], item["epochs"]):
+        frame = None
+        if "continuation" in item:
+            with service.transaction() as db:
+                frame = continuation.frame_for(db, item)
+        for point, checkpoint in training.train(
+            item["seed"],
+            item["rate"],
+            item["epochs"],
+            checkpoint=frame,
+        ):
             if time.monotonic() >= deadline:
                 with service.transaction(write=True) as db:
                     transition(db, item, "FAILED", "TIME_LIMIT")

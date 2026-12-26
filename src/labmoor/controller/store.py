@@ -13,7 +13,7 @@ from secrets import token_bytes
 from typing import cast
 
 from ..execution import codec, ledger
-from ..private import Record, digest, encode, require
+from ..private import Problem, Record, digest, encode, require
 from ..research import access
 from ..snapshot import policy
 from . import SCHEMA, identity, schema
@@ -90,7 +90,7 @@ def event(
 
 
 def check(db: DB, root: Root) -> sqlite3.Row:
-    schema.check(db)
+    schema.check(db, root.schema)
     row = db.execute("SELECT * FROM controller").fetchone()
     require(
         row is not None
@@ -125,6 +125,27 @@ def integrity(db: DB) -> int:
         5,
     )
     return verify_events(db)
+
+
+def verify(db: DB, version: int = SCHEMA) -> int:
+    """Run on one consistent snapshot before writing, exporting or trusting a restore."""
+    from . import audit
+
+    try:
+        schema.check(db, version)
+        count = integrity(db)
+        audit.check(db, version)
+        return count
+    except (
+        KeyError,
+        TypeError,
+        IndexError,
+        ValueError,
+        RecursionError,
+        OverflowError,
+        AttributeError,
+    ):
+        raise Problem("LEDGER_DAMAGED", 5) from None
 
 
 class Store:
@@ -183,6 +204,7 @@ def mark_interrupted(db: DB) -> None:
 @contextmanager
 def authority(root: Root) -> Iterator[Store]:
     """Old in-process workers cannot outlive this OS process. Never reissue a claimed attempt."""
+    require(root.schema == SCHEMA, "INCOMPATIBLE", 3)
     with (
         access.local_lock(root.home, "writer"),
         access.local_lock(root.home, "workbench"),
@@ -194,7 +216,7 @@ def authority(root: Root) -> Iterator[Store]:
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 row = check(db, root)
-                integrity(db)
+                verify(db, root.schema)
                 if row["instance"]:
                     event(db, "worker", "SERVICE", state="UNCLEAN_EXIT", subject=row["instance"])
                 mark_interrupted(db)
@@ -228,10 +250,10 @@ def offline(root: Root) -> Record:
     with closing(connect(root.db, readonly=True)) as db:
         db.execute("BEGIN")
         row = check(db, root)
-        count = integrity(db)
+        count = verify(db, root.schema)
         return dict(
             controller=root.id,
-            schema=SCHEMA,
+            schema=root.schema,
             events=count,
             mode=row["mode"],
             last_started=row["started"],

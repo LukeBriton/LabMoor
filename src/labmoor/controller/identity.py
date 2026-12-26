@@ -13,7 +13,7 @@ from secrets import token_hex
 from ..execution import ledger
 from ..private import Problem, Record, decode, digest, encode, local_file, require
 from ..snapshot import policy
-from . import API, SCHEMA, TARGET
+from . import API, PREVIOUS, SCHEMA, TARGET
 
 OPERATOR = "operator"
 
@@ -70,6 +70,7 @@ class Root:
     id: str
     capacity: int
     owner: str
+    schema: int = SCHEMA
 
     @property
     def db(self) -> Path:
@@ -78,7 +79,7 @@ class Root:
     def config(self) -> Record:
         return dict(
             api=API,
-            schema=SCHEMA,
+            schema=self.schema,
             target=TARGET,
             controller=self.id,
             capacity=self.capacity,
@@ -99,16 +100,27 @@ class Root:
         return raw
 
 
-def load(home: Path) -> Root:
+def load(home: Path, *, accept_previous: bool = False) -> Root:
     home = location(home)
     path = home / "controller.json"
     require(os.path.lexists(path), "CONTROLLER_MISSING", 3)
     private(home, directory=True)
     private(path)
     data = decode(policy.stable(path, 4096))
-    require(data.get("api") == API and data.get("schema") == SCHEMA, "INCOMPATIBLE", 3)
+    version = data.get("schema")
+    require(
+        data.get("api") == API
+        and type(version) is int
+        and (version == SCHEMA or (accept_previous and version == PREVIOUS)),
+        "INCOMPATIBLE",
+        3,
+    )
     root = Root(
-        home, identifier(data.get("controller")), number(data.get("capacity"), 1, 4), ledger.actor()
+        home,
+        identifier(data.get("controller")),
+        number(data.get("capacity"), 1, 4),
+        ledger.actor(),
+        number(version, PREVIOUS, SCHEMA),
     )
     require(encode(data) == encode(root.config()), "CONTROLLER_CHANGED", 3)
     private(root.db.parent, directory=True)
