@@ -277,6 +277,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/dual-copy.md`
 - `docs/evidence/P06/historical-report.md`
+- `docs/evidence/P06/history-scale.md`
 - `docs/evidence/P06/offline-input-review.md`
 - `docs/evidence/P06/pilot-acceptance.md`
 - `docs/evidence/P06/qualification.md`
@@ -789,6 +790,7 @@ Project files, relative to the repository root.
 - `tools/controller-browser.mjs`
 - `tools/install-local.py`
 - `tools/measure-controller.py`
+- `tools/measure-legacy-ledger.py`
 - `tools/measure-series.py`
 - `tools/measurements-browser.mjs`
 - `tools/workbench-browser.mjs`
