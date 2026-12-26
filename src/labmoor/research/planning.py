@@ -27,6 +27,7 @@ class _Storage:
         self.db = db
         self.past: list[limits.Allocation] | None | EllipsisType = ...
         self.rooms: dict[str, Record | None] = {}
+        self.expired: dict[str, tuple[Record, Record]] = {}
 
     @cached_property
     def policies(self) -> dict[str, Record]:
@@ -159,6 +160,20 @@ def explain_devices(row: Record, request: Record, holds: list[Record]) -> None:
         ]
 
 
+def _bound(install: Record, name: str, profile: Record, report: Record) -> bool:
+    return bool(
+        install["state"] == "VERIFIED"
+        and install["host"] == name
+        and install["target"]["root"] == profile["target"]["root"]
+        and install["binding"] == profile["binding"]
+        and install["node"] == report["node"]
+        and install["target"]["node"] == digest(report["node"])
+        and install["target"]["storage"] == digest(report["storage"]["result"]["path"])
+        and install["bootstrap"] == digest(deployment.command())
+        and deployment.supported(install)
+    )
+
+
 def readiness(
     home: Path,
     db: sqlite3.Connection,
@@ -207,6 +222,8 @@ def readiness(
         return dict(row, issue="SURVEY_REQUIRED"), detail
     age = (spec.timestamp(now) - spec.timestamp(survey["at"])).total_seconds()
     if age < 0 or age >= SURVEY_AGE:
+        if age >= SURVEY_AGE and snapshot is not None and profile["install"]:
+            snapshot.expired[name] = profile, survey
         return dict(row, issue="SURVEY_STALE"), detail
     report = survey["body"]["report"]
     row["survey_id"] = survey["id"]
@@ -249,17 +266,7 @@ def readiness(
     if not profile["install"]:
         return dict(row, issue="RUNNER_MISSING"), detail
     install = deployment.load(db, profile["install"])
-    if (
-        install["state"] != "VERIFIED"
-        or install["host"] != name
-        or install["target"]["root"] != profile["target"]["root"]
-        or install["binding"] != bound
-        or install["node"] != report["node"]
-        or install["target"]["node"] != digest(report["node"])
-        or install["target"]["storage"] != digest(storage["path"])
-        or install["bootstrap"] != digest(deployment.command())
-        or not deployment.supported(install)
-    ):
+    if not _bound(install, name, profile, report):
         return dict(row, issue="RUNNER_CHANGED"), detail
     if settings["gpu_count"] and not report["node"]["pidfd"]:
         return dict(row, issue="GPU_CONTROL_UNAVAILABLE"), detail
@@ -362,6 +369,52 @@ class Review:
         return reason
 
 
+def _stale_holds(
+    snapshot: _Storage, row: Record, request: Record, now: str, holds: list[Record]
+) -> None:
+    """Use a matching historical boot only to account for holds on a blocked candidate."""
+    name, node = row["host"], row["observed"]
+    if (
+        row["status"] != "BLOCKED"
+        or node.get("issue") != "SURVEY_STALE"
+        or name not in snapshot.expired
+    ):
+        return
+    profile, survey = snapshot.expired[name]
+    try:
+        age = (spec.timestamp(now) - spec.timestamp(node["observed_at"])).total_seconds()
+        if not 0 <= age < SYSTEM_AGE or not all(
+            type(node[k]) is int and node[k] > 0 for k in ("cpu", "memory_mib")
+        ):
+            return
+        report = survey["body"]["report"]
+        storage = report["storage"]
+        if storage["ok"] is not True or not all(
+            storage["result"][k] is True for k in ("owner", "writable", "local")
+        ):
+            return
+        install = deployment.load(snapshot.db, profile["install"])
+        if not _bound(install, name, profile, report):
+            return
+        boot = install["node"]["boot"]
+    except (
+        Problem,
+        OSError,
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+    ):
+        return
+    if not any(hold.get("boot") == boot for hold in holds):
+        return
+    accounted = planner.candidate(request, name, dict(node, boot=boot), now, holds)
+    for field in ("available", "reservations", "waiting", "rank"):
+        row[field] = accounted[field]
+
+
 def evaluate(
     home: Path,
     db: sqlite3.Connection,
@@ -417,12 +470,18 @@ def evaluate(
             sharing.add(name)
         if offline:
             row.update(blocked=["LOCAL_DRAFT"], waiting=[])
-        explain_devices(row, request, holds)
         if install:
             if request["gpu_count"] > deployment.GPU_LIMITS[install["version"]]:
                 row["blocked"].append("RUNNER_GPU_COUNT")
             limits.apply(row, install, inputs, past, limit=node["storage_limit"])
         rows.append(row)
+    # Verification compares every candidate byte in an actionable plan, even blocked
+    # alternatives. Keep those reviews intact. Never attach a stale boot to a target.
+    if holds and snapshot.expired and not any(row["status"] == "ELIGIBLE" for row in rows):
+        for row in rows:
+            _stale_holds(snapshot, row, request, now, holds)
+    for row in rows:
+        explain_devices(row, request, holds)
     if sharing:
         for row in rows:
             # Honor explicit host preference first, then prefer an unreserved viable card.

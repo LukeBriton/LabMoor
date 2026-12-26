@@ -277,6 +277,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/registration-report.md`
 - `docs/evidence/P06/research-workbench.md`
 - `docs/evidence/P06/sprint-20261219.md`
+- `docs/evidence/P06/stale-holds.md`
 - `docs/evidence/P06/storage-numbers.md`
 - `docs/evidence/P07/local-agent.md`
 - `docs/evidence/P08/controller-browser.md`
@@ -689,6 +690,7 @@ Project files, relative to the repository root.
 - `tests/test_research_segments.py`
 - `tests/test_research_selection.py`
 - `tests/test_research_source_review.py`
+- `tests/test_research_stale_holds.py`
 - `tests/test_research_storage.py`
 - `tests/test_research_storage_breakdown.py`
 - `tests/test_research_storage_budget.py`
