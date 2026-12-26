@@ -27,6 +27,18 @@ dev6 候选版可在「实验详情 → 训练追踪」查看作者说明、数�
 [重启后的节点复核](docs/23-research-workbench.md#重启后的节点复核)保留原部署和历史，
 仅在独立核对并批准后才能建立新关联。
 
+The `storage-budget-v1` controller defaults to **100 GiB per node** across projects.
+On the original controller, `research storage-budget --host worker --json` shows the
+effective limit and charges offline. Replace `worker` with the registered node name.
+Checkpoints can raise the charge above the original request. GPU memory has its own
+admission checks. Verify available disk space and site quotas separately.
+
+支持 `storage-budget-v1` 的控制端默认采用**每节点 100 GiB** 的本机存储预算，
+可[按节点调整](docs/23-research-workbench.md#节点存储预算)。在原控制端用
+`research storage-budget --host worker --json` 离线查看上限和明细，将 `worker`
+换成登记名。已确认未发送的作业计零，失联作业保留原申请。检查点可能让实际计费高于
+原声明。显存单独检查，磁盘可用空间和站点配额仍须另行核实。
+
 With dev5 and research-3.3, ordinary jobs default to no runtime deadline (`seconds = 0`).
 GPU placement checks free memory and accepts utilization up to 80%. Jobs confirmed running
 on the same controller and deployment can share a card at up to 100%. Set `min_free_mib`

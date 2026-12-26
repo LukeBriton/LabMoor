@@ -244,6 +244,8 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/storage-breakdown.md`
 - `docs/evidence/P05/storage-budget.md`
 - `docs/evidence/P05/storage-identity.md`
+- `docs/evidence/P05/storage-upgrade.md`
+- `docs/evidence/P05/storage_upgrade.py`
 - `docs/evidence/P05/study-field.md`
 - `docs/evidence/P05/submit-refusal.md`
 - `docs/evidence/P05/training.md`

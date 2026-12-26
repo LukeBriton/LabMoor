@@ -81,4 +81,5 @@ R01–R31 已经维护者接受。M 为对应阶段必需，S 为建议，L 为�
   只读跟踪应有明确期限，退出后不续读。实际测试与限制见[本地记录](evidence/P05/training.md)。
 - R04、R06、R07、R13、R14、R19–R21、R23、R24 要求[节点存储预算](adr/0047-storage-budget.md)
   可独立审阅和调整，默认 100 GiB。区分原始声明、在途预留、终态留存和另行批准的
-  目录核算。保留历史与未决提交的全部证据。测试和边界见[核算记录](evidence/P05/storage-budget.md)。
+  目录核算。保留历史与未决提交的全部证据。测试和边界见[核算记录](evidence/P05/storage-budget.md)、
+  [升级复现](evidence/P05/storage-upgrade.md)和[同一事务内的重复读取检查](evidence/P05/plan-replay.md)。

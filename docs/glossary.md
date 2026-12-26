@@ -26,6 +26,9 @@
 | Submission fence | 发送围栏 | Durable transition before a submission could reach a host |
 | Original Attempt recovery | 原尝试恢复 | Check the first host and existing receipt without dispatching again |
 | Admission | 准入 | Check declared resources, actual observations, bindings and cooperative reservations |
+| Storage budget | 存储预算 | Local per-node limit shared across projects on one controller, separate from GPU memory and site quotas |
+| Storage charge | 存储预算占用 | Bytes counted against the budget using pending requests, deployment costs and verified retention evidence |
+| Retained storage | 留存占用 | Files remaining in a managed deployment at the time of an approved measurement |
 | Runtime verification | 运行时核验 | Runner checks the actual interpreter, imports and requested device before releasing the entry point |
 | Sealed output | 封存输出 | Terminal record of size and identity, with a content digest for transferable files |
 | Remote checkpoint | 远端检查点 | Indexed metadata only in the research pilot |

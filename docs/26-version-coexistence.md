@@ -22,6 +22,10 @@ dev4 与 dev1 的双向恢复限于 research-3.1 作业。dev5（`fcdfc51`）与
   100 GiB，可[按节点调整](23-research-workbench.md#节点存储预算)。不要求升级远端
   Runner 或迁移 SQLite。切换前核对站点授权，切换后先检查各节点的生效上限与余额，
   再重新评估旧计划。历史留存测量不会自动抵扣。原版应用不识别新的本机限额或核算记录。
+  早期支持此策略的包可能没有明细。在原根离线执行 `research storage-budget --host worker --json`
+  （`worker` 换成登记名）。已有部署时用 `budget.breakdown` 核对费用构成，
+  用 `budget.measurement` 核对当前部署范围。[字段说明](03-protocol.md)列出二者的区别。
+  缺失字段不能当作零费用或零在途。更新程序后，尚未确认的预算变更请重新预览。
 - **核对核销凭据格式。** 多个开发快照共用 dev6 包号及账本结构号。用
   `research capabilities --json` 查看 `capabilities.research.reconciliation`。
   本候选的 `read` 包含 `submit-refusal-v1`、`submit-refusal-v2` 和 `handshake-absence-v1`，
@@ -112,6 +116,9 @@ $Py = Join-Path $App 'Scripts/python.exe'
 
 1. 在维护窗口记录原包版本、启动器和工作台显示的控制根指纹，核对未决请求、预留、
    授权和最新回执。结束所有本机写操作，关闭原工作台，协调共享客户端。保留旧安装。
+   沿用原应用登记的绝对路径及写法。Windows 长文件名与短文件名可能指向同一目录，
+   历史批准仍绑定原路径。出现 `APPROVAL_RECORD` 时先核对路径、操作者和批准记录。
+   参见[旧预算台账复现](evidence/P05/storage-upgrade.md)。
    先用旧环境执行 `research check-controller --json` 和 `research verify --json`，
    按[备份说明](23-research-workbench.md#升级前导出可信记录)核对可备份条件。
 2. 仅在确认兼容和有权切换时，把下列变量设为已核实的值。应用目录必须尚不存在。

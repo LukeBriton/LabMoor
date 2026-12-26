@@ -58,6 +58,23 @@ dev6 的 `research capabilities` 在 `research` 下列出各版的 `cpu_by_runne
 新留存核算的本机审阅范围含 `accounting=retained-storage-v1`，仅有效审计和对应
 终态摘要都匹配时采用。v3 帧、调查、核算请求和远端程序保持原样。
 
+[占用明细](adr/0053-storage-breakdown.md)与[核算范围](adr/0054-measurement-scope.md)
+为本机查询的增量字段。具有相同 `storage_policy` 的早期客户端可能缺少这些字段。
+解析时区分字段缺失与数值零。下表中的 CLI 路径均相对于返回对象的 `budget`。
+
+| CLI | 工作台节点 | 含义 |
+|---|---|---|
+| `limit_bytes`、`limit_source` | `budget.limit`、`budget.limit_source` | 生效值及来源。来源为 `default`、`configured` 或 `related` |
+| `charged_bytes`、`remaining_bytes` | `budget.storage`、`budget.remaining` | 当前占用与非负余额。累计原始声明只供对照 |
+| `breakdown` | `budget.breakdown` | 各类字节、部署与尝试计数。各类字节之和等于当前占用 |
+| `over_limit_bytes`、`base_shortfall_bytes` | `budget` 下同名字段 | 既有超额和新增一项最低申请的总缺口，后者已包含前者 |
+| `measurement` | `measurement` | 仅当前部署的终态尝试数、在途数、核算上限和阻断原因。无可核实的范围时为 null |
+
+变更预览中 `next_limit_bytes` 为预计生效值，可能低于本次申请值。`next_remaining_bytes`、
+`next_over_limit_bytes`、`next_base_shortfall_bytes` 按该预计值计算。
+节点的 `retention.state` 为 `measured`、`legacy` 或 `failed`。旧统计可能只有
+`totals.attempts`，失败时 `totals` 为空。以上字段不写入原计划、回执或远端消息。
+
 3.4 的 `contract.gpu` 在双卡时为有序的两个对象，`placement.devices` 顺序相同。
 预检、`spawn` 和 `ready` 的 GPU 证据使用相同次序和数量，逐项核对。CPU 仍为
 null，单卡仍为一个对象。3.3 和 3.4 的 `contract.runner` 须与各自 Runner 版本
