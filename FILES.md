@@ -284,6 +284,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/scheduling-browser.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
+- `docs/evidence/P09/dev9.md`
 - `docs/evidence/README.md`
 - `docs/evidence/initialization.md`
 - `docs/glossary.md`
