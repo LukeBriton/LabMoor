@@ -63,3 +63,4 @@
 | [0057](0057-candidate-install.md) | proposed | 独立试用包、安装绑定和本机发行范围 |
 | [0058](0058-registration-comparison.md) | proposed | 同名项目登记、比较可比性和历史报告 v3 |
 | [0059](0059-offline-maintenance.md) | proposed | 本机控制器的离线恢复、独立续算与可复核报告 |
+| [0060](0060-storage-numbers.md) | proposed | 超出 JavaScript 安全整数范围的研究存储及传输字节 |

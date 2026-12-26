@@ -91,6 +91,43 @@ CONNECTIONS = 12
 Request = socket.socket | tuple[bytes, socket.socket]
 
 
+def _byte_fields(container: str, row: Record) -> tuple[str, ...]:
+    """Only transport byte counters. Metric names and other numeric fields stay untouched."""
+    if container in ("files", "items") and "can_locate" in row and "kind" in row:
+        return ("bytes", "pending")
+    if container in ("sync", "totals") and "verified_bytes" in row:
+        return ("pending_bytes", "verified_bytes")
+    if container == "storage" and "filesystem" in row:
+        return ("free_bytes",)
+    if container == "charge" and "attempts" in row and "deployments" in row:
+        return ("bytes",)
+    if container == "budget" and "limit" in row and "remaining" in row:
+        return (
+            "storage",
+            "shortfall",
+            "over_limit_bytes",
+            "base_shortfall_bytes",
+            "declared",
+            "pending_bytes",
+        )
+    return ()
+
+
+def _browser_counts(row: Record, container: str = "") -> Record:
+    """Preserve exact counts before JSON reaches the browser's Number parser."""
+    result = dict(row)
+    for key, value in row.items():
+        if type(value) is dict:
+            result[key] = _browser_counts(value, "charge" if container == "breakdown" else key)
+        elif type(value) is list:
+            result[key] = [
+                _browser_counts(item, key) if type(item) is dict else item for item in value
+            ]
+        elif type(value) is int and value >= 2**53 and key in _byte_fields(container, row):
+            result[key] = str(value)
+    return result
+
+
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = False
@@ -117,7 +154,16 @@ class Server(ThreadingHTTPServer):
 
     def action(self, name: str, args: Record, authorization: str) -> Record:
         self.session.verify(authorization)
-        return self.app.handle(name, args)
+        if name == "locate" and type(args) is dict and type(args.get("bytes")) is str:
+            # The original checkpoint comparison still requires an exact integer match.
+            raw = args["bytes"]
+            require(
+                re.fullmatch(r"[1-9][0-9]{15,18}", raw) and 2**53 <= int(raw) < 2**63,
+                "CHECKPOINT_CHANGED",
+                3,
+            )
+            args = dict(args, bytes=int(raw))
+        return _browser_counts(self.app.handle(name, args))
 
     def asset(self, name: str) -> bytes:
         return (STATIC / name).read_bytes()

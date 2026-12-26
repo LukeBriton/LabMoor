@@ -1,5 +1,5 @@
 import {call} from "./api.js";
-import {button,bytes,html,icon,mount,time} from "./common.js";
+import {button,bytes,html,icon,mount,time,transferBytes} from "./common.js";
 import {notice} from "./dialogs.js";
 
 /** @typedef {{
@@ -95,7 +95,7 @@ export class Transfers {
     mount(target,html`<div class="transfer-line">
       <div class="inline">${icon(item.mode==="follow"?"pulse":"down")}
         <strong>${item.mode==="follow"?"限时跟踪中":item.mode==="download"?"分段取回中":"补齐文件中"}</strong>
-        ${item.mode==="download" && html`<span>${bytes(item.offset??0)} / ${bytes(item.size??0)}</span>`}
+        ${item.mode==="download" && html`<span>${transferBytes(item.offset,item.size)} / ${transferBytes(item.size,item.offset)}</span>`}
         <span role="status">已读 ${bytes(item.bytes)} · ${item.completed} / ${item.rounds} 轮</span>
         <span class="micro">${hint} · 截止 ${time(item.expires)}</span>
       </div>

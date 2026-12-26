@@ -2,6 +2,8 @@
 type RefKey = string;
 type TimeValue = string | null;
 type MaybeNumber = number | null;
+// The research HTTP adapter sends counts above Number.MAX_SAFE_INTEGER as decimal digits.
+type ByteCount = number | `${bigint}`;
 type Reference = { kind: "dataset" | "model"; name: string };
 type Device = { key: RefKey; suffix: string };
 type Card = Device & {
@@ -24,16 +26,16 @@ type EnvironmentRow = {
   runtime: (Runtime & { at: string; fingerprint: string; run:string; released:boolean }) | null;
 };
 type StorageCounts = {files: number; directories: number; logical: number; allocated: number};
-type StorageCharge = {bytes:number; attempts:number; deployments:number};
+type StorageCharge = {bytes:ByteCount; attempts:number; deployments:number};
 type StorageBreakdown = Record<
   "pending"|"reconciled"|"estimated"|"installations"|"measured"|"fallback", StorageCharge
 >;
 type Budget = {
-  storage: number; remaining: number; limit: number;
+  storage: ByteCount; remaining: number; limit: number;
 };
 type Retained = StorageCounts & {attempts: number; groups: Record<string,StorageCounts>};
 type StorageRoot = {error: string} | {
-  error: null; filesystem: string | null; free_bytes: number; owner: boolean;
+  error: null; filesystem: string | null; free_bytes: ByteCount; owner: boolean;
   writable: boolean; readonly: boolean | null; noexec: boolean | null;
   group_write: boolean; other_write: boolean; sticky: boolean;
   shared_ancestors: number; unrestricted: number; acl_levels: number; other_owners: number;
@@ -62,9 +64,9 @@ type NodeRow = {
   cards: Card[]; gpu_error: string | null; driver_cuda: string | null;
   storage: StorageRoot | null;
   budget: (Budget & {minimum_job_bytes:number;held:number; cpu:number; memory_mib:number; legacy:number;
-    declared:number; pending_bytes:number; measured_attempts:number;
-    limit_source:"default"|"configured"|"related"; over_limit_bytes:number;
-    base_shortfall_bytes:number; breakdown:StorageBreakdown;
+    declared:ByteCount; pending_bytes:ByteCount; measured_attempts:number;
+    limit_source:"default"|"configured"|"related"; over_limit_bytes:ByteCount;
+    base_shortfall_bytes:ByteCount; breakdown:StorageBreakdown;
     gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
   runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
@@ -104,7 +106,7 @@ type Recipe = RecipeKey & {
   seconds: number; gpu_count: number; files: number; available: boolean;
 };
 type Candidate = {
-  budget: (Budget & {requested:number; shortfall:number; gpu_held:boolean; gpu_total:MaybeNumber;
+  budget: (Budget & {requested:number; shortfall:ByteCount; gpu_held:boolean; gpu_total:MaybeNumber;
     gpu_limit:MaybeNumber; extended:boolean|null; short_seconds:MaybeNumber})|null;
   host: RefKey; status: string; blocked: string[]; waiting: string[]; observed_at: TimeValue;
   fresh_until: TimeValue; available: {cpu: MaybeNumber; memory_mib: MaybeNumber};
@@ -157,12 +159,13 @@ type RunRow = {
   control: string; code: MaybeNumber; verified: number; snapshot: string; submission: string;
   can_cancel: boolean; can_recover: boolean; recovery_error: string|null; needs_check: boolean;
 };
-type SyncTotals = Record<"total"|"verified"|"partial"|"unavailable"|"indexed"|"pending"|"saved"|"pending_bytes"|"unknown_sizes"|"verified_bytes",number>;
+type SyncTotals = Record<"total"|"verified"|"partial"|"unavailable"|"indexed"|"pending"|"saved"|"unknown_sizes",number>
+  & {pending_bytes:ByteCount; verified_bytes:ByteCount};
 type SyncItem = Output & {
   project_scope:string|null;
   run:string;attempt:string;host:string;project:string;group:string;indexed:boolean;
   state:"INDEXED"|"PARTIAL"|"AWAITING_VERIFICATION"|"VERIFIED"|"PENDING"|"UNAVAILABLE"|"UNSEALED";
-  key:string;pending:MaybeNumber;verified_bytes:number;saved:boolean;saved_at:TimeValue;stamp:string|null;
+  key:string;pending:ByteCount|null;verified_bytes:number;saved:boolean;saved_at:TimeValue;stamp:string|null;
   can_save:boolean;last_error:string|null;recovery_error:string|null;
 };
 type SyncPage = {
@@ -176,7 +179,7 @@ type Output = {
   download:{offset:number;at:TimeValue;action:"RANGE"|"PAUSED"|"LIMIT"|"FAILED"|"VERIFIED"|"EXPIRED"|"SEALED";
     error:string|null;checksum:string|null;ranges:number;stamp:string;run:string}|null;
   name: string; kind: "log" | "artifact" | "checkpoint"; identity: string | null;
-  bytes: MaybeNumber; sha256: string | null; truncated: boolean | null; verified: boolean;
+  bytes: ByteCount|null; sha256: string | null; truncated: boolean | null; verified: boolean;
   offset: number; available: MaybeNumber; synced_at: TimeValue; can_read: boolean; can_collect: boolean; error: string | null;
 };
 type MetricValues = Record<string,number|string>;
@@ -432,7 +435,7 @@ type ApiMap = {
   pull: [{ticket: string},Transfer];
   stop: [{ticket: string},Transfer];
   export: [{run: string;name: string},{exported: boolean}];
-  locate: [{run:string;attempt:string;submission:string;name:string;identity:string;bytes:number},
+  locate: [{run:string;attempt:string;submission:string;name:string;identity:string;bytes:ByteCount},
            {recorded:boolean;record:string;digest:string}];
 };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;

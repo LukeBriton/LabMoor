@@ -22,6 +22,11 @@ RUN = integer(1, grants.MAX_RUNS)
 HOST = integer(1, grants.MAX_NODES)
 PROJECT = integer(1, grants.MAX_PROJECTS)
 COUNT = integer()
+# An indexed checkpoint may be larger than a JavaScript safe integer. A Run
+# can contain eight such checkpoints, plus the bounded logs and artifacts.
+FILE_BYTES = dict(type="string", pattern=r"^[1-9][0-9]{15,18}$", maxLength=19)
+TOTAL_BYTES = dict(type="string", pattern=r"^[1-9][0-9]{15,19}$", maxLength=20)
+BYTE_NOTE = " Byte counts above 9007199254740991 are exact decimal strings."
 WHEN = maybe(TIME)
 VERSION = maybe(
     dict(
@@ -95,7 +100,7 @@ OBJECT = fields(
             "UNSEALED",
         ]
     ),
-    bytes=maybe(COUNT),
+    bytes=dict(anyOf=[COUNT, FILE_BYTES, dict(type="null")]),
     offset=COUNT,
     saved=FLAG,
     verified=FLAG,
@@ -114,10 +119,10 @@ COUNTS = fields(
             "pending",
             "saved",
             "verified_bytes",
-            "pending_bytes",
             "unknown_sizes",
         )
     },
+    pending_bytes=dict(anyOf=[COUNT, TOTAL_BYTES]),
     complete=FLAG,
 )
 WARNINGS = choices(
@@ -260,7 +265,7 @@ def definitions(scope: Record) -> list[Record]:
                 tool(
                     "list_artifacts",
                     "Numbered outputs including logs and checkpoints. Verified means "
-                    "recorded local completion.",
+                    "recorded local completion." + BYTE_NOTE,
                     page(run=RUN),
                     items=array(OBJECT, 8),
                     next_offset=OFFSET,
@@ -268,7 +273,7 @@ def definitions(scope: Record) -> list[Record]:
                 tool(
                     "list_sync_tasks",
                     "Read local sync intent and progress totals for selected Runs. "
-                    "This cannot copy files.",
+                    "This cannot copy files." + BYTE_NOTE,
                     page(),
                     items=array(fields(run=RUN, progress=COUNTS), 8),
                     next_offset=OFFSET,

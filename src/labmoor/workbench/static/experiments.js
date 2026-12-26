@@ -1,6 +1,6 @@
 import {
   button, bytes, elapsed, explain, gpuName, hash, html, icon, link, localRefusal, mib, nodeName, runtimeLimit,
-  note, option, pairRow, placement, projectOptions, registrationTag, runState, runTable, short, stamp, status, time, zone
+  note, option, pairRow, placement, projectOptions, registrationTag, runState, runTable, short, stamp, status, time, transferBytes, zone
 } from "./common.js";
 import {charts} from "./charts.js";
 import {tray} from "./compare.js";
@@ -215,6 +215,7 @@ export function logText(log,query) {
 /** @param {Detail} d @param {"stdout"|"stderr"} stream @param {string} query @param {HistoryPage} log */
 function logs(d,stream,query,log) {
   const current=d.files.find(f=>f.name===stream);
+  const size=current?.bytes ?? current?.available;
   const older=log.end<d.logs[stream].end;
   const result=logText(log,query);
   return html`<section class="panel pad"><div class="section-heading"><div>
@@ -243,7 +244,7 @@ function logs(d,stream,query,log) {
     </div>
     ${current?.truncated && note("日志已截断。完整性核验仅覆盖封存的部分。","warn")}
     <div class="console">
-      <div class="spread"><span>${stream} · ${bytes(current?.offset)} / ${bytes(current?.bytes ?? current?.available)}</span>
+      <div class="spread"><span>${stream} · ${transferBytes(current?.offset,size)} / ${transferBytes(size,current?.offset)}</span>
         <span>${current?.verified?"完整哈希已核验":"本地片段"} · 上次同步 ${time(current?.synced_at || null,true)}</span></div>
       <pre id="log-text" tabindex="0" aria-label="训练日志">${result.content}</pre>
     </div>
@@ -270,8 +271,8 @@ function outputs(d) {
         <td><input type="checkbox" name="outputs" value="${f.name}" aria-label="选择 ${f.name}"
           ${!f.can_read || !d.can_recover || f.verified ? "disabled":""}></td>
         <td><strong class="mono">${f.name}</strong><span class="sub">${{log:"日志",artifact:"文本结果",checkpoint:"远端检查点"}[f.kind]}</span></td>
-        <td>${bytes(f.bytes ?? f.available)}${f.truncated && html`<span class="sub">已截断</span>`}</td>
-        <td>${f.kind==="checkpoint" && !f.offset?"未取回":bytes(f.offset)}
+        <td>${transferBytes(f.bytes ?? f.available,f.offset)}${f.truncated && html`<span class="sub">已截断</span>`}</td>
+        <td>${f.kind==="checkpoint" && !f.offset?"未取回":transferBytes(f.offset,f.bytes ?? f.available)}
           ${f.download && html`<span class="sub">${f.download.ranges} 段已核验</span>`}
           ${f.download?.error && html`<span class="sub danger-text">${explain(f.download.error)}</span>`}</td>
         <td>${f.error?html`<span class="danger-text">${f.error}</span>`:

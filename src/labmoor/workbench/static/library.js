@@ -1,5 +1,5 @@
 /** Bounded projections of the same Run outputs, with reversible local-only intents. */
-import {button,bytes,empty,explain,hash,html,icon,link,nodeName,option,projectOptions,registrationTag,short,stamp,status,time} from "./common.js";
+import {button,bytes,empty,explain,hash,html,icon,link,nodeName,option,projectOptions,registrationTag,short,stamp,status,time,transferBytes} from "./common.js";
 
 const kinds={log:"日志",artifact:"结果",checkpoint:"检查点"};
 const resultTabs={all:"全部文件",artifact:"结果文件",checkpoint:"检查点",log:"日志",verified:"已核验"};
@@ -55,8 +55,8 @@ function row(data,item,sync,picking) {
       ${sync && !item.verified && !item.error && html`<span class="sub">${hint?explain(hint):
         item.can_finalize?"本机可发布":item.can_download?"需单独批准":source?"先核对索引与大小":
           item.can_read?"需确认读取":"等待原尝试核对"}</span>`}</td>
-    <td data-name="本机 / 远端"><span class="progress-size" title="${item.offset} B / ${amount??"未知"}">${bytes(item.offset)} / ${bytes(amount)}</span>
-      ${amount!=null && amount>0 && html`<progress aria-label="${item.name} 本机进度" max="${amount}" value="${item.offset}"></progress>`}
+    <td data-name="本机 / 远端"><span class="progress-size" title="${item.offset} B / ${amount==null?"未知":amount+" B"}">${transferBytes(item.offset,amount)} / ${transferBytes(amount,item.offset)}</span>
+      ${typeof amount==="number" && amount>0 && html`<progress aria-label="${item.name} 本机进度" max="${amount}" value="${item.offset}"></progress>`}
       ${sync?html`<span class="sub">核验 ${bytes(item.verified_bytes)} · 余 ${bytes(item.pending)}</span>`:
         item.download?.checksum?html`<span class="sub">本机 SHA-256 ${hash(item.download.checksum,10)}</span>`:
         item.sha256?html`<span class="sub">SHA-256 ${hash(item.sha256,10)}</span>`:

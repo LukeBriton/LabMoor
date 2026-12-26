@@ -52,6 +52,11 @@ def pick(row: Record, *keys: str) -> Record:
     return {k: row[k] for k in keys}
 
 
+def byte_count(value: int | None) -> int | str | None:
+    require(value is None or type(value) is int, "LOCAL_UNAVAILABLE", 3)
+    return str(value) if value is not None and value >= 2**53 else value
+
+
 def projects(db: sqlite3.Connection, cat: Catalog, scope: Record, args: Record) -> Record:
     rows = []
     for i, row in enumerate(scope["projects"], 1):
@@ -289,6 +294,7 @@ def query(home: Path, scope: Record, name: str, args: Record) -> Record:
                 if name == "list_sync_tasks":
                     require(tasks is not None, "LOCAL_UNAVAILABLE", 3)
                     progress = sync_tasks.progress(sync_tasks.objects(cat, entry, tasks))
+                    progress["pending_bytes"] = byte_count(progress["pending_bytes"])
                     rows.append(dict(run=index, progress=progress))
                 else:
                     rows.append(status(db, home, scope, index, plan, entry))
@@ -305,11 +311,11 @@ def query(home: Path, scope: Record, name: str, args: Record) -> Record:
                 [
                     dict(
                         object=i,
+                        bytes=byte_count(f["bytes"]),
                         **pick(
                             f,
                             "kind",
                             "state",
-                            "bytes",
                             "offset",
                             "saved",
                             "verified",

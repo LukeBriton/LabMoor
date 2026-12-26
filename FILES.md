@@ -104,6 +104,7 @@ Project files, relative to the repository root.
 - `docs/adr/0057-candidate-install.md`
 - `docs/adr/0058-registration-comparison.md`
 - `docs/adr/0059-offline-maintenance.md`
+- `docs/adr/0060-storage-numbers.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -268,6 +269,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/registration-report.md`
 - `docs/evidence/P06/research-workbench.md`
 - `docs/evidence/P06/sprint-20261219.md`
+- `docs/evidence/P06/storage-numbers.md`
 - `docs/evidence/P07/local-agent.md`
 - `docs/evidence/P08/controller-browser.md`
 - `docs/evidence/P08/controller-scale.md`
@@ -542,6 +544,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_processes.py`
 - `tests/test_agent_project_scope.py`
 - `tests/test_agent_stdio.py`
+- `tests/test_agent_storage_numbers.py`
 - `tests/test_agent_study.py`
 - `tests/test_candidate_package.py`
 - `tests/test_capabilities.py`
@@ -682,6 +685,7 @@ Project files, relative to the repository root.
 - `tools/check-controller-upgrade.py`
 - `tools/check-local-transfer.py`
 - `tools/check-routes.py`
+- `tools/check-storage-numbers.mjs`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`
 - `tools/controller-browser.mjs`

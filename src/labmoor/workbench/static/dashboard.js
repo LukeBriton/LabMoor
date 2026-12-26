@@ -458,7 +458,7 @@ function budget(data,n) {
     <div class="spread allowance"><label for="declarations">存储预算占用 ${budgetBytes(b.storage,b.limit)} / ${bytes(b.limit)}</label>
       <strong>剩余 ${budgetBytes(b.remaining,b.minimum_job_bytes)}</strong></div>
     <progress id="declarations" class="capacity${b.base_shortfall_bytes?" low":""}"
-      value="${Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
+      value="${typeof b.storage==="string"?b.limit:Math.min(b.storage,b.limit)}" max="${b.limit}"></progress>
     ${capacityWarning(n)}
     <div class="budget-grid">
       <div><span>上限来源</span><strong>${sources[b.limit_source]}</strong></div>

@@ -146,3 +146,11 @@ controller_diagnostics、controller_lifecycle、candidate_package、controller_b
 当前工作树构建 SHA-256 为
 `55d0b986c53eb59a2503c8b700fe0297c3270f0e8877280fb20d3322ffeac8b8`。
 准备按本提交从 Git 独立导出、构建、安装、执行双系统回归。不推送公开仓库。
+
+## 10 · dev9 首批研究模式修复
+
+以 dev8 打包提交 `cbab8b8` 为基线。对应 [0060](../../adr/0060-storage-numbers.md)，
+修复超大检查点索引导致 MCP 整页不可用、浏览器定位舍入和 32 MiB + 1 B 进度误读。
+[CLI、MCP 与 390/1440 像素浏览器实测](../P06/storage-numbers.md)记录复现与回归，
+118 项通过，102.57 s。授权、精确准入和 16 GiB 传输上限不变。
+旧 Runner 和生产状态不受影响。安装版复验另记。

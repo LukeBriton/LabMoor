@@ -1,5 +1,5 @@
 import {
-  bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
+  budgetBytes, bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
   observationError, option, pairRow, placement, runtimeLimit, short, status, time
 } from "./common.js";
 import {ancestry} from "./templates.js";
@@ -296,8 +296,8 @@ export function authorize(data,review) {
       ${review.attempt && pairRow("原始 Attempt",hash(review.attempt,16))}
       ${review.names.length>0 && pairRow("选中内容",review.names.join(" · "))}
       ${review.download && review.window && [
-        pairRow("文件大小",bytes(review.download.size)+" · 已核验 "+bytes(review.download.offset)),
-        pairRow("本次最多",bytes(review.window.bytes??0)+" · 每段不超过 "+bytes(review.window.chunk)),
+        pairRow("文件大小",budgetBytes(review.download.size)+" · 已核验 "+budgetBytes(review.download.offset)),
+        pairRow("本次最多",budgetBytes(review.window.bytes??0)+" · 每段不超过 "+budgetBytes(review.window.chunk)),
         pairRow("SSH 连接",review.window.seconds+" 秒内最多 "+review.window.rounds+" 次"),
         pairRow("文件身份",hash(review.download.identity)),
         pairRow("来源",review.download.pinned?"续传时核对首次读取的文件属性":"首次读取时固定文件属性"),
@@ -391,7 +391,7 @@ export function reviewLocation(data,d,file) {
     <dl class="facts">
       ${pairRow("原节点",nodeName(data,d.placement.host))}
       ${pairRow("检查点",file.name)}
-      ${pairRow("记录大小",bytes(file.bytes))}
+      ${pairRow("记录大小",file.bytes==null?"—":budgetBytes(file.bytes))}
       ${pairRow("文件身份",hash(file.identity))}
       ${pairRow("Run",hash(d.run))}
       ${pairRow("Attempt",hash(d.attempt))}
