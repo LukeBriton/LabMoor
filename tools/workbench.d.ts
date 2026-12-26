@@ -462,6 +462,7 @@ type LocalDispatch = {
 };
 type LocalHealth = {
   queue?:LocalQueue;
+  features?:string[];
   api:string; version:string; schema?:number; build:string; controller:string; instance:string; target:string;
   mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
   at:string; role:"operator"|Exclude<LocalRole,"report">; project:string|null; expires:string|null;
@@ -589,6 +590,32 @@ type SeriesInfo = {series:SeriesItem;summary:SeriesSummary|null};
 type SeriesUpdate = LocalRequest & {series:string;revision:number};
 type SeriesAck = {series:SeriesItem};
 type SeriesPart = {offset:number;data:string;next:number|null;sha256:string};
+type AlignSide = "baseline"|"candidate";
+type AlignInput = {
+  baseline:string;baseline_segment:number;candidate:string;candidate_segment:number;
+  split:SeriesSplit;metric:SeriesMetric;
+};
+type AlignSource = {
+  id:string;label:string;format:"csv"|"jsonl";sha256:string;receipt:string;
+  segment:number;rows:number;n:number;first_step:number;last_step:number;
+};
+type AlignPreview = {
+  format:"local-alignment-1";baseline:AlignSource;candidate:AlignSource;split:SeriesSplit;
+  metric:SeriesMetric;direction:"candidate_minus_baseline";digest:string;
+};
+type AlignPoint<T=number> = {
+  index:number;step:number;baseline:T|null;candidate:T|null;delta:number|null;
+};
+type AlignReference = {line:number;offset:number;length:number;value:number|null};
+type AlignRow = AlignPoint<AlignReference>;
+type AlignCursor = {after:number;from_step?:never}|{from_step:number;after?:never}|{from_step?:never;after?:never};
+type AlignComparison = {
+  total:number;n:number;baseline_only:number;candidate_only:number;neither:number;
+  low:AlignPoint|null;high:AlignPoint|null;last:AlignPoint|null;
+  sampling:"all"|"bucket_extrema";samples:AlignPoint[];evidence:string;
+};
+type AlignPage = LocalPage<AlignRow> & {preview:AlignPreview;comparison:AlignComparison};
+type AlignExport = {evidence:string;directory:string;json:LocalExportFile;csv:LocalExportFile};
 type LocalDecision = LocalRequest & {plan:string;digest:string};
 type ServiceOperation = "pause"|"resume"|"drain"|"stop";
 type ControllerMap = {
@@ -621,6 +648,9 @@ type ControllerMap = {
   "series-data":[{series:string;after?:number;limit?:number},LocalPage<SeriesPoint>];
   "series-curve":[SeriesFilter & {series:string},{curve:SeriesCurve}];
   "series-source":[{series:string;offset:number},SeriesPart];
+  "series-compare":[AlignInput & ({reviewed?:never}|({reviewed:string;limit?:number} & AlignCursor)),
+    {preview:AlignPreview}|AlignPage];
+  "series-compare-export":[AlignInput & {reviewed:string;evidence:string},AlignExport];
   "series-create":[LocalRequest & SeriesFile,SeriesAck];
   "series-append":[SeriesUpdate & {offset:number;data:string},SeriesAck];
   "series-pause":[SeriesUpdate,SeriesAck];

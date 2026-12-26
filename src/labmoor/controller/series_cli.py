@@ -28,6 +28,19 @@ READ = {
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    compare = commands.add_parser("series-compare", help="review two measurements at exact steps")
+    compare.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+    for side in ("baseline", "candidate"):
+        compare.add_argument("--" + side, required=True, help="ready measurement ID")
+        compare.add_argument("--" + side + "-segment", type=int, required=True)
+    compare.add_argument("--split", choices=series_codec.SPLITS, required=True)
+    compare.add_argument("--metric", choices=series_codec.METRICS, required=True)
+    compare.add_argument("--reviewed", help="preview digest after confirming comparable meanings")
+    compare.add_argument("--after", type=int, help="last step returned, including zero")
+    compare.add_argument("--from-step", type=int, help="first step to include, or the next one")
+    compare.add_argument("--limit", type=int, help="1–100 rows (requires review)")
+    compare.add_argument("--export", help="reviewed comparison evidence to publish both files")
+
     for name in ("series-import", "series-export", *READ, *CONTROL):
         op = commands.add_parser(name, help="local numeric measurements (operator only)")
         op.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
@@ -277,6 +290,15 @@ def _export(home: Path, args: argparse.Namespace) -> Record:
 
 def execute(home: Path, args: argparse.Namespace) -> Record:
     name = args.operation
+    if name == "series-compare":
+        from . import alignment_view
+
+        keys = alignment_view.SELECT.split() + ["reviewed", "after", "from_step", "limit"]
+        query = {k: getattr(args, k) for k in keys if getattr(args, k) is not None}
+        if args.export is not None:
+            query["evidence"] = args.export
+            name = "series-compare-export"
+        return client.call(home, name, query)
     if name == "series-import":
         return _upload(home, args)
     if name == "series-export":

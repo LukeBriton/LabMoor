@@ -22,11 +22,12 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
         assert template.count(name) == 1
     assert "<script" not in template and "http://" not in template and "https://" not in template
     names = re.findall('href="([^"]+)"', template)
-    assert len(set(names)) == 6 and all(Path(name).name == name for name in names)
+    assert len(names) == len(set(names)) == 7 and all(Path(name).name == name for name in names)
     inputs = [TOOLS.parent / "docs" / name for name in names]
-    sample = TOOLS.parent / "examples" / "metrics.synthetic.csv"
-    assert sample.name in template
-    inputs.append(sample)
+    samples = ["metrics.synthetic.csv", "metrics.candidate.synthetic.csv"]
+    for name in samples:
+        assert name in template
+        inputs.append(TOOLS.parent / "examples" / name)
     stub = tmp_path / "START-HERE.html"
     stub.write_text(template, encoding="utf-8")
     inputs.append(stub)
@@ -35,7 +36,7 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
     repeated = KIT(second, "0.1.0.dev8", "1786400000", inputs)
     assert original.read_bytes() == repeated.read_bytes()
     with zipfile.ZipFile(original) as archive:
-        assert set(archive.namelist()) == {*names, sample.name, "START-HERE.html", "SHA256SUMS"}
+        assert set(archive.namelist()) == {*names, *samples, "START-HERE.html", "SHA256SUMS"}
         hashes = dict(
             line.split("  ")[::-1] for line in archive.read("SHA256SUMS").decode().splitlines()
         )
@@ -70,3 +71,46 @@ def test_installed_walkthrough_inputs_and_missing_f1():
     assert series_codec.curve(points, 0, "val", "f1")["missing"] == 1
     assert series_codec.curve(points, 0, "val", "f1")["n"] == 5
     assert series_codec.curve(points, 1, "train", "loss")["samples"][0]["step"] == 0
+
+
+def test_walkthrough_step_alignment_and_file_receipts(tmp_path):
+    from test_controller_alignment_view import add, export, query, reviewed, see
+
+    from labmoor.controller import store
+
+    guide = (TOOLS.parent / "docs" / "32-local-measurements.md").read_text("utf-8")
+    with store.authority(store.initialize(tmp_path / "按步比较")) as active:
+        ids = []
+        for name, size in [
+            ("metrics.synthetic.csv", 808),
+            ("metrics.candidate.synthetic.csv", 626),
+        ]:
+            raw = (TOOLS.parent / "examples" / name).read_bytes()
+            assert len(raw) == size and hashlib.sha256(raw).hexdigest() in guide
+            ids.append(add(active, raw))
+        args = reviewed(active, query(*ids))
+        page = see(active, args)
+        info = page["comparison"]
+        assert [info[k] for k in ("total", "n", "baseline_only", "candidate_only", "neither")] == [
+            7,
+            3,
+            2,
+            1,
+            1,
+        ]
+        assert info["low"]["step"] == 20 and info["high"]["step"] == info["last"]["step"] == 60
+        assert [round(row["delta"], 2) for row in page["items"] if row["delta"] is not None] == [
+            0.03,
+            -0.03,
+            0.06,
+        ]
+        assert page["items"][3]["candidate"] is None
+        located = see(active, args, from_step=45)["items"][0]
+        assert located["step"] == 50 and located["candidate"]["line"] == 11
+        assert located["candidate"]["value"] is None
+        result = export(active, dict(args, evidence=info["evidence"]))
+        assert result["json"]["sha256"] == info["evidence"]
+        assert (
+            len((active.root.home / result["directory"] / "aligned.csv").read_bytes().splitlines())
+            == 8
+        )

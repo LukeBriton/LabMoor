@@ -80,6 +80,7 @@ FILES = {
             "monitor",
             "paired",
             "measurements",
+            "alignment",
         )
     },
 }

@@ -370,6 +370,10 @@ def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Re
 
 def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> Record:
     require(type(action) is str and type(args) is dict, "INVALID_REQUEST")
+    if actor == OPERATOR and action in ("series-compare", "series-compare-export"):
+        from . import alignment_view
+
+        return alignment_view.read(service, actor, action, args)
     mutation = action in WRITES
     with service.lock:
         with service.transaction(write=mutation) as db:

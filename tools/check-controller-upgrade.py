@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev12 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev13 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -29,8 +29,17 @@ DEV9_PIN = "e1129cdeae9fc5e79522d0d968eff377d86e2ce673be2bdf725e8ab9fa39d9c5"
 DEV10_PIN = "de3693638bfa6e9d352ad1b130c327c0752ed99e6107de9ea1ddd2e2e7b02a2b"
 DEV11_PIN = "950c99dc76302f79d0849072b82094a8b7022d516b445598ae5d8e1282ce20d4"
 DEV12_PIN = "8b34dbfe17c89590910bf90604988a527ac457ba8d0c77bd7e28005746d65983"
-PINS = {7: OLD_PIN, 8: DEV8_PIN, 9: DEV9_PIN, 10: DEV10_PIN, 11: DEV11_PIN, 12: DEV12_PIN}
-SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005, 13: 8006}
+DEV13_PIN = "7b2398603c508daebdc4bf6ada2772b9b832a167a218fed457aeefdcaaf6f8f0"
+PINS = {
+    7: OLD_PIN,
+    8: DEV8_PIN,
+    9: DEV9_PIN,
+    10: DEV10_PIN,
+    11: DEV11_PIN,
+    12: DEV12_PIN,
+    13: DEV13_PIN,
+}
+SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005, 13: 8006, 14: 8006}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
@@ -376,7 +385,7 @@ def migrate(
     assert all(restored["counts"][k] == 0 for k in ("queued", "approved", "shared"))
     for key in ("points", "tasks", "projects", "plans", "reports", "consumed", "grants"):
         assert restored["counts"][key] == summary["counts"][key]
-    assert not (target / "runtime.json").exists() and not (target / "reports").exists()
+    assert not any((target / name).exists() for name in ("runtime.json", "reports", "comparisons"))
     assert [p.name for p in (target / "credentials").iterdir()] == ["operator.key"]
     verify_rows(old, target, before, after, fixtures)
     assert cli(current, target, "status")["mode"] == "PAUSED"
@@ -669,7 +678,7 @@ def entry(program, home, flag):
 
 
 def stale_entry(program, home, *, stop):
-    # Never open a browser. Only the new launcher is expected to guard --stop.
+    # Never open a browser. Launchers since dev12 are expected to guard --stop.
     folder = home / "research" / "sessions"
     before = set(folder.glob("open-*.html"))
     for flag in ("--no-open", "--stop") if stop else ("--no-open",):
@@ -717,9 +726,9 @@ def handoff(previous, current, home, build, history, fixtures, grants, replay, p
         live = cli(current, home, "health")
         assert live["build"] == build and live["mode"] == "PAUSED"
         assert live["queue"]["held"] == 1 and live["counts"]["BLOCKED"] == 0
-        stale_entry(previous, home, stop=False)
+        stale_entry(previous, home, stop=live["schema"] >= 8006)
         check_center(current, home, live, foreign=False)
-        unchanged(current, home, history, 8005)
+        unchanged(current, home, history, live["schema"])
         assert cli(current, home, *replay)["task"] == pending
         assert cli(current, home, "grants")["grants"] == grants[::-1]
         series_budget(current, home, fixtures, 0)
@@ -734,6 +743,40 @@ def first_measurement(program, home):
         "csv",
         b"step,split,loss,accuracy\r\n0,val,1.5,\r\n5,val,0.25,0.75",
     )
+
+
+def alignment(program, home, fixtures):
+    """The original CSV and recovered JSONL have two steps in common."""
+    first = fixtures[0]["item"]
+    second = next(f["item"] for f in fixtures if f["item"]["label"] == "接收中")
+    args = [
+        "series-compare",
+        "--baseline",
+        first["id"],
+        "--candidate",
+        second["id"],
+        "--baseline-segment",
+        0,
+        "--candidate-segment",
+        0,
+        "--split",
+        "val",
+        "--metric",
+        "loss",
+    ]
+    preview = cli(program, home, *args)["preview"]
+    assert preview["baseline"]["receipt"] == first["receipt"]
+    assert preview["candidate"]["receipt"] == second["receipt"]
+    args.extend(["--reviewed", preview["digest"]])
+    result = cli(program, home, *args, "--from-step", 4, "--limit", 2)
+    info = result["comparison"]
+    assert info["n"] == 2 and info["total"] == 512 and info["last"]["delta"] == -0.25
+    assert [r["step"] for r in result["items"]] == [4, 5] and result["next"] == 5
+    files = cli(program, home, *args, "--export", info["evidence"])
+    output = home / "comparisons" / info["evidence"]
+    assert files["directory"] == output.relative_to(home).as_posix()
+    assert hashlib.sha256((output / "comparison.json").read_bytes()).hexdigest() == info["evidence"]
+    assert len((output / "aligned.csv").read_bytes().splitlines()) == 513
 
 
 def check(base, args, release, wheel, successor):
@@ -774,7 +817,12 @@ def check(base, args, release, wheel, successor):
         assert "local-maintenance-1" in after["operator_features"]
     if version >= 8006:
         assert {"frozen-report-grant-1", "grant-pages-1"} <= set(after["operator_features"])
-        assert len(after["mcp"]["report"]) == 4 and "report" not in before["mcp"]
+        assert len(after["mcp"]["report"]) == 4
+        assert ("report" in before["mcp"]) == (old_version >= 8006)
+    if successor >= 14:
+        assert "local-alignment-1" in after["operator_features"]
+        if compatible:
+            assert before["mcp"] == after["mcp"]
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
@@ -815,6 +863,8 @@ def check(base, args, release, wheel, successor):
         original_grants = [grant]
         if old_version >= 8004:
             original_grants.append(limited_grant(previous, old, key))
+        if old_version >= 8006:
+            original_grants.append(share_frozen(previous, old, evidence["summary"]))
         if compatible:
             live = cli(previous, old, "health")
             assert live["build"] == before["build"]
@@ -843,7 +893,8 @@ def check(base, args, release, wheel, successor):
         archive,
         (old_version, version),
         len(history) + 1,
-        retired=len(original_grants),
+        retired=len(original_grants) - int(old_version >= 8006),
+        report_shares=int(old_version >= 8006),
         compatible=compatible,
         fixtures=fixtures,
     )
@@ -994,6 +1045,8 @@ def check(base, args, release, wheel, successor):
                 for fixture in fixtures[1:3]:
                     ready_measurement(current, copy, fixture)
                 series_budget(current, copy, fixtures, 16384)
+                if successor >= 14:
+                    alignment(current, copy, fixtures)
         assert fingerprints(target) == published
     assert fingerprints(old) == original and cli(previous, old, "status")["service"] == "STOPPED"
     assert fingerprints(old) == original
@@ -1029,6 +1082,8 @@ def check(base, args, release, wheel, successor):
         )
     if version >= 8006:
         print("Frozen report binding and receipt preserved without access on the new root")
+    if successor >= 14:
+        print("Compared two recovered sources at exact steps and exported all 512 union rows")
     if predecessor_prefix:
         print("Original 49152-byte prefix restored twice, resumed and verified byte for byte")
     if has_reports:
@@ -1045,13 +1100,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev12-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev13-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 13)
+    successor = pinned.get(args.candidate_sha256, 14)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

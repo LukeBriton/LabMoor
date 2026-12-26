@@ -195,8 +195,16 @@ def inspect_sdist(source, package, version):
             "tools/check-stale-holds.mjs",
             "tools/check-controller-series.py",
             "tools/measurements-browser.mjs",
+            "tools/check-alignment.py",
+            "tools/check-alignment.mjs",
+            "src/labmoor/controller/alignment.py",
+            "src/labmoor/controller/alignment_view.py",
+            "src/labmoor/controller/alignment_export.py",
+            "src/labmoor/workbench/static/alignment.js",
             "docs/32-local-measurements.md",
+            "docs/33-measurement-comparison.md",
             "examples/metrics.synthetic.csv",
+            "examples/metrics.candidate.synthetic.csv",
         }
         <= files,
         "sdist incomplete",
@@ -339,7 +347,9 @@ def build(commit, dest):
             "docs/30-controller-backup.md",
             "docs/31-controller-reports.md",
             "docs/32-local-measurements.md",
+            "docs/33-measurement-comparison.md",
             "examples/metrics.synthetic.csv",
+            "examples/metrics.candidate.synthetic.csv",
         ):
             data = (src / path).read_bytes()
             safe(path, data)

@@ -1,9 +1,10 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev13，controller/1，schema 8006。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev14，controller/1，schema 8006。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
-训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)。与已有 SSH 研究模式独立。
+训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)，
+[比较两次训练并逐行核对来源](33-measurement-comparison.md)。与已有 SSH 研究模式独立。
 生产研究继续使用原安装、原控制根和原许可。
 
 ## 快速试用
@@ -21,7 +22,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev13-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev14-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -49,7 +50,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev13-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev14-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -94,7 +95,9 @@ Windows 双击 `App\Manage-LabMoor.cmd`。Linux 可运行 `App/Manage-LabMoor`�
 可在「指标文件」单独使用离线包内的 `metrics.synthetic.csv`，无须先登记项目。
 核对大小 808 B 和 `SHA256SUMS`，用 CSV 格式和自选的非敏感标签确认导入。
 片段 0 的 val 在第 30 步缺 F1，另一片段从零计数。按点查看原行，
-也可以导出后核对字节。原内容会进入私有备份。请先阅读[保留范围](32-local-measurements.md)。
+也可以导出后核对字节。离线包还附 `metrics.candidate.synthetic.csv`。
+分别导入两份示例，在第一份的曲线区域选「按步比较」，选片段 0、val、F1，
+核对同一步的候选减基线。共 7 个步号，可算出 3 个差值。原内容会进入私有备份。请先阅读[保留范围](32-local-measurements.md)。
 无论是否有 Agent 在读项目，这些资料始终只供操作员通过本机接口访问。
 
 ## 独立 CLI

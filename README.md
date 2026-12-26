@@ -7,7 +7,7 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev13 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev14 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Operators can hold or reprioritize individual queued jobs. Each
@@ -18,13 +18,14 @@ A reviewed checkpoint can start an independent run. Keep an
 [immutable report](docs/31-controller-reports.md) or [restore stopped history](docs/30-controller-backup.md)
 into a fresh, paused controller. Training is limited to the built-in classifier and has no remote dispatch.
 Operators can also [import local CSV or JSONL metrics](docs/32-local-measurements.md),
-resume interrupted transfers and inspect original rows. Imported files stay private
+resume interrupted transfers and [compare two curves at matching steps](docs/33-measurement-comparison.md).
+Each value links back to its original row. Imported files stay private
 to the operator and are included in local backups.
 Use `App\Manage-LabMoor.cmd` on Windows with Tk to inspect the installation, stop the
 service, check an archive and rehearse a restore before creating a new controller.
 Keep the original installation and controller for ongoing research.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev13。工作台、CLI 和 MCP
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev14。工作台、CLI 和 MCP
 共用持久任务与审批。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可以委托 Agent 读取项目并仅提交一份已批准的计划。若只想分享一份封存报告，
 可单独授权查看该报告的统计、曲线和配对差值。在历史报告内选择两种学习率，
@@ -32,7 +33,7 @@ Keep the original installation and controller for ongoing research.
 检查点和对比数据。支持另行审阅续算、保存[历史报告](docs/31-controller-reports.md)以及
 [停机备份和异地恢复](docs/30-controller-backup.md)。新根只运行本机合成任务。
 操作员可[分段导入 CSV 或 JSONL 指标](docs/32-local-measurements.md)，
-按曲线查回原行。原始字节进入私有备份，受托方无权访问。
+[按相同步号比较两条曲线](docs/33-measurement-comparison.md)，回查原行并导出完整差值表。原始字节进入私有备份，受托方无权访问。
 Windows 可用 `App\Manage-LabMoor.cmd` 核对构建、停机备份、校验和预演恢复。
 原 SSH 研究工作流继续使用原安装和原根。
 

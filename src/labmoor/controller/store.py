@@ -156,6 +156,8 @@ class Store:
         self.db = db
         self.instance = instance
         self.lock = threading.RLock()
+        # Serialize full-file analysis without retaining the ledger lock during numeric work.
+        self.analysis_lock = threading.Lock()
         self.stopping = threading.Event()
         self.ready = threading.Condition(self.lock)
         self.failed = threading.Event()

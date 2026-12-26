@@ -432,6 +432,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         if scope.actor == OPERATOR:
             from . import operations, scheduling
 
+            health["features"] = ["local-alignment-1"]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:
             health["permit"] = scope.permit

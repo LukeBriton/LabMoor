@@ -1,7 +1,8 @@
 # 本机合成研究的 MCP 协作
 
 [controller/1](adr/0055-local-controller.md) 的 MCP 委托限于独立候选根上的内置 CPU 分类实验。
-[手工导入的指标资料](32-local-measurements.md)不进入项目视图，也没有对应的 MCP 工具。
+[手工导入的指标资料](32-local-measurements.md)及其[比较结果](33-measurement-comparison.md)仅供本机操作员使用。
+五种 MCP 角色均不能列举或读取这些内容。
 每个 stdio 进程使用一份限时的本机授权，范围为单个项目或一份封存报告。
 工作台、CLI 和这些进程使用同一控制器。
 旧版[静态摘要与限时共享](24-local-agent.md)和[受托单机实验](25-reviewed-studies.md)
@@ -96,7 +97,7 @@ tool_timeout_sec = 30
 
 ## 仅共享一份封存报告
 
-适用 dev13、schema 8006。若只需复核一份[历史报告](31-controller-reports.md)，
+适用 dev13 和 dev14，schema 8006。若只需复核一份[历史报告](31-controller-reports.md)，
 选择 `report`。项目 `read` 还会披露后续任务和任务标识。需要分别撤销时，请分别签发。
 
 在「历史报告」中查看已保存的报告，在「仅共享这份报告」中填写 1 至 1440 分钟，

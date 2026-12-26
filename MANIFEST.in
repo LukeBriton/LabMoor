@@ -39,7 +39,11 @@ include docs/29-local-experiment.md
 include docs/30-controller-backup.md
 include docs/31-controller-reports.md
 include docs/32-local-measurements.md
+include docs/33-measurement-comparison.md
 include examples/metrics.synthetic.csv
+include examples/metrics.candidate.synthetic.csv
+include tools/check-alignment.py
+include tools/check-alignment.mjs
 include tools/check-controller-series.py
 include tools/check-controller-desktop.py
 include tools/measurements-browser.mjs

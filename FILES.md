@@ -46,6 +46,7 @@ Project files, relative to the repository root.
 - `docs/30-controller-backup.md`
 - `docs/31-controller-reports.md`
 - `docs/32-local-measurements.md`
+- `docs/33-measurement-comparison.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -113,6 +114,7 @@ Project files, relative to the repository root.
 - `docs/adr/0065-local-measurements.md`
 - `docs/adr/0066-local-maintenance-center.md`
 - `docs/adr/0067-frozen-report-access.md`
+- `docs/adr/0068-measurement-comparison.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -282,6 +284,9 @@ Project files, relative to the repository root.
 - `docs/evidence/P06/stale-holds.md`
 - `docs/evidence/P06/storage-numbers.md`
 - `docs/evidence/P07/local-agent.md`
+- `docs/evidence/P08/alignment-cli.md`
+- `docs/evidence/P08/alignment-ui.md`
+- `docs/evidence/P08/alignment-values.md`
 - `docs/evidence/P08/controller-browser.md`
 - `docs/evidence/P08/controller-scale.md`
 - `docs/evidence/P08/journal.md`
@@ -319,6 +324,7 @@ Project files, relative to the repository root.
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
+- `examples/metrics.candidate.synthetic.csv`
 - `examples/metrics.synthetic.csv`
 - `examples/queue.synthetic.json`
 - `examples/queue.toml`
@@ -371,6 +377,9 @@ Project files, relative to the repository root.
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
 - `src/labmoor/controller/__init__.py`
+- `src/labmoor/controller/alignment.py`
+- `src/labmoor/controller/alignment_export.py`
+- `src/labmoor/controller/alignment_view.py`
 - `src/labmoor/controller/analysis.py`
 - `src/labmoor/controller/audit.py`
 - `src/labmoor/controller/backup.py`
@@ -559,6 +568,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/server.py`
 - `src/labmoor/workbench/service.py`
 - `src/labmoor/workbench/static/agent.js`
+- `src/labmoor/workbench/static/alignment.js`
 - `src/labmoor/workbench/static/api.js`
 - `src/labmoor/workbench/static/app.js`
 - `src/labmoor/workbench/static/charts.js`
@@ -600,6 +610,9 @@ Project files, relative to the repository root.
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
 - `tests/test_coexistence_numbers.py`
+- `tests/test_controller_alignment.py`
+- `tests/test_controller_alignment_cli.py`
+- `tests/test_controller_alignment_view.py`
 - `tests/test_controller_analysis.py`
 - `tests/test_controller_backup.py`
 - `tests/test_controller_bound_launcher.py`
@@ -743,6 +756,8 @@ Project files, relative to the repository root.
 - `tests/test_workbench_reopen.py`
 - `tools/build-candidate.py`
 - `tools/candidate-start.html`
+- `tools/check-alignment.mjs`
+- `tools/check-alignment.py`
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
 - `tools/check-controller-desktop.py`

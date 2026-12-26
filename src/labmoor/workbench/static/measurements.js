@@ -46,6 +46,8 @@ let transfer=null;
 let marker=0;
 
 export const awaiting=()=>info?.series.state==="QUEUED";
+/** @param {string} id */
+export const selectedCurve=id=>info?.series.id===id?curve:null;
 
 /** @param {unknown} valid */
 function check(valid) {
@@ -203,8 +205,9 @@ function pager(page,next) {
   </nav>`;
 }
 
-/** @param {SeriesListing} result @param {ControllerMode} mode @param {number} page @param {number|null} next */
-function library(result,mode,page,next) {
+/** @param {SeriesListing} result @param {ControllerMode} mode @param {number} page
+ * @param {number|null} next @param {boolean} align */
+function library(result,mode,page,next,align) {
   const room=result.budget;
   const full=room.count>=room.max_count || room.available<=0;
   return html`<div class="measure-intro">
@@ -219,7 +222,7 @@ function library(result,mode,page,next) {
     ${budget(room)}
   </div>
   <section class="panel section">
-    <header class="panel-heading"><h2>指标记录</h2><span class="micro">按创建时间倒序</span></header>
+    <header class="panel-heading"><h2>指标记录</h2><span class="micro">${align?"打开已就绪的文件可按步比较 · ":""}按创建时间倒序</span></header>
     ${result.items.length?html`<ul class="local-list measure-list">
       ${result.items.map(t=>html`<li data-series="${t.id}">
         <div><a class="run-link" href="#measurement/${t.id}">${t.label}</a>
@@ -273,14 +276,15 @@ function graphic(data) {
     </div>`;
 }
 
-/** @param {SeriesSummary} summary @param {SeriesCurve} data */
-function chart(summary,data) {
+/** @param {SeriesSummary} summary @param {SeriesCurve} data @param {string} comparison */
+function chart(summary,data,comparison) {
   const segments=[...new Set(summary.groups.map(g=>g.segment))];
   const groups=summary.groups.filter(g=>g.segment===data.segment);
   const group=groups.find(g=>g.split===data.split);
   if (!group) throw new LocalError("SERIES_CHANGED");
-  return html`<div class="spread"><h2>指标曲线</h2>
+  return html`<div class="spread"><div class="inline"><h2>指标曲线</h2>
     <span class="micro">${group.rows} 行 · step ${group.first_step} – ${group.last_step}</span></div>
+    ${comparison && link("alignment/"+comparison,"按步比较","compare","btn small primary")}</div>
     <div class="measure-filters">
       <label>片段<select id="series-segment">
         ${segments.map(n=>option(String(n),String(n),String(data.segment)))}</select></label>
@@ -337,9 +341,10 @@ function transferPanel(item,mode) {
   </div>`;
 }
 
-/** @param {string} id @param {ControllerMode} mode @param {number} page @param {number|null} next */
-export function content(id,mode,page,next) {
-  if (!id && listing) return library(listing,mode,page,next);
+/** @param {string} id @param {ControllerMode} mode @param {number} page
+ * @param {number|null} next @param {boolean} align */
+export function content(id,mode,page,next,align) {
+  if (!id && listing) return library(listing,mode,page,next,align);
   if (!info || info.series.id!==id) return html`<section class="panel pad">
     ${note(errors.UNKNOWN_SERIES,"bad")}${link("measurements","返回指标文件","back")}</section>`;
   const {series:item,summary}=info;
@@ -358,7 +363,7 @@ export function content(id,mode,page,next) {
     </details>
     ${transferPanel(item,mode)}
   </section>
-  ${summary && curve && html`<section class="panel pad section" id="series-chart">${chart(summary,curve)}</section>
+  ${summary && curve && html`<section class="panel pad section" id="series-chart">${chart(summary,curve,align?id:"")}</section>
     <section class="panel section" id="series-rows" tabindex="-1">
       <header class="panel-heading"><h2>原始行</h2>
         <span class="micro">按文件顺序，含所有片段和拆分 · — 表示未记录</span></header>
@@ -478,8 +483,8 @@ export function restore(field) {
   if (field.id==="series-metric") field.value=curve.metric;
 }
 
-/** @param {HTMLSelectElement|HTMLInputElement} field */
-export async function change(field) {
+/** @param {HTMLSelectElement|HTMLInputElement} field @param {boolean} align */
+export async function change(field,align) {
   if (field instanceof HTMLInputElement && field.type==="file") {
     const chosen=field.files?.[0];
     const name=chosen?.name.toLowerCase();
@@ -500,7 +505,7 @@ export async function change(field) {
   if (!group) return;
   curve=await readCurve(info.series.id,group,pick(group,metric));
   marker=curve.samples.length-1;
-  mount(byId("series-chart"),chart(info.summary,curve));
+  mount(byId("series-chart"),chart(info.summary,curve,align?info.series.id:""));
   mount(byId("series-table"),sourceRows(curve.metric));
   byId(field.id).focus({preventScroll:true});
 }

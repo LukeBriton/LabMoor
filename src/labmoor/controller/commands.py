@@ -179,6 +179,7 @@ def capabilities() -> Record:
             "local-maintenance-1",
             "frozen-report-grant-1",
             "grant-pages-1",
+            "local-alignment-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,

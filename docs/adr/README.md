@@ -71,3 +71,4 @@
 | [0065](0065-local-measurements.md) | proposed | 本机 CSV 与 JSONL 资料、恢复、来源和曲线，只供操作员，8005 |
 | [0066](0066-local-maintenance-center.md) | proposed | 绑定合成根的桌面维护、同构建控制和停机备份预演，复用 8005 |
 | [0067](0067-frozen-report-access.md) | proposed | 单份封存报告的只读数值授权、MCP 工具、授权分页及凭据回滚，8006 |
+| [0068](0068-measurement-comparison.md) | proposed | 两份已核验指标资料按步对齐、来源复核和本机导出 |

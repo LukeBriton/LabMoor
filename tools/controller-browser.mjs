@@ -2,13 +2,14 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7 through --dev12 to run against the corresponding older release.
+ * Add --dev7 through --dev13 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
  * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
  * LABMOOR_TEST_DEV10_PYTHON=/absolute/dev10/python ... --source --restore-dev10
  * LABMOOR_TEST_DEV11_PYTHON=/absolute/dev11/python ... --source --restore-dev11
  * LABMOOR_TEST_DEV12_PYTHON=/absolute/dev12/python ... --source --restore-dev12
+ * LABMOOR_TEST_DEV13_PYTHON=/absolute/dev13/python ... --source --restore-dev13
  * Use matching interpreter builds and bundled training source for dev8 and newer.
  */
 import {strict as assert} from "node:assert";
@@ -20,7 +21,7 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004,dev11:8005,dev12:8005};
+const builds={dev7:8001,dev8:8002,dev9:8003,dev10:8004,dev11:8005,dev12:8005,dev13:8006};
 const releases=Object.keys(builds).filter(key=>process.argv.includes("--"+key));
 const restores=Object.keys(builds).filter(key=>process.argv.includes("--restore-"+key));
 assert(releases.length<=1 && restores.length<=1);
@@ -30,11 +31,11 @@ const upgrade=restores.length===1;
 const oldSchema=builds[restores[0]];
 const verifiable=oldSchema>=8002;
 const previous=upgrade?process.env["LABMOOR_TEST_"+restores[0].toUpperCase()+"_PYTHON"]:null;
-const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[012])$/.test(arg));
+const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[0123])$/.test(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;
-if (upgrade) assert(managed && oldSchema<schema && isAbsolute(previous || ""));
+if (upgrade) assert(managed && oldSchema<=schema && isAbsolute(previous || ""));
 const python=process.env.LABMOOR_TEST_PYTHON ||
   (source && existsSync(".venv/p00q-dev/Scripts/python.exe")?
     resolve(".venv/p00q-dev/Scripts/python.exe"):"python");
@@ -890,6 +891,8 @@ async function restoredController() {
   const info=cli("start");
   started=true;
   console.log("Restored version %s · build %s",info.version,info.build);
+  assert.notEqual(info.build,service.build);
+  assert.notEqual(info.version,service.version);
   assert.equal(info.mode,"PAUSED");
   browser=await chromium.launch({headless:true,executablePath:process.env.LABMOOR_CHROMIUM});
   const page=await paired(launcher());

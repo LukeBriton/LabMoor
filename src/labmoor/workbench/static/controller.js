@@ -6,6 +6,7 @@ import {
 import {copy, notice, open} from "./dialogs.js";
 import {pairAction, pairFilter} from "./paired.js";
 import * as files from "./measurements.js";
+import * as align from "./alignment.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
   readGrid, registrations, review, revokeReview, roleHelp, shareReview
@@ -67,19 +68,23 @@ let records={items:[],next:0,more:false};
 let seed=null;
 
 const tracking=()=>followUntil>performance.now();
-const filePage=()=>page==="measurements" || page==="measurement";
+const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment";
 const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
 /** @param {LocalHealth} service */
 const hasFiles=service=>service.schema===8005 || service.schema===8006;
+/** @param {LocalHealth} service */
+const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features) &&
+  service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
 const reportSharing=()=>health.schema===8006;
-const title=()=>page==="measurement"?"指标详情":page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
+const title=()=>page==="alignment"?"按步比较":page==="measurement"?"指标详情":
+  page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
 
 function menu() {
-  const current=page==="measurement"?"measurements":page==="task"?"tasks":page==="report"?"reports":page;
+  const current=filePage()?"measurements":page==="task"?"tasks":page==="report"?"reports":page;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
@@ -138,7 +143,8 @@ function content() {
     case "reports":
     case "events":return paginated();
     case "measurements":
-    case "measurement":return files.content(fileKey,health.mode,cursors.length,next);
+    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health));
+    case "alignment":return align.content();
     case "report":
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
         ${link("reports","返回历史报告","back")}</section>`;
@@ -166,6 +172,7 @@ function headline() {
     ${button("follow",tracking()?"停止跟踪":"跟踪 2 分钟",tracking()?"stop":"pulse","small")}
   </div>`;
   if (page==="measurement") return link("measurements","指标文件","back","btn small");
+  if (page==="alignment") return link("measurement/"+fileKey,"指标详情","back","btn small");
   if (page==="new") return link("projects","登记项目","source");
   if (page==="reports") return link("tasks","选择任务","list","btn small");
   if (page==="report") return seriesKey?link("report/"+reportKey,"返回报告","back","btn small"):
@@ -269,9 +276,11 @@ function route() {
   const match=/^task\/([a-f0-9]{32})$/.exec(raw);
   const saved=/^report\/([a-f0-9]{32})(?:\/([a-f0-9]{32}))?$/.exec(raw);
   const file=/^measurement\/([a-f0-9]{32})$/.exec(raw);
-  const nextPage=match?"task":saved?"report":file?"measurement":Object.hasOwn(routes,raw)?raw:"home";
+  const alignment=/^alignment\/([a-f0-9]{32})$/.exec(raw);
+  const nextPage=match?"task":saved?"report":file?"measurement":alignment?"alignment":
+    Object.hasOwn(routes,raw)?raw:"home";
   if (nextPage!==page || (file && fileKey!==file[1])) cursors=[0];
-  fileKey=file?.[1] ?? "";
+  fileKey=file?.[1] ?? alignment?.[1] ?? "";
   page=nextPage;
   taskKey=match?.[1] ?? "";
   reportKey=saved?.[1] ?? "";
@@ -308,12 +317,16 @@ async function load(navigate=false) {
   }
   if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
   if (!hasFiles(info) && filePage()) page="home";
+  if (page==="alignment" && !hasAlignment(info)) page="measurement";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
   const filter=scope?{project:scope}:{};
   const query={...filter,...(cursor?{before:cursor}:{}),limit:rows};
   switch (page) {
+    case "alignment":
+      await align.read(fileKey,files.selectedCurve(fileKey),navigate);
+      break;
     case "measurements":
     case "measurement":
       next=await files.read(fileKey,cursor,rows);
@@ -408,6 +421,7 @@ async function load(navigate=false) {
 const messages={
   ...continuationReasons,
   ...files.errors,
+  ...align.errors,
   SCHEDULE_CHANGED:"调度记录与事件核对失败，请在原控制器检查台账。",
   SCHEDULE_LIMIT:"每项任务最多可调整 128 次。最后一次必须保持未暂缓，或解除现有暂缓。",
   SCHEDULE_UNCHANGED:"优先级和暂缓状态与当前记录一致，未写入调整。",
@@ -491,6 +505,7 @@ async function showError(error) {
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
+    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED",
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
@@ -595,7 +610,9 @@ const fileUI={
 /** @param {HTMLFormElement} form */
 async function submit(form) {
   if (stale || !connected) return;
-  if (form.id==="series-import" && filePage() && hasFiles(health)) {
+  if (form.id==="align-find" && page==="alignment" && hasAlignment(health)) {
+    await align.find(form);
+  } else if (form.id==="series-import" && filePage() && hasFiles(health)) {
     await files.receive(form,fileKey,fileUI);
   } else if (form.id==="share-report" && page==="report" && reportSharing() && archive && !seriesKey) {
     const saved=archive.report;
@@ -719,7 +736,9 @@ async function act(action,value) {
     notice("请重新读取控制器，再操作");
     return;
   }
-  if (action.startsWith("series-") && filePage() && hasFiles(health)) {
+  if (action.startsWith("align-") && page==="alignment" && hasAlignment(health)) {
+    await align.act(action,value,flag=>{writing=flag;});
+  } else if (action.startsWith("series-") && filePage() && hasFiles(health)) {
     await files.act(action,value,fileUI);
   } else if (action==="previous" || action==="next") {
     if (action==="next" && next!==null) cursors.push(next);
@@ -893,6 +912,11 @@ document.addEventListener("click",event=>{
     return;
   }
   const point=el.closest("[data-sample]");
+  const comparison=el.closest("[data-align-point]");
+  if (comparison && !busy && !stale && page==="alignment") {
+    align.mark(Number(comparison.getAttribute("data-align-point")));
+    return;
+  }
   const marker=el.closest("[data-series-point]");
   if (marker && !busy && !stale && page==="measurement") {
     void perform(()=>files.point(Number(marker.getAttribute("data-series-point"))));
@@ -948,8 +972,11 @@ shell.addEventListener("input",event=>{
 
 shell.addEventListener("change",event=>{
   const field=event.target;
-  if (filePage() && hasFiles(health) && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
-    if (!busy && !stale) void perform(()=>files.change(field));
+  if (page==="alignment" && field instanceof HTMLSelectElement && hasAlignment(health)) {
+    if (!busy && !stale) void perform(()=>align.change(field));
+    else align.restore(field);
+  } else if (filePage() && hasFiles(health) && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+    if (!busy && !stale) void perform(()=>files.change(field,hasAlignment(health)));
     else files.restore(field);
   } else if (field instanceof HTMLSelectElement && field.id==="local-project") {
     if (busy) {field.value=scope;return;}
@@ -988,6 +1015,12 @@ document.addEventListener("keydown",event=>{
   if (event.key==="Escape" && document.body.classList.contains("menu-open")) menuOpen(false);
   if (!connected || busy || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing) return;
   const el=event.target;
+  if (el instanceof SVGElement && el.id==="align-plot" && !stale && page==="alignment" &&
+      ["ArrowLeft","ArrowRight","Home","End","Enter"," "].includes(event.key)) {
+    event.preventDefault();
+    void perform(()=>align.key(event.key));
+    return;
+  }
   if (el instanceof SVGElement && el.hasAttribute("data-series-point") && !stale && page==="measurement" &&
       ["ArrowLeft","ArrowRight","Home","End","Enter"," "].includes(event.key)) {
     event.preventDefault();
