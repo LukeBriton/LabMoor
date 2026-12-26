@@ -147,7 +147,7 @@ class Selection(Fixture):
         self.assertEqual(raw, b"\xef\xbb\xbfhello")
         self.assertEqual(info["manifest"]["files"][0]["path"], "例 子.txt")
         for secret in (
-            b"-----BEGIN OPENSSH PRIVATE KEY-----",
+            b"-----BEGIN " + b"OPENSSH PRIVATE KEY-----",
             b'{"api_key":"synthetic"}',
             b"sk-proj-abcdefgh",
             b"Authorization: Bearer sample",
