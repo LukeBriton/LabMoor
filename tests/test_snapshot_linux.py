@@ -96,7 +96,9 @@ class Workflow(Fixture):
                 )
 
     def test_qualification_pair(self):
-        self.rehearse(5, 1)
+        # Each fresh CLI starts an interpreter. Leave room for the first sync to see a
+        # strict prefix even when the last line precedes the process exit by one second.
+        self.rehearse(10, 1)
 
     def test_long_unicode_proof_survives_reconciliation(self):
         self.remote = self.remote.joinpath(*["\U0001f680" * 60] * 6)
