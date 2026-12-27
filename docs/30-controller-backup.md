@@ -171,7 +171,13 @@ wheel 与摘要。两版可在原服务停机后复用 8010。切换不延长现
 
 ```powershell
 & $TestPython -I -B tools/check-controller-upgrade.py --dev21-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+& $TestPython -I -B tools/check-race-switch.py --dev21-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
 ```
+
+第二个命令在临时根预先运行两次相同方案，分别保留已结束和待晋级的搜索，
+另留一项暂缓任务、一份未消费审批和两项授权。同结构切换须保留原来的截止时间，
+仅能追加余下的轮次。另在新根恢复时，待晋级搜索转为 `RETIRED`，暂缓任务
+转为 `BLOCKED`，原审批回到草稿，旧授权撤销。回退检查使用原 dev21 和隔离的副本。
 
 ### dev21 候选
 
