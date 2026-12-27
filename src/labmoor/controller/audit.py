@@ -16,6 +16,7 @@ from . import (
     SERIES_SCHEMA,
     TARGET,
     TEMPLATE_SCHEMA,
+    WATCH_SCHEMA,
     grid_history,
     grid_templates,
     permits,
@@ -96,13 +97,13 @@ def _projects(db: DB) -> None:
         )
 
 
-def _grants(db: DB, version: int) -> None:
+def _grants(db: DB, version: int, watches: permits.WatchCache) -> None:
     permits.check_index(db)
     for row in db.execute("SELECT * FROM grants"):
         data = dict(row)
         _hash(data.pop("fingerprint"))
         if version >= GRANT_SCHEMA:
-            data = permits.issued(db, data, version=version)
+            data = permits.issued(db, data, version=version, watch_cache=watches)
         key = identifier(data["id"])
         codec.timestamp(data["expires"])
         events = db.execute(
@@ -122,7 +123,9 @@ def _grants(db: DB, version: int) -> None:
         )
 
 
-def _requests(db: DB, version: int, templates: grid_history.Cache) -> None:
+def _requests(
+    db: DB, version: int, templates: grid_history.Cache, watches: permits.WatchCache
+) -> None:
     # Dev7 did not store input documents. Match the authenticated reply to its operation.
     actions = {
         "register": "project",
@@ -162,6 +165,19 @@ def _requests(db: DB, version: int, templates: grid_history.Cache) -> None:
             "REQUEST_CHANGED",
             5,
         )
+        if version >= WATCH_SCHEMA:
+            if actor != OPERATOR:
+                require(
+                    not db.execute(
+                        "SELECT 1 FROM grant_watches WHERE grant_id=?", (actor,)
+                    ).fetchone(),
+                    "REQUEST_CHANGED",
+                    5,
+                )
+            if row["action"] in ("grant", "revoke"):
+                permits.verify_receipt(
+                    db, actor, row["action"], row["args_digest"], response, watch_cache=watches
+                )
         if row["action"] in ("template-save", "template-apply"):
             require(actor == OPERATOR, "REQUEST_CHANGED", 5)
             grid_templates.receipt(db, row["action"], response, templates)
@@ -298,13 +314,14 @@ def check(db: DB, version: int) -> None:
         count = db.execute("SELECT count(*) FROM events WHERE kind=?", (kind,)).fetchone()[0]
         require(total == count, "LEDGER_DAMAGED", 5)
     _projects(db)
-    _grants(db, version)
+    watches: permits.WatchCache = {}
+    _grants(db, version, watches)
     if version >= REVIEW_SCHEMA:
         review_history.check_index(db)
     templates = grid_history.verify(db) if version >= TEMPLATE_SCHEMA else {}
     for (key,) in db.execute("SELECT id FROM plans"):
         _plan(db, key, version, templates)
-    _requests(db, version, templates)
+    _requests(db, version, templates, watches)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
     if version >= SERIES_SCHEMA:

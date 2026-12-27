@@ -1,15 +1,18 @@
-"""Effective authority for signed, project or immutable-report grants."""
+"""Effective authority for signed project, report and plan-watch grants."""
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from ..execution import codec
-from ..private import Record, digest, require
-from . import SCHEMA, SHARE_SCHEMA
+from ..private import Problem, Record, digest, encode, require
+from . import GRANT_SCHEMA, READABLE, SCHEMA, SHARE_SCHEMA, WATCH_SCHEMA
 from .identity import OPERATOR
 from .store import DB
 
 CURSOR_END = 2**53 - 1
 MAX_GRANTS = 512
+WatchCache = dict[str, int]
 
 
 def check_index(db: DB, *, adding: bool = False) -> None:
@@ -73,22 +76,38 @@ def describe(db: DB, raw: Record, *, version: int = SCHEMA) -> Record:
         "SELECT plan,digest,approved_until,approval FROM grant_plans WHERE grant_id=?",
         (data["id"],),
     ).fetchone()
+    snapshot = None
     if version >= SHARE_SCHEMA:
         snapshot = db.execute(
             "SELECT report,sha256 FROM grant_reports WHERE grant_id=?", (data["id"],)
         ).fetchone()
-        if snapshot:
+    if version >= WATCH_SCHEMA:
+        watch = db.execute(
+            "SELECT plan,digest,metric,threshold FROM grant_watches WHERE grant_id=?",
+            (data["id"],),
+        ).fetchone()
+        if watch:
             require(
                 not row
+                and not snapshot
                 and data["role"] == "read"
-                and db.execute(
-                    "SELECT 1 FROM reports WHERE id=? AND project=? AND stamp=?",
-                    (snapshot["report"], data["project"], snapshot["sha256"]),
-                ).fetchone(),
+                and all(type(value) in (str, int) for value in watch),
                 "GRANT_DENIED",
                 3,
             )
-            return dict(data, role="report", snapshot=dict(snapshot))
+            return dict(data, role="watch", watch=dict(watch))
+    if snapshot:
+        require(
+            not row
+            and data["role"] == "read"
+            and db.execute(
+                "SELECT 1 FROM reports WHERE id=? AND project=? AND stamp=?",
+                (snapshot["report"], data["project"], snapshot["sha256"]),
+            ).fetchone(),
+            "GRANT_DENIED",
+            3,
+        )
+        return dict(data, role="report", snapshot=dict(snapshot))
     if not row:
         return data
     binding = dict(row)
@@ -111,8 +130,48 @@ def describe(db: DB, raw: Record, *, version: int = SCHEMA) -> Record:
     return dict(data, role="submit", permit=binding)
 
 
-def issued(db: DB, raw: Record, *, version: int = SCHEMA) -> Record:
+def _watch_origin(db: DB, project: str, watch: Record, cache: WatchCache | None) -> int:
+    """A grant can refer only to a complete grid that already existed at issuance."""
+    from . import plan_watch
+
+    stamp = digest([project, watch])
+    if cache is not None and stamp in cache:
+        return cache[stamp]
+    try:
+        plan_watch.validate(db, project, watch)
+    except Problem as exc:
+        raise Problem("GRANT_DENIED", 3) from exc
+    # validate checks a unique CONSUMED followed by one initial TASK per trial.
+    last = db.execute(
+        "SELECT max(seq) FROM events WHERE kind='TASK' AND state='QUEUED' AND subject=?",
+        (watch["plan"],),
+    ).fetchone()[0]
+    require(type(last) is int, "GRANT_DENIED", 3)
+    if cache is not None:
+        cache[stamp] = last
+    return int(last)
+
+
+def _watch_seconds(db: DB, data: Record) -> int:
+    at = db.execute(
+        "SELECT at FROM events WHERE kind='GRANT' AND subject=?", (data["id"],)
+    ).fetchone()[0]
+    codec.timestamp(at)
+    codec.timestamp(data["expires"])
+    duration = datetime.fromisoformat(data["expires"]) - datetime.fromisoformat(at)
+    seconds = int(duration.total_seconds())
+    require(60 <= seconds <= 86400, "GRANT_DENIED", 3)
+    return seconds
+
+
+def issued(
+    db: DB, raw: Record, *, version: int | None = None, watch_cache: WatchCache | None = None
+) -> Record:
     """Verify the effective role including its limits, never just the backing read row."""
+    # Offline review history also resolves its original authors in 8007 and 8008.
+    if version is None:
+        version = int(db.execute("PRAGMA user_version").fetchone()[0])
+    require(version in READABLE and version >= GRANT_SCHEMA, "INCOMPATIBLE", 3)
     data = describe(db, raw, version=version)
     sequence = _proof(db, "GRANT", data["id"], data["project"], digest(dict(data, revoked=None)))
     if "permit" in data:
@@ -121,4 +180,56 @@ def issued(db: DB, raw: Record, *, version: int = SCHEMA) -> Record:
         source = data["snapshot"]
         origin = _proof(db, "REPORT", source["report"], data["project"], source["sha256"])
         require(origin < sequence, "GRANT_DENIED", 3)
+    if "watch" in data:
+        origin = _watch_origin(db, data["project"], data["watch"], watch_cache)
+        require(origin < sequence, "GRANT_DENIED", 3)
+        _watch_seconds(db, data)
+    if data["revoked"] is not None:
+        revoked = _proof(db, "REVOKED", data["id"], data["project"], digest(data))
+        require(sequence < revoked, "GRANT_DENIED", 3)
+    else:
+        require(
+            not db.execute(
+                "SELECT 1 FROM events WHERE kind='REVOKED' AND subject=?", (data["id"],)
+            ).fetchone(),
+            "GRANT_DENIED",
+            3,
+        )
     return data
+
+
+def verify_receipt(
+    db: DB,
+    actor: str,
+    action: str,
+    stamp: str,
+    result: Record,
+    *,
+    watch_cache: WatchCache | None = None,
+) -> None:
+    """Check the original logical grant even after expiration or later revocation."""
+    changed = "REQUEST_CHANGED"
+    saved = result.get("grant", {})
+    require(actor == OPERATOR and type(saved) is dict and type(saved.get("id")) is str, changed, 5)
+    raw = db.execute("SELECT * FROM grants WHERE id=?", (saved["id"],)).fetchone()
+    require(raw, changed, 5)
+    data = issued(db, dict(raw), watch_cache=watch_cache)
+    if action == "grant":
+        data["revoked"] = None
+        if "watch" in data:
+            args = dict(
+                project=data["project"],
+                role="watch",
+                seconds=_watch_seconds(db, data),
+                **data["watch"],
+            )
+            require(stamp == digest([action, args]), changed, 5)
+    else:
+        require(
+            action == "revoke"
+            and data["revoked"] is not None
+            and stamp == digest([action, dict(grant=data["id"])]),
+            changed,
+            5,
+        )
+    require(encode(result) == encode(dict(grant=data)), changed, 5)

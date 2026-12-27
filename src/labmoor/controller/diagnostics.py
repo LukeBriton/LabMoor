@@ -16,6 +16,7 @@ from . import (
     grid_history,
     identity,
     operations,
+    permits,
     records,
     reports,
     review_history,
@@ -84,16 +85,15 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
         REASONS,
     )
     plans, requested = _plan_counts(db)
-    grants = _groups(
-        db,
-        "SELECT CASE WHEN r.grant_id IS NOT NULL THEN 'report' "
-        "WHEN b.grant_id IS NOT NULL THEN 'submit' ELSE g.role END,count(*) "
-        "FROM grants g LEFT JOIN grant_plans b ON b.grant_id=g.id "
-        "LEFT JOIN grant_reports r ON r.grant_id=g.id "
-        "WHERE g.revoked IS NULL AND g.expires>? GROUP BY 1",
-        ("read", "prepare", "execute", "submit", "report"),
-        (at,),
+    # Resolve logical roles against their receipts. A missing binding is never a read grant.
+    grants = dict.fromkeys(
+        ("read", "prepare", "execute", "submit", "report", "watch", "UNKNOWN"), 0
     )
+    permits.check_index(db)
+    watches: permits.WatchCache = {}
+    for row in db.execute("SELECT * FROM grants WHERE revoked IS NULL AND expires>?", (at,)):
+        role = permits.issued(db, dict(row), version=SCHEMA, watch_cache=watches)["role"]
+        grants[role if role in grants else "UNKNOWN"] += 1
     expiry = db.execute(
         "SELECT count(*) FROM plans WHERE state='APPROVED' AND expires<=?",
         (at,),
