@@ -54,18 +54,20 @@ class Local(web.Server):
             self.capacity()
             return operations.handle(self.service, name, args)
 
-    def open_page(self, args: Record, *, reuse: bool = False) -> Record:
-        if reuse:
-            fields(args, "expected_mode")
-        else:
+    def open_page(self, args: Record, *, action: str = "open") -> Record:
+        require(action in ("open", "reopen", "revisit"), "INVALID_REQUEST")
+        if action == "open":
             fields(args, "", "expected_mode")
+        else:
+            fields(args, "expected_mode")
         with self.guard, self.service.lock:
             require(not self.service.stopping.is_set(), "SERVICE_STOPPING", 4)
             if "expected_mode" in args:
                 with self.service.transaction() as db:
                     require(store.mode(db) == args["expected_mode"], "REVIEW_REQUIRED", 3)
-            if reuse and self.session.remembered():
+            if action != "open" and self.session.remembered():
                 return dict(remembered=True)
+            require(action != "revisit", "BROWSER_NOT_REMEMBERED", 3)
             replacement = Session(self.service.root.home, self.origin)
             self.session.close()
             self.session = replacement
@@ -103,8 +105,8 @@ class Local(web.Server):
                     self.nonces.pop(next(iter(self.nonces)))
                 require(nonce not in self.nonces, "DUPLICATE_MESSAGE", 3)
                 self.nonces[nonce] = now + 2 * WINDOW + 1
-            if body["action"] in ("open", "reopen") and actor == OPERATOR:
-                result = self.open_page(body["args"], reuse=body["action"] == "reopen")
+            if body["action"] in ("open", "reopen", "revisit") and actor == OPERATOR:
+                result = self.open_page(body["args"], action=body["action"])
             else:
                 result = operations.handle(self.service, body["action"], body["args"], actor)
             reply["result"] = result
