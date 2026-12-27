@@ -418,3 +418,27 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
   WSL 修订后主组 3013 通过、8 跳过，隔离组 16 通过。修改清单可在交付提交执行
   `git diff --name-status 4478db0 HEAD`，此前应用提交是 `a25a1e6`。后续可考虑固定源码归档时间，
   保持同环境重建时外层清单一致。现场访问和生产操作为 0。
+
+## 28 · dev16 后续开发起点
+
+- 2026-12-27 UTC。初始 `## candidate/dev16`，含未跟踪文件在内干净。fetch 后本地和
+  origin/candidate/dev16 均为 `118a1cc`，已包含 origin/main `75906a4` 和 dev15。
+  新分支 candidate/dev17。保留原 dev15 工作树。GitHub 返回 public，附件限私有发布，
+  默认保留本机分支和安装包，未更改可见性。旧版和现用安装、控制器及启动配置不动。
+- 本轮授权覆盖 P08、P09 与有关 P05–P07、分支协作、隔离测试、本机安装和普通提交，
+  取代旧的逐门停工条件。保留 AGENTS.md 与人工验收边界。另行明确的现场范围优先于
+  附件中的零访问基线。三节点限时只读复核，身份漂移节点不重接入。其余两节点各至多
+  一项单核 512 MiB 合成 CPU，空闲时两者合计最多一项单卡、单核、显存 1 GiB、
+  主存 2 GiB 合成检查，均至多 120 秒。每台新目录 8 MiB，取回本次脱敏指标与日志
+  至多 1 MiB。授权允许必要调整，变动单记。不改网络、环境或旧项目，不用科研数据。
+- dev16 源码冻结于 `a25a1e6`，本机 wheel、sdist 和离线 ZIP 摘要与
+  [交付记录](../P09/dev16.md)一致。已有本机进程、恢复、模板、封存报告、按步比较、
+  角色委托和研究模式跨登记比较。Windows 基线以隔离 Python 执行
+  `pytest -q --maxfail=3 --tb=short -p no:cacheprovider`，选择 test_controller_grid_templates、
+  test_controller_reports、test_controller_paired、test_controller_alignment 和
+  test_candidate_package，164 通过，27.76 秒，退出 0。
+- 工作分配以 118a1cc 为起点。主分支负责服务、CLI、权限、现场资格、安装和集成。
+  独立工作树 w17-search（slice/search17）负责报告筛选与复验界面，
+  w17-metrics（slice/metrics17）负责本机训练记录转换，
+  w17-build（slice/build17）负责可复现归档。三者不使用生产根或现场权限。
+  下一步优先验证共同种子排名、受限导入、同结构切换和实际客户端协作。

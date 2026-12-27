@@ -119,6 +119,7 @@ Project files, relative to the repository root.
 - `docs/adr/0068-measurement-comparison.md`
 - `docs/adr/0069-plan-review.md`
 - `docs/adr/0070-grid-templates.md`
+- `docs/adr/0071-report-screening.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -419,6 +420,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/reviews.py`
 - `src/labmoor/controller/scheduling.py`
 - `src/labmoor/controller/schema.py`
+- `src/labmoor/controller/screening.py`
 - `src/labmoor/controller/series.py`
 - `src/labmoor/controller/series_cli.py`
 - `src/labmoor/controller/series_codec.py`
@@ -653,6 +655,7 @@ Project files, relative to the repository root.
 - `tests/test_controller_reports.py`
 - `tests/test_controller_reviews.py`
 - `tests/test_controller_scheduling.py`
+- `tests/test_controller_screening.py`
 - `tests/test_controller_series.py`
 - `tests/test_controller_series_cli.py`
 - `tests/test_controller_series_codec.py`

@@ -435,9 +435,14 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             expires=scope.expires,
         )
         if scope.actor == OPERATOR:
-            from . import operations, scheduling
+            from . import operations, scheduling, screening
 
-            health["features"] = ["local-alignment-1", "plan-review-1", "grid-templates-1"]
+            health["features"] = [
+                "local-alignment-1",
+                "plan-review-1",
+                "grid-templates-1",
+                screening.FORMAT,
+            ]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:
             health["permit"] = scope.permit
@@ -467,6 +472,10 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         from . import paired
 
         return paired.read(db, scope, args)
+    if action == "report-screen":
+        from . import screening
+
+        return screening.read(db, scope, args)
     if action in ("reports", "report", "report-series", "report-export"):
         from . import reports
 

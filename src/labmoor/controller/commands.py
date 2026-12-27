@@ -23,6 +23,7 @@ from . import (
     operations,
     records,
     review_history,
+    screening,
     series_cli,
     store,
 )
@@ -54,6 +55,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "report-series",
         "report-export",
         "report-paired",
+        "report-screen",
         "open",
         "pause",
         "resume",
@@ -163,7 +165,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--epochs", type=int, required=True)
             op.add_argument("--baseline", type=int, required=True, help="rate in thousandths")
             op.add_argument("--candidate", type=int, required=True, help="rate in thousandths")
-        if name in ("report", "report-series", "report-export", "report-paired"):
+        if name == "report-screen":
+            op.add_argument("--epochs", type=int, required=True)
+            op.add_argument("--metric", choices=screening.METRICS, required=True)
+            op.add_argument("--top", type=int, required=True, help="keep ties at the cutoff")
+            op.add_argument("--seeds", type=int, nargs="+", help="new seeds for replication")
+        if name in ("report", "report-series", "report-export", "report-paired", "report-screen"):
             op.add_argument("--report", required=True)
         if name == "tasks":
             op.add_argument("--state", choices=records.STATES)
@@ -223,6 +230,7 @@ def capabilities() -> Record:
             "local-alignment-1",
             "plan-review-1",
             "grid-templates-1",
+            screening.FORMAT,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
