@@ -1,5 +1,5 @@
 import {
-  budgetBytes, bytes, byId, explain, hash, html, icon, mib, mount, nodeName, note,
+  budgetBytes, bytes, byId, explain, hash, html, icon, link, mib, mount, nodeName, note,
   observationError, option, pairRow, placement, runtimeLimit, short, status, time
 } from "./common.js";
 import {ancestry} from "./templates.js";
@@ -527,6 +527,7 @@ export function reportDialog(report) {
   if (report.saved) {
     return open("实验报告已保存",html`<p>请在本机原控制端根目录中打开</p>
       <pre class="code-block report-path">${report.directory}</pre>
+      ${link("saved-report/"+report.sha256,"从已保存报告重新核验","chart")}
       <dl class="facts">
         ${pairRow("report.json",hash(report.sha256))}
         ${pairRow("measurements.csv",hash(report.csv_sha256))}

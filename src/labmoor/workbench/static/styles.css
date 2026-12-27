@@ -207,6 +207,66 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .research-matrix .matrix-base { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
 .matrix-base > .inline { font-size: 13px; color: var(--muted); gap: 6px 18px; }
 .matrix-base > .inline strong { color: var(--ink); }
+#saved-library { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+#saved-library :is(article,section,form,details,label,div) { min-width:0; }
+#saved-library :is(article,section) { scroll-margin-top:16px; }
+#saved-library p { line-height:1.6; margin-block:9px; }
+#saved-library summary { font-size:13px; font-weight:550; color:var(--accent-ink); }
+#saved-search, .saved-actions, .saved-actions form, .saved-run { display:flex; align-items:end; gap:12px; flex-wrap:wrap; }
+#saved-search label { flex:1 1 320px; }
+#saved-search input { font:13px/1.5 var(--mono); }
+#saved-library :is(select,input) { margin-top:4px; }
+.saved-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:16px; }
+.saved-cards article { padding:14px; border-radius:8px; border:1px solid var(--line); }
+.saved-cards article:focus-within { border-color:var(--accent); }
+.saved-cards .saved-digest { margin:9px 0; }
+.saved-run { align-items:center; font-size:12px; padding-block:6px; border-top:1px solid var(--fine); }
+.saved-run time { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+.saved-digest, .saved-origin code { display:block; font:12px/1.55 var(--mono); user-select:all; white-space:normal; }
+.saved-identity, .saved-origin dl > div {
+  display:grid; grid-template-columns:125px minmax(0,1fr); align-items:baseline; gap:6px 12px;
+  padding-top:8px; font-size:13px;
+}
+.saved-origin dl > div { border-bottom:1px solid var(--fine); padding-bottom:7px; }
+.saved-identity span, .saved-origin dt { color:var(--muted); }
+#saved-experiment > .actions { margin:0 0 15px; }
+.saved-measure { background:var(--subtle); border-radius:8px; padding:12px 15px; margin-top:14px; }
+.saved-values { display:flex; flex-wrap:wrap; gap:6px 15px; }
+.saved-values > span { display:flex; flex-wrap:wrap; gap:5px; align-items:baseline; }
+.saved-values code { font:550 13px/1.6 var(--mono); }
+.saved-measure .saved-values { margin-top:8px; }
+.saved-actions { margin-top:14px; gap:16px 36px; }
+#saved-history > .actions { margin-top:12px; }
+.saved-actions form { gap:8px; flex:1 1 270px; }
+.saved-actions label { flex:1; }
+#saved-plot { border-top:1px solid var(--fine); margin-top:18px; padding-top:12px; }
+#saved-reading { color:var(--accent-ink); font-variant-numeric:tabular-nums; }
+#saved-graph { display:block; width:100%; height:206px; cursor:crosshair; background:var(--subtle); border-radius:8px; }
+#saved-graph line { stroke:var(--line); }
+#saved-graph path { stroke:var(--accent); stroke-width:2.3; stroke-linecap:round; stroke-linejoin:round; }
+#saved-graph #saved-marker { stroke:var(--ink); stroke-width:1.4; stroke-dasharray:4 4; }
+.saved-bound { font:12px/1.8 var(--mono); color:var(--muted); }
+.saved-row { display:grid; grid-template-columns:112px minmax(0,1fr); gap:6px 14px; padding:13px 10px; border-top:1px solid var(--line); }
+.saved-row details { margin-top:5px; }
+.saved-focus { border-left:3px solid var(--accent); background:var(--accent-light); }
+.saved-comparison .table-wrap { border:1px solid var(--line); border-radius:8px; margin:12px 0; }
+.saved-comparison td { font-variant-numeric:tabular-nums; }
+@media (max-width:1060px) {
+  .saved-cards { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:680px) {
+  #saved-library { gap:12px; }
+  #saved-search { display:grid; grid-template-columns:minmax(0,1fr); }
+  .saved-identity, .saved-origin dl > div, .saved-row { grid-template-columns:minmax(0,1fr); }
+  .saved-row > div:first-child { display:flex; justify-content:space-between; align-items:baseline; }
+  .saved-run { gap:6px; }
+  .saved-comparison table, .saved-comparison tbody { display:block; }
+  .saved-comparison thead { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); }
+  .saved-comparison tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .saved-comparison th, .saved-comparison td { padding:8px 10px; white-space:normal; }
+  .saved-comparison tbody th { grid-column:1/-1; }
+  .saved-comparison td::before { content:attr(data-experiment); display:block; color:var(--muted); font-size:12px; }
+}
 .research-matrix summary { color: var(--accent); font-weight: 550; font-size: 13px; }
 .matrix-argv { list-style: decimal; margin: 10px 0 0 32px; font-size: 13px; }
 .matrix-argv code, .matrix-vector { white-space: pre-wrap; }
