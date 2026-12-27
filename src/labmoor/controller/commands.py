@@ -223,16 +223,21 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("plan-watch", "grant"):
             watching = name == "plan-watch"
             op.add_argument("--plan", required=watching, help="one plan ID for submit or watch")
-            op.add_argument("--digest", required=watching, help="plan digest or report SHA-256")
+            op.add_argument(
+                "--digest",
+                required=watching,
+                help="plan digest, report SHA-256 or reviewed search digest",
+            )
             op.add_argument("--metric", choices=plan_watch.METRICS, required=watching)
             op.add_argument("--threshold", type=int, required=watching, help="goal in thousandths")
         if name == "grant":
             op.add_argument(
                 "--role",
-                choices=("read", "prepare", "execute", "submit", "report", "watch"),
+                choices=("read", "prepare", "execute", "submit", "report", "watch", "race"),
                 required=True,
             )
             op.add_argument("--report", help="required only for a frozen report grant")
+            op.add_argument("--race", help="required only to observe one search")
             op.add_argument("--approved-until", help="require the displayed approval expiry")
             op.add_argument("--seconds", type=int, required=True)
         if name in ("mcp", "revoke"):
@@ -243,7 +248,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
 
 def capabilities() -> Record:
     from ..agent import controller
-    from . import cohort, race_rules, training
+    from . import cohort, race_observer, race_rules, training
 
     return dict(
         api=API,
@@ -274,12 +279,13 @@ def capabilities() -> Record:
             plan_watch.FORMAT,
             cohort.FORMAT,
             race_rules.FORMAT,
+            race_observer.FORMAT,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
         mcp={
             role: [item["name"] for item in controller.menu(role)]
-            for role in ("read", "prepare", "execute", "submit", "report", "watch")
+            for role in ("read", "prepare", "execute", "submit", "report", "watch", "race")
         },
     )
 

@@ -39,10 +39,14 @@ class Scope:
     permit: Record | None = None
     snapshot: Record | None = None
     watch: Record | None = None
+    search: Record | None = None
 
     def select(self, project: str | None) -> str | None:
         require(
-            self.snapshot is None and self.watch is None and self.role not in ("report", "watch"),
+            self.snapshot is None
+            and self.watch is None
+            and self.search is None
+            and self.role not in ("report", "watch", "race"),
             "PERMISSION_DENIED",
             3,
         )
@@ -71,6 +75,11 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     require(row["expires"] > codec.now(), "GRANT_EXPIRED", 3)
     require(row["fingerprint"] == policy.hash_bytes(service.root.key(actor)), "GRANT_DENIED", 3)
     role = summary["role"]
+    if role == "race":
+        from . import race_observer
+
+        require(action in race_observer.READS or action == "health", "PERMISSION_DENIED", 3)
+        return Scope(actor, role, row["project"], row["expires"], search=summary["search"])
     if role == "watch":
         require(action in WATCH or action == "health", "PERMISSION_DENIED", 3)
         return Scope(actor, role, row["project"], row["expires"], watch=summary["watch"])
@@ -445,6 +454,10 @@ def _watched(db: DB, service: Store, scope: Scope, action: str, args: Record) ->
 
 
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    from . import race_observer
+
+    if scope.role == "race" or action in race_observer.READS:
+        return race_observer.read(db, service, scope, action, args)
     if action in ("race-preview", "race", "races"):
         require(scope == Scope(), "PERMISSION_DENIED", 3)
         from . import racing
@@ -504,6 +517,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
                 plan_watch.FORMAT,
                 cohort.FORMAT,
                 race_rules.FORMAT,
+                race_observer.FORMAT,
             ]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:

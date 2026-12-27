@@ -270,12 +270,14 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
     if action == "grant":
         role = args.get("role", "")
         require(
-            role in ("read", "prepare", "execute", "submit", "report", "watch"), "INVALID_REQUEST"
+            role in ("read", "prepare", "execute", "submit", "report", "watch", "race"),
+            "INVALID_REQUEST",
         )
         required = {
             "submit": " plan digest",
             "report": " report digest",
             "watch": " plan digest metric threshold",
+            "race": " race digest",
         }
         fields(
             args,
@@ -290,6 +292,12 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
 
             watch = {k: args[k] for k in ("plan", "digest", "metric", "threshold")}
             plan_watch.validate(db, project, watch)
+        if role == "race":
+            from . import race_observer
+
+            search = dict(race=args["race"], digest=args["digest"])
+            race_observer.validate(db, service, project, search)
+        if role in ("watch", "race"):
             # One timestamp makes the requested lifetime verifiable from the sealed receipt.
             at = codec.now()
             expires = (datetime.fromisoformat(at) + timedelta(seconds=seconds)).isoformat()
@@ -341,11 +349,18 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
                 "INSERT INTO grant_watches VALUES(?,?,?,?,?)",
                 (key, watch["plan"], watch["digest"], watch["metric"], watch["threshold"]),
             )
+        elif role == "race":
+            db.execute(
+                "INSERT INTO grant_races VALUES(?,?,?)",
+                (key, search["race"], search["digest"]),
+            )
         raw = db.execute("SELECT * FROM grants WHERE id=?", (key,)).fetchone()
         data = permits.describe(db, dict(raw))
         require(data["role"] == role, "GRANT_DENIED", 3)
         if role == "watch":
             require(encode(data["watch"]) == encode(watch), "GRANT_DENIED", 3)
+        if role == "race":
+            require(encode(data["search"]) == encode(search), "GRANT_DENIED", 3)
     else:
         fields(args, "grant")
         key = identifier(args["grant"])
