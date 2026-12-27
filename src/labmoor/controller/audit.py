@@ -167,6 +167,7 @@ def _requests(
         actions.update({"race-start": "race", "race-close": "race"})
     reviewed: set[int] = set()
     delegated: set[tuple[str, str]] = set()
+    race_requests: set[tuple[str, str]] = set()
     for row in db.execute("SELECT * FROM requests"):
         actor = row["actor"]
         if actor != OPERATOR:
@@ -219,6 +220,9 @@ def _requests(
 
             require(actor == OPERATOR, "REQUEST_CHANGED", 5)
             race_history.receipt(db, row["action"], row["args_digest"], response)
+            reference = (row["action"], response["race"]["id"])
+            require(reference not in race_requests, "REQUEST_CHANGED", 5)
+            race_requests.add(reference)
         if "review" in response:
             revision = reviews.verify_receipt(
                 db, actor, row["action"], row["args_digest"], response["review"]

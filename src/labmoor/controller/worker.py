@@ -31,57 +31,18 @@ def claim(service: Store) -> Record | None:
         mode = store.mode(db)
         if service.stopping.is_set():
             return None
-        racing.advance(db, service, mode)
-        if mode == "PAUSED":
-            return None
-        # A dependency must predate its dependent. Sweep in insertion order to propagate
-        # failure through an arbitrarily deep chain even if no other work wakes the queue.
-        rows = db.execute(
-            "SELECT id,project,dependency,priority FROM tasks WHERE state='QUEUED' ORDER BY rowid"
-        ).fetchall()
-        ready = []
-        waiting = []
-        for row in rows:
-            if row["dependency"] is not None:
-                parent = task_info(db, Scope(), row["dependency"])
-                records.check_transitions(db, parent)
-                require(parent["project"] == row["project"], "DEPENDENCY_MISMATCH", 5)
-                if parent["state"] != "SUCCEEDED":
-                    if parent["state"] not in records.PENDING:
-                        transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
-                    else:
-                        waiting.append(row)
-                    continue
-            choice = scheduling.current(db, dict(row))
-            if not choice["held"]:
-                ready.append(dict(row, priority=choice["priority"]))
-        for row in scheduling.order(db, ready):
-            item = task_info(db, Scope(), row["id"])
-            records.check_transitions(db, item)
-            evidence = db.execute(
-                "SELECT evidence FROM events WHERE task=? AND kind='TASK' AND state='QUEUED'",
-                (item["id"],),
-            ).fetchall()
-            require(len(evidence) == 1 and evidence[0][0] == digest(item), "INPUT_CHANGED", 3)
-            plan = records.plan_info(db, Scope(), item["plan"])
-            try:
-                operations.check_source(db, item["source"])
-                require(plan.get("runtime") == continuation.runtime(), "RUNTIME_CHANGED", 3)
-                inherited = continuation.check(db, plan) if "continuation" in plan else None
-            except Problem as exc:
-                if exc.code not in ("INPUT_CHANGED", "RUNTIME_CHANGED"):
-                    raise
-                transition(db, item, "BLOCKED", exc.code)
-                continue
-            transition(db, item, "RUNNING")
-            if inherited:
-                continuation.inherit(db, item, *inherited)
-            return item
-        # A ready parent can become blocked during its input check. Propagate before sleeping.
-        for row in waiting:
-            parent = task_info(db, Scope(), row["dependency"])
-            if parent["state"] == "BLOCKED":
-                transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
+        while True:
+            racing.advance(db, service, mode)
+            if mode == "PAUSED":
+                return None
+            before = db.total_changes
+            item = _take_ready(db)
+            if item:
+                return item
+            if db.total_changes == before:
+                break
+            # Each unsuccessful pass with writes has permanently blocked queued tasks.
+            # Settle their searches and use newly freed queue space before sleeping.
         if (
             mode == "DRAINING"
             and series_worker.pending(db) is None
@@ -92,6 +53,58 @@ def claim(service: Store) -> Record | None:
             db.execute("UPDATE controller SET mode='PAUSED'")
             event(db, "worker", "SERVICE", state="PAUSED", subject=service.instance)
         return None
+
+
+def _take_ready(db: DB) -> Record | None:
+    # A dependency must predate its dependent. Sweep in insertion order to propagate
+    # failure through an arbitrarily deep chain even if no other work wakes the queue.
+    rows = db.execute(
+        "SELECT id,project,dependency,priority FROM tasks WHERE state='QUEUED' ORDER BY rowid"
+    ).fetchall()
+    ready = []
+    waiting = []
+    for row in rows:
+        if row["dependency"] is not None:
+            parent = task_info(db, Scope(), row["dependency"])
+            records.check_transitions(db, parent)
+            require(parent["project"] == row["project"], "DEPENDENCY_MISMATCH", 5)
+            if parent["state"] != "SUCCEEDED":
+                if parent["state"] not in records.PENDING:
+                    transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
+                else:
+                    waiting.append(row)
+                continue
+        choice = scheduling.current(db, dict(row))
+        if not choice["held"]:
+            ready.append(dict(row, priority=choice["priority"]))
+    for row in scheduling.order(db, ready):
+        item = task_info(db, Scope(), row["id"])
+        records.check_transitions(db, item)
+        evidence = db.execute(
+            "SELECT evidence FROM events WHERE task=? AND kind='TASK' AND state='QUEUED'",
+            (item["id"],),
+        ).fetchall()
+        require(len(evidence) == 1 and evidence[0][0] == digest(item), "INPUT_CHANGED", 3)
+        plan = records.plan_info(db, Scope(), item["plan"])
+        try:
+            operations.check_source(db, item["source"])
+            require(plan.get("runtime") == continuation.runtime(), "RUNTIME_CHANGED", 3)
+            inherited = continuation.check(db, plan) if "continuation" in plan else None
+        except Problem as exc:
+            if exc.code not in ("INPUT_CHANGED", "RUNTIME_CHANGED"):
+                raise
+            transition(db, item, "BLOCKED", exc.code)
+            continue
+        transition(db, item, "RUNNING")
+        if inherited:
+            continuation.inherit(db, item, *inherited)
+        return item
+    # A ready parent can become blocked during its input check. Propagate before sleeping.
+    for row in waiting:
+        parent = task_info(db, Scope(), row["dependency"])
+        if parent["state"] == "BLOCKED":
+            transition(db, dict(row), "BLOCKED", "DEPENDENCY_FAILED")
+    return None
 
 
 def persist(service: Store, item: Record, point: Record, checkpoint: Record) -> bool:

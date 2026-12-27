@@ -50,7 +50,9 @@ def read(db: DB, service: Store, action: str, args: Record) -> Record:
         "SELECT id,seq FROM races WHERE project=? AND seq<? ORDER BY seq DESC LIMIT ?",
         (key, before, limit + 1),
     ).fetchall()
-    items = [race_history.summary(db, row["id"]) for row in rows[:limit]]
+    items = [
+        race_history.summary(db, row["id"], controller=service.root.id) for row in rows[:limit]
+    ]
     return dict(items=items, next=rows[limit - 1]["seq"] if len(rows) > limit else None)
 
 

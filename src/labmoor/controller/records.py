@@ -350,6 +350,7 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
         params.append(project)
     if scope.actor != OPERATOR:
         query += " AND kind NOT IN ('REPORT','INHERITED','SCHEDULE','TEMPLATE_SAVED')"
+        query += " AND kind NOT GLOB 'RACE_*'"
     if milestones:
         query += " AND kind != 'PROGRESS'"
     if latest:
