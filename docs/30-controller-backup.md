@@ -163,6 +163,20 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev23 候选
+
+dev22 构建提交 `c7417c1`，wheel SHA-256 为
+`e7346f1c605a338754417905bd4837f8989ab57c26466d0c5e8774bfb281c517`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev23 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev22-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+dev22 的 8010 只能在停机后备份，恢复到另一个 8011 根。旧应用应继续拒绝该根。
+使用 dev21 原 wheel 再跑下节的 `check-race-switch.py`，将候选换为 dev23，
+检查未完成搜索退役、暂缓任务阻塞、授权撤销和历史训练点不变。
+
 ### dev22 候选
 
 dev21 的构建提交是 `4ba411c`，wheel SHA-256 为

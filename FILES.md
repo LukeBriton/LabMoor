@@ -55,6 +55,7 @@ Project files, relative to the repository root.
 - `docs/39-research-recovery.md`
 - `docs/40-measurement-cohorts.md`
 - `docs/41-bounded-racing.md`
+- `docs/42-transfer-review.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -132,7 +133,9 @@ Project files, relative to the repository root.
 - `docs/adr/0075-research-recovery.md`
 - `docs/adr/0076-measurement-cohorts.md`
 - `docs/adr/0077-bounded-racing.md`
+- `docs/adr/0078-transfer-review.md`
 - `docs/adr/0079-browser-return.md`
+- `docs/adr/0081-revisit.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -343,6 +346,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P09/dev18.md`
 - `docs/evidence/P09/dev19.md`
 - `docs/evidence/P09/dev20.md`
+- `docs/evidence/P09/dev21.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
 - `docs/evidence/P09/dev9.md`
@@ -542,6 +546,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/monitor.py`
 - `src/labmoor/research/object_audit.py`
 - `src/labmoor/research/object_files.py`
+- `src/labmoor/research/object_health.py`
 - `src/labmoor/research/object_ledger.py`
 - `src/labmoor/research/object_reader.py`
 - `src/labmoor/research/object_transfer.py`
@@ -578,6 +583,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/storage_budget.py`
 - `src/labmoor/research/supervision.py`
 - `src/labmoor/research/survey.py`
+- `src/labmoor/research/sync_batch.py`
 - `src/labmoor/research/sync_tasks.py`
 - `src/labmoor/research/telemetry.py`
 - `src/labmoor/research/templates.py`
@@ -702,6 +708,7 @@ Project files, relative to the repository root.
 - `tests/test_controller_report_grants.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_reviews.py`
+- `tests/test_controller_revisit.py`
 - `tests/test_controller_scheduling.py`
 - `tests/test_controller_screening.py`
 - `tests/test_controller_series.py`
@@ -757,6 +764,7 @@ Project files, relative to the repository root.
 - `tests/test_research_configuration.py`
 - `tests/test_research_connections.py`
 - `tests/test_research_control.py`
+- `tests/test_research_copy_progress.py`
 - `tests/test_research_diagnosis.py`
 - `tests/test_research_discovery.py`
 - `tests/test_research_download.py`
@@ -783,6 +791,7 @@ Project files, relative to the repository root.
 - `tests/test_research_measurements.py`
 - `tests/test_research_monitor.py`
 - `tests/test_research_multicore.py`
+- `tests/test_research_object_health.py`
 - `tests/test_research_object_wire.py`
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
@@ -818,6 +827,7 @@ Project files, relative to the repository root.
 - `tests/test_research_storage_breakdown.py`
 - `tests/test_research_storage_budget.py`
 - `tests/test_research_survey.py`
+- `tests/test_research_sync_batch.py`
 - `tests/test_research_sync_recovery.py`
 - `tests/test_research_sync_tasks.py`
 - `tests/test_research_templates.py`
@@ -844,6 +854,7 @@ Project files, relative to the repository root.
 - `tests/test_workbench_observations.py`
 - `tests/test_workbench_ports.py`
 - `tests/test_workbench_reopen.py`
+- `tests/transfer_view_fixture.py`
 - `tools/build-candidate.py`
 - `tools/candidate-start.html`
 - `tools/check-alignment.mjs`
@@ -863,6 +874,7 @@ Project files, relative to the repository root.
 - `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
 - `tools/check-plan-watch.mjs`
+- `tools/check-race-switch.py`
 - `tools/check-racing.mjs`
 - `tools/check-racing.py`
 - `tools/check-recovery-scale.py`
@@ -877,6 +889,8 @@ Project files, relative to the repository root.
 - `tools/check-template-mcp.py`
 - `tools/check-tensorboard.py`
 - `tools/check-trainer-history.py`
+- `tools/check-transfer-review.mjs`
+- `tools/check-transfer-review.py`
 - `tools/check-ui.mjs`
 - `tools/check-watch-mcp.py`
 - `tools/controller-browser.mjs`
