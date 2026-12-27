@@ -17,6 +17,8 @@ from . import (
     identity,
     operations,
     permits,
+    race_history,
+    racing,
     records,
     reports,
     review_history,
@@ -119,6 +121,8 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
         platform=sys.platform if sys.platform in ("win32", "linux", "darwin") else "other",
         sqlite=sqlite3.sqlite_version,
         queue=dict(
+            **race_history.counts(db),
+            race_limit=racing.MAX_ACTIVE,
             capacity=service.root.capacity,
             pending=pending,
             limit=operations.MAX_QUEUE,

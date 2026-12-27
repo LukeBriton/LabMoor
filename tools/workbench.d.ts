@@ -671,7 +671,7 @@ type LocalDiagnostics = {
   diagnostics:{
     format:"local-diagnostics-1";at:string;schema:number;version:string;build:string;
     platform:string;python:string;sqlite:string;active_grants:Record<LocalRole|"UNKNOWN",number>;event_cursor:number;
-    queue:{pending:number;limit:number;running:number;requested_reviews?:number;expired_approvals:number;
+    queue:{pending:number;limit:number;running:number;races?:number;active_races?:number;race_rounds?:number;race_limit?:number;requested_reviews?:number;expired_approvals:number;
       plans:{DECLINED?:number;WITHDRAWN?:number}};
     storage:{ledger_bytes:number;reports_bytes:number;backup_max_bytes:number;reports:number;
       templates?:number;template_versions?:number;template_limit?:number;template_versions_limit?:number};

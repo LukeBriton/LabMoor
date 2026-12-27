@@ -21,6 +21,8 @@ FILTERS = (
     "partial",
     "saved",
     "verified",
+    "analysis",
+    "next",
     "issue",
     "checkpoint",
     "artifact",
@@ -127,13 +129,48 @@ def change(home: Path, run: str, key: str, previous: str | None, keep: bool) -> 
         return dict(saved=keep, stamp=stamp)
 
 
+def _cursor_conflict(cursor: Record, sealed: Record, limit: int) -> bool:
+    """Check only recorded metadata. Full content checks remain explicit."""
+    codec.fields(cursor, "offset available sha256 identity verified synced_at")
+    codec.sha(cursor["identity"])
+    codec.sha(cursor["sha256"])
+    codec.timestamp(cursor["synced_at"])
+    offset, available = cursor["offset"], cursor["available"]
+    require(
+        type(offset) is int
+        and type(available) is int
+        and 0 <= offset <= available <= limit
+        and type(cursor["verified"]) is bool,
+        "CURSOR_CORRUPT",
+        5,
+    )
+    conflict = segments.seal_conflict(cursor, sealed)
+    require(
+        not cursor["verified"]
+        or (not conflict and not sealed.get("error") and offset == sealed.get("bytes")),
+        "CURSOR_CORRUPT",
+        5,
+    )
+    return conflict
+
+
 def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> list[Record]:
     remote = {r["name"]: r for r in (entry["status"] or {}).get("files", [])}
     inputs = entry["submission"]["contract"]["inputs"]
+    copies = entry["copies"]
+    require(
+        type(copies) is dict and copies.keys() <= {*wire.LOGS, *inputs["outputs"]},
+        "CURSOR_CORRUPT",
+        5,
+    )
+    # A failed read can cover multiple names. The last error belongs to the run.
+    warning = entry.get("error")
+    if warning not in ("OUTPUT_CHANGED", "GENERATION_CHANGED"):
+        warning = None
     rows = []
     for key, name in identities(entry).items():
         src = remote.get(name, {})
-        local = entry["copies"].get(name, {})
+        local = copies.get(name, {})
         kind = (
             "log"
             if name in wire.LOGS
@@ -143,15 +180,28 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
         )
         intent = (tasks or {}).get(key, {})
         size = src.get("bytes")
+        conflict = False
+        if name in copies:
+            limit = inputs["log_bytes"] if kind == "log" else inputs["artifact_bytes"]
+            conflict = _cursor_conflict(local, src, limit)
         offset = local.get("offset", 0)
         available = local.get("available")
-        saved_copy = bool(local.get("verified"))
+        saved_copy = local.get("verified", False)
+        error = code(src.get("error"))
+        analysis = None
+        if kind in ("log", "artifact"):
+            remaining = size - offset if size is not None and not error and not conflict else None
+            analysis = dict(
+                offset=offset,
+                remaining=remaining,
+                verified=saved_copy,
+                next_bytes=min(remaining, wire.CHUNK) if remaining is not None else None,
+                warning=warning,
+            )
         transfer = intent.get("download") or {}
         stored = transfer.get("offset", 0)
         verified = saved_copy or bool(transfer.get("checksum"))
         offset = max(offset, stored)
-        error = code(src.get("error"))
-        conflict = not saved_copy and segments.seal_conflict(local, src)
         if not verified and conflict:
             error = "OUTPUT_CHANGED"
         if error or entry["phase"] in ("NOT_SENT", "REJECTED"):
@@ -195,6 +245,7 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
                 verified_bytes=offset if verified else stored,
                 verified=verified,
                 saved_copy=saved_copy,
+                analysis=analysis,
                 download=transfer or None,
                 can_download=tasks is not None
                 and not verified
@@ -252,6 +303,11 @@ def matches(item: Record, mode: str) -> bool:
         return bool(item["saved"] and not item["verified"])
     if mode == "verified":
         return bool(item["verified"])
+    if mode == "analysis":
+        analysis = item["analysis"]
+        return bool(
+            analysis and not analysis["verified"] and (item["download"] or {}).get("checksum")
+        )
     if mode == "pending":
         return not item["verified"] and item["state"] != "UNAVAILABLE"
     if mode == "partial":
@@ -271,6 +327,7 @@ def listing(
     project: str | None = None,
 ) -> Record:
     """Return bounded index facts only. Verified means recorded at last complete read."""
+    from . import sync_batch
     from .views import recovery_error
 
     require(mode in FILTERS, "INVALID_REQUEST")
@@ -332,12 +389,19 @@ def listing(
                 "PROJECT_CHANGED",
                 3,
             )
-    rows = [item for item in scoped if matches(item, mode)]
-    counts = {name: sum(matches(item, name) for item in scoped) for name in FILTERS}
-    limit = max(0, (len(rows) - 1) // PAGE)
+    batch, advice = sync_batch.recommend(scoped) if tasks is not None else ([], None)
+    rows = batch if mode == "next" else [item for item in scoped if matches(item, mode)]
+    counts = {
+        name: sum(matches(item, name) for item in scoped) for name in FILTERS if name != "next"
+    }
+    counts["next"] = len(batch)
+    # Never split a proposed set across pages or attach the summary to unrelated rows.
+    page_size = 3 if mode == "next" else PAGE
+    limit = max(0, (len(rows) - 1) // page_size)
     current = min(page, limit)
     return dict(
-        items=rows[current * PAGE : (current + 1) * PAGE],
+        items=rows[current * page_size : (current + 1) * page_size],
+        **({"recommendation": advice} if mode == "next" else {}),
         mode=mode,
         page=current,
         last=limit,

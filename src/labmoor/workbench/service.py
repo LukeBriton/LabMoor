@@ -207,6 +207,13 @@ class Service:
             if action in ("pull", "stop"):
                 codec.fields(args, "ticket")
                 return self.reader.step(args["ticket"], stop=action == "stop")
+            if action == "object-health":
+                from ..research import object_health
+
+                codec.fields(args, "run key")
+                codec.uuid(args["run"])
+                codec.sha(args["key"])
+                return object_health.inspect(self.home, args["run"], args["key"])
             if action in ("download-check", "download-finalize"):
                 codec.fields(args, "run key")
                 return object_transfer.local(

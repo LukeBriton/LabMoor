@@ -9,12 +9,15 @@
 
 `sync-list`、`research files` 和操作员的文件详情沿用原字段。`verified`、`offset`、
 `pending` 表示至少一条途径已有的记录，保留旧统计。新增可为空的 `analysis`。
-仅日志或普通产物有值。`{offset:int,remaining:int|null,verified:bool,next_bytes:int|null}`。
+仅日志或普通产物有值。`{offset:int,remaining:int|null,verified:bool,next_bytes:int|null,warning:code|null}`。
 从原分析游标单独计算，不能以原始副本补齐。remaining 只对已封存且无冲突的长度给出，
 next_bytes 为一次读取的有效载荷上限，取剩余量和 wire.CHUNK 的小值，未知为 null。
 已核验的空文件与尚需一次空读取必须按 verified 区分。`analysis` 筛选列出已有完整
 原始分段副本但分析副本尚未核验的对象，包括身份待复核、上次停止或缺失。留在原待办
 中的意图不自动扩展到另一类连接。此筛选与原先统计可以重叠。记录异常时不得推测为就绪。
+当上次报告 `OUTPUT_CHANGED` 或 `GENERATION_CHANGED` 而同一 Run 的失败无法细分对象时，
+尚未核实的分析副本用 warning 保留该 Run 的提示。说明风险，不将同组每件都视为已发生变更。
+有明确封存冲突的文件不可直接补齐，来源无异常的其他文件仍可另行明确核查。
 不把该对象新增字段传入旧 MCP 响应。通过原审批入口另行补齐。
 
 ## 下一批
@@ -26,7 +29,12 @@ next_bytes 为一次读取的有效载荷上限，取剩余量和 wire.CHUNK 的
 只给同一 Run、Attempt 的一批建议。`collect` 最多三件，`download` 或 `finalize` 一件。
 列表先计算再截取，不受现有分页影响。说明所需连接与单窗口有效载荷上限，
 不含协议开销、握手和可能追加的后续窗口。没有适用记录时说明条件。原始名称仍按原有
-脱敏规则处理。每项操作仍需重新检查，禁止批量自动确认、自动换站点或跨 Run 混用。
+脱敏规则处理。显式移出本机待办的记录不再参与推荐。单次补齐每件至多 16 × 512 KiB，
+分段取回每件最多 16 × 32 MiB，均受可用字节与原三分钟窗口限制。
+`counts.next` 为当前范围实际推荐数 0 至 3。仅 `next` 页含
+`recommendation:null|{action,network:bool,bytes:int,run,attempt}`，
+items 即同批建议的已有条目，单页完整展示。每项操作仍需重新检查，禁止批量自动确认、
+自动换站点或跨 Run 混用。
 
 ## 检查点与原始副本
 

@@ -430,6 +430,17 @@ def receipt(db: DB, action: str, stamp: str, result: Record) -> None:
         )
 
 
+def counts(db: DB) -> Record:
+    row = db.execute(
+        "SELECT count(*),count(*)-count(e.seq) FROM races r LEFT JOIN race_ends e ON e.race=r.id"
+    ).fetchone()
+    return dict(
+        races=row[0],
+        active_races=row[1],
+        race_rounds=db.execute("SELECT count(*) FROM race_rounds").fetchone()[0],
+    )
+
+
 def verify(db: DB) -> None:
     """Replay each search exactly once, accounting for orphan rows, events and live slots."""
     with _checking():

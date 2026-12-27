@@ -22,6 +22,12 @@ def destination(home: Path, key: str) -> Path:
 
 
 def available(home: Path, key: str, size: int, offset: int) -> None:
+    _, shortfall = space(home, key, size, offset)
+    require(not shortfall, "LOCAL_STORAGE_LOW", 3)
+
+
+def space(home: Path, key: str, size: int, offset: int) -> tuple[int, int]:
+    """Compute the same local reservation for review, transfer and assembly."""
     path = destination(home, key)
     policy.tree(home)
     for p in (home / "research", path.parent.parent, path.parent):
@@ -29,17 +35,21 @@ def available(home: Path, key: str, size: int, offset: int) -> None:
             policy.plain(p, directory=True)
     require(not os.path.lexists(path), "DESTINATION_CONFLICT", 3)
     # Account for immutable evidence, a verified complete file and a small working reserve.
-    require(
-        shutil.disk_usage(home).free >= size * 2 - offset + 64 * 1024**2, "LOCAL_STORAGE_LOW", 3
-    )
+    required = size * 2 - offset + 64 * 1024**2
+    return required, max(0, required - shutil.disk_usage(home).free)
+
+
+def evidence(home: Path, call: str) -> tuple[Path, Path]:
+    codec.sha(call)
+    folder = home / "transport" / "objects"
+    return folder / (call + ".bin"), folder / (call + ".json")
 
 
 def block(home: Path, segment: Record) -> bytes:
     call = segment["call"]
-    codec.sha(call)
-    folder = home / "transport" / "objects"
-    raw = policy.stable(folder / (call + ".bin"), reader.RANGE + reader.HEADER)
-    envelope = decode(policy.stable(folder / (call + ".json"), 65536))
+    body, metadata = evidence(home, call)
+    raw = policy.stable(body, reader.RANGE + reader.HEADER)
+    envelope = decode(policy.stable(metadata, 65536))
     intent = envelope["context"]
     payload = encode(segment["request"]) + b"\n"
     require(
@@ -74,13 +84,20 @@ def verify(path: Path, size: int, checksum: str) -> None:
     policy.tree(path.parent)
     before = policy.plain(path)
     require(before.st_size == size, "LOCAL_OBJECT_CHANGED", 5)
+    # Never follow a growing file past the original object budget.
+    actual = hashlib.sha256()
+    left = size
     with path.open("rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        while left:
+            data = stream.read(min(left, reader.BLOCK))
+            require(data, "LOCAL_OBJECT_CHANGED", 5)
+            actual.update(data)
+            left -= len(data)
         after = os.fstat(stream.fileno())
     require(
         policy.identity(before) == policy.identity(policy.plain(path))
         and policy.identity(before)[:4] == policy.identity(after)[:4]
-        and actual == checksum,
+        and actual.hexdigest() == checksum,
         "LOCAL_OBJECT_CHANGED",
         5,
     )
