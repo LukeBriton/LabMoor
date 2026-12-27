@@ -62,6 +62,21 @@ from .exposure import Catalog, ref
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
+class _Once(argparse.Action):
+    """Do not let a later argument replace a matrix selection or approval."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(self, "specify only once")
+        setattr(namespace, self.dest, values)
+
+
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
     group = commands.add_parser("research", help="v3 Research Pilot, explicit operation approval")
     choices = group.add_subparsers(dest="operation", required=True)
@@ -105,6 +120,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "withdraw",
         "save-template",
         "variants",
+        "matrix",
+        "matrix-view",
         "archive-template",
         "restore-template",
         "launch",
@@ -322,6 +339,38 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("launch", "replan", "withdraw"):
             sub.add_argument("--confirm", required=True, help="exact preview digest")
             sub.add_argument("--plan", required=True)
+        if name == "matrix-view":
+            sub.description = "Read the current history of a saved draft matrix."
+            sub.add_argument("--matrix", required=True, action=_Once, help="exact matrix digest")
+        if name == "matrix":
+            sub.description = (
+                "Preview offline drafts from one frozen draft. Review both argv positions "
+                "and per-run outputs before saving. Count from 1 after the entry point. "
+                "No runs are submitted."
+            )
+            sub.add_argument("--plan", required=True, action=_Once, help="open local draft ID")
+            sub.add_argument("--confirm", required=True, action=_Once, help="exact draft digest")
+            sub.add_argument(
+                "--position", type=int, required=True, action=_Once, help="one-based argv position"
+            )
+            sub.add_argument(
+                "--value", action="append", required=True, help="repeat for 2 to 4 distinct values"
+            )
+            sub.add_argument("--axis", choices=("seed", "fold"), action=_Once, required=True)
+            sub.add_argument(
+                "--unit-position",
+                type=int,
+                required=True,
+                action=_Once,
+                help="seed or fold argv position",
+            )
+            sub.add_argument(
+                "--unit",
+                action="append",
+                required=True,
+                help="repeat for 2 to 4 distinct integers from 0 to 999999",
+            )
+            sub.add_argument("--save", action=_Once, help="save only this reviewed matrix digest")
         if name == "variants":
             sub.add_argument("--plan", required=True)
             sub.add_argument("--confirm", required=True)
@@ -878,6 +927,23 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(
             template=templates.save(home, args.label, old["id"], records.plan_digest(old), mode)
         )
+    if op in ("matrix", "matrix-view"):
+        from . import matrix
+
+        if op == "matrix-view":
+            return dict(matrix=matrix.view(home, args.matrix))
+        spec = dict(
+            plan=args.plan,
+            confirm=args.confirm,
+            position=args.position,
+            values=args.value,
+            axis=args.axis,
+            unit_position=args.unit_position,
+            units=args.unit,
+        )
+        if args.save is None:
+            return dict(matrix=matrix.preview(home, spec))
+        return dict(matrix=matrix.save(home, spec, args.save))
     if op == "variants":
         batch = variants.prepare(home, args.plan, args.confirm, args.position, args.value)
         catalog = Catalog(home)
