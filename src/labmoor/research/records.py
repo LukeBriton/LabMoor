@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from ..execution import ledger
+from ..execution import layout, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from ..scheduling import spec
 from . import access, deployment, evidence, fences, offline, refusals
@@ -58,19 +58,16 @@ def open_plan(db: sqlite3.Connection, key: str) -> None:
     fences.open_plan(db, key)
 
 
-def open_filter(db: sqlite3.Connection) -> str:
+def _open_condition(db: sqlite3.Connection) -> str:
     fences.reservations(db)
-    query = (
-        "FROM research_plans AS p WHERE NOT EXISTS "
-        "(SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
-    )
+    query = "WHERE NOT EXISTS (SELECT 1 FROM research_runs AS r WHERE r.id=p.run) "
     if fences.closures(db):
         query += "AND NOT EXISTS (SELECT 1 FROM research_plan_closures AS c WHERE c.plan=p.id) "
     return query
 
 
 def pending(db: sqlite3.Connection, count: int, before: str | None = None) -> list[str]:
-    where = open_filter(db)
+    where = "FROM research_plans AS p " + _open_condition(db)
     params: list[int] = []
     if before is not None:
         row = db.execute("SELECT rowid FROM research_plans WHERE id=?", (before,)).fetchone()
@@ -116,14 +113,39 @@ def checked_plan(key: str, run: str, checksum: str, body: bytes, actor: str) -> 
     return data
 
 
-def open_plans(db: sqlite3.Connection) -> Iterator[Record]:
-    """Stream checked open plans without retaining their full manifests in the dashboard."""
+def audited_plans(db: sqlite3.Connection, *, pending_only: bool = False) -> Iterator[Record]:
+    """Stream checked plans. Do not keep manifests or audit decisions beyond this read."""
     operator = ledger.actor()
-    query = "SELECT p.id,p.run,p.digest,p.body " + open_filter(db) + "ORDER BY p.rowid DESC"
-    for key, run, checksum, body in db.execute(query):
+    where = _open_condition(db) + "ORDER BY p.rowid DESC" if pending_only else ""
+    query = "SELECT p.id,p.run,p.digest,p.body "
+    indexed = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", (layout.INDEX,)
+    ).fetchone()
+    if not indexed:
+        # Early ledgers already have a bounded audit cache for one read transaction.
+        for key, run, checksum, body in db.execute(query + "FROM research_plans AS p " + where):
+            item = checked_plan(key, run, checksum, body, operator)
+            fences.planned(db, key, checksum, operator)
+            yield item
+        return
+
+    # A missing audit must remain visible. Detect even identical duplicate receipts
+    # before yielding the first copy, including when a caller reads only one row.
+    query += (
+        ",a.actor,a.outcome,EXISTS (SELECT 1 FROM audit d WHERE d.subject=p.id "
+        "AND d.operation='research-plan' AND d.rowid<>a.rowid) "
+        "FROM research_plans AS p LEFT JOIN audit AS a ON a.subject=p.id "
+        "AND a.operation='research-plan' "
+    )
+    for key, run, checksum, body, actor, proof, duplicate in db.execute(query + where):
         item = checked_plan(key, run, checksum, body, operator)
-        fences.planned(db, key, checksum, operator)
+        require(not duplicate and actor == operator and proof == checksum, "PLAN_HISTORY", 5)
         yield item
+
+
+def open_plans(db: sqlite3.Connection) -> Iterator[Record]:
+    """Return checked pending entries from newest to oldest."""
+    return audited_plans(db, pending_only=True)
 
 
 def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:

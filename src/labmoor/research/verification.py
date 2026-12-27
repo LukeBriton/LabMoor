@@ -275,13 +275,11 @@ def plan_inventory(db: sqlite3.Connection) -> Record:
     matrices: set[str] = set()
     closed = fences.closures(db)
     previous = {nxt: key for key, nxt in closed.items() if nxt is not None}
-    actor = ledger.actor()
     total = 0
-    for key, run, sha, raw in db.execute("SELECT id,run,digest,body FROM research_plans"):
+    for plan in records.audited_plans(db):
+        key, run = plan["id"], plan["run"]
         codec.uuid(key)
         codec.uuid(run)
-        plan = records.checked_plan(key, run, sha, raw, actor)
-        fences.planned(db, key, sha, actor)
         if "matrix" in plan:
             matrices.add(matrix_design.link(plan)["id"])
         require(plan.get("previous_plan") == previous.get(key), "CLOSURE_HISTORY", 5)
