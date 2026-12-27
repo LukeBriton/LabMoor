@@ -17,6 +17,7 @@ from .research import compatibility, deployment, onboarding
 from .research import protocol as wire
 from .snapshot import policy
 
+RESEARCH_MANAGER = "research-maintenance-1"
 LIMIT = 16 * 1024**2
 RUNNERS = (
     (34612, "8380607b71680ca31bb9e78b7923054c2336dfec85f1ec49ad789fc0e7103bad"),
@@ -92,10 +93,10 @@ def binding(app: Path, pin: str) -> Record:
     require(policy.hash_bytes(raw) == pin, "BINDING_CHANGED", 3)
     link = decode(raw)
     fields = "format version home controller wheel sha256 launcher entry"
-    managed = link.get("format") == "local-cpu-2"
+    managed = link.get("format") in ("local-3", "local-cpu-2")
     codec.fields(link, fields + (" manager" if managed else ""))
     require(
-        link["format"] in ("local-2", "local-cpu-1", "local-cpu-2")
+        link["format"] in ("local-2", "local-3", "local-cpu-1", "local-cpu-2")
         and link["version"] == __version__,
         "APP_VERSION",
         3,
@@ -173,7 +174,7 @@ def _research(app: Path, pin: str) -> tuple[Path, str]:
     """Verify the installation and ledger identity without taking a live server's lock."""
     app = local_file(app).absolute()
     link = binding(app, pin)
-    require(link["format"] == "local-2", "CONTROLLER_BUSY", 3)
+    require(link["format"] in ("local-2", "local-3"), "CONTROLLER_BUSY", 3)
     package(app, link["wheel"], link["sha256"])
     home = Path(link["home"])
     require(compatibility.identity(home) == link["controller"], "CONTROLLER_CHANGED", 3)
@@ -194,6 +195,16 @@ def background(app: Path, pin: str, action: str, *, browser: bool) -> Record:
     from .workbench import managed
 
     return managed.run(home, action, browser=browser, expected=controller)
+
+
+def manage(app: Path, pin: str) -> None:
+    """Only a bound research manager may enter the live maintenance view."""
+    app = local_file(app).absolute()
+    link = binding(app, pin)
+    require(link["format"] == "local-3", "INCOMPATIBLE", 3)
+    from .workbench import desktop, maintenance
+
+    desktop.run(maintenance.Center(app, pin))
 
 
 def check(app: Path, pin: str) -> tuple[Path, Record]:
