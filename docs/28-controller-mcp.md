@@ -2,8 +2,8 @@
 
 [controller/1](adr/0055-local-controller.md) 的 MCP 委托限于独立候选根上的内置 CPU 分类实验。
 [手工导入的指标资料](32-local-measurements.md)及其[比较结果](33-measurement-comparison.md)仅供本机操作员使用。
-六种 MCP 角色均不能列举或读取这些内容。
-每个 stdio 进程使用一份限时的本机授权，范围为一个项目、一份封存报告或一份已入队网格的一个指标。
+七种 MCP 角色均不能列举或读取这些内容。
+每个 stdio 进程使用一份限时的本机授权，范围为一个项目、一份封存报告、一份已入队网格的一个指标或一次分轮搜索。
 工作台、CLI 和这些进程使用同一控制器。
 旧版[静态摘要与限时共享](24-local-agent.md)和[受托单机实验](25-reviewed-studies.md)
 保留原命令和原权限，不能用作本接口的授权。
@@ -53,6 +53,7 @@ tool_timeout_sec = 30
 | `submit` | 可读取整个项目，仅能提交一份已指定且未过期的普通计划，没有起草权限 |
 | `report` | 从 dev13 起，只读一份已封存报告的数值、曲线及配对结果。无项目读取权限 |
 | `watch` | 从 dev18 起，限[一个已入队网格和一个指标](38-plan-watch.md)。只读曲线、进度、目标结果，无项目读取权限 |
+| `race` | 从 dev23 起，[只观察一次分轮搜索](43-race-observation.md)的进度、预算、晋级依据和该指标曲线，无项目读取权限 |
 
 申请时长为 60 至 86,400 秒。`submit` 还受本次审批期限约束，实际剩余时间可能更短。
 客户端不能自行批准、续期、签发、改项目、停止服务、
@@ -63,7 +64,7 @@ tool_timeout_sec = 30
 dev17 的报告筛选和本机 Trainer 转换同样仅限操作员。dev19 的[研究预留核对](39-research-recovery.md)也不增加任何 MCP 工具。
 dev20 的[本机多组比较](40-measurement-cohorts.md)同样只对操作员开放。
 dev21 的[分轮搜索](41-bounded-racing.md)由操作员单独审阅。原项目权限仍可读取
-本项目的普通计划、任务和已授权进度。没有读取搜索决定、启动、晋级或关闭搜索的工具。
+本项目的普通计划、任务和已授权进度。四种项目角色都不能查看搜索决定，所有角色都不能启动、晋级或关闭搜索。
 dev22 的[单对象核对与批次建议](42-transfer-review.md)仍由原研究工作台或操作员终端发起。
 四种项目角色均不能访问封存报告或报告内的配对结果。
 受托签名调用以及 MCP 均不返回队列明细 `dispatch`、`queue`、运行环境摘要、
@@ -74,7 +75,8 @@ dev22 的[单对象核对与批次建议](42-transfer-review.md)仍由原研究�
 
 dev16、dev17 的 stdio 可凭各自的原有授权连接 8006、8007、8008 服务。8006 沿用旧工具和参数，不提供送审或新筛选。
 dev18 至 dev20 的 stdio 支持 8006 至 8009。dev21、dev22 的 stdio 支持 8006 至 8010。
-8009 和 8010 服务支持 `watch`。8007 至 8010 的项目角色工具相同。
+dev23 的 stdio 支持 8006 至 8011。8009 至 8011 服务支持 `watch`，只有 8011 支持 `race`。
+8007 至 8011 的项目角色工具相同。
 [参数模板](35-grid-templates.md)由操作员管理。
 项目角色可以按原权限查看新草稿的参数，无法获取模板名称、版本、引用或保存事件。
 8001 至 8005 请使用原版适配器。始终按对应安装的工具清单调用。
@@ -87,7 +89,7 @@ dev18 至 dev20 的 stdio 支持 8006 至 8009。dev21、dev22 的 stdio 支持 
 | `health` | `{}` | 服务和启动实例标识的前 16 位、包版本、构建摘要、角色、项目、过期时间、容量和服务状态 |
 | `projects` | `{}` | 授权项目的 ID、内置程序摘要和登记时间 |
 | `plans` | 可选 `before`、`limit`。从 8007 起增加可选 `plan`、`review_state` | 按新到旧查看参数、摘要、批准状态和有效期，从 8007 起返回 `review` |
-| `request_review` | `request`、`plan`、`digest`、`revision`、`intent` | 仅 8007 至 8010 的 prepare、execute。向操作员[送审自己起草的计划](34-plan-review.md)，无批准权 |
+| `request_review` | `request`、`plan`、`digest`、`revision`、`intent` | 仅 8007 至 8011 的 prepare、execute。向操作员[送审自己起草的计划](34-plan-review.md)，无批准权 |
 | `tasks` | 可选 `before`、`limit` | 合成任务、Run、Attempt、计划、参数、依赖、进度、最后指标和状态 |
 | `task` | `task`，可选 `after`、`limit` | 从指定 epoch 之后读取训练点及本机检查点摘要 |
 | `events` | 可选 `after`、`limit` | 从全局序号之后读取可见事件。跨项目过滤会使序号不连续 |
@@ -103,7 +105,7 @@ dev18 至 dev20 的 stdio 支持 8006 至 8009。dev21、dev22 的 stdio 支持 
 的其他记录，已经披露的信息无法通过撤销收回。
 
 在「Agent 授权」按页核对，或使用 `grants --limit 20`，再将非空 `next` 传给
-`grants --limit 20 --before N`。8006 至 8010 保留无参数的小列表，过大时提示
+`grants --limit 20 --before N`。8006 至 8011 保留无参数的小列表，过大时提示
 `PAGINATION_REQUIRED`。一份控制根最多保留 512 份授权，撤销或过期不重置计数。
 凭据写入失败、收到 `GRANT_ROLLBACK_UNCONFIRMED` 或丢失响应时，先核对原根、
 授权列表与事件。请勿手改 credentials 目录或用新的请求值重签。相同请求的历史
@@ -122,9 +124,17 @@ dev18 至 dev20 的 stdio 支持 8006 至 8009。dev21、dev22 的 stdio 支持 
 
 权限在读取前后均须有效。没有新的记录时不要循环发送请求，服务中断后先核对原根。
 
+## 仅观察一次搜索
+
+使用单独的 `race` 授权。它跟随同一次批准的后续轮次，不能跨到相同参数的另一次批准。
+工具仅有 `labmoor_controller_health`、`labmoor_controller_race_status` 和
+`labmoor_controller_race_curve`。先核对 `search_ref`，再指定已存在的轮次、种子与学习率。
+[授权、配置和分页示例](43-race-observation.md)说明如何复核晋级依据和撤销访问。
+关闭搜索、停止服务、授权过期是三件不同的事。
+
 ## 仅共享一份封存报告
 
-适用 dev13 至 dev22，schema 8006 至 8010。若只需复核一份[历史报告](31-controller-reports.md)，
+适用 dev13 至 dev23，schema 8006 至 8011。若只需复核一份[历史报告](31-controller-reports.md)，
 选择 `report`。项目 `read` 还会披露后续任务和任务标识。需要分别撤销时，请分别签发。
 
 在「历史报告」中查看已保存的报告，在「仅共享这份报告」中填写 1 至 1440 分钟，

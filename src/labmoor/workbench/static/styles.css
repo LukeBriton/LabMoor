@@ -152,6 +152,24 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .tools { gap: 12px; }
 #main { max-width: 1650px; padding: 19px var(--gutter) 60px; margin-inline: auto; }
 .page-heading { margin-bottom: 15px; }
+.browser-panel {
+  gap: 10px 18px; padding: 11px 17px; margin-bottom: 15px;
+  font-size: 13px; color: var(--muted);
+}
+.browser-summary { flex: 1 1 340px; min-width: 0; }
+.browser-summary .inline { gap: 4px 14px; }
+.browser-summary strong { display: inline-flex; gap: 6px; align-items: center; color: var(--accent-ink); }
+.browser-summary p { font-size: 12.5px; margin-top: 3px; line-height: 1.55; }
+.browser-panel .actions { align-items: stretch; }
+.browser-copy:empty { display: none; }
+.browser-copy .btn, .browser-panel [data-return-mode="tab"] { color: var(--accent-ink); background: var(--accent-light); }
+@media (max-width: 635px) {
+  .browser-panel { padding: 12px 14px; }
+  .browser-panel .actions { width: 100%; }
+  .browser-panel .btn.small { min-height: 38px; }
+  .browser-panel .actions > * { flex: 1; }
+  .browser-copy .btn { width: 100%; }
+}
 .btn {
   display: inline-flex; gap: 7px; flex-shrink: 0; min-height: 36px; justify-content: center;
   color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: 7px 14px;
@@ -1179,7 +1197,7 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .local-workspace :is(h2,strong,p,.sub,.note) { overflow-wrap:anywhere; }
 .local-workspace .toolbar .inline { flex-wrap:nowrap; }
 .local-workspace :is(.panel,.form-block) .actions { margin-top:12px; }
-.local-workspace :is(.local-list,.local-tasks) .actions { margin-top:0; }
+.local-workspace :is(.local-list,.local-tasks,.browser-panel) .actions { margin-top:0; }
 .local-workspace .form-actions { gap:12px; flex-wrap:wrap; }
 .local-workspace .form-block > label { margin-top:16px; }
 .local-workspace .form-block > label .sub, .local-workspace label .sub { font-weight:400; }

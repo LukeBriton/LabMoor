@@ -85,6 +85,19 @@ export function serviceReview(health,operation) {
   `,"确认"+title,operation==="stop"?"danger-solid":"primary");
 }
 
+/** @param {LocalHealth} [health] No health response is available before pairing. */
+export function reopenHelp(health) {
+  return html`<p>双击原安装目录的 Open-LabMoor，或在维护窗口选「打开工作台」。
+    原服务仍在运行时，已记住的浏览器可直接返回。请使用同一浏览器配置。</p>
+    <p>在本机终端把 ROOT 替换为原合成控制根，先核对服务状态。</p>
+    <pre class="code-block">labmoor controller --home ROOT status</pre>
+    ${health?.features?.includes("browser-revisit-1") && html`
+      <p>只想回到原网址，可用下列命令。加 --no-browser 仅显示网址。没有回访设置时会拒绝，保留原会话。</p>
+      <pre class="code-block">labmoor controller --home ROOT revisit</pre>`}
+    <p>换浏览器或清除站点数据后，若需「重新配对」，请先等当前操作结束。
+      维护窗口的「重新配对」和命令行的 <strong>open</strong> 都会撤销记住设置、旧页面和待确认的工作台审批。</p>`;
+}
+
 /** @param {LocalHealth} health */
 export function settings(health) {
   return html`<section class="detail-grid">
@@ -107,12 +120,10 @@ export function settings(health) {
     </article>
     <article class="panel pad local-help">
       <h2>重新打开工作台</h2>
-      <p>使用安装目录里的启动器，或在本机终端运行下列命令。将 ROOT 替换为此合成控制根。</p>
-      <pre class="code-block">labmoor controller --home ROOT status
-labmoor controller --home ROOT open</pre>
-      <p>服务已停止时，先启动同一控制根。</p>
+      ${reopenHelp(health)}
+      <p>服务已停止时，先启动同一控制根，再从原入口配对。</p>
       <pre class="code-block">labmoor controller --home ROOT start</pre>
-      <p>重新配对会撤销原标签页的访问。控制器和 MCP 客户端独立运行，关闭浏览器不会终止它们。</p>
+      <p>控制器和 MCP 客户端独立运行，关闭浏览器不会终止它们。</p>
       <p>此根只运行随包的合成 CPU 程序。原项目请继续从原启动器进入，勿复制活动台账。</p>
       ${hasArchive(health) && html`<div class="local-client">
         <h3>本机诊断</h3>

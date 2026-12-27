@@ -21,9 +21,10 @@ On a separately installed research workbench, [check a downloaded copy](docs/42-
 against its ledger and review the analysis cursor before asking for another transfer.
 Selecting a suggested batch does not start a connection.
 
-The [dev22 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev23 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
-inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
+inspect its metrics after reconnecting. On your own computer, opt in to remember your browser.
+Use `controller --home ROOT revisit` for the same running service. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
 Operators can decline drafts or withdraw unconsumed approvals before jobs enter the queue.
 Operators can save [versioned parameter templates](docs/35-grid-templates.md) and start
@@ -34,7 +35,8 @@ trace imported measurements back to their original records.
 [Track a single grid](docs/38-plan-watch.md) against a target and optionally share
 one metric with a short-lived, read-only observer.
 [Search learning rates](docs/41-bounded-racing.md) with a fixed trial and training budget.
-Only the operator can approve progression. Moving from schema 8009 to 8010 needs
+Only the operator can approve progression. Share [one search](docs/43-race-observation.md) for read-only review of its rounds and selected metric.
+Moving from schema 8010 or earlier to 8011 needs
 a stopped backup and a fresh, paused root.
 Operators can hold or reprioritize individual queued jobs. Each
 claimed job runs in a separate Python process. Give an agent project read access with
@@ -54,10 +56,11 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev22。用[分轮搜索](docs/41-bounded-racing.md)
-预先核对总预算，再让控制器逐轮选出候选。升级至 8010 需要停机备份和全新恢复目录。
-工作台、CLI 和 MCP
-共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev23。用[分轮搜索](docs/41-bounded-racing.md)
+预先核对总预算，再让控制器逐轮选出候选。可授权助手[只观察这一次搜索](docs/43-race-observation.md)的判据和曲线。
+从 8010 或更早版本升级至 8011 需要停机备份和全新恢复目录。
+在受信的个人电脑上选「记住此浏览器」，关窗后可用启动器或 `controller --home ROOT revisit` 返回运行中的服务。
+工作台、CLI 和 MCP 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
 拒绝草稿或撤回尚未消费的批准。还可以[保存参数模板](docs/35-grid-templates.md)，
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可从封存网格中[按共同种子筛选学习率](docs/36-report-screening.md)并用新种子起草复验。

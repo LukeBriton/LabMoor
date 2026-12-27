@@ -104,6 +104,7 @@ REQUIRED_SDIST = {
     "src/labmoor/research/sync_batch.py",
     "src/labmoor/workbench/static/library.js",
     "tools/check-racing.py",
+    "tools/check-race-switch.py",
     "tools/check-racing.mjs",
     "src/labmoor/controller/race_rules.py",
     "src/labmoor/controller/race_history.py",

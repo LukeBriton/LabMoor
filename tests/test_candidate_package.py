@@ -67,7 +67,12 @@ def test_candidate_requires_transfer_guide_cli_and_browser_support():
 
 
 def test_candidate_requires_racing_guide_checks_and_runtime():
-    support = {"docs/41-bounded-racing.md", "tools/check-racing.py", "tools/check-racing.mjs"}
+    support = {
+        "docs/41-bounded-racing.md",
+        "tools/check-racing.py",
+        "tools/check-racing.mjs",
+        "tools/check-race-switch.py",
+    }
     runtime = {
         "src/labmoor/controller/race_rules.py",
         "src/labmoor/controller/race_history.py",
