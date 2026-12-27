@@ -88,3 +88,4 @@
 | [0082](0082-lightning-csv.md) | proposed | 从 Lightning CSV 保留稀疏记录的原列、物理行和重复步依据，离线转换与复验 |
 | [0083](0083-file-preview.md) | proposed | 操作员限时预检整份指标文件，确认后单独登记，沿用 8011 |
 | [0084](0084-research-matrix.md) | proposed | 研究 v1 从冻结草稿生成两轴参数矩阵，原子保存、回执复核与逐项历史 |
+| [0094](0094-closed-read-history.md) | proposed | 停机备份识别已撤销的历史重启检查，不增加执行权限 |
