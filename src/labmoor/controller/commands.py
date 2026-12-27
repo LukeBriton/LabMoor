@@ -21,6 +21,7 @@ from . import (
     identity,
     lifecycle,
     operations,
+    plan_watch,
     records,
     review_history,
     screening,
@@ -58,6 +59,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "report-export",
         "report-paired",
         "report-screen",
+        "plan-watch",
         "open",
         "pause",
         "resume",
@@ -177,6 +179,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("report", "report-series", "report-export", "report-paired", "report-screen"):
             op.add_argument("--report", required=True)
         if name == "tasks":
+            op.add_argument("--plan", help="only tasks from this exact plan")
             op.add_argument("--state", choices=records.STATES)
             op.add_argument("--held", action="store_true", default=None)
         if name == "schedule":
@@ -189,15 +192,19 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument("--task", required=True)
         if name in ("compare", "report-save"):
             op.add_argument("--tasks", nargs="+", required=True)
+        if name in ("plan-watch", "grant"):
+            watching = name == "plan-watch"
+            op.add_argument("--plan", required=watching, help="one plan ID for submit or watch")
+            op.add_argument("--digest", required=watching, help="plan digest or report SHA-256")
+            op.add_argument("--metric", choices=plan_watch.METRICS, required=watching)
+            op.add_argument("--threshold", type=int, required=watching, help="goal in thousandths")
         if name == "grant":
             op.add_argument(
-                "--role", choices=("read", "prepare", "execute", "submit", "report"), required=True
+                "--role",
+                choices=("read", "prepare", "execute", "submit", "report", "watch"),
+                required=True,
             )
-            op.add_argument("--plan", help="required only for submit")
             op.add_argument("--report", help="required only for a frozen report grant")
-            op.add_argument(
-                "--digest", help="required plan digest for submit or report SHA-256 for report"
-            )
             op.add_argument("--approved-until", help="require the displayed approval expiry")
             op.add_argument("--seconds", type=int, required=True)
         if name in ("mcp", "revoke"):
@@ -236,12 +243,13 @@ def capabilities() -> Record:
             "grid-templates-1",
             screening.FORMAT,
             "trainer-history-1",
+            plan_watch.FORMAT,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
         mcp={
             role: [item["name"] for item in controller.menu(role)]
-            for role in ("read", "prepare", "execute", "submit", "report")
+            for role in ("read", "prepare", "execute", "submit", "report", "watch")
         },
     )
 

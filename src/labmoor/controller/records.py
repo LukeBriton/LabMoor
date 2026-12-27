@@ -15,6 +15,7 @@ from .store import DB, Store
 
 READ = {"health", "projects", "plans", "tasks", "task", "events", "compare"}
 SHARED = {"shared-summary", "shared-series", "shared-paired"}
+WATCH = {"watch-status", "watch-curve"}
 MANAGE = {"pause", "resume", "drain", "stop"}
 STATES = (
     "QUEUED",
@@ -37,9 +38,14 @@ class Scope:
     expires: str | None = None
     permit: Record | None = None
     snapshot: Record | None = None
+    watch: Record | None = None
 
     def select(self, project: str | None) -> str | None:
-        require(self.snapshot is None and self.role != "report", "PERMISSION_DENIED", 3)
+        require(
+            self.snapshot is None and self.watch is None and self.role not in ("report", "watch"),
+            "PERMISSION_DENIED",
+            3,
+        )
         if project is None:
             return self.project
         identifier(project)
@@ -65,6 +71,9 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     require(row["expires"] > codec.now(), "GRANT_EXPIRED", 3)
     require(row["fingerprint"] == policy.hash_bytes(service.root.key(actor)), "GRANT_DENIED", 3)
     role = summary["role"]
+    if role == "watch":
+        require(action in WATCH or action == "health", "PERMISSION_DENIED", 3)
+        return Scope(actor, role, row["project"], row["expires"], watch=summary["watch"])
     if role == "report":
         require(action in SHARED or action == "health", "PERMISSION_DENIED", 3)
         return Scope(actor, role, row["project"], row["expires"], snapshot=summary["snapshot"])
@@ -294,7 +303,7 @@ def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
 
         return reviews.page(db, scope, args)
     operator_tasks = table == "tasks" and scope.actor == OPERATOR
-    fields(args, "", "project before limit" + (" state held" if operator_tasks else ""))
+    fields(args, "", "project before limit" + (" state held plan" if operator_tasks else ""))
     project = scope.select(args.get("project"))
     before = number(args.get("before", 2**53 - 1), 1, 2**53 - 1)
     limit = number(args.get("limit", 20), 1, 50)
@@ -303,6 +312,9 @@ def page(db: DB, scope: Scope, table: str, args: Record) -> Record:
     if project:
         query += " AND project=?"
         params.append(project)
+    if "plan" in args:
+        query += " AND plan=?"
+        params.append(identifier(args["plan"]))
     if "state" in args:
         require(args["state"] in STATES, "INVALID_REQUEST")
         query += " AND state=?"
@@ -397,7 +409,45 @@ def _shared(db: DB, service: Store, scope: Scope, action: str, args: Record) -> 
     return shared_report.read(db, scope.project, scope.snapshot, action, args)
 
 
+def _watched(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    """The observer supplies no project, plan, metric or task selector."""
+    if scope.project is None or scope.watch is None or scope.role != "watch":
+        raise Problem("PERMISSION_DENIED", 3)
+    binding = scope.watch
+    if action == "health":
+        fields(args)
+        return dict(
+            api=API,
+            schema=service.root.schema,
+            version=__version__,
+            build=identity.build(),
+            controller=service.root.id,
+            instance=service.instance,
+            target=TARGET,
+            at=codec.now(),
+            role=scope.role,
+            expires=scope.expires,
+            plan_digest=binding["digest"],
+            metric=binding["metric"],
+            threshold=binding["threshold"],
+        )
+    require(action in WATCH, "PERMISSION_DENIED", 3)
+    from . import plan_watch
+
+    if action == "watch-status":
+        fields(args)
+        return plan_watch.status(db, scope.project, binding)
+    return plan_watch.curve(db, scope.project, binding, args)
+
+
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if scope.role == "watch" or action in WATCH:
+        return _watched(db, service, scope, action, args)
+    if action == "plan-watch":
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        from . import plan_watch
+
+        return plan_watch.status(db, None, args)
     if scope.role == "report" or action in SHARED:
         return _shared(db, service, scope, action, args)
     if action in series.READS:
@@ -435,13 +485,14 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             expires=scope.expires,
         )
         if scope.actor == OPERATOR:
-            from . import operations, scheduling, screening
+            from . import operations, plan_watch, scheduling, screening
 
             health["features"] = [
                 "local-alignment-1",
                 "plan-review-1",
                 "grid-templates-1",
                 screening.FORMAT,
+                plan_watch.FORMAT,
             ]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:

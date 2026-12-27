@@ -81,6 +81,7 @@ FILES = {
             "monitor",
             "paired",
             "screening",
+            "watch",
             "measurements",
             "alignment",
         )

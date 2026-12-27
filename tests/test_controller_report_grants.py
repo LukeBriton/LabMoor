@@ -92,7 +92,7 @@ def test_single_snapshot_never_grants_project_read_or_any_writes(service, root):
     assert not (root.home / "reports").exists()
     assert store.verify(service.db) == events
     assert operations.handle(service, "diagnostics", {})["diagnostics"]["active_grants"] == dict(
-        read=0, report=1, prepare=0, execute=0, submit=0, UNKNOWN=0
+        read=0, report=1, prepare=0, execute=0, submit=0, watch=0, UNKNOWN=0
     )
     assert operations.handle(service, "grants", {}) == {"grants": [caller]}
 

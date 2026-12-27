@@ -36,6 +36,9 @@ MCP 不显示 build、controller、instance，仅提供 `controller_health`、
 操作员只读 `plan-watch` 和 watch 的无参数 `watch-status` 同一实现，返回 `{watch}`。
 只有操作员另外持有计划和任务 ID，沿用原详情、报告与审批入口。服务端每次在
 同一事务重新核对任务组合、计划、状态变化与最新数值来源，不能静默跳过缺失组合。
+操作员的 `tasks` 增加可选 `plan` 精确过滤，可与项目、状态、暂缓及游标取交集。
+用于按种子和学习率进入原任务或全选一份计划进行比较。无匹配返回空页。
+受托方不增加筛选参数。观察响应始终不带原任务编号。
 
 - watch 字段为 `format=plan-watch-1,plan_digest,metric,threshold,direction,epochs,
   total,finished,succeeded,held,completed_epochs,total_epochs,verdict,next_step,
