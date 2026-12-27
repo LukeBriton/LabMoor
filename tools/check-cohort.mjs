@@ -352,6 +352,160 @@ async function exercise() {
   await page.setViewportSize(desktop);
 }
 
+const designFile=()=>join(base,"val-design.json");
+const picker=()=>find("#cohort-file");
+const assignments=()=>find("#cohort-design").evaluate(form=>Array.from(new FormData(form)));
+const localFile=buffer=>({name:"local-only-plan.json",mimeType:"application/json",buffer});
+const localPlan=data=>localFile(Buffer.from(JSON.stringify(data,null,2)+"\n","utf8"));
+
+async function choosePlan() {
+  const [chooser]=await Promise.all([page.waitForEvent("filechooser"),click("load")]);
+  await chooser.setFiles(designFile());
+  await ready("#cohort-match .cohort-matches");
+}
+
+async function reloadPlan({ids,pending}) {
+  step("local design reload from the actual download, cancellation, and absent sources");
+  const before=actions.length;
+  const original=await assignments();
+  const bytes=readFileSync(designFile());
+  const plan=JSON.parse(bytes.toString("utf8"));
+  assert.equal(plan.groups[0].members[0].id,ids[0]);
+  await choosePlan();
+  const match=find("#cohort-match");
+  assert.match(await match.innerText(),/已匹配 11 份 · 缺失或未就绪 0 份/);
+  assert.equal(await match.locator("li").count(),11);
+  assert.equal(await picker().inputValue(),"");
+  assert.deepEqual(await assignments(),original);
+  assert.equal(await find("#cohort-output > *").count(),0);
+  await click("discard");
+  assert.deepEqual(await assignments(),original);
+  assert.equal(await match.locator("button").count(),0);
+
+  const absent=structuredClone(plan);
+  absent.groups[0].members[0].id="0".repeat(32);
+  absent.groups[1].members[0].id=pending;
+  await picker().setInputFiles(localPlan(absent));
+  await ready("#cohort-match .cohort-matches");
+  assert.match(await match.innerText(),/已匹配 9 份 · 缺失或未就绪 2 份/);
+  assert.equal(await match.locator("li .warn").count(),2);
+  assert((await match.innerText()).includes("0".repeat(32)));
+  assert((await match.innerText()).includes(pending));
+  assert(await find('[data-action="cohort-adopt"]').isDisabled());
+  assert.deepEqual(await assignments(),original);
+  await page.setViewportSize(mobile);
+  await capture("load-missing-390",".cohort-load");
+  await page.setViewportSize(desktop);
+
+  step("strict local byte and field validation, no file data or filenames sent");
+  const wrong=change=>{
+    const altered=structuredClone(plan);
+    change(altered,altered.groups[0],altered.groups[0].members);
+    return localPlan(altered);
+  };
+  const invalid=[
+    join(base,"val-evidence.json"),
+    localFile(Buffer.alloc(32769,32)),
+    localFile(Buffer.concat([Buffer.from([239,187,191]),bytes])),
+    localFile(Buffer.from([255,254,123,0,125,0])),
+    localFile(bytes.subarray(0,-1)),
+    localFile(Buffer.from(bytes.toString().replace('"step": 42','"step": 42,\n  "step": 42'))),
+    localFile(Buffer.from(bytes.toString().replace('"step": 42','"step": 42.0'))),
+    wrong(d=>{d.extra="local-only-plan.json";}),
+    wrong(d=>{d.step=true;}),
+    wrong(d=>{d.metric="samples";}),
+    wrong(d=>{d.split="train";}),
+    wrong(d=>{d.axis="model";}),
+    wrong(d=>{d.groups.length=1;}),
+    wrong((d,g)=>{g.label=d.groups[1].label;}),
+    wrong((d,g)=>{g.label="https://example.invalid";}),
+    wrong((d,g)=>{g.label="../outside";}),
+    wrong((d,g)=>{g.label="bearer synthetic";}),
+    wrong((d,g)=>{g.path="local-only-plan.json";}),
+    wrong((d,g)=>{g.members=[];}),
+    wrong((d,g,m)=>{m[0].id=d.groups[1].members[0].id;}),
+    wrong((d,g,m)=>{m[0].unit=m[1].unit;}),
+    wrong((d,g,m)=>{m[0].unit=1000000;}),
+    wrong((d,g,m)=>{m[0].segment=false;}),
+    wrong((d,g,m)=>{m[0].segment=64;}),
+    wrong((d,g,m)=>{m[0].id=[ids[0]];}),
+    wrong((d,g,m)=>{m[0].token="synthetic";})
+  ];
+  for (const source of invalid) {
+    await picker().setInputFiles(source);
+    await ready('#cohort-match [role="alert"]');
+    assert.equal(await match.locator("button").count(),0);
+    assert.deepEqual(await assignments(),original);
+    assert.doesNotMatch(await match.innerText(),/local-only-plan|synthetic|example\.invalid|outside/);
+  }
+  assert.equal(actions.length,before);
+
+  step("explicit adoption requires new preview and consent");
+  await choosePlan();
+  await capture("load-matched",".cohort-load");
+  await click("adopt");
+  assert.equal(actions.length,before);
+  assert.equal(await input("step").inputValue(),"42");
+  assert.equal(await input("file-0-0").inputValue(),ids[0]);
+  assert.equal(await input("segment-0-0").inputValue(),"1");
+  assert.equal(await find("#cohort-review,#cohort-result,#cohort-confirm").count(),0);
+  const checked=await compare("reloaded","RANKED");
+  assert.deepEqual(requests().at(-1).design,plan);
+  assert.equal(checked.evidence,JSON.parse(readFileSync(join(base,"val-evidence.json"),"utf8")).result.evidence);
+  assert(!JSON.stringify(actions).includes("local-only-plan"));
+}
+
+// Delay one local file read in Chromium to exercise races without waiting for disk timing.
+async function holdRead() {
+  await page.evaluate(()=>{
+    const original=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=function() {
+      File.prototype.arrayBuffer=original;
+      return new Promise(resolve=>{ window.releaseFile=async()=>resolve(await original.call(this)); });
+    };
+  });
+  await picker().setInputFiles(designFile());
+  await find("#cohort-match").filter({hasText:"正在本机检查方案"}).waitFor();
+}
+async function releaseRead() {
+  await page.evaluate(async()=>{ await window.releaseFile();delete window.releaseFile; });
+  assert.equal(await find("#cohort-match .cohort-matches").count(),0);
+  assert.equal(await find("#cohort-output > *").count(),0);
+}
+async function staleReads() {
+  step("replaced, cancelled, edited, navigated, and disconnected file reads");
+  const before=actions.length;
+  await holdRead();
+  await picker().setInputFiles(join(base,"test-design.json"));
+  await ready("#cohort-match .cohort-matches");
+  await page.evaluate(async()=>{ await window.releaseFile();delete window.releaseFile; });
+  assert.match(await find("#cohort-match").innerText(),/折号配对.*测试集/);
+  await click("discard");
+  await holdRead();
+  await click("discard");
+  await releaseRead();
+  await holdRead();
+  await input("label-0").fill("新基线");
+  await releaseRead();
+  assert.equal(await input("label-0").inputValue(),"新基线");
+  assert.equal(actions.length,before);
+  await holdRead();
+  await find('main a[href="#measurements"]').click();
+  await ready("#series-import");
+  await page.goBack();
+  await ready("#cohort-design");
+  await releaseRead();
+  assert.equal(await input("label-0").inputValue(),"新基线");
+  await holdRead();
+  intercept={action:"health",send:route=>route.abort()};
+  await find('.toolbar [data-action="reload"]').click();
+  await find("#local-warning").filter({hasText:"CONNECTION_LOST"}).waitFor();
+  await releaseRead();
+  await find('#local-warning [data-action="reload"]').click();
+  await ready("#cohort-design");
+  assert.equal(await input("label-0").inputValue(),"新基线");
+}
+
 async function boundaries() {
   step("late response and superseded confirmation");
   await input("step").fill("42");
@@ -367,7 +521,7 @@ async function boundaries() {
     req.postDataJSON().action==="series-cohort");
   await find('#cohort-design [type="submit"]').click();
   await sent;
-  await input("axis").selectOption("seed");
+  await input("axis").selectOption("fold");
   release();
   await ready();
   assert.equal(await find("#cohort-output > *").count(),0);
@@ -442,10 +596,12 @@ try {
   await pair();
   await setup(files);
   await exercise();
+  await reloadPlan(files);
+  await staleReads();
   await boundaries();
   await page.close();
   stop();
-  console.log("Cohort passed · 22 isolated imports, 3 groups, Python digest replay, desktop and 390px.");
+  console.log("Cohort passed · 22 isolated imports, 3 groups, design reload, Python digest replay, desktop and 390px.");
 } catch (error) {
   console.error("Cohort failure at %s (%s)",stage,error.name);
   if (error instanceof assert.AssertionError) console.error("Assertion %s",error.operator);
