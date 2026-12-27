@@ -508,10 +508,19 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             expires=scope.expires,
         )
         if scope.actor == OPERATOR:
-            from . import cohort, operations, plan_watch, race_rules, scheduling, screening
+            from . import (
+                cohort,
+                file_preview,
+                operations,
+                plan_watch,
+                race_rules,
+                scheduling,
+                screening,
+            )
 
             health["features"] = [
                 "browser-revisit-1",
+                file_preview.FEATURE,
                 "local-alignment-1",
                 "plan-review-1",
                 "grid-templates-1",

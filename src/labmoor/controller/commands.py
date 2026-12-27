@@ -255,7 +255,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
 
 def capabilities() -> Record:
     from ..agent import controller
-    from . import cohort, lightning_csv, race_observer, race_rules, training
+    from . import cohort, file_preview, lightning_csv, race_observer, race_rules, training
 
     return dict(
         api=API,
@@ -289,6 +289,7 @@ def capabilities() -> Record:
             race_rules.FORMAT,
             race_observer.FORMAT,
             lightning_csv.FORMAT,
+            file_preview.FEATURE,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
