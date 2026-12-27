@@ -51,6 +51,7 @@ OFFLINE_GUIDES = (
     "docs/44-file-preview.md",
     "docs/45-research-matrix.md",
     "docs/46-tensorboard-scalars.md",
+    "docs/47-validation-selection.md",
 )
 OFFLINE_SAMPLES = (
     "examples/trainer.synthetic.json",
@@ -96,6 +97,12 @@ REQUIRED_SDIST = {
     "src/labmoor/workbench/static/alignment.js",
     *OFFLINE_GUIDES,
     *OFFLINE_SAMPLES,
+    "tools/check-selection.py",
+    "tools/check-selection.mjs",
+    "src/labmoor/workbench/static/selection.js",
+    "src/labmoor/controller/selection.py",
+    "tests/test_controller_selection.py",
+    "tests/test_controller_selection_view.py",
     "tools/check-event-import.py",
     "tools/check-pytorch-events.py",
     "tools/check-tensorboard.mjs",

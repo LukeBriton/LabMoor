@@ -12,6 +12,7 @@ import * as files from "./measurements.js";
 import * as preflight from "./filepreview.js";
 import * as align from "./alignment.js";
 import * as cohort from "./cohort.js";
+import * as selection from "./selection.js";
 import * as racing from "./racing.js";
 import * as grids from "./grids.js";
 import {
@@ -84,7 +85,10 @@ let records={items:[],next:0,more:false};
 let seed=null;
 
 const tracking=()=>followUntil>performance.now();
-const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment" || page==="cohort" || page==="filepreview";
+const grouped=()=>page==="cohort" || page==="selection";
+/** @param {LocalHealth} info */
+const canGroup=info=>page==="selection"?selection.supported(info):page==="cohort" && cohort.supported(info);
+const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment" || grouped() || page==="filepreview";
 const racePage=()=>page==="races" || page==="race";
 const trackable=()=>page==="tasks" || page==="task" || (page==="race" && racing.active()) ||
   (page==="measurement" && files.awaiting());
@@ -98,7 +102,7 @@ const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features)
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
 const reportSharing=(service=health)=>[8006,8007,8008,8009,8010,8011].includes(service.schema ?? 0);
-const title=()=>page==="filepreview"?"预检与转换":page==="race"?"搜索详情":page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
+const title=()=>page==="selection"?"验证集选步":page==="filepreview"?"预检与转换":page==="race"?"搜索详情":page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
@@ -176,9 +180,10 @@ function content() {
     case "events":return paginated();
     case "measurements":
     case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health),
-      cohort.supported(health),preflight.supported(health),preflight.events(health));
+      cohort.supported(health),preflight.supported(health),preflight.events(health),selection.supported(health));
     case "filepreview":return preflight.content(health.mode,preflight.events(health));
     case "alignment":return align.content();
+    case "selection":
     case "cohort":return cohort.content();
     case "report":
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
@@ -213,7 +218,7 @@ function headline() {
     return html`<div class="actions">${link("races","分轮搜索","search","btn small")}
       ${link("new","新建实验","plus","btn primary small")}</div>`;
   if (page==="measurements" && cohort.supported(health)) return link("cohort","按种子或折号比较","compare","btn primary small");
-  if (page==="measurement" || page==="cohort" || page==="filepreview") return link("measurements","指标文件","back","btn small");
+  if (page==="measurement" || grouped() || page==="filepreview") return link("measurements","指标文件","back","btn small");
   if (page==="watch") return html`<div class="actions">
     ${button("watch-source","原计划","back","small",watchKey)}
     ${link("agents","Agent 授权","shield","btn small")}
@@ -342,7 +347,7 @@ function route() {
   const alignment=/^alignment\/([a-f0-9]{32})$/.exec(raw);
   const template=/^grid\/([a-f0-9]{32})\/([1-9]|[12][0-9]|3[0-2])$/.exec(raw);
   const nextPage=match?"task":observation?"watch":saved?"report":file?"measurement":alignment?"alignment":template?"grid":
-    race?"race":raceProject?"races":raw==="cohort" || raw==="filepreview"?raw:Object.hasOwn(routes,raw)?raw:"home";
+    race?"race":raceProject?"races":raw==="selection" || raw==="cohort" || raw==="filepreview"?raw:Object.hasOwn(routes,raw)?raw:"home";
   raceKey=race?.[1] ?? "";
   if (nextPage==="races") {
     const selected=page==="new"?shell.querySelector('#local-grid select[name="project"]'):null;
@@ -403,7 +408,7 @@ function checkedPlans(list,service,filtered=false) {
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   if (page==="filepreview") preflight.clear();
-  if (page==="cohort") cohort.clear();
+  if (grouped()) cohort.clear();
   if (racePage()) racing.clear();
   if (navigate) route();
   const fragment=location.hash;
@@ -415,7 +420,7 @@ async function load(navigate=false) {
   if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
   if (!hasFiles(info) && filePage()) page="home";
   if (page==="alignment" && !hasAlignment(info)) page="measurement";
-  if (page==="cohort" && !cohort.supported(info)) page="measurements";
+  if (grouped() && !canGroup(info)) page="measurements";
   if (page==="filepreview" && !preflight.supported(info)) page="measurements";
   if ((page==="grids" || page==="grid") && !grids.supported(info)) page="home";
   if (page==="watch" && !watch.supported(info)) page="home";
@@ -456,8 +461,9 @@ async function load(navigate=false) {
     case "alignment":
       await align.read(fileKey,files.selectedCurve(fileKey),navigate);
       break;
+    case "selection":
     case "cohort":
-      await cohort.read();
+      await cohort.read(page==="selection");
       break;
     case "filepreview":
       await preflight.read();
@@ -561,6 +567,7 @@ const messages={
   ...files.errors,
   ...align.errors,
   ...cohort.errors,
+  ...selection.errors,
   ...racing.errors,
   ...grids.errors,
   ...watch.errors,
@@ -646,7 +653,7 @@ function locked(code) {
 async function showError(error) {
   if (page==="filepreview") preflight.clear();
   const code=error instanceof LocalError?error.code:"LOCAL_ERROR";
-  if (page==="cohort") cohort.clear();
+  if (grouped()) cohort.clear();
   if (racePage()) racing.clear();
   stopFollow();
   if (!health || ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","CONTROLLER_CHANGED","BROWSER_CHANGED","BROWSER_STORAGE"].includes(code)) {
@@ -657,7 +664,7 @@ async function showError(error) {
     "GRANT_CHANGED","GRANT_WRITE_INCOMPLETE","RACE_DAMAGED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
-    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","COHORT_CHANGED","REVIEW_DAMAGED","TEMPLATE_DAMAGED","WATCH_CHANGED",
+    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","COHORT_CHANGED","SELECTION_CHANGED","REVIEW_DAMAGED","TEMPLATE_DAMAGED","WATCH_CHANGED",
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) ||
     (page==="watch" && ["WATCH_UNAVAILABLE","UNKNOWN_PLAN","UNKNOWN_TASK"].includes(code)) ||
     (racePage() && ["RACE_DAMAGED","UNKNOWN_RACE","RACE_REVIEW_REQUIRED","RACE_CLOSED"].includes(code)) || stale) {
@@ -668,7 +675,7 @@ async function showError(error) {
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
       field.setAttribute("disabled","");
     }
-    const status=page==="cohort"?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
+    const status=grouped()?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
     mount(warning,html`${note(status+(messages[code] || explain(code))+" · "+code,"bad")}
       ${unresolvedWrite && note(pendingGrant?"观察授权签发结果待核对。请查看「Agent 授权」，切勿重复签发。":
         racePage()?"搜索写入结果待核对，请先刷新原项目记录与事件，切勿重复提交。":"本次写入结果待核对，请勿重复提交。","warn")}
@@ -778,7 +785,7 @@ async function submit(form) {
     await load();
   } else if (form.id==="align-find" && page==="alignment" && hasAlignment(health)) {
     await align.find(form);
-  } else if (form.id==="cohort-design" && page==="cohort" && cohort.supported(health)) {
+  } else if (form.id==="cohort-design" && canGroup(health)) {
     await cohort.preview(form);
   } else if (form.id==="race-form" && page==="races" && racing.supported(health)) {
     await racing.preview(form,projects,scope,health);
@@ -1112,7 +1119,7 @@ async function act(action,value) {
     await gridAction(action,value);
   } else if (action.startsWith("align-") && page==="alignment" && hasAlignment(health)) {
     await align.act(action,value,flag=>{writing=flag;});
-  } else if (action.startsWith("cohort-") && page==="cohort" && cohort.supported(health)) {
+  } else if (action.startsWith("cohort-") && canGroup(health)) {
     await cohort.act(action,value,save);
   } else if (action.startsWith("race-") && racePage() && racing.supported(health)) {
     const fragment=location.hash;
@@ -1418,7 +1425,7 @@ shell.addEventListener("input",event=>{
     else mount(byId("grid-summary"),gridSummary(field.form,projects));
   }
   if (field.form?.id==="screen-form") screening.clear();
-  if (page==="cohort" && !stale) cohort.edit(field);
+  if (grouped() && !stale) cohort.edit(field);
   if (page==="races" && !stale && field.form?.id==="race-form") racing.edit(field.form);
   if (page==="watch" && !stale && (field.form?.id==="watch-target" || field.form?.id==="watch-share")) {
     watch.edit(field.form);
@@ -1444,7 +1451,7 @@ shell.addEventListener("change",event=>{
     if (!stale) racing.edit(field.form);
     return;
   }
-  if (page==="cohort" && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+  if (grouped() && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
     if (!stale) cohort.edit(field);
     return;
   }
@@ -1490,7 +1497,7 @@ shell.addEventListener("change",event=>{
 window.addEventListener("hashchange",()=>{
   if (!connected) return;
   if (page==="filepreview") preflight.clear();
-  if (page==="cohort") cohort.clear();
+  if (grouped()) cohort.clear();
   if (racePage()) racing.clear();
   files.halt(true);
   stopFollow();

@@ -792,6 +792,27 @@ type CohortResult = {
   common:number[];excluded:number[];cells:CohortCell[];groups:CohortGroup[];evidence:string;
 };
 type CohortEvidence = {preview:CohortPreview;result:CohortResult};
+type SelectionDesign = Pick<CohortDesign,"axis"|"groups"> & {
+  select:CohortDesign["metric"];measure:CohortDesign["metric"];steps:number[];
+};
+type SelectionPreview = Pick<CohortPreview,"units"|"sources"|"digest"> & {
+  format:"local-selection-1";design:SelectionDesign;
+};
+type SelectionReading = Pick<CohortCell,"line"|"offset"|"length"|"value"> & {
+  step:number;status:"OK"|"NO_STEP"|"NO_VALUE";sha256:string|null;
+};
+type SelectionCell = Pick<CohortCell,"group"|"unit"|"id"> & {
+  status:"OK"|"NO_MEMBER"|"INCOMPLETE_VAL"|"NO_TEST_STEP"|"NO_TEST_VALUE";
+  checks:SelectionReading[];chosen:MaybeNumber;tied:number;test:SelectionReading|null;
+};
+type SelectionResult = Pick<CohortResult,"common"|"excluded"|"direction"|"evidence"> & {
+  selection_direction:CohortResult["direction"];verdict:"INSUFFICIENT"|"DESCRIPTIVE";
+  cells:SelectionCell[];groups:(CohortGroup & {rank:null})[];
+};
+type SelectionEvidence = {preview:SelectionPreview;result:SelectionResult};
+type GroupedDesign = CohortDesign|SelectionDesign;
+type GroupedPreview = CohortPreview|SelectionPreview;
+type GroupedEvidence = CohortEvidence|SelectionEvidence;
 type AlignSide = "baseline"|"candidate";
 type AlignInput = {
   baseline:string;baseline_segment:number;candidate:string;candidate_segment:number;
@@ -868,6 +889,7 @@ type ControllerMap = {
   "series-curve":[SeriesFilter & {series:string},{curve:SeriesCurve}];
   "series-source":[{series:string;offset:number},SeriesPart];
   "series-cohort":[{design:CohortDesign;reviewed?:string},{preview:CohortPreview}|CohortEvidence];
+  "series-select":[{design:SelectionDesign;reviewed?:string},{preview:SelectionPreview}|SelectionEvidence];
   "series-compare":[AlignInput & ({reviewed?:never}|({reviewed:string;limit?:number} & AlignCursor)),
     {preview:AlignPreview}|AlignPage];
   "series-compare-export":[AlignInput & {reviewed:string;evidence:string},AlignExport];

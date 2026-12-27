@@ -145,10 +145,11 @@ async function post(route, body, cohort=false, authorize=true) {
     // The paired service emits a single, canonical result envelope. Never save the envelope.
     const text=await response.text().catch(()=>{ throw new LocalError("CONNECTION_LOST"); });
     const prefix='{"result":';
-    if (!text.startsWith(prefix) || !text.endsWith("}")) throw new LocalError("COHORT_CHANGED");
+    const changed="action" in body && body.action==="series-select"?"SELECTION_CHANGED":"COHORT_CHANGED";
+    if (!text.startsWith(prefix) || !text.endsWith("}")) throw new LocalError(changed);
     const raw=text.slice(prefix.length,-1);
     try { return {value:JSON.parse(raw),raw}; }
-    catch { throw new LocalError("COHORT_CHANGED"); }
+    catch { throw new LocalError(changed); }
   }
   const packet = await response.json().catch(() => { throw new LocalError("CONNECTION_LOST"); });
   if (!response.ok) {
@@ -212,8 +213,14 @@ export async function control(action, args) {
   return /** @type {ControllerMap[K][1]} */ (await post("/v1/action", {action,args}));
 }
 
-/** @param {CohortDesign} design @param {string} reviewed */
+/** @param {SelectionDesign} design */
+export async function selectionPreview(design) {
+  const body={action:"series-select",args:{design}};
+  return /** @type {{value:{preview:SelectionPreview};raw:string}} */ (await post("/v1/action",body,true));
+}
+
+/** @param {GroupedDesign} design @param {string} reviewed */
 export async function cohortEvidence(design,reviewed) {
-  const body={action:"series-cohort",args:{design,reviewed}};
-  return /** @type {{value:CohortEvidence;raw:string}} */ (await post("/v1/action",body,true));
+  const body={action:"steps" in design?"series-select":"series-cohort",args:{design,reviewed}};
+  return /** @type {{value:GroupedEvidence;raw:string}} */ (await post("/v1/action",body,true));
 }

@@ -516,6 +516,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
                 race_rules,
                 scheduling,
                 screening,
+                selection,
                 tensorboard_events,
             )
 
@@ -529,6 +530,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
                 screening.FORMAT,
                 plan_watch.FORMAT,
                 cohort.FORMAT,
+                selection.FORMAT,
                 race_rules.FORMAT,
                 race_observer.FORMAT,
             ]

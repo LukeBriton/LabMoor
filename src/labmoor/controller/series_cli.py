@@ -8,12 +8,13 @@ import binascii
 import os
 import re
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
 
 from ..private import Problem, Record, decode, digest, encode, local_file, require
 from ..snapshot import policy
-from . import client, identity, series, series_codec
+from . import client, cohort, identity, series, series_codec
 
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 CHUNK = series.CHUNK
@@ -31,12 +32,20 @@ READ = {
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
-    group = commands.add_parser("series-cohort", help="compare matched seeds or folds at one step")
-    group.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
-    source = group.add_mutually_exclusive_group(required=True)
-    source.add_argument("--design", type=Path, help="private local UTF-8 JSON design")
-    source.add_argument("--verify", type=Path, help="replay a complete GUI or CLI evidence file")
-    group.add_argument("--reviewed", help="preview digest after checking assignments and sources")
+    for name, description in (
+        ("series-cohort", "compare matched seeds or folds at one step"),
+        ("series-select", "select steps on validation and describe paired test scores"),
+    ):
+        group = commands.add_parser(name, help=description)
+        group.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+        source = group.add_mutually_exclusive_group(required=True)
+        source.add_argument("--design", type=Path, help="private local UTF-8 JSON design")
+        source.add_argument(
+            "--verify", type=Path, help="replay a complete GUI or CLI evidence file"
+        )
+        group.add_argument(
+            "--reviewed", help="preview digest after checking assignments and sources"
+        )
 
     compare = commands.add_parser("series-compare", help="review two measurements at exact steps")
     compare.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
@@ -298,11 +307,11 @@ def _export(home: Path, args: argparse.Namespace) -> Record:
     return dict(size=len(data), sha256=item["sha256"], verified=True)
 
 
-def _verify_cohort(home: Path, raw: bytes) -> Record:
+def _verify_comparison(
+    home: Path, raw: bytes, action: str, fmt: str, validate: Callable[[object], list[str]]
+) -> Record:
     """Compare a private download to an independent replay from this controller's sources."""
-    from . import cohort
-
-    changed = "COHORT_CHANGED"
+    changed = "SELECTION_CHANGED" if action == "series-select" else "COHORT_CHANGED"
     try:
         packet = decode(raw, changed)
         if "ok" in packet:
@@ -311,11 +320,11 @@ def _verify_cohort(home: Path, raw: bytes) -> Record:
         preview, result = packet["preview"], packet["result"]
         require(type(preview) is dict and type(result) is dict, changed, 3)
         design = preview["design"]
-        ids = cohort.design(design)
+        ids = validate(design)
         reviewed = preview["digest"]
         evidence = result["evidence"]
         require(
-            preview["format"] == cohort.FORMAT
+            preview["format"] == fmt
             and reviewed == digest({k: v for k, v in preview.items() if k != "digest"})
             and evidence
             == digest(
@@ -328,7 +337,7 @@ def _verify_cohort(home: Path, raw: bytes) -> Record:
     except (Problem, KeyError, TypeError, ValueError, OverflowError, RecursionError):
         raise Problem(changed, 3) from None
     # A self-consistent file alone cannot establish a source, choice or outcome.
-    actual = client.call(home, "series-cohort", dict(design=design, reviewed=reviewed))
+    actual = client.call(home, action, dict(design=design, reviewed=reviewed))
     require(encode(actual) == expected and type(result.get("common")) is list, changed, 3)
     return dict(
         verified=True,
@@ -339,15 +348,22 @@ def _verify_cohort(home: Path, raw: bytes) -> Record:
     )
 
 
-def _cohort(home: Path, args: argparse.Namespace) -> Record:
-    from . import cohort
+def _comparison(home: Path, args: argparse.Namespace) -> Record:
+    from . import selection
+
+    if args.operation == "series-select":
+        validate, fmt = selection.design, selection.FORMAT
+    else:
+        validate, fmt = cohort.design, cohort.FORMAT
 
     # Never forward file paths, undeclared fields or unrelated JSON to a running service.
     if args.verify is not None:
         require(args.reviewed is None, "INVALID_REQUEST")
         path = _path(home, args.verify, output=False)
         require(policy.plain(path).st_size <= MAX_COMPARISON, "FILE_LIMIT")
-        return _verify_cohort(home, policy.stable(path, MAX_COMPARISON))
+        return _verify_comparison(
+            home, policy.stable(path, MAX_COMPARISON), args.operation, fmt, validate
+        )
     path = _path(home, args.design, output=False)
     require(policy.plain(path).st_size <= MAX_DESIGN, "FILE_LIMIT")
     raw = policy.stable(path, MAX_DESIGN)
@@ -355,18 +371,18 @@ def _cohort(home: Path, args: argparse.Namespace) -> Record:
         design = decode(raw, "INVALID_REQUEST")
     except Problem:
         raise Problem("INVALID_REQUEST") from None
-    cohort.design(design)
+    validate(design)
     query: Record = dict(design=design)
     if args.reviewed is not None:
         require(re.fullmatch("[0-9a-f]{64}", args.reviewed), "INVALID_REQUEST")
         query["reviewed"] = args.reviewed
-    return client.call(home, "series-cohort", query)
+    return client.call(home, args.operation, query)
 
 
 def execute(home: Path, args: argparse.Namespace) -> Record:
     name = args.operation
-    if name == "series-cohort":
-        return _cohort(home, args)
+    if name in ("series-cohort", "series-select"):
+        return _comparison(home, args)
     if name == "series-compare":
         from . import alignment_view
 

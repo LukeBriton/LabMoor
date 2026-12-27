@@ -1602,6 +1602,15 @@ p + .local-client { margin-top:14px; }
 .cohort-matrix td { vertical-align:top; }
 .cohort-matrix .sub { font-size:11.5px; }
 #cohort-result summary { color:var(--accent-ink); font-weight:600; }
+.selection-rule { background:var(--subtle); padding:12px 14px; border-left:3px solid var(--accent-ink); font-size:14px; }
+.selection-cell > div { min-width:0; white-space:normal; }
+.selection-cell details { margin-top:9px; font-size:13px; }
+.selection-cell summary { width:fit-content; margin-left:auto; }
+.selection-reading { max-width:250px; margin-left:auto; text-align:left; padding:8px 0; border-top:1px solid var(--fine); }
+.selection-reading strong, .selection-reading code, .selection-verify code { display:block; }
+.selection-reading code { font:11.5px/1.5 var(--mono); color:var(--muted); user-select:all; }
+.selection-verify { margin-top:14px; }
+.selection-verify code { font:13px/1.6 var(--mono); user-select:all; }
 @media (max-width:940px) {
   .cohort-sources { grid-template-columns:minmax(0,1fr); }
   .cohort-member { grid-template-columns:minmax(170px,1fr) 78px 100px auto; gap:10px; }
