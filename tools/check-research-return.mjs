@@ -27,7 +27,8 @@ if (!(installed || (mode==="--source" && process.argv.length===3)) || !local(pyt
 const {chromium}=await import("playwright-core");
 const src=fileURLToPath(new URL("../src",import.meta.url));
 const installer=fileURLToPath(new URL("install-local.py",import.meta.url));
-const temp=realpathSync(tmpdir());
+// Expand a Windows short TEMP name before deriving the bound root or browser URI.
+const temp=realpathSync.native(tmpdir());
 const base=mkdtempSync(join(temp,"lm-research-return-"));
 const owner=lstatSync(base,{bigint:true});
 const app=join(base,"应用 & App"),home=join(base,"研究 & 回访");
@@ -118,6 +119,13 @@ function pending() {
 let initial;
 async function checkInstallation() {
   const checked=await run(interpreter,command("secondary",["--check"]));
+  if (checked.code || checked.err) {
+    const detail=/^Invalid installation or controller\. (CONTROLLER_BUSY|CONTROLLER_CHANGED|INSTALLED_FILES_INVALID|LAUNCHER_CHANGED|WHEEL_CHANGED|BINDING_CHANGED|APP_VERSION)$/.exec(checked.err);
+    const frame=[...checked.err.matchAll(/File "<string>", line ([0-9]{1,3})/g)].at(-1);
+    const category=/(AssertionError|AttributeError|ValueError|OSError|ModuleNotFoundError|UnicodeEncodeError)/.exec(checked.err);
+    stage="bound offline check ("+checked.code+", "+(detail?.[1]??category?.[1]??"unknown")+
+       ", "+(frame?.[1]??"no frame")+")";
+  }
   const report=JSON.parse(checked.out);
   assert(checked.code===0 && !checked.err && report.ok && report.runs===0 && report.deployments===0);
   assert(report.wheel_sha256===pin.toLowerCase() && !report.target && !report.network);
@@ -126,15 +134,22 @@ async function checkInstallation() {
 
 async function setup() {
   if (installed) {
+    stage="disposable installation";
     const result=await run(python,[...flags,installer,"--wheel",resolve(file),"--sha256",pin,
       "--initialize","--app",app,"--home",home]);
-    assert(result.code===0 && !result.err);
+    if (result.code || result.err) {
+      const detail=/^Installation stopped\. (APP_CHECK_FAILED|INITIALIZATION_FAILED|VENV_FAILED|PIP_REQUIRED|CONTROLLER_UNAVAILABLE|INSTALLED_FILES_INVALID|PACKAGE_CONFLICT|OFFLINE_INSTALL_FAILED|UNSAFE_WHEEL)$/.exec(result.err);
+      stage+=" ("+result.code+", "+(detail?.[1]??"unexpected output")+")";
+      assert.fail();
+    }
+    stage="check bound application";
     initial=await checkInstallation();
     version=initial.version;
   } else {
     const created=await run(interpreter,command("init",["research","init","--json"]));
     assert(!created.code && !created.err && JSON.parse(created.out).ok);
   }
+  stage="installed ledger";
   assert(lstatSync(join(home,"execution","ledger.sqlite3")).isFile());
   assert(!pending());
 }
@@ -389,7 +404,7 @@ function cleanup() {
   const current=lstatSync(base,{bigint:true});
   assert(current.isDirectory() && !current.isSymbolicLink());
   assert(current.dev===owner.dev && current.ino===owner.ino);
-  assert(realpathSync(base)===base && dirname(base)===temp && basename(base).startsWith("lm-research-return-"));
+  assert(realpathSync.native(base)===base && dirname(base)===temp && basename(base).startsWith("lm-research-return-"));
   rmSync(base,{recursive:true,maxRetries:8,retryDelay:150});
 }
 
