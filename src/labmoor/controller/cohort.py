@@ -112,25 +112,33 @@ def _point(source: Record, point: Record | None, spec: Record) -> None:
                 5,
             )
         return
-    require(type(point) is dict and point.keys() == _POINT, _CHANGED, 5)
+    require(
+        type(point) is dict
+        and point.keys() == _POINT
+        and count
+        and first <= step <= last
+        and (step in (first, last) or count > 2),
+        _CHANGED,
+        5,
+    )
+    # Strictly increasing integer steps bound how many rows must precede and follow this one.
+    before = max(int(first < step), count - 1 - (last - step))
+    after = max(int(step < last), count - 1 - (step - first))
     index, line = point["index"], point["line"]
     offset, length = point["offset"], point["length"]
     values = point["values"]
     require(
-        count
-        and first <= step <= last
-        and (step in (first, last) or count > 2)
-        and type(point["step"]) is int
+        type(point["step"]) is int
         and point["step"] == step
         and type(point["segment"]) is int
         and point["segment"] == source["segment"]
         and point["split"] == spec["split"]
-        and _integer(index, 1, series_codec.MAX_ROWS)
+        and _integer(index, before + 1, series_codec.MAX_ROWS - after)
         and type(line) is int
         and line == index + int(source["format"] == "csv")
         and _integer(length, 1, series_codec.MAX_LINE)
-        and _integer(offset, line - 1, series_codec.MAX_BYTES - length)
-        and (line > 1 or offset == 0)
+        and _integer(offset, line - 1, series_codec.MAX_BYTES - length - after)
+        and offset <= (line - 1) * series_codec.MAX_LINE
         and _sha(point["sha256"])
         and type(values) is dict
         and 0 < len(values) <= len(series_codec.METRICS)
