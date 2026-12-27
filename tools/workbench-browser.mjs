@@ -675,7 +675,10 @@ try {
   const held=page.locator(".reservations li");
   assert.equal(await held.count(),1);
   assert.match(await held.innerText(),/同节点/);
-  assert.equal(await held.locator("a").getAttribute("href"),"#"+old);
+  assert.equal(await held.locator('a[href^="#detail/"]').getAttribute("href"),"#"+old);
+  assert.equal(await held.getByRole("link",{name:"核对预留",exact:true}).getAttribute("href"),
+    "#recovery/"+old.split("/")[1]);
+  assert.equal(await page.locator('.reservations a[href="#recovery"]').count(),1);
   assert.equal(await page.locator("#declarations").getAttribute("max"),String(100*1024**3));
   assert.match(await page.locator(".budget").innerText(),/在途存储预留\s*74 MiB/);
   assert(Number(await page.locator("#declarations").getAttribute("value"))>64*1024*1024);
