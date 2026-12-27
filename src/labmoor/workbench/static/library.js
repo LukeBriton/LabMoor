@@ -37,7 +37,7 @@ export function analysisProgress(file) {
     <strong>分析文本 · ${a.verified?"已核验":"未核验"}</strong>
     <span>已读 ${budgetBytes(a.offset)}${!a.verified && (a.remaining===null?" · 余量未知":" · 余 "+budgetBytes(a.remaining))}</span>
     ${!a.verified && a.next_bytes!==null && html`<span>${a.next_bytes===0?"仍需一次空读取":"下次最多 "+budgetBytes(a.next_bytes)}</span>`}
-    ${a.warning && html`<span class="danger-text">本次实验曾报告${a.warning==="GENERATION_CHANGED"?"来源":"内容"}变化，
+    ${!a.verified && a.warning && html`<span class="danger-text">本次实验曾报告${a.warning==="GENERATION_CHANGED"?"来源":"内容"}变化，
       未必涉及此文件。请先核对原记录。</span>`}
   </div>`;
 }
@@ -78,7 +78,7 @@ function row(data,item,sync,picking) {
     <td data-name="状态"><span class="state ${tone}" title="${item.state}">${label}</span>
       ${item.truncated && html`<span class="sub danger-text">已截断</span>`}
       ${text && html`<span class="sub">分析需另批补齐文本</span>`}
-      ${text && hint && html`<span class="sub danger-text">${explain(hint)}</span>`}
+      ${text && hint && item.verified && html`<span class="sub danger-text">${explain(hint)}</span>`}
       ${item.error && html`<span class="sub">${explain(item.error)}</span>`}
       ${sync && !item.verified && !item.error && html`<span class="sub">${hint?explain(hint):
         item.can_finalize?"本机可发布":item.can_download?"需单独批准":source?"先核对索引与大小":
@@ -170,7 +170,7 @@ export function library(data,model,sync) {
         </div>
       </div>
       ${!model.items.length?mode==="next"?null:empty(mode==="saved"?"没有本机待办":
-        mode==="analysis"?"当前范围没有需要补齐的分析文本":"当前范围没有文件",
+        mode==="analysis"?(model.available?"当前范围没有需要补齐的分析文本":"无法核实哪些分析文本尚待补齐"):"当前范围没有文件",
         mode==="saved"?"在未取回的文件旁选择「加入待办」。恢复连接后仍需明确批准。":"选择其他范围，或在实验详情核对输出策略。","box"):
         html`<div class="table-wrap"><table class="task-table"><thead><tr>
           <th>文件</th><th>实验 / 组</th><th>状态</th><th>本机 / 远端</th><th>最近操作</th><th>操作</th>
@@ -206,7 +206,7 @@ function suggestion(model) {
       return note("无法核对下一批建议，请先重读台账或运行本机自检。","warn");
     return html`<section class="panel pad transfer-suggestion">
       <h2>当前范围暂无适用的下一批</h2>
-      <p>只从已有待办或已开始取回的记录中建议。冲突、身份待核实或暂不可操作时先核对原记录。
+      <p>只从已有待办或已开始取回的记录中建议。移出待办后不再推荐。冲突、身份待核实或暂不可操作时先核对原记录。
         首次补读分析文本请到「待补分析文本」逐项核对。</p>
     </section>`;
   }
@@ -295,14 +295,15 @@ const healthErrors={
 /** @param {string} code */
 function healthError(code) {
   const reason=healthErrors[code] || explain(code);
-  return reason===code?code:reason+" · "+code;
+  return reason===code?code:reason.replace(/。$/,"")+" · "+code;
 }
 
 /** @param {SelectedObject} selected @param {ObjectHealth} h */
 export function objectReport(selected,h) {
   const {file,run,attempt}=selected;
   if (!h || h.format!=="object-health-1" || h.run!==run || h.attempt!==attempt || h.key!==file.key ||
-      h.kind!==file.kind || !Object.hasOwn(transferStates,h.transfer) || !Object.hasOwn(claimStates,h.claim) ||
+      h.kind!==file.kind || h.bytes!==file.bytes || h.offset+h.remaining!==h.bytes ||
+      !Object.hasOwn(transferStates,h.transfer) || !Object.hasOwn(claimStates,h.claim) ||
       !Object.hasOwn(nextSteps,h.next) || ![h.bytes,h.offset,h.ranges,h.remaining].every(n=>Number.isSafeInteger(n) && n>=0) ||
       ![h.required_bytes,h.shortfall_bytes].every(n=>n===null || Number.isSafeInteger(n) && n>=0) ||
       !(h.range_error===null || Number.isSafeInteger(h.range_error) && h.range_error>0) ||

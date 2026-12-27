@@ -46,8 +46,8 @@ def dual_copy(folder: Path) -> None:
     from test_workbench_http import live
 
     from labmoor import transport
-    from labmoor.private import encode
-    from labmoor.research import checkpoint_claim, records, sync_tasks
+    from labmoor.private import Problem, encode
+    from labmoor.research import checkpoint_claim, control, records, sync_tasks
     from labmoor.research import protocol as wire
 
     peer = Local(folder)
@@ -89,7 +89,21 @@ def dual_copy(folder: Path) -> None:
             )
             wait_for("offline")
             assert count() == before and len(peer.commands) == initial
-            signal("unchanged")
+            # A changed synthetic text response must not invalidate the independent raw replica.
+            peer.payloads[raw.name] = b"changed"
+            try:
+                advance(raw.app, start(raw.app, raw.run, "collect", [raw.name]))
+            except Problem as error:
+                assert error.code == "OUTPUT_CHANGED"
+            else:
+                raise AssertionError
+            assert raw.target.read_bytes() == content
+            signal("changed")
+            wait_for("clear-warning")
+            peer.payloads[raw.name] = content
+            control.recover(peer.home, raw.run, "status", peer.recovery(raw.run))
+            initial = len(peer.commands)
+            signal("restored")
             wait_for("withdraw")
             saved = sync_tasks.listing(peer.home, "saved", 0, model.run)["items"]
             assert len(saved) == 2 and len(peer.commands) == initial
@@ -119,7 +133,6 @@ def dual_copy(folder: Path) -> None:
 def checkpoint(folder: Path, *, sealed: bool) -> None:
     from test_research_control import Local
     from test_research_download import Output
-    from test_research_reading import advance
     from test_workbench_http import live
 
     from labmoor import transport
@@ -133,9 +146,11 @@ def checkpoint(folder: Path, *, sealed: bool) -> None:
     with patch.object(transport, "_run", side_effect=model.read):
         if sealed:
             # Preserve real segment/assembly evidence; simulate interruption before publication.
+            model.open()
+            reader = model.app.reader.current
             with patch.object(object_files, "release", side_effect=OSError("interrupted")):
                 try:
-                    advance(model.app, model.open())
+                    reader.advance(peer.home)
                 except OSError:
                     pass
                 else:

@@ -108,13 +108,17 @@ function step(label) {
 }
 
 async function screen(key,focus) {
-  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
-    [...document.querySelectorAll(".library,.transfer-suggestion,.task-table,.object-report,.dialog-body")]
-      .every(el=>!el.clientWidth || el.scrollWidth<=el.clientWidth+1)));
   const folder=process.env.LABMOOR_TEST_SHOTS;
-  if (!folder) return;
-  if (focus) await focus.evaluate(el=>el.scrollIntoView({block:"center"}));
-  await page.screenshot({path:join(folder,"transfer-"+key+".png"),animations:"disabled"});
+  if (folder) {
+    if (focus) await focus.evaluate(el=>el.scrollIntoView({block:"center"}));
+    await page.screenshot({path:join(folder,"transfer-"+key+".png"),animations:"disabled"});
+  }
+  const overflow=await page.evaluate(()=>[document.documentElement,
+    ...document.querySelectorAll(".library,.transfer-suggestion,.task-table,.object-report,.dialog-body")]
+      .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1)
+      .map(el=>[el.tagName,el.clientWidth,el.scrollWidth]));
+  if (overflow.length) console.error("Overflow at %s · %j",key,overflow);
+  assert.equal(overflow.length,0);
 }
 
 async function nav(route) {
@@ -226,7 +230,19 @@ async function independent({run,keys}) {
   await report(run,model,/发布副本已核验/,/未完成比对|没有声明/,"offline-phone");
   await staleRead(model);
   await page.setViewportSize(desktop);
-  assert.equal(await advance("offline"),"unchanged");
+  step("actual run-level source warning remains separate from per-object integrity");
+  assert.equal(await advance("offline"),"changed");
+  await tab("analysis");
+  assert.match(await row(raw).innerText(),/内容变化[\s\S]+未必涉及此文件/);
+  assert.match(await row(raw).innerText(),/完整核验/);
+  assert.equal(await button("task-read",row(raw)).count(),1);
+  await tab("all");
+  assert.match(await row(keys.stdout).innerText(),/未必涉及此文件/);
+  await tab("next");
+  await emptyNext();
+  assert.equal(await advance("clear-warning"),"restored");
+  await tab("all");
+  assert.doesNotMatch(await row(raw).innerText(),/未必涉及此文件/);
 }
 
 async function collection({run,keys}) {

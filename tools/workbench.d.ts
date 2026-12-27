@@ -179,7 +179,7 @@ type TransferRecommendation = {
 };
 type AnalysisProgress = {
   offset:number;remaining:MaybeNumber;verified:boolean;next_bytes:MaybeNumber;
-  warning?:"OUTPUT_CHANGED"|"GENERATION_CHANGED"|null;
+  warning:"OUTPUT_CHANGED"|"GENERATION_CHANGED"|null;
 };
 type Output = {
   analysis:AnalysisProgress|null;
