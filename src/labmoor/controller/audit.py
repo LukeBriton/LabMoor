@@ -10,6 +10,7 @@ from ..private import Record, decode, digest, encode, require
 from ..snapshot import policy
 from . import (
     GRANT_SCHEMA,
+    RACE_SCHEMA,
     REPORT_SCHEMA,
     REVIEW_SCHEMA,
     SCHEDULE_SCHEMA,
@@ -162,6 +163,8 @@ def _requests(
         actions.update({"review-request": "review", "review-close": "review"})
     if version >= TEMPLATE_SCHEMA:
         actions.update({"template-save": "template", "template-apply": "plan"})
+    if version >= RACE_SCHEMA:
+        actions.update({"race-start": "race", "race-close": "race"})
     reviewed: set[int] = set()
     delegated: set[tuple[str, str]] = set()
     for row in db.execute("SELECT * FROM requests"):
@@ -211,6 +214,11 @@ def _requests(
         if row["action"] in ("template-save", "template-apply"):
             require(actor == OPERATOR, "REQUEST_CHANGED", 5)
             grid_templates.receipt(db, row["action"], response, templates)
+        if "race" in response:
+            from . import race_history
+
+            require(actor == OPERATOR, "REQUEST_CHANGED", 5)
+            race_history.receipt(db, row["action"], row["args_digest"], response)
         if "review" in response:
             revision = reviews.verify_receipt(
                 db, actor, row["action"], row["args_digest"], response["review"]
@@ -354,6 +362,10 @@ def check(db: DB, version: int) -> None:
     _requests(db, version, templates, watches, watch_requests)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
+    if version >= RACE_SCHEMA:
+        from . import race_history
+
+        race_history.verify(db)
     if version >= SERIES_SCHEMA:
         from . import series_store
 

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from ..execution import codec
 from ..private import Problem, Record, digest, encode, require
-from . import continuation, executor, operations, records, scheduling, series_worker, store
+from . import continuation, executor, operations, racing, records, scheduling, series_worker, store
 from .records import Scope, task_info
 from .store import DB, Store, event
 
@@ -29,7 +29,10 @@ def claim(service: Store) -> Record | None:
     """Skip unsatisfied dependencies. Priority falls back to original insertion order."""
     with service.transaction(write=True) as db:
         mode = store.mode(db)
-        if service.stopping.is_set() or mode == "PAUSED":
+        if service.stopping.is_set():
+            return None
+        racing.advance(db, service, mode)
+        if mode == "PAUSED":
             return None
         # A dependency must predate its dependent. Sweep in insertion order to propagate
         # failure through an arbitrarily deep chain even if no other work wakes the queue.
@@ -162,7 +165,7 @@ def consume(service: Store) -> None:
                 item = claim(service)
                 if item is None:
                     if not service.stopping.is_set():
-                        service.ready.wait()
+                        service.ready.wait(timeout=racing.next_expiry(service))
                     continue
             execute(service, item)
             with service.ready:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..controller import WATCH_SCHEMA
+from ..controller import SCHEMA, WATCH_SCHEMA
 from ..private import Record, digest, require
 from .contracts import FLAG, TIME, array, choices, fields, integer, matches, maybe, tool
 
@@ -13,7 +13,7 @@ BOUND = dict(plan_digest=SHA, metric=METRIC, threshold=integer(0, 1000000))
 PUBLIC: Record = dict(
     api=choices(["controller/1"]),
     target=choices(["local-cpu"]),
-    schema=integer(WATCH_SCHEMA, WATCH_SCHEMA),
+    schema=integer(WATCH_SCHEMA, SCHEMA),
     version=dict(type="string", pattern=r"^[0-9]+(\.[0-9]+){2}(\.dev[0-9]+)?$", maxLength=32),
     role=choices(["watch"]),
     **BOUND,
@@ -76,7 +76,7 @@ CURVE = fields(
 
 
 def menu(schema: int) -> list[Record]:
-    require(schema == WATCH_SCHEMA, "INCOMPATIBLE", 3)
+    require(type(schema) is int and WATCH_SCHEMA <= schema <= SCHEMA, "INCOMPATIBLE", 3)
     return [
         tool(
             "controller_health",

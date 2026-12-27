@@ -444,6 +444,11 @@ def _watched(db: DB, service: Store, scope: Scope, action: str, args: Record) ->
 
 
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action in ("race-preview", "race", "races"):
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        from . import racing
+
+        return racing.read(db, service, action, args)
     if scope.role == "watch" or action in WATCH:
         return _watched(db, service, scope, action, args)
     if action == "plan-watch":
@@ -488,7 +493,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             expires=scope.expires,
         )
         if scope.actor == OPERATOR:
-            from . import cohort, operations, plan_watch, scheduling, screening
+            from . import cohort, operations, plan_watch, race_rules, scheduling, screening
 
             health["features"] = [
                 "local-alignment-1",
@@ -497,6 +502,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
                 screening.FORMAT,
                 plan_watch.FORMAT,
                 cohort.FORMAT,
+                race_rules.FORMAT,
             ]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:

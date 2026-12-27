@@ -24,6 +24,8 @@ WRITES = (
         "review-close",
         "template-save",
         "template-apply",
+        "race-start",
+        "race-close",
         "enqueue",
         "cancel",
         "grant",
@@ -369,6 +371,11 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
 
 
 def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
+    if action in ("race-start", "race-close"):
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        from . import racing
+
+        return racing.write(db, service, action, args)
     if action in series.WRITES:
         return series.write(db, scope.actor, action, args)
     if action in ("review-request", "review-close"):
@@ -460,6 +467,11 @@ def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> 
                 if action in ("review-request", "review-close"):
                     require(set(result) == {"review"}, "REQUEST_CHANGED", 5)
                     reviews.verify_receipt(db, actor, action, stamp, result["review"])
+                if action in ("race-start", "race-close"):
+                    from . import race_history
+
+                    require(scope == Scope(), "PERMISSION_DENIED", 3)
+                    race_history.receipt(db, action, stamp, result)
                 return records.visible(scope, result)
             require(not service.stopping.is_set(), "SERVICE_STOPPING", 4)
             result = records.visible(scope, write(db, service, scope, action, params))

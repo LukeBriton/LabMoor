@@ -9,7 +9,7 @@ export const errors={
   COHORT_RANGE:"统计结果超出可表示范围，请检查所选指标的原值与单位。"
 };
 /** @param {LocalHealth} service */
-export const supported=service=>service.role==="operator" && service.schema===8009 &&
+export const supported=service=>service.role==="operator" && [8009,8010].includes(service.schema ?? 0) &&
   Array.isArray(service.features) && service.features.includes("local-cohort-1");
 
 const metrics={accuracy:"准确率",uar:"UAR",f1:"F1",loss:"损失"};

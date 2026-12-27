@@ -438,7 +438,7 @@ def export(home: Path, output: Path, *, expected: str | None = None) -> Record:
 
 def _retire(db: store.DB, source: Record, sha256: str) -> None:
     """Preserve decisions as history. Old approvals, delegates and queued work cannot run."""
-    from . import permits, series_store
+    from . import permits, racing, series_store
 
     now = codec.now()
     approvals = db.execute("SELECT id,project,digest FROM plans WHERE state='APPROVED'")
@@ -478,6 +478,7 @@ def _retire(db: store.DB, source: Record, sha256: str) -> None:
             db, OPERATOR, "TASK", task=key, project=project, state="BLOCKED", evidence=reason
         )
     series_store.retire(db)
+    racing.retire(db)
     store.event(
         db, OPERATOR, "SERVICE", state="RESTORED", subject=source["controller"], evidence=sha256
     )

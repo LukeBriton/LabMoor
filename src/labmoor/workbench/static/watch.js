@@ -42,7 +42,7 @@ const guidance={
 };
 
 /** @param {LocalHealth} service */
-export const supported=service=>service.role==="operator" && service.schema===8009 &&
+export const supported=service=>service.role==="operator" && [8009,8010].includes(service.schema ?? 0) &&
   Array.isArray(service.features) && service.features.includes("plan-watch-1");
 
 /** @param {WatchScope} q */
