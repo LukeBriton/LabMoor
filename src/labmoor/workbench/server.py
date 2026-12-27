@@ -62,6 +62,7 @@ FILES = {
             "app",
             "agent",
             "api",
+            "returnkey",
             "common",
             "dashboard",
             "recovery",
