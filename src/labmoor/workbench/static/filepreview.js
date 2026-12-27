@@ -3,21 +3,24 @@ import {control,LocalError} from "./api.js";
 import {button,byId,html,icon,link,mount,note,pairRow} from "./common.js";
 import {open,notice} from "./dialogs.js";
 import {approve,budget,CHUNK,digest,encode,errors,guidance,MAX_SIZE,names,send,splits} from "./measurements.js";
+import * as tensor from "./eventpreview.js";
 
 /** @typedef {import("./measurements.js").FileUI} FileUI */
 /** @typedef {{id:string;until:number;wall:number;busy:boolean;
- * preview?:FilePreview;raw?:Uint8Array}} Session */
+ * preview?:FilePreview;catalog?:EventCatalog;raw?:Uint8Array}} Session */
 /** @type {Session|null} */
 let active=null;
 /** @type {SeriesBudget} */
 let room;
-let draining=false,timer=0;
+let draining=false,timer=0,eventsEnabled=false;
 const seconds=180;
 const kinds={csv:"标准 CSV",jsonl:"标准 JSONL",trainer:"Trainer JSON",lightning:"Lightning CSV"};
+const labels={...kinds,...tensor.kinds};
 const sha=/^[a-f0-9]{64}$/;
 /** @type {Record<string,string>} */
 const problems={
   ...errors,
+  ...tensor.problems,
   PREVIEW_CLOSED:"预检已到期或已释放。请核对原件后重新预检。",
   PREVIEW_CHANGED:"预览摘要、字节或接收位置不一致。已停止处理，请重新核对原件。",
   PREVIEW_LIMIT:"本机已有两份预检。请关闭不再需要的预检，或等 180 秒后再试。",
@@ -44,13 +47,17 @@ const problems={
 /** @param {LocalHealth} service */
 export const supported=service=>service.role==="operator" && service.features?.includes("metrics-preview-1")===true;
 
+/** @param {LocalHealth} service */
+export const events=service=>supported(service) && service.features?.includes("tensorboard-scalars-1")===true;
+
 export async function read() {
   room=(await control("series-list",{limit:1})).budget;
 }
 
-/** @param {ControllerMode} mode */
-export function content(mode) {
+/** @param {ControllerMode} mode @param {boolean} withEvents */
+export function content(mode,withEvents) {
   draining=mode==="DRAINING";
+  eventsEnabled=withEvents;
   return html`<div class="measure-intro preview-input">
     <section class="panel pad">
       <header class="spread"><h2>选择原件</h2><span class="micro">可选步骤 · 不占接收额度</span></header>
@@ -58,7 +65,7 @@ export function content(mode) {
       <form id="preview-form" autocomplete="off">
         <div class="preview-fields">
           <label>文件类型<select name="kind" id="preview-kind">
-            ${Object.entries(kinds).map(([key,value])=>html`<option value="${key}">${value}</option>`)}
+            ${Object.entries(withEvents?labels:kinds).map(([key,value])=>html`<option value="${key}">${value}</option>`)}
           </select></label>
           <label>选择原件<span class="measure-picker">
             <span aria-hidden="true">选择文件</span><span id="preview-name" aria-live="polite">尚未选择文件</span>
@@ -66,6 +73,10 @@ export function content(mode) {
           </span></label>
         </div>
         <p class="micro" id="preview-kind-guide">标准 CSV 必须有 step、split，不使用引号。最多 1 MiB。</p>
+        ${withEvents && html`<div id="event-privacy" hidden>
+          ${note("查看标签目录和转换都需要发送整个二进制原件。文件可能含图、路径、主机信息或私有标签。只选择已停止写入且允许本机服务处理的单个文件。","warn")}
+          <p class="micro">如果原件不应送到本机服务，可用离线命令 <code>controller tensorboard-convert</code>
+            转换后只导入标准 JSONL。</p></div>`}
         <fieldset id="preview-options" disabled hidden>
           <div id="preview-columns" hidden>
             <label>列映射<textarea name="mappings" rows="4" maxlength="4096" spellcheck="false"
@@ -77,6 +88,7 @@ export function content(mode) {
                 单列 lr 映射到 train。带 _step、_epoch 后缀的列需自行选择。比例须为 0–1。</p>
             </details>
           </div>
+          ${withEvents && tensor.controls()}
           <label>重新计数位置<input name="starts" maxlength="256" placeholder="可选，例如 51,102" aria-describedby="preview-start-hint"></label>
           <p class="micro" id="preview-start-hint"></p>
           <label class="check"><input type="checkbox" name="omit">省略恰为零的学习率</label>
@@ -98,23 +110,42 @@ export function content(mode) {
 /** @param {EventTarget|null} field */
 export function edit(field) {
   if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ||
-        field instanceof HTMLSelectElement) || field.form?.id!=="preview-form") return;
+        field instanceof HTMLSelectElement)) return;
+  if (field.form?.id==="event-map") {
+    byId("event-map-status").textContent="";
+    return;
+  }
+  if (field.form?.id!=="preview-form") return;
   clear();
   const kind=byId("preview-kind"),source=byId("preview-source"),options=byId("preview-options");
   if (!(kind instanceof HTMLSelectElement && source instanceof HTMLInputElement && options instanceof HTMLFieldSetElement)) return;
   const wide=kind.value==="lightning",trainer=kind.value==="trainer";
-  options.disabled=options.hidden=!(wide || trainer);
-  byId("preview-standard").hidden=!options.hidden;
+  const event=eventsEnabled && tensor.isEvent(kind.value),convert=event && kind.value==="tensorboard";
+  options.disabled=options.hidden=!(wide || trainer || convert);
+  byId("preview-standard").hidden=event || !options.hidden;
   byId("preview-columns").hidden=!wide;
-  source.accept=trainer?".json":kind.value==="jsonl"?".jsonl":".csv";
+  if (eventsEnabled) {
+    byId("event-options").hidden=!convert;
+    byId("event-privacy").hidden=!event;
+    const wasEvent=kind.dataset.event==="yes";
+    if (wasEvent && !event) source.value="";
+    if (field===kind && (event || wasEvent) || event && field===source) tensor.reset(field.form,field===source);
+    kind.dataset.event=event?"yes":"no";
+  }
+  source.accept=event?"":trainer?".json":kind.value==="jsonl"?".jsonl":".csv";
   const chosen=source.files?.[0];
-  byId("preview-name").textContent=chosen?chosen.name+" · "+chosen.size+" B":"尚未选择文件";
-  byId("preview-kind-guide").textContent=wide?
+  if (event) source.title=chosen?"已选择事件文件":"选择单个事件文件";
+  else source.removeAttribute("title");
+  byId("preview-name").textContent=chosen?(event?"已选择事件文件":chosen.name)+" · "+chosen.size+" B":"尚未选择文件";
+  byId("preview-kind-guide").textContent=event?(convert?
+    "转换标量 · 仅限未压缩事件文件，最多 4 MiB。不追尾、不合并文件。":
+    "只列标签目录 · 最多 4 MiB。按帧核对标量标签，非内置名称仅显示摘要。不会转换或导入。"):wide?
     "Lightning CSV · 最多 4 MiB。必填 step。同一步可合并互补或等值指标，不补缺失。":
     trainer?"Trainer JSON · 最多 4 MiB。从 log_history 提取 loss、learning_rate 和 eval_loss、eval_accuracy、eval_f1、eval_uar。":
     kind.value==="csv"?"标准 CSV 必须有 step、split，不使用引号。最多 1 MiB。":
     "标准 JSONL 每行一个对象，必填 step、split。最多 1 MiB。";
-  byId("preview-start-hint").textContent=(wide?"按原 CSV 物理行号，表头是第 1 行。":"按 log_history 记录号，从 1 开始，包含未输出的记录。")+
+  byId("preview-start-hint").textContent=(convert?"按 TFRecord 帧号，文件头是第 1 帧。新片段须从已映射的标量帧开始。":
+    wide?"按原 CSV 物理行号，表头是第 1 行。":"按 log_history 记录号，从 1 开始，包含未输出的记录。")+
     "只填真实的重启位置，按递增顺序用英文逗号分隔。";
 }
 
@@ -125,32 +156,37 @@ function check(condition,code="PREVIEW_CHANGED") {
 
 /** @param {FormData} fields @param {PreviewKind} kind */
 function choices(fields,kind) {
-  const wide=kind==="lightning",convert=wide || kind==="trainer";
+  const wide=kind==="lightning",event=kind==="tensorboard",convert=wide || event || kind==="trainer";
   const text=convert?String(fields.get("starts") || "").trim():"";
   const parts=text?text.split(",").map(n=>n.trim()):[];
   const restart_at=parts.map(Number);
   check(parts.length<32 && parts.every((s,i)=>/^[1-9][0-9]{0,4}$/.test(s) &&
     restart_at[i]>(i?restart_at[i-1]:wide?2:1) && restart_at[i]<=(wide?16385:16384)),"PREVIEW_RESTART");
-  const custom=wide?String(fields.get("mappings") || "").trim():"";
+  const custom=wide || event?String(fields.get(event?"tags":"mappings") || "").trim():"";
   const mappings=custom?custom.split(/\r?\n/).map(s=>s.trim()):null;
   if (mappings) check(mappings.length<=128 && mappings.every(s=>
-    /^[1-9][0-9]{0,2}:(train|val|test):(loss|accuracy|f1|uar|lr|elapsed_s|samples)$/.test(s) &&
-      Number(s.split(":")[0])<=128),"LIGHTNING_MAPPING");
+    /^[1-9][0-9]{0,2}:(train|val|test):(loss|accuracy|f1|uar|lr|elapsed_s|samples|epoch)$/.test(s) &&
+      (event || !s.endsWith(":epoch")) && Number(s.split(":")[0])<=128),event?"TENSORBOARD_MAPPING":"LIGHTNING_MAPPING");
   return {kind,restart_at,mappings,omit_zero_lr:convert && fields.has("omit")};
 }
 
 /** @param {PreviewInput} input */
 function review(input) {
-  const convert=input.kind==="trainer" || input.kind==="lightning";
+  const event=tensor.isEvent(input.kind);
+  const convert=input.kind==="trainer" || input.kind==="lightning" || input.kind==="tensorboard";
   return open("确认发送到本机预检",html`
     <dl class="facts" data-preview-review>
-      ${pairRow("原件",kinds[input.kind]+" · "+input.size+" B")}
-      ${convert && pairRow(input.kind==="trainer"?"重启记录号":"重启物理行号",input.restart_at.join(", ") || "无")}
+      ${pairRow("原件",labels[input.kind]+" · "+input.size+" B")}
+      ${convert && pairRow(event?"重启帧号":input.kind==="trainer"?"重启记录号":"重启物理行号",input.restart_at.join(", ") || "无")}
       ${convert && pairRow("零学习率",input.omit_zero_lr?"明确省略":"遇到零值拒绝")}
       ${input.kind==="lightning" && pairRow("列映射",input.mappings?.join(" · ") || "默认识别")}
+      ${input.kind==="tensorboard" && pairRow("标签映射",input.mappings?.join(" · ") || "默认识别")}
+      ${input.kind==="event-catalog" && pairRow("处理范围","只列标量标签目录，不转换或导入")}
     </dl>
     <p>原件 SHA-256</p><pre class="code-block measure-sha">${input.sha256}</pre>
-    ${note("将发送原件全部字节，包括未选择的列、备注和路径等内容。请先排除凭据和无权处理的信息。文件名与本机路径不会另行发送。","warn")}
+    ${note((event?"将发送整个二进制原件，可能含图、主机信息、路径和私有标签。":
+      "将发送原件全部字节，包括未选择的列、备注和路径等内容。")+
+      "请先排除凭据和无权处理的信息。文件名与本机路径不会另行发送。","warn")}
     <p>本机服务只在内存中处理，最长 180 秒。不登记文件、不计入接收额度或备份。持久接收仍需另行确认。</p>`,
     "发送并预检","primary","我已核对原件和选项，允许本机服务处理完整内容");
 }
@@ -158,15 +194,23 @@ function review(input) {
 /** @param {number} n @param {number} [max] */
 const positive=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n) && n>0 && n<=max;
 
-/** @param {FilePreview} result @param {PreviewInput} input */
-async function validate(result,input) {
-  const {source,groups,digest:reviewed,...rest}=result;
+/** @param {PreviewResponse} result @param {PreviewInput} input @param {HTMLFormElement} form */
+async function validate(result,input,form) {
+  const {digest:reviewed,...body}=result;
+  const {source}=result;
   check(source.size===input.size && source.sha256===input.sha256 && positive(source.records,16384));
-  check(sha.test(reviewed) && Array.isArray(groups) && positive(groups.length,32));
+  check(sha.test(reviewed));
   // The preview contains only ASCII names and safe integer counts. Rebuild its sorted receipt.
-  const canonical=JSON.stringify({source,groups,...rest},(_,v)=>v && typeof v==="object" && !Array.isArray(v)?
+  const canonical=JSON.stringify(body,(_,v)=>v && typeof v==="object" && !Array.isArray(v)?
     Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
   check(await digest(new TextEncoder().encode(canonical))===reviewed);
+  if (result.format==="tensorboard-catalog-1") {
+    check(input.kind==="event-catalog");
+    await tensor.validateCatalog(result);
+    return;
+  }
+  const {groups}=result;
+  check(Array.isArray(groups) && positive(groups.length,32));
   let total=0;
   const keys=new Set();
   for (const group of groups) {
@@ -193,6 +237,11 @@ async function validate(result,input) {
     check(input.kind==="trainer" && result.mapping.step==="integer" && result.mapping.epoch==="integral_only");
     return;
   }
+  if (result.format==="tensorboard-scalars-1") {
+    check(input.kind==="tensorboard");
+    tensor.validateMapping(result,input,form);
+    return;
+  }
   const {mapping,source:wide}=result;
   check(result.format==="lightning-csv-1" && input.kind==="lightning" && positive(wide.columns,128) &&
     positive(mapping.step,wide.columns) && (mapping.epoch===null || positive(mapping.epoch,wide.columns)) &&
@@ -214,6 +263,7 @@ function fingerprint(label,value) {
 /** @param {FilePreview} result */
 function mapping(result) {
   if (result.format==="series-input-1") return html`<p>原始 step 按片段和拆分分别严格递增，缺步不填补。</p>`;
+  if (result.format==="tensorboard-scalars-1") return tensor.mapping(result);
   const ignored=result.ignored;
   return html`<dl class="facts">
     ${pairRow(result.format==="lightning-csv-1"?"重启物理行号":"重启记录号",result.restart_at.join(", ") || "无")}
@@ -254,8 +304,9 @@ function receipt(result) {
   return html`<section class="preview-grid">
     <article class="panel pad">
       <h2>${standard?"标准文件预检通过":"转换结果待核对"}</h2>
-      <p>${standard?kinds[result.source.type]:result.format==="trainer-history-1"?"Trainer JSON":"Lightning CSV · "+result.source.columns+" 列"}
-        · ${result.source.records} 条记录 · ${result.source.size} B</p>
+      <p>${standard?kinds[result.source.type]:result.format==="trainer-history-1"?"Trainer JSON":
+        result.format==="tensorboard-scalars-1"?"TensorBoard · "+result.source.tags+" 个标签":"Lightning CSV · "+result.source.columns+" 列"}
+        · ${result.source.records} ${result.format==="tensorboard-scalars-1"?"帧":"条记录"} · ${result.source.size} B</p>
       ${fingerprint("原件 SHA-256",result.source.sha256)}
       ${fingerprint("预检摘要",result.digest)}
       ${mapping(result)}
@@ -384,7 +435,8 @@ async function pace(s) {
 async function start(form,s) {
   const fields=new FormData(form);
   const file=fields.get("source"),kind=fields.get("kind");
-  if (!(file instanceof File) || (kind!=="trainer" && kind!=="lightning" && kind!=="csv" && kind!=="jsonl"))
+  if (!(file instanceof File) || (kind!=="trainer" && kind!=="lightning" && kind!=="csv" && kind!=="jsonl" &&
+      (!eventsEnabled || kind!=="event-catalog" && kind!=="tensorboard")))
     throw new LocalError("FILE_READ");
   const standard=kind==="csv" || kind==="jsonl";
   check(positive(file.size,standard?MAX_SIZE:MAX_SIZE*4),"PREVIEW_SIZE");
@@ -395,6 +447,7 @@ async function start(form,s) {
   check(file.size===data.length,"FILE_READ");
   const input={...options,size:data.length,sha256:await digest(data)};
   checkCurrent(s);
+  if (kind==="tensorboard") tensor.verifySource(form,input.sha256);
   if (!await review(input)) {
     if (active===s) clear();
     return;
@@ -423,16 +476,22 @@ async function start(form,s) {
     progress("发送原件",end,data.length);
     if (end!==data.length) check(reply.preview===null);
     else {
-      if (standard) s.id="";
+      if (standard || kind==="event-catalog") s.id="";
       if (!reply.preview) throw new LocalError("PREVIEW_CHANGED");
-      await validate(reply.preview,input);
+      await validate(reply.preview,input,form);
       checkCurrent(s);
-      s.preview=reply.preview;
-      if (standard) s.raw=data;
       s.busy=false;
-      progress(standard?"已预检 · 尚未登记":"已转换 · 尚未登记");
       const where=byId("preview-result");
-      mount(where,receipt(reply.preview));
+      if (reply.preview.format==="tensorboard-catalog-1") {
+        s.catalog=reply.preview;
+        progress("已读取目录 · 未转换");
+        mount(where,tensor.catalog(reply.preview,fingerprint));
+      } else {
+        s.preview=reply.preview;
+        if (standard) s.raw=data;
+        progress(standard?"已预检 · 尚未登记":"已转换 · 尚未登记");
+        mount(where,receipt(reply.preview));
+      }
       where.focus({preventScroll:true});
       byId("preview-progress").scrollIntoView({block:"start"});
     }
@@ -471,6 +530,24 @@ async function extract(s,result,part) {
 export async function act(action,ui) {
   if (action==="preview-close") return close();
   const s=active;
+  if (eventsEnabled && (action==="preview-catalog" || action==="preview-tags" || action==="preview-default")) {
+    const kind=byId("preview-kind");
+    if (!(kind instanceof HTMLSelectElement) || location.hash!=="#filepreview" || document.hidden || s?.busy) return;
+    if (action==="preview-catalog" && kind.value==="tensorboard") {
+      kind.value="event-catalog";
+      edit(kind);
+      kind.focus();
+      return;
+    }
+    if (!s?.catalog || !s.catalog.tags.length || kind.value!=="event-catalog") return;
+    if (remaining(s)<=0) return failed(s,new LocalError("PREVIEW_CLOSED"));
+    const mapping=tensor.selected(s.catalog,action==="preview-tags");
+    if (!mapping) return;
+    kind.value="tensorboard";
+    edit(kind);
+    tensor.apply(s.catalog,mapping);
+    return;
+  }
   if (!s?.preview || s.busy || s.preview.format==="series-input-1" ||
       (action!=="preview-output" && action!=="preview-provenance")) return;
   const part=action==="preview-output"?"output":"provenance";

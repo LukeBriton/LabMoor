@@ -175,8 +175,9 @@ function content() {
     case "reports":
     case "events":return paginated();
     case "measurements":
-    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health),cohort.supported(health),preflight.supported(health));
-    case "filepreview":return preflight.content(health.mode);
+    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health),
+      cohort.supported(health),preflight.supported(health),preflight.events(health));
+    case "filepreview":return preflight.content(health.mode,preflight.events(health));
     case "alignment":return align.content();
     case "cohort":return cohort.content();
     case "report":
