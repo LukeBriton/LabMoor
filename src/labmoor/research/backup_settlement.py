@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 
 from .. import transport
 from ..execution import codec, ledger
 from ..private import Record, decode, digest, encode, require
-from . import access
+from ..scheduling import spec
+from . import access, protocol
+
+# Historical read programs only. Never add this grant to access.OPERATIONS.
+_ARCHIVED_PROGRAMS = (
+    "fc7fc7179ebcd31aa4c47d1d24420559c936943c95221d757cf148cb0165b95a",
+    "e31c28f8077d8142f8918767ea3de70cd6b6e22cff2352fd70377945cddf61a4",
+)
 
 _INTENTS = {"research-" + action for action in access.OPERATIONS}
 
@@ -40,8 +48,22 @@ def _grant(
         and at <= revoked
         and actions == sorted(set(actions))
         and actions
-        and set(actions) <= access.OPERATIONS
+        and (set(actions) <= access.OPERATIONS or actions == ["postboot"])
     )
+    if actions == ["postboot"]:
+        codec.fields(
+            grant,
+            "policy operator home host binding actions issued expires authority scope "
+            "recovery max_storage",
+        )
+        require(
+            grant["policy"] == "research-v1"
+            and grant["recovery"] is not None
+            and grant["authority"] == protocol.h("postboot-terminal-v1", grant["scope"])
+            and grant["max_storage"] == access.MAX_STORAGE
+            and spec.timestamp(grant["expires"]) - spec.timestamp(grant["issued"])
+            <= timedelta(minutes=4)
+        )
     if "via" in grant:
         from . import route_recovery
 
@@ -71,7 +93,30 @@ def _authorized(grant: Record, intent: Record) -> None:
         )
     else:
         require(intent["host"] == grant["host"] and action != "download")
-        if "protocol" in intent:
+        if grant["actions"] == ["postboot"]:
+            codec.fields(
+                intent,
+                "id host operation grant at binding scope attempt timeout argv stdin sent_bytes "
+                "response_limit stderr_limit protocol authorization program",
+            )
+            codec.sha(intent["argv"])
+            codec.sha(intent["stdin"])
+            codec.integer(intent["sent_bytes"], 1, 65536)
+            require(
+                action == "read"
+                and intent["protocol"] == "postboot-1"
+                and intent["authorization"] == "postboot"
+                and intent["program"] in _ARCHIVED_PROGRAMS
+                and type(intent["timeout"]) is int
+                and intent["timeout"] == 110
+                and type(intent["stderr_limit"]) is int
+                and intent["stderr_limit"] == 8192
+                and intent["response_limit"] in (65536, transport.RESEARCH_OUT)
+                and not grant.get("read_seen")
+            )
+            grant["read_seen"] = True
+            action = "postboot"
+        elif "protocol" in intent:
             # Object ranges use read for the timeline but only a download grant can send them.
             require(
                 intent["protocol"] == "object-1"
