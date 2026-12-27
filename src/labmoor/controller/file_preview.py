@@ -25,6 +25,10 @@ _LIMITS = {
     "trainer": trainer_history.MAX_SOURCE,
     "lightning": lightning_csv.MAX_SOURCE,
 }
+_RESTART_BOUNDS = {
+    "trainer": (2, trainer_history.MAX_RECORDS),
+    "lightning": (3, lightning_csv.MAX_RECORDS + 1),
+}
 
 
 @dataclass(repr=False)
@@ -92,13 +96,14 @@ def _begin(args: Record, now: float) -> _Pending:
     sha = args["sha256"]
     require(type(sha) is str and re.fullmatch("[0-9a-f]{64}", sha), "SERIES_DIGEST")
     starts = args["restart_at"]
+    first, last = _RESTART_BOUNDS.get(kind, (1, 0))
     mappings = args["mappings"]
     omit = args["omit_zero_lr"]
     require(
         type(omit) is bool
         and type(starts) is list
         and len(starts) < series_codec.MAX_GROUPS
-        and all(type(v) is int and 1 < v <= lightning_csv.MAX_RECORDS + 1 for v in starts)
+        and all(type(v) is int and first <= v <= last for v in starts)
         and starts == sorted(set(starts)),
         "INVALID_REQUEST",
     )
