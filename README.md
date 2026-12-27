@@ -17,7 +17,11 @@ eight hours. Explicit re-pairing and service restarts revoke the remembered brow
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev21 guide](docs/27-local-controller.md) covers a separately installed, persistent
+On a separately installed research workbench, [check a downloaded copy](docs/42-transfer-review.md)
+against its ledger and review the analysis cursor before asking for another transfer.
+Selecting a suggested batch does not start a connection.
+
+The [dev22 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
@@ -50,7 +54,7 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev21。用[分轮搜索](docs/41-bounded-racing.md)
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev22。用[分轮搜索](docs/41-bounded-racing.md)
 预先核对总预算，再让控制器逐轮选出候选。升级至 8010 需要停机备份和全新恢复目录。
 工作台、CLI 和 MCP
 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
@@ -58,6 +62,7 @@ root, [review held attempts offline](docs/39-research-recovery.md) before taking
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可从封存网格中[按共同种子筛选学习率](docs/36-report-screening.md)并用新种子起草复验。
 从已入队计划[核对目标与各档进度](docs/38-plan-watch.md)，按需只共享一个指标的曲线和结果。
+已有研究台账可[单独核对原始副本、分析进度和下一批](docs/42-transfer-review.md)。
 在原研究工作台[离线核对预留](docs/39-research-recovery.md)，追溯提交失联、取消请求和终态回执。
 已有训练日志可[离线转换 Trainer 历史](docs/37-trainer-history.md)，导入后按行找回原始记录。
 可按[共同种子或折号比较多组结果](docs/40-measurement-cohorts.md)，核对缺项、差值和每行来源，下载证据后独立复算。

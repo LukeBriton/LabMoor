@@ -46,6 +46,7 @@ OFFLINE_GUIDES = (
     "docs/39-research-recovery.md",
     "docs/40-measurement-cohorts.md",
     "docs/41-bounded-racing.md",
+    "docs/42-transfer-review.md",
 )
 REQUIRED_SDIST = {
     "tools/install-local.py",
@@ -87,6 +88,12 @@ REQUIRED_SDIST = {
     "tools/offline-manual.py",
     "tools/check-manual.mjs",
     "tools/controller-releases.mjs",
+    "tools/check-transfer-review.py",
+    "tools/check-transfer-review.mjs",
+    "tests/transfer_view_fixture.py",
+    "src/labmoor/research/object_health.py",
+    "src/labmoor/research/sync_batch.py",
+    "src/labmoor/workbench/static/library.js",
     "tools/check-racing.py",
     "tools/check-racing.mjs",
     "src/labmoor/controller/race_rules.py",
