@@ -5,6 +5,16 @@
 Local-first, SSH-native experiment orchestration for researchers using shared GPU servers.
 面向共享 GPU 服务器的本地优先、低权限、断线容错科研实验编排工具。
 
+## Returning to the workbench · 返回工作台
+
+In dev20 both workbenches offer **记住此浏览器** on private devices. Return in the same
+browser profile while the original service is running. Individual sessions last up to
+eight hours. Explicit re-pairing and service restarts revoke the remembered browser.
+
+一次性配对页限 3 分钟，默认会话最长 8 小时。在个人电脑上点侧栏下方的「记住此浏览器」，
+关闭所有浏览器窗口后仍可通过原网址返回，短会话按需更新。查看[桌面启动与撤销](docs/27-local-controller.md#关闭浏览器后直接返回)
+或[研究工作台终端快捷键](docs/23-research-workbench.md#打开工作台)。共享设备请保持默认。
+
 ## Local CPU candidate · 本机后台候选
 
 The [dev20 guide](docs/27-local-controller.md) covers a separately installed, persistent
