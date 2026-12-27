@@ -469,6 +469,19 @@ type LocalHealth = {
 };
 type LocalProject = {id:string;name:string;source:string;created:string};
 type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;priority:number;after?:string};
+type GridParameters = Omit<LocalGrid,"project"|"after">;
+type GridKey = keyof GridParameters;
+type GridReference = {id:string;version:number;digest:string;head:string;changed:GridKey[]};
+type GridTemplate = GridParameters & {
+  format:"grid-template-1";id:string;project:string;name:string;version:number;previous:string|null;
+  plan:string;plan_digest:string;revision:number;source:string;created:string;
+  digest:string;head:string;head_version:number;
+};
+type GridSave = Required<LocalDecision> &
+  ({name:string;template?:never;head?:never}|{template:string;head:string;name?:never});
+type GridApply = LocalRequest & Partial<GridParameters> & {
+  template:string;version:number;digest:string;head:string;
+};
 type LocalContinuation = {
   task:string;run:string;attempt:string;plan:string;epoch:number;checkpoint:string;series:string;
 };
@@ -484,6 +497,7 @@ type LocalPlan = Omit<LocalGrid,"after"> & {
   id:string;source:string;created:string;actor:string;digest:string;after:string|null;
   state:"DRAFT"|"APPROVED"|"CONSUMED"|"DECLINED"|"WITHDRAWN";expires:TimeValue;
   review?:PlanReview;
+  template?:GridReference;
   runtime?:string|null;continuation?:LocalContinuation|null;
   review_blocker?:"RUNTIME_UNVERIFIED"|"RUNTIME_CHANGED"|"INPUT_CHANGED"|null;
 };
@@ -565,7 +579,8 @@ type LocalDiagnostics = {
     platform:string;python:string;sqlite:string;active_grants:Record<LocalRole|"UNKNOWN",number>;event_cursor:number;
     queue:{pending:number;limit:number;running:number;requested_reviews?:number;expired_approvals:number;
       plans:{DECLINED?:number;WITHDRAWN?:number}};
-    storage:{ledger_bytes:number;reports_bytes:number;backup_max_bytes:number;reports:number};
+    storage:{ledger_bytes:number;reports_bytes:number;backup_max_bytes:number;reports:number;
+      templates?:number;template_versions?:number;template_limit?:number;template_versions_limit?:number};
   };
 };
 type LocalQuery = {project?:string;before?:number;limit?:number};
@@ -634,6 +649,9 @@ type ControllerMap = {
   projects:[{},{projects:LocalProject[]}];
   register:[LocalRequest & {name:string},{project:LocalProject}];
   draft:[LocalRequest & LocalGrid,{plan:LocalPlan}];
+  templates:[LocalQuery & {template?:string},LocalPage<GridTemplate>];
+  "template-save":[GridSave,{template:GridTemplate}];
+  "template-apply":[GridApply,{plan:LocalPlan & {template:GridReference}}];
   continuation:[LocalRequest & {task:string;epochs:number;priority?:number},{plan:LocalPlan}];
   plans:[LocalQuery & {plan?:string;review_state?:ReviewState},LocalPage<LocalPlan>];
   "review-request":[Required<LocalDecision> & {intent:ReviewIntent},{review:PlanReview}];

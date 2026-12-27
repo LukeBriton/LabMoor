@@ -48,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>[8002,8003,8004,8005,8006,8007].includes(health.schema ?? 0);
+export const hasArchive=health=>[8002,8003,8004,8005,8006,8007,8008].includes(health.schema ?? 0);
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -134,9 +134,12 @@ export function diagnosticReview(receipt) {
       ${pairRow("平台与组件",d.platform+" · Python "+d.python+" · SQLite "+d.sqlite)}
       ${pairRow("待处理 / 上限",d.queue.pending+" / "+d.queue.limit)}
       ${pairRow("运行中",d.queue.running)}
-      ${d.schema===8007 && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
-      ${d.schema===8007 && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
-      ${(d.schema===8006 || d.schema===8007) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
+      ${(d.schema===8007 || d.schema===8008) && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
+      ${(d.schema===8007 || d.schema===8008) && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
+      ${[8006,8007,8008].includes(d.schema) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
+      ${d.schema===8008 && d.storage.templates!==undefined && pairRow("参数模板",d.storage.templates+" / "+d.storage.template_limit)}
+      ${d.schema===8008 && d.storage.template_versions!==undefined &&
+        pairRow("模板版本",d.storage.template_versions+" / "+d.storage.template_versions_limit)}
       ${pairRow("台账页总量",bytes(d.storage.ledger_bytes))}
       ${pairRow("报告正文",d.storage.reports+" 份 · "+bytes(d.storage.reports_bytes))}
       ${pairRow("备份大小上限",bytes(d.storage.backup_max_bytes))}
@@ -732,7 +735,8 @@ export function exportReceipt(result) {
 }
 
 /** @type {Record<string,string>} */
-const reviewEvents={REVIEW_REQUESTED:"已送审",REVIEW_DECLINED:"已拒绝计划",APPROVAL_WITHDRAWN:"已撤回批准"};
+const reviewEvents={REVIEW_REQUESTED:"已送审",REVIEW_DECLINED:"已拒绝计划",APPROVAL_WITHDRAWN:"已撤回批准",
+  TEMPLATE_SAVED:"已保存参数模板"};
 
 /** @param {LocalProject[]} projects @param {LocalEvents} records */
 export function events(projects,records) {

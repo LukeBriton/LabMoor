@@ -102,15 +102,20 @@ export function gridSummary(form,projects) {
   }
 }
 
-/** @param {LocalProject[]} projects @param {string} scope @param {LocalGrid|null} seed */
-export function editor(projects,scope,seed) {
+/** @param {LocalProject[]} projects @param {string} scope @param {LocalGrid|null} seed
+ * @param {GridTemplate} [template] */
+export function editor(projects,scope,seed,template) {
   if (!projects.length) return registrations(projects);
   return html`<div class="local-split">
     <form class="panel" id="local-grid">
       <section class="form-block">
-        <header class="form-heading"><h2>本机分类实验</h2>
+        ${template?html`<header class="form-heading">
+          <h2>新草稿 · 基于 v${template.version}</h2>
+          ${button("grid-reset","还原参数","refresh","small")}
+          <input type="hidden" name="project" value="${template.project}">
+        </header>`:html`<header class="form-heading"><h2>本机分类实验</h2>
           <span class="micro">内置程序 · 合成数据</span></header>
-        <label>登记项目<select name="project" required>${choices(projects,seed?.project || scope)}</select></label>
+        <label>登记项目<select name="project" required>${choices(projects,seed?.project || scope)}</select></label>`}
         <div class="fields">
           <label>随机种子
             <input name="seeds" value="${seed?.seeds.join(", ") || "7, 11, 13"}" required maxlength="90" autocomplete="off">
@@ -129,15 +134,16 @@ export function editor(projects,scope,seed) {
             <span class="sub">0–9，数值越高越优先</span>
           </label>
         </div>
-        <label>前置任务 ID <span class="hint">选填，同一项目</span>
+        ${template?html`<p class="grid-independent">无前置任务。使用当前运行环境，从第 1 轮开始。需要另行批准和入队。</p>`:
+        html`<label>前置任务 ID <span class="hint">选填，同一项目</span>
           <input name="after" pattern="[a-f0-9]{32}" value="${seed?.after || ""}" maxlength="32"
             autocomplete="off" placeholder="从任务详情复制，或留空">
           <span class="sub">前置任务成功后才能开始。不会载入其检查点。</span>
-        </label>
+        </label>`}
       </section>
       <div class="form-actions">
         <span class="micro">用逗号分隔，每份计划最多 16 项</span>
-        <button type="submit" class="btn primary">${icon("check")}保存草稿</button>
+        <button type="submit" class="btn primary">${icon("check")}${template?"核对新草稿":"保存草稿"}</button>
       </div>
     </form>
     <aside class="panel pad" id="grid-summary" aria-live="polite"></aside>
@@ -340,8 +346,25 @@ export function planState(plan) {
   return status("READY","已批准 · 待入队");
 }
 
+/** @type {Record<GridKey,string>} */
+export const gridLabels={seeds:"随机种子",rates:"学习率",epochs:"训练轮数",priority:"优先级"};
+
+/** @param {GridReference} source */
+function templateEvidence(source) {
+  return html`<section class="local-lineage">
+    <h3>参数模板 · v${source.version}</h3>
+    <dl class="facts">
+      ${pairRow("模板 ID",hash(source.id))}
+      ${pairRow("所选版本摘要",hash(source.digest))}
+      ${pairRow("建草稿时最新版",hash(source.head))}
+      ${pairRow("改动字段",source.changed.map(k=>gridLabels[k]).join("、") || "沿用全部参数")}
+    </dl>
+    <p class="micro">这是独立的新实验，不继承原计划的前置任务、检查点或批准。</p>
+  </section>`;
+}
+
 /** @param {LocalProject[]} projects @param {LocalPlan[]} plans */
-export function proposals(projects,plans,bound=false) {
+export function proposals(projects,plans,bound=false,templates=false) {
   if (!plans.length) return html`<section class="panel">${empty("没有匹配的计划",
     "保存草稿后，可以核对本机参数、依赖和来源。","flask")}</section>`;
   return html`<section class="panel">
@@ -363,6 +386,14 @@ export function proposals(projects,plans,bound=false) {
         ${p.review_blocker && (p.state==="DRAFT" || p.state==="APPROVED") &&
           html`<p class="micro local-blocked">${reviewReasons[p.review_blocker]}</p>`}
         ${p.continuation && link("task/"+p.continuation.task,"原任务 "+short(p.continuation.task),"back")}
+        ${templates && (p.continuation?
+          html`<p class="micro">如需保存模板，请先复制为普通草稿。</p>`:
+          html`<div class="inline grid-actions">
+            <button type="button" class="text-link small" data-action="grid-save" data-value="${p.id}">
+              ${icon("box",14)}保存为模板</button>
+            ${p.template && html`<button type="button" class="text-link small" data-action="grid-origin" data-value="${p.id}">
+              ${icon("source",14)}核对模板来源 · v${p.template.version}</button>`}
+          </div>`)}
       </div>
       <div class="actions review-buttons">
         ${button("clone",p.review_blocker?"复制参数重建":p.continuation?"复制为普通草稿":"复制为新草稿",
@@ -397,6 +428,7 @@ export async function review(p,projects) {
       ready?note("确认后消耗本次批准。即使关闭工作台，控制器也会按队列状态调度。","warn"):
         note(p.continuation?"如需再次续训，请打开原任务，另存续训草稿。":"如需再次运行，请复制为新草稿并重新审阅。")}
     ${p.continuation && lineage(p.continuation,true)}
+    ${p.template && templateEvidence(p.template)}
     <dl class="facts">
       ${pairRow("项目",projectName(projects,p.project))}
       ${pairRow("登记 / 计划",html`<span class="inline end">${hash(p.project)} / ${hash(p.id)}</span>`)}
@@ -560,6 +592,7 @@ export function revokeReview(grant,projects) {
 export function permitReview(p,projects) {
   return open("委托此计划入队",html`
     <p>${permissions.submit}</p>
+    ${p.template && templateEvidence(p.template)}
     <dl class="facts">
       ${pairRow("项目",projectName(projects,p.project))}
       ${pairRow("登记 / 计划",html`<span class="inline end">${hash(p.project)} / ${hash(p.id)}</span>`)}

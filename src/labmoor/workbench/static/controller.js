@@ -7,6 +7,7 @@ import {copy, notice, open} from "./dialogs.js";
 import {pairAction, pairFilter} from "./paired.js";
 import * as files from "./measurements.js";
 import * as align from "./alignment.js";
+import * as grids from "./grids.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
   checkedReview, isReviewState, planState, readGrid, registrations, review, reviewChange, reviewFilter,
@@ -20,7 +21,7 @@ import {
 
 const routes={
   home:["home","总览"],projects:["source","项目登记"],new:["plus","新建实验"],
-  plans:["flask","草稿与审批"],tasks:["list","任务中心"],compare:["compare","结果对比"],
+  plans:["flask","草稿与审批"],grids:["nodes","参数模板"],tasks:["list","任务中心"],compare:["compare","结果对比"],
   reports:["box","历史报告"],measurements:["chart","指标文件"],
   events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
 };
@@ -35,6 +36,7 @@ let taskState="";
 /** @type {ReviewState|""} */
 let reviewState="";
 let planKey="";
+let gridKey="",gridVersion=0;
 let reportKey="", seriesKey="", archiveError="";
 let fileKey="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
@@ -76,26 +78,27 @@ const filePage=()=>page==="measurements" || page==="measurement" || page==="alig
 const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
 /** @param {LocalHealth} service */
-const hasFiles=service=>service.schema===8005 || service.schema===8006 || service.schema===8007;
+const hasFiles=service=>[8005,8006,8007,8008].includes(service.schema ?? 0);
 /** @param {LocalHealth} service */
 const hasReviews=service=>Array.isArray(service.features) && service.features.includes("plan-review-1");
 /** @param {LocalHealth} service */
 const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features) &&
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
-const reportSharing=()=>health.schema===8006 || health.schema===8007;
-const title=()=>page==="alignment"?"按步比较":page==="measurement"?"指标详情":
+const reportSharing=(service=health)=>[8006,8007,8008].includes(service.schema ?? 0);
+const title=()=>page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
 
 function menu() {
-  const current=filePage()?"measurements":page==="task"?"tasks":page==="report"?"reports":page;
+  const current=filePage()?"measurements":page==="grid"?"grids":page==="task"?"tasks":page==="report"?"reports":page;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
     <nav aria-label="主导航">
       ${Object.entries(routes).filter(([key])=>(key!=="reports" || archival()) &&
+        (key!=="grids" || grids.supported(health)) &&
         (key!=="measurements" || hasFiles(health))).map(([key,[glyph,label]])=>html`
         ${key==="home" && html`<p>实验</p>`}${key==="events" && html`<p>控制器</p>`}
         <a href="#${key}" class="nav-item" aria-current="${current===key?"page":"false"}">
@@ -131,7 +134,7 @@ function paginated() {
     </div>`}
     ${page==="tasks" && html`<div id="basket" aria-live="polite">${basket(selected,tasks)}</div>`}
   </div>
-  ${page==="plans"?proposals(projects,plans,sinceDev10()):page==="reports"?archiveList(projects,archived):
+  ${page==="plans"?proposals(projects,plans,sinceDev10(),grids.supported(health)):page==="reports"?archiveList(projects,archived):
     eventPage?events(projects,records):html`<section class="panel">${taskRows(projects,tasks,selected)}</section>`}
   ${eventPage && latest?html`<p class="micro local-pager">仅显示最近一页。选择「从头读取」可依序翻阅全部记录。</p>`:
     html`<nav class="actions end local-pager" aria-label="分页">
@@ -146,6 +149,8 @@ function content() {
     case "home":return overview(health,projects,tasks,plans);
     case "projects":return registrations(projects);
     case "new":return editor(projects,scope,seed);
+    case "grids":return grids.list(projects,scope,cursors.length,next);
+    case "grid":return grids.detail(projects);
     case "plans":
     case "tasks":
     case "reports":
@@ -181,7 +186,11 @@ function headline() {
   </div>`;
   if (page==="measurement") return link("measurements","指标文件","back","btn small");
   if (page==="alignment") return link("measurement/"+fileKey,"指标详情","back","btn small");
-  if (page==="new") return link("projects","登记项目","source");
+  if (page==="grids") return link("plans","从计划保存","plus","btn small primary");
+  if (page==="grid") return link("grids","参数模板","back","btn small");
+  if (page==="new") return grids.supported(health) && projects.length?html`<div class="inline">
+    ${link("grids","从模板新建","nodes","btn small")}${link("projects","登记项目","source")}
+  </div>`:link("projects","登记项目","source");
   if (page==="reports") return link("tasks","选择任务","list","btn small");
   if (page==="report") return seriesKey?link("report/"+reportKey,"返回报告","back","btn small"):
     link("reports","历史报告","back","btn small");
@@ -193,6 +202,8 @@ function headline() {
 /** @param {boolean} navigate */
 function render(navigate) {
   const helpOpen=!navigate && !!shell.querySelector("#queue-help[open]");
+  // A pending progress read can finish just as the operator opens mobile navigation.
+  const keepMenu=!navigate && document.body.classList.contains("menu-open");
   const active=document.activeElement;
   const focus=active instanceof HTMLElement && shell.contains(active)?active:null;
   const action=focus?.dataset.action;
@@ -226,8 +237,13 @@ function render(navigate) {
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   if (helpOpen) shell.querySelector("#queue-help")?.setAttribute("open","");
   const grid=document.getElementById("local-grid");
-  if (grid instanceof HTMLFormElement) mount(byId("grid-summary"),gridSummary(grid,projects));
-  if (navigate) {
+  if (grid instanceof HTMLFormElement) {
+    if (page==="grid") grids.restore(grid);
+    else mount(byId("grid-summary"),gridSummary(grid,projects));
+  }
+  if (keepMenu) {
+    menuOpen(true);
+  } else if (navigate) {
     byId("main").focus({preventScroll:true});
     window.scrollTo(0,0);
   } else if (focus) {
@@ -285,10 +301,13 @@ function route() {
   const saved=/^report\/([a-f0-9]{32})(?:\/([a-f0-9]{32}))?$/.exec(raw);
   const file=/^measurement\/([a-f0-9]{32})$/.exec(raw);
   const alignment=/^alignment\/([a-f0-9]{32})$/.exec(raw);
-  const nextPage=match?"task":saved?"report":file?"measurement":alignment?"alignment":
+  const template=/^grid\/([a-f0-9]{32})\/([1-9]|[12][0-9]|3[0-2])$/.exec(raw);
+  const nextPage=match?"task":saved?"report":file?"measurement":alignment?"alignment":template?"grid":
     Object.hasOwn(routes,raw)?raw:"home";
   if (nextPage!==page || (file && fileKey!==file[1])) cursors=[0];
   fileKey=file?.[1] ?? alignment?.[1] ?? "";
+  gridKey=template?.[1] ?? "";
+  gridVersion=Number(template?.[2] ?? 0);
   page=nextPage;
   if (page!=="plans") {reviewState="";planKey="";}
   taskKey=match?.[1] ?? "";
@@ -321,6 +340,7 @@ function checkedPlans(list,service,filtered=false) {
   if (!hasReviews(service)) return list;
   for (const p of list) {
     const r=checkedReview(p);
+    if (grids.supported(service) && p.template) grids.checkReference(p);
     if (filtered && ((reviewState && reviewState!==r.status) || (planKey && planKey!==p.id) ||
         (scope && scope!==p.project))) throw new LocalError("REVIEW_DAMAGED");
   }
@@ -339,12 +359,19 @@ async function load(navigate=false) {
   if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
   if (!hasFiles(info) && filePage()) page="home";
   if (page==="alignment" && !hasAlignment(info)) page="measurement";
+  if ((page==="grids" || page==="grid") && !grids.supported(info)) page="home";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
   const filter=scope?{project:scope}:{};
   const query={...filter,...(cursor?{before:cursor}:{}),limit:rows};
   switch (page) {
+    case "grids":
+      next=await grids.readList(query);
+      break;
+    case "grid":
+      await grids.readVersion(gridKey,gridVersion,!navigate);
+      break;
     case "alignment":
       await align.read(fileKey,files.selectedCurve(fileKey),navigate);
       break;
@@ -412,7 +439,7 @@ async function load(navigate=false) {
       if (!trace || !["RUNNING","QUEUED","CANCEL_REQUESTED"].includes(trace.task.state)) stopFollow();
       break;
     case "agents": {
-      const paged=info.schema===8006 || info.schema===8007;
+      const paged=reportSharing(info);
       const result=await control("grants",paged?{limit:20,...(cursor?{before:cursor}:{})}:{});
       const after=result.next;
       if (paged && (result.grants.length>20 || !result.grants.every(validGrant) ||
@@ -445,6 +472,7 @@ const messages={
   ...continuationReasons,
   ...files.errors,
   ...align.errors,
+  ...grids.errors,
   REVIEW_CHANGED:"审阅版本已经变化。请核对最新决定和计划摘要。",
   REVIEW_CLOSED:"此计划已永久关闭。可复制参数重建独立草稿。",
   REVIEW_CONFLICT:"当前状态不允许这项操作。请核对最新决定。",
@@ -533,7 +561,7 @@ async function showError(error) {
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
-    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","REVIEW_DAMAGED",
+    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","REVIEW_DAMAGED","TEMPLATE_DAMAGED",
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) || stale) {
     stale=true;
     const warning=byId("local-warning");
@@ -546,7 +574,8 @@ async function showError(error) {
     warning.scrollIntoView({block:"start"});
     return;
   }
-  const hint=filePage() && code==="INVALID_NAME"?"标签请用 1 至 48 个汉字、英文字母、数字、句点、空格、下划线或短横线，至少含一个汉字、字母或数字。请勿填写隐私信息。":
+  const hint=page==="plans" && code==="INVALID_NAME"?"模板名称支持 1 至 48 个汉字、英文字母、数字、句点、空格、下划线或短横线。请至少填写一个汉字、字母或数字。":
+    filePage() && code==="INVALID_NAME"?"标签请用 1 至 48 个汉字、英文字母、数字、句点、空格、下划线或短横线，至少含一个汉字、字母或数字。请勿填写隐私信息。":
     filePage() && code==="DRAINING"?"控制器正在排空队列，暂不接收新文件或新数据。":messages[code] || explain(code);
   await open("无法完成操作",html`${note(hint,"bad")}
     <code>${code}</code><p>如有其他客户端同时操作，请刷新核对台账。</p>`);
@@ -670,7 +699,9 @@ async function submit(form) {
     chooseScope(project.id);
     seed=null;
     await go("new");
-  } else if (form.id==="local-grid") {
+  } else if (form.id==="local-grid" && page==="grid" && grids.supported(health)) {
+    await applyTemplate(form);
+  } else if (form.id==="local-grid" && page==="new") {
     const grid=readGrid(form);
     const {plan}=await control("draft",{...grid,request:once()});
     written("草稿已保存 · "+short(plan.id));
@@ -836,6 +867,76 @@ async function adjustSchedule(task) {
   await load();
 }
 
+/** @param {number} version */
+async function selectVersion(version) {
+  if (page!=="grid" || !grids.supported(health)) return;
+  const target=await grids.switchTo(version);
+  if (target) {
+    await go(target);
+    byId("grid-version").focus({preventScroll:true});
+  }
+}
+
+/** @param {LocalPlan} plan */
+async function openTemplatePlan(plan) {
+  chooseScope(plan.project);
+  planKey=plan.id;
+  reviewState="";
+  await go("plans");
+  if (plans.length!==1 || plans[0].id!==plan.id || plans[0].digest!==plan.digest) {
+    throw new LocalError("TEMPLATE_DAMAGED");
+  }
+}
+
+/** @param {HTMLFormElement} form */
+async function applyTemplate(form) {
+  try {
+    const plan=await grids.apply(form,projects,once);
+    if (!plan) return;
+    written("已创建独立草稿 · "+short(plan.id));
+    await openTemplatePlan(plan);
+  } catch (error) {
+    if (!(error instanceof LocalError) || error.code!=="TEMPLATE_CHANGED") throw error;
+    writing=false;
+    await load();
+    await open("模板版本已更新",html`
+      ${note("本次未创建草稿，已保留输入。请核对所选版本和当前最新版，再决定是否保存。","warn")}
+      <code>${error.code}</code>`);
+    byId("grid-version").focus();
+  }
+}
+
+/** @param {string} action @param {string} value */
+async function gridAction(action,value) {
+  if (page==="grids" && action==="grid-first") {
+    cursors=[0];
+    await load();
+    byId("main").focus();
+  } else if (page==="grid") {
+    if (action==="grid-select") await selectVersion(Number(value));
+    if (action==="grid-reset") await grids.reset();
+    if (action==="grid-plan") {
+      const original=await grids.original(Number(value));
+      if (original) await openTemplatePlan(original);
+    }
+  } else if (page==="plans") {
+    const p=plans.find(item=>item.id===value);
+    if (!p) throw new LocalError("UNKNOWN_PLAN");
+    if (action==="grid-origin") {
+      const target=await grids.origin(p,projects);
+      if (target) await go(target);
+    } else if (action==="grid-save") {
+      await decidePlan(p,async()=>{
+        const row=await grids.save(p,projects,once);
+        if (!row) return;
+        written("已保存参数模板 · v"+row.version);
+        chooseScope(row.project);
+        await go(grids.route(row));
+      });
+    }
+  }
+}
+
 /** @param {string} action @param {string} value */
 async function act(action,value) {
   if (!connected) return;
@@ -847,7 +948,9 @@ async function act(action,value) {
     notice("请重新读取控制器，再操作");
     return;
   }
-  if (action.startsWith("align-") && page==="alignment" && hasAlignment(health)) {
+  if (action.startsWith("grid-") && grids.supported(health)) {
+    await gridAction(action,value);
+  } else if (action.startsWith("align-") && page==="alignment" && hasAlignment(health)) {
     await align.act(action,value,flag=>{writing=flag;});
   } else if (action.startsWith("series-") && filePage() && hasFiles(health)) {
     await files.act(action,value,fileUI);
@@ -938,6 +1041,7 @@ async function act(action,value) {
     const d=receipt.diagnostics;
     if (d.format!=="local-diagnostics-1" || d.build!==health.build ||
         (reportSharing() && (!Number.isSafeInteger(d.active_grants?.report) || d.active_grants.report<0)) ||
+        (grids.supported(health) && !grids.validCounts(d.storage)) ||
         d.schema!==health.schema || d.version!==health.version || !/^[a-f0-9]{64}$/.test(receipt.sha256)) {
       throw new LocalError("DIAGNOSTICS_CHANGED");
     }
@@ -1077,7 +1181,7 @@ document.addEventListener("click",event=>{
   }
   if (action==="zone" && !busy && !stale) {
     toggleZone();
-    if (filePage() || ["new","projects","agents"].includes(page) ||
+    if (filePage() || ["new","grid","projects","agents"].includes(page) ||
         (page==="report" && reportSharing() && !seriesKey)) {
       target.textContent=zone();
       for (const node of shell.querySelectorAll("time")) {
@@ -1100,13 +1204,20 @@ shell.addEventListener("submit",event=>{
 shell.addEventListener("input",event=>{
   const field=event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
-  if (field.form?.id==="local-grid") mount(byId("grid-summary"),gridSummary(field.form,projects));
+  if (field.form?.id==="local-grid") {
+    if (page==="grid") grids.update(field.form);
+    else mount(byId("grid-summary"),gridSummary(field.form,projects));
+  }
   if (field.name==="role") byId("role-help").textContent=roleHelp(field.value,hasReviews(health));
 });
 
 shell.addEventListener("change",event=>{
   const field=event.target;
-  if (page==="alignment" && field instanceof HTMLSelectElement && hasAlignment(health)) {
+  if (page==="grid" && field instanceof HTMLSelectElement && field.id==="grid-version" && grids.supported(health)) {
+    const version=Number(field.value);
+    field.value=String(gridVersion);
+    if (!busy && !stale) void perform(()=>selectVersion(version));
+  } else if (page==="alignment" && field instanceof HTMLSelectElement && hasAlignment(health)) {
     if (!busy && !stale) void perform(()=>align.change(field));
     else align.restore(field);
   } else if (filePage() && hasFiles(health) && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {

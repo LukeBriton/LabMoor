@@ -77,6 +77,7 @@ FILES = {
             "transfer",
             "controller",
             "planner",
+            "grids",
             "monitor",
             "paired",
             "measurements",

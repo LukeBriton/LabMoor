@@ -315,6 +315,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/series-scale.md`
 - `docs/evidence/P08/series-upgrade.md`
 - `docs/evidence/P08/template-mcp.md`
+- `docs/evidence/P08/template-ui.md`
 - `docs/evidence/P09/dev10.md`
 - `docs/evidence/P09/dev11.md`
 - `docs/evidence/P09/dev12.md`
@@ -595,6 +596,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/dashboard.js`
 - `src/labmoor/workbench/static/dialogs.js`
 - `src/labmoor/workbench/static/experiments.js`
+- `src/labmoor/workbench/static/grids.js`
 - `src/labmoor/workbench/static/index.html`
 - `src/labmoor/workbench/static/library.js`
 - `src/labmoor/workbench/static/logbook.js`
@@ -787,6 +789,7 @@ Project files, relative to the repository root.
 - `tools/check-controller-mixed.mjs`
 - `tools/check-controller-series.py`
 - `tools/check-controller-upgrade.py`
+- `tools/check-grid-templates.mjs`
 - `tools/check-local-transfer.py`
 - `tools/check-plan-review.mjs`
 - `tools/check-report-mcp.py`
