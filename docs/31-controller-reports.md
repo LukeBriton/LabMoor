@@ -1,7 +1,7 @@
 # 保存和复核本机实验报告
 
 适用 `controller/1` 的 `local-cpu`。dev8、dev9、dev10 分别使用 schema 8002、
-8003、8004。dev11 和 dev12 使用 8005，dev13 和 dev14 使用 8006，dev15 使用 8007，dev16 和 dev17 使用 8008，dev18 至 dev20 使用 8009，dev21 和 dev22 使用 8010，dev23 至 dev28 使用 8011。保存、查阅完整报告与导出需要本机操作员权限。按种子配对从 dev10 开始提供。
+8003、8004。dev11 和 dev12 使用 8005，dev13 和 dev14 使用 8006，dev15 使用 8007，dev16 和 dev17 使用 8008，dev18 至 dev20 使用 8009，dev21 和 dev22 使用 8010，dev23 至 dev29 使用 8011。保存、查阅完整报告与导出需要本机操作员权限。按种子配对从 dev10 开始提供。
 [手工导入的曲线](32-local-measurements.md)没有经核验的种子和训练环境，不参与此处的计算。
 有两份 CSV 或 JSONL 时，可另用[按步比较](33-measurement-comparison.md)核对来源与差值。
 只保存[内置分类实验](29-local-experiment.md)的数据。报告中包含私有标识、模型权重

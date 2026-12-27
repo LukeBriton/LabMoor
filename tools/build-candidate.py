@@ -53,6 +53,7 @@ OFFLINE_GUIDES = (
     "docs/46-tensorboard-scalars.md",
     "docs/47-validation-selection.md",
     "docs/48-research-report-library.md",
+    "docs/49-workbench-return.md",
 )
 OFFLINE_SAMPLES = (
     "examples/trainer.synthetic.json",
@@ -98,6 +99,9 @@ REQUIRED_SDIST = {
     "src/labmoor/workbench/static/alignment.js",
     *OFFLINE_GUIDES,
     *OFFLINE_SAMPLES,
+    "tools/check-research-return.mjs",
+    "src/labmoor/workbench/revisit.py",
+    "tests/test_workbench_revisit.py",
     "tools/check-report-library.py",
     "tools/check-report-library.mjs",
     "tests/report_library_fixture.py",

@@ -58,6 +58,10 @@ include docs/45-research-matrix.md
 include docs/46-tensorboard-scalars.md
 include docs/47-validation-selection.md
 include docs/48-research-report-library.md
+include docs/49-workbench-return.md
+include tools/check-research-return.mjs
+include src/labmoor/workbench/revisit.py
+include tests/test_workbench_revisit.py
 include tools/check-report-library.py
 include tools/check-report-library.mjs
 include tests/report_library_fixture.py

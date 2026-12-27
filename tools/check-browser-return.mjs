@@ -303,6 +303,7 @@ async function diagnostics(page,service) {
     assert.match(text,/open.*撤销/);
     assert.doesNotMatch(text,/controller --home ROOT open/);
   } else {
+    assert.match(text,/再次双击原启动器/);
     assert.match(text,/原交互终端按 O 并回车/);
     assert.match(text,/按 R 并回车.*失效/);
     assert.doesNotMatch(text,/controller --home ROOT/);

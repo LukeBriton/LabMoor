@@ -112,6 +112,6 @@ foreach ($Info in @($Files.json,$Files.csv)) {
 - 总计最多 32 个比较目录、96 MiB。达到任一上限时仍可读取原始资料、查看和分页。
   [离线备份](30-controller-backup.md)包含原件，不含比较目录。恢复到新根后可用相同
   ID、选择和口径重新核对生成。仅限有权接收内容的操作者接触明文备份与导出。
-- dev15 使用 8007，dev16 和 dev17 使用 8008，dev18 至 dev20 使用 8009，dev21 和 dev22 使用 8010，dev23 至 dev28 使用 8011。接续旧资料请先停机并[恢复至新根](30-controller-backup.md)。
+- dev15 使用 8007，dev16 和 dev17 使用 8008，dev18 至 dev20 使用 8009，dev21 和 dev22 使用 8010，dev23 至 dev29 使用 8011。接续旧资料请先停机并[恢复至新根](30-controller-backup.md)。
 - dev13 与 dev14 同为 8006，另装应用后须先停机再切换。只有声明
   `local-alignment-1` 的服务支持按步比较。旧版没有此入口，原始数值文件仍可使用。

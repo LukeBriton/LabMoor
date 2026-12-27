@@ -16,7 +16,7 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 49)
+    numbers = range(27, 50)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
@@ -107,6 +107,20 @@ def test_candidate_requires_research_report_library_checks_and_guide():
         "tests/test_research_report_library.py",
         "tools/check-transfer-review.py",
         "tests/transfer_view_fixture.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_candidate_requires_workbench_return_checks_and_guide():
+    required = {
+        "docs/49-workbench-return.md",
+        "tools/check-research-return.mjs",
+        "src/labmoor/workbench/revisit.py",
+        "tests/test_workbench_revisit.py",
+        "tools/check-installed-return.mjs",
     }
     manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
     assert all(manifest.count("include " + path) == 1 for path in required)
@@ -427,6 +441,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "46-tensorboard-scalars.md",
             "47-validation-selection.md",
             "48-research-report-library.md",
+            "49-workbench-return.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":
