@@ -5,6 +5,7 @@ import {
 } from "./common.js";
 import {copy, notice, open} from "./dialogs.js";
 import {pairAction, pairFilter} from "./paired.js";
+import * as screening from "./screening.js";
 import * as files from "./measurements.js";
 import * as align from "./alignment.js";
 import * as grids from "./grids.js";
@@ -162,7 +163,8 @@ function content() {
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
         ${link("reports","返回历史报告","back")}</section>`;
       return series?archiveSeries(projects,archive.report,series.task,series.points):
-        archiveDetail(projects,archive,sinceDev10(),reportSharing());
+        archiveDetail(projects,archive,sinceDev10(),reportSharing(),
+          screening.supported(health)?screening.panel(archive):undefined);
     case "task":return trace?detail(projects,trace,archival()):html`<section class="panel pad">
       ${note(messages.UNKNOWN_TASK,"bad")}${link("tasks","返回任务中心","back")}</section>`;
     case "compare":return comparisonError?html`<section class="panel pad">
@@ -677,6 +679,8 @@ async function submit(form) {
     await align.find(form);
   } else if (form.id==="series-import" && filePage() && hasFiles(health)) {
     await files.receive(form,fileKey,fileUI);
+  } else if (form.id==="screen-form" && page==="report" && archive && !seriesKey && screening.supported(health)) {
+    await screening.preview(archive,form);
   } else if (form.id==="share-report" && page==="report" && reportSharing() && archive && !seriesKey) {
     const saved=archive.report;
     const minutes=Number(input(form,"minutes"));
@@ -877,14 +881,14 @@ async function selectVersion(version) {
   }
 }
 
-/** @param {LocalPlan} plan */
-async function openTemplatePlan(plan) {
+/** @param {LocalPlan} plan @param {string} [error] */
+async function openExactPlan(plan,error="TEMPLATE_DAMAGED") {
   chooseScope(plan.project);
   planKey=plan.id;
   reviewState="";
   await go("plans");
-  if (plans.length!==1 || plans[0].id!==plan.id || plans[0].digest!==plan.digest) {
-    throw new LocalError("TEMPLATE_DAMAGED");
+  if (plans.length!==1 || plans[0].id!==plan.id || plans[0].digest!==plan.digest || plans[0].project!==plan.project) {
+    throw new LocalError(error);
   }
 }
 
@@ -894,7 +898,7 @@ async function applyTemplate(form) {
     const plan=await grids.apply(form,projects,once);
     if (!plan) return;
     written("已创建独立草稿 · "+short(plan.id));
-    await openTemplatePlan(plan);
+    await openExactPlan(plan);
   } catch (error) {
     if (!(error instanceof LocalError) || error.code!=="TEMPLATE_CHANGED") throw error;
     writing=false;
@@ -917,7 +921,7 @@ async function gridAction(action,value) {
     if (action==="grid-reset") await grids.reset();
     if (action==="grid-plan") {
       const original=await grids.original(Number(value));
-      if (original) await openTemplatePlan(original);
+      if (original) await openExactPlan(original);
     }
   } else if (page==="plans") {
     const p=plans.find(item=>item.id===value);
@@ -1084,6 +1088,16 @@ async function act(action,value) {
   } else if (action==="paired" && page==="report" && archive && !seriesKey && sinceDev10()) {
     const result=await pairAction(archive,value);
     if (result) download("paired-"+short(result.evidence,16),result);
+  } else if (action==="screen" && page==="report" && archive && !seriesKey && screening.supported(health)) {
+    if (value==="download") {
+      const result=screening.result(archive);
+      download("screening-"+short(result.evidence,16),result);
+    } else if (value==="draft") {
+      const plan=await screening.create(archive,projects,once);
+      if (!plan) return;
+      written("已创建独立复验草稿 · "+short(plan.id));
+      await openExactPlan(plan,"REVIEW_DAMAGED");
+    } else if (value==="seeds") byId("screen-seeds").focus();
   } else if (action==="report-export" && page==="report" && archive?.report.id===value) {
     await exportReport(archive.report);
   } else if (action==="export-trace" && trace && page==="task") {
@@ -1208,6 +1222,7 @@ shell.addEventListener("input",event=>{
     if (page==="grid") grids.update(field.form);
     else mount(byId("grid-summary"),gridSummary(field.form,projects));
   }
+  if (field.form?.id==="screen-form") screening.clear();
   if (field.name==="role") byId("role-help").textContent=roleHelp(field.value,hasReviews(health));
 });
 

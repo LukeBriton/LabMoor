@@ -650,10 +650,11 @@ function sourceEvidence(t) {
 }
 
 /** @param {LocalProject[]} projects @param {LocalArchive} archive @param {boolean} pairing
- * @param {boolean} [share] */
-export function archiveDetail(projects,archive,pairing,share=false) {
+ * @param {boolean} [share] @param {ReturnType<typeof html>} [screening] */
+export function archiveDetail(projects,archive,pairing,share=false,screening) {
   const {report:r,comparison:c,tasks,definitions}=archive;
   return html`${statistics(projects,c,true,r,share)}
+  ${screening}
   ${pairing && pairedPanel(archive)}
   <section class="panel section pad local-definitions">
     <details>
