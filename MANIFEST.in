@@ -59,6 +59,7 @@ include tools/check-transfer-review.py
 include tools/check-transfer-review.mjs
 include tests/transfer_view_fixture.py
 include tools/check-racing.py
+include tools/check-race-switch.py
 include tools/check-racing.mjs
 include tools/check-cohort.py
 include tools/check-cohort.mjs
