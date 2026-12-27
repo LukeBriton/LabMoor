@@ -99,6 +99,16 @@ type Baseline = {
   different_environment: boolean | null; placement: Placement | null;
 };
 type Variant = {group: string; parent: string; position: number; index: number; count: number};
+type MatrixSpec = PlanIdentity & {
+  position:number; values:string[]; axis:"seed"|"fold"; unit_position:number; units:string[];
+};
+type MatrixMember = {
+  index:number; value:string; unit:string; argv:string[]; input:string; draft:string;
+  current:string|null; confirm:string|null; phase:string; run:string|null; attempt:string|null;
+};
+type ResearchMatrix = Omit<MatrixSpec,"plan"> & {
+  id:string; saved:boolean; parent:string; snapshot:string; count:number; settings:Settings; rows:MatrixMember[];
+};
 type RecipeKey = {id: string; stamp: string};
 type Recipe = RecipeKey & {
   label: string; created: string; archived: boolean; source: SourceRef;
@@ -117,6 +127,7 @@ type Candidate = {
 };
 type LocalInfo = {priority:number;tags:string[];note:string;archived:boolean;stamp:TimeValue;at:TimeValue;available:boolean};
 type Plan = {
+  matrix?:{id:string;index:number;count:number};
   organization:LocalInfo;retry_of:string|null;
   expired:boolean; previous_plan:string|null; local_source:SourceRef|null;
   baseline: Baseline | null; variant: Variant | null;
@@ -430,6 +441,9 @@ type RecoveryPage = {
   items:RecoveryRow[];next:string|null;evidence:string;
 };
 type ApiMap = {
+  "matrix-preview":[MatrixSpec,ResearchMatrix];
+  "matrix-save":[MatrixSpec & {review:string},ResearchMatrix];
+  "matrix-view":[{matrix:string},ResearchMatrix];
   recovery:[RecoveryQuery,RecoveryPage];
   "agent-inbox":[{page:number},Inbox];
   "agent-review":[AgentAction,Review];
@@ -481,7 +495,7 @@ type ApiMap = {
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "training" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare" |
-  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics" | "recovery";
+  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics" | "recovery" | "matrix";
 type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query:string;status:string;group:string;host:string;project:string;
   environment:string;tag:string;after:string;before:string;archive:string};

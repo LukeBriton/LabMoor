@@ -21,9 +21,10 @@ import {inspectSample,rows as sampleRows} from "./metrics.js";
 import {experiment,experiments,filtered,filters,logText,queue} from "./experiments.js";
 import {comparison,tray} from "./compare.js";
 import * as recovery from "./recovery.js";
+import * as matrix from "./matrix.js";
 
 /** @type {Record<Page,string>} */
-const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",
+const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",matrix:"参数矩阵",
   nodes:"节点与环境",projects:"项目",compare:"结果对比",queue:"实验队列",resources:"环境与资源",
   sync:"同步中心",results:"结果与检查点",agent:"Agent 与 MCP",diagnostics:"诊断与设置",recovery:"预留核对"};
 /** @type {[Page,string,string][]} */
@@ -49,6 +50,8 @@ let revision=0;
 let inputReview=null;
 /** @type {Plan|null} */
 let plan=null;
+/** @type {{id:string,member:string}|null} */
+let matrixOrigin=null;
 /** @type {DraftPage|null} */
 let archive=null;
 /** @type {QueueFilter} */
@@ -100,7 +103,7 @@ const transfers=new Transfers({
 });
 
 function menu() {
-  const current=route.page==="detail"?"runs":route.page;
+  const current=route.page==="detail"?"runs":route.page==="matrix"?"queue":route.page;
   const index=current==="recovery"?null:data;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
@@ -127,6 +130,7 @@ function content() {
   switch(route.page) {
     case "home":return dashboard(data);
     case "recovery":return recovery.content(route.key);
+    case "matrix":return matrix.content(route.key);
     case "queue":return queue(data,archive,cursors.length);
     case "resources":return resources(data,resourceFilter);
     case "sync":
@@ -150,6 +154,8 @@ function render() {
   const runs=route.page==="detail";
   const checking=route.page==="recovery";
   const composing=route.page==="new";
+  const current=runs?detail?.source.plan:composing?plan?.id:null;
+  const related=current && (matrixOrigin?.member===current?matrixOrigin.id:matrix.related(current));
   const top=html`<div class="toolbar">
     <div class="inline"><button class="icon-btn mobile-menu" id="menu-open" data-action="menu"
       aria-controls="sidebar" aria-expanded="false" type="button" aria-label="展开导航">${icon("menu",20)}</button>
@@ -166,9 +172,11 @@ function render() {
     <main id="main" tabindex="-1">
       <header class="page-heading"><h1>${title}</h1>
         ${checking ? (route.key?link("recovery","返回预留列表","back","btn"):null) :
+          route.page==="matrix"?link("queue","返回实验队列","back","btn"):
           composing ? button("help","配置说明","help","subtle") :
           link("new","新建实验","plus","btn primary")}
       </header>
+      ${related && link("matrix/"+related,"返回矩阵记录","back","text-link matrix-back")}
       ${(route.page==="home" || route.page==="diagnostics") && browserPanel()}
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
@@ -236,7 +244,7 @@ function updatePreview() {
 
 async function age() {
   due=false;
-  if (route.page==="recovery") return;
+  if (route.page==="recovery" || route.page==="matrix") return;
   if (route.page==="agent" && messages) {
     applyIndex(await readIndex());
     await refreshMailbox(messages.page);
@@ -278,8 +286,8 @@ function currentRoute() {
   const [key,id="",panel="overview"]=location.hash.slice(1).split("/");
   const page=/** @type {Page} */ (Object.hasOwn(titles,key)?key:"home");
   const pane=/** @type {PaneName} */ (["overview","training","history","outputs","logs"].includes(panel)?panel:"overview");
-  if (page==="recovery" && location.hash!=="#recovery")
-    return {page,key:location.hash.slice("#recovery/".length)||"/",pane};
+  if ((page==="recovery" || page==="matrix") && location.hash!=="#"+page)
+    return {page,key:location.hash.slice(page.length+2)||"/",pane};
   return {page,key:id,pane};
 }
 
@@ -378,7 +386,11 @@ async function load(navigate=false,action="",value="") {
   recovery.stop();
   const previous=files;
   const picks=!navigate && next.page==="sync" ? checkedTasks() : [];
-  const index=await readIndex();
+  const index=await readIndex(next.page==="matrix"?matrix.focus(next.key):undefined);
+  if (next.page==="matrix") {
+    await matrix.read(next.key,index);
+    if (currentRoute().page!=="matrix" || currentRoute().key!==next.key) return;
+  }
   if (next.page==="queue" && next.key!=="drafts") queueQuery.page=index.queue_page.page;
   const browse=["runs","queue"].includes(next.page) && next.key==="drafts";
   files=await readFiles(index,next,navigate?0:(files?.page || 0));
@@ -403,7 +415,13 @@ async function load(navigate=false,action="",value="") {
   }
   applyIndex(index);
   route=next;
+  const form=!navigate && next.page==="matrix"?document.getElementById("matrix-form"):null;
+  const fields=form instanceof HTMLFormElement?new FormData(form):null;
   render();
+  if (fields) for (const control of shell.querySelectorAll("#matrix-form select,#matrix-form textarea")) {
+    if (control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)
+      control.value=String(fields.get(control.name));
+  }
   if (picks.length && files && previous && files.run===previous.run && files.project_scope===previous.project_scope &&
       files.mode===previous.mode && files.page===previous.page) {
     for (const field of shell.querySelectorAll('input[name="task-file"]')) {
@@ -558,6 +576,29 @@ function viewingFiles() {
   if (now.page==="detail") return now.pane==="outputs" && detail?.run===now.key;
   return !!files && (now.page==="sync" || now.page==="results") && files.mode===scope(now.page,now.key) &&
     files.run===fileRun && files.project_scope===fileProject;
+}
+
+function viewingMatrix() {
+  const now=currentRoute();
+  return connected && !deferred && route.page==="matrix" && now.page===route.page && now.key===route.key;
+}
+
+/** @param {string} id */
+async function saveMatrix(id) {
+  if (!viewingMatrix()) return;
+  const reviewed=await matrix.review(id);
+  if (!reviewed || !viewingMatrix()) return;
+  // A reload after dispatch can only retrieve the original receipt by its digest.
+  history.replaceState(null,"","#matrix/"+id);
+  route=currentRoute();
+  matrix.pending(id);
+  render();
+  window.scrollTo(0,0);
+  if (await matrix.save(reviewed) && viewingMatrix()) applyIndex(await readIndex());
+  if (viewingMatrix()) {
+    render();
+    byId("main").focus({preventScroll:true});
+  }
 }
 
 /** @param {string} key */
@@ -832,6 +873,12 @@ async function agentAction(action,value) {
 
 /** @param {string} action @param {string} value */
 async function press(action,value) {
+  if (action==="matrix-save") return saveMatrix(value);
+  if (route.page==="matrix" && action==="zone") {
+    toggleZone();
+    for (const el of shell.querySelectorAll('[data-action="zone"]')) el.textContent=zone();
+    return;
+  }
   if (action==="browser-session") return manageBrowser();
   if (action==="browser-copy") return copyReturnURL();
   if (route.page==="recovery" && action!=="theme" && action!=="help") {
@@ -1036,22 +1083,43 @@ async function press(action,value) {
     await load();
     shell.querySelector(".queue")?.scrollIntoView({block:"start"});
   } else if (action==="load-plan" || action==="replan" || action==="withdraw") {
-    const candidate=(archive?.plans || data.plans).find(row=>row.id===value);
+    const member=route.page==="matrix";
+    if (member && !viewingMatrix()) return;
+    const candidate=member?matrix.candidate(await readIndex(value),route.key,value):
+      (archive?.plans || data.plans).find(row=>row.id===value);
+    if (member && !viewingMatrix()) return;
+    if (member && !candidate) {
+      matrix.block("MATRIX_MEMBER");
+      render();
+      byId("main").focus();
+      return;
+    }
     if (!candidate) throw new LocalError("REVIEW_REQUIRED");
     if (action==="load-plan") {
       if (!candidate.settings) throw new LocalError("PRIVATE_INPUT");
+      if (member) matrixOrigin={id:route.key,member:value};
       useDraft(candidate.settings,candidate.local_source || candidate.baseline?.source || null,candidate.expired?null:candidate);
       return;
     }
     if (!await editDraft(data,candidate,action==="withdraw")) return;
+    if (member && !viewingMatrix()) return;
     const identity={plan:candidate.id,confirm:candidate.confirm};
+    const result=await call(action,identity).catch(err=>{
+      if (member && viewingMatrix()) {
+        matrix.block("MATRIX_UNCERTAIN");
+        render();
+        byId("main").focus();
+      }
+      throw err;
+    });
+    if (member && !viewingMatrix()) return;
     if (action==="withdraw") {
-      await call("withdraw",identity);
       await load();
       notice("已移出计划，台账记录保留");
     } else {
-      const updated=(await call("replan",identity)).plan;
-      if (!updated.settings) throw new LocalError("PRIVATE_INPUT");
+      const updated=result.plan;
+      if (!updated?.settings) throw new LocalError("PRIVATE_INPUT");
+      if (member) matrixOrigin={id:route.key,member:updated.id};
       useDraft(updated.settings,updated.baseline?.source || null,updated);
       notice("已按本机观测重新评估，请核对新放置");
     }
@@ -1184,6 +1252,17 @@ document.addEventListener("click",event=>{
 document.addEventListener("submit",event=>{
   event.preventDefault();
   const form=event.target;
+  if (form instanceof HTMLFormElement && viewingMatrix() && !busy) {
+    if (form.id==="matrix-form") void task(()=>matrix.preview(form,viewingMatrix));
+    if (form.id==="matrix-search") {
+      const field=form.querySelector("input");
+      if (field?.reportValidity()) {
+        if (field.value===route.key) void task(()=>load(true));
+        else go("matrix/"+field.value);
+      }
+    }
+    return;
+  }
   if (form instanceof HTMLFormElement && form.id==="recovery-search") {
     const field=form.querySelector("input");
     if (field && connected && !busy && route.page==="recovery" && field.reportValidity()) {
@@ -1228,6 +1307,7 @@ document.addEventListener("input",event=>{
   const control=event.target;
   if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement ||
     control instanceof HTMLTextAreaElement)) return;
+  if (control.form?.id==="matrix-form") matrix.invalidate();
   if (control.form?.id==="experiment") {
     if (control.id==="file-filter") { fileSelection(control.form); return; }
     invalidate();
@@ -1338,7 +1418,7 @@ document.addEventListener("change",event=>{
 });
 
 window.addEventListener("hashchange",()=>{
-  if (busy && modal.open && (files || route.page==="detail" && route.pane==="outputs")) modal.close("close");
+  if (busy && modal.open && (files || route.page==="matrix" || route.page==="detail" && route.pane==="outputs")) modal.close("close");
   if (transfers.current && !transfers.present(transfers.current)) transfers.stop();
   if (diagnosing && !busy && currentRoute().page==="recovery") {
     diagnosing=false;
