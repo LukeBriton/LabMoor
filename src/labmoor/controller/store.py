@@ -305,7 +305,7 @@ def authority(root: Root, *, expected: str | None = None) -> Iterator[Store]:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     if (
-                        db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA
+                        schema.matches(db)
                         and db.execute(
                             "UPDATE controller SET instance=NULL,stopped=? WHERE instance=?",
                             (codec.now(), instance),

@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from hashlib import sha256
 
 import pytest
 from test_controller_decisions import draft, project, write
@@ -47,7 +48,7 @@ def previous(root, version):
 
 def restore(source, target, *, shared, blocked):
     archive = target.with_suffix(".lmb")
-    before = source.db.read_bytes()
+    before = sha256(source.db.read_bytes()).digest()
     info = backup.export(source.home, archive)
     pin = info["sha256"]
     assert info["schema"] == source.schema
@@ -62,7 +63,7 @@ def restore(source, target, *, shared, blocked):
         assert result["schema"] == WATCH_SCHEMA and result["mode"] == "PAUSED"
         assert result["revoked"] == shared and result["blocked"] == blocked
         assert result["counts"]["shared"] == 0
-    assert source.db.read_bytes() == before
+    assert sha256(source.db.read_bytes()).digest() == before
     recovered = identity.load(target)
     assert recovered.id != source.id
     assert list((target / "credentials").iterdir()) == [recovered.credential("operator")]

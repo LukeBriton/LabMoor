@@ -210,6 +210,17 @@ def issued(
     return data
 
 
+def watch_request(db: DB, data: Record) -> str:
+    """Recover the exact watch request digest from an issued logical grant."""
+    args = dict(
+        project=data["project"],
+        role="watch",
+        seconds=_watch_seconds(db, data),
+        **data["watch"],
+    )
+    return digest(["grant", args])
+
+
 def verify_receipt(
     db: DB,
     actor: str,
@@ -229,13 +240,7 @@ def verify_receipt(
     if action == "grant":
         data["revoked"] = None
         if "watch" in data:
-            args = dict(
-                project=data["project"],
-                role="watch",
-                seconds=_watch_seconds(db, data),
-                **data["watch"],
-            )
-            require(stamp == digest([action, args]), changed, 5)
+            require(stamp == watch_request(db, data), changed, 5)
     else:
         require(
             action == "revoke"
