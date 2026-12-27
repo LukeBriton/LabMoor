@@ -54,6 +54,7 @@ Project files, relative to the repository root.
 - `docs/38-plan-watch.md`
 - `docs/39-research-recovery.md`
 - `docs/40-measurement-cohorts.md`
+- `docs/41-bounded-racing.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -130,6 +131,7 @@ Project files, relative to the repository root.
 - `docs/adr/0074-plan-watch.md`
 - `docs/adr/0075-research-recovery.md`
 - `docs/adr/0076-measurement-cohorts.md`
+- `docs/adr/0077-bounded-racing.md`
 - `docs/adr/0079-browser-return.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
@@ -435,6 +437,9 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/paired.py`
 - `src/labmoor/controller/permits.py`
 - `src/labmoor/controller/plan_watch.py`
+- `src/labmoor/controller/race_history.py`
+- `src/labmoor/controller/race_rules.py`
+- `src/labmoor/controller/racing.py`
 - `src/labmoor/controller/records.py`
 - `src/labmoor/controller/reports.py`
 - `src/labmoor/controller/review_history.py`
@@ -636,6 +641,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/monitor.js`
 - `src/labmoor/workbench/static/paired.js`
 - `src/labmoor/workbench/static/planner.js`
+- `src/labmoor/workbench/static/racing.js`
 - `src/labmoor/workbench/static/recovery.js`
 - `src/labmoor/workbench/static/returnkey.js`
 - `src/labmoor/workbench/static/screening.js`
@@ -690,6 +696,9 @@ Project files, relative to the repository root.
 - `tests/test_controller_permits.py`
 - `tests/test_controller_plan_watch.py`
 - `tests/test_controller_publication.py`
+- `tests/test_controller_race_history.py`
+- `tests/test_controller_race_rules.py`
+- `tests/test_controller_racing.py`
 - `tests/test_controller_report_grants.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_reviews.py`
@@ -854,6 +863,8 @@ Project files, relative to the repository root.
 - `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
 - `tools/check-plan-watch.mjs`
+- `tools/check-racing.mjs`
+- `tools/check-racing.py`
 - `tools/check-recovery-scale.py`
 - `tools/check-recovery.mjs`
 - `tools/check-report-mcp.py`
