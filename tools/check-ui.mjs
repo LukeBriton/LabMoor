@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 import {readFileSync, readdirSync} from "node:fs";
 import {resolve} from "node:path";
 import {spawnSync} from "node:child_process";
+import {controllerArgs,previous} from "./controller-releases.mjs";
+
+for (const release of Object.keys(previous)) {
+  const old="--"+release, restore="--restore-"+release;
+  assert.deepEqual(controllerArgs([restore]),{releases:[],restores:[release],entryArg:undefined});
+  assert.deepEqual(controllerArgs([old,"--source"]),{releases:[release],restores:[],entryArg:"--source"});
+  assert.equal(controllerArgs(["launcher.html",old]).entryArg,"launcher.html");
+  assert.throws(()=>controllerArgs([old,old]));
+  assert.throws(()=>controllerArgs([restore,restore]));
+}
+assert.throws(()=>controllerArgs(["--restore-dev999999"]));
+assert.throws(()=>controllerArgs(["--source","launcher.html"]));
 
 const folder = resolve("src/labmoor/workbench/static");
 const files = readdirSync(folder);
