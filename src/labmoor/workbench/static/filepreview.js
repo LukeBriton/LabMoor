@@ -68,10 +68,14 @@ export function content(mode) {
         <p class="micro" id="preview-kind-guide">标准 CSV 必须有 step、split，不使用引号。最多 1 MiB。</p>
         <fieldset id="preview-options" disabled hidden>
           <div id="preview-columns" hidden>
-            <label>列映射<textarea name="mappings" rows="3" maxlength="4096" spellcheck="false"
+            <label>列映射<textarea name="mappings" rows="4" maxlength="4096" spellcheck="false"
               aria-describedby="preview-map-hint" placeholder="3:train:loss&#10;5:val:accuracy"></textarea></label>
-            <p class="micro" id="preview-map-hint">留空使用默认映射。填写会完全替换默认映射，每行一个 N:split:metric。
+            <p class="micro" id="preview-map-hint">留空使用默认映射。填写后完全替换默认映射，每行一个 N:split:metric。
               列号从 1 起，拆分为 train、val 或 test。指标可选 loss、accuracy、f1、uar、lr、elapsed_s 或 samples。</p>
+            <details><summary>默认如何识别列？</summary>
+              <p class="micro">拆分和指标用下划线或斜线连接，例如 train_loss、val/acc。acc 表示 accuracy，
+                单列 lr 映射到 train。带 _step、_epoch 后缀的列需自行选择。比例须为 0–1。</p>
+            </details>
           </div>
           <label>重新计数位置<input name="starts" maxlength="256" placeholder="可选，例如 51,102" aria-describedby="preview-start-hint"></label>
           <p class="micro" id="preview-start-hint"></p>
@@ -95,7 +99,7 @@ export function content(mode) {
 export function edit(field) {
   if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ||
         field instanceof HTMLSelectElement) || field.form?.id!=="preview-form") return;
-  if (active) clear();
+  clear();
   const kind=byId("preview-kind"),source=byId("preview-source"),options=byId("preview-options");
   if (!(kind instanceof HTMLSelectElement && source instanceof HTMLInputElement && options instanceof HTMLFieldSetElement)) return;
   const wide=kind.value==="lightning",trainer=kind.value==="trainer";
@@ -106,7 +110,7 @@ export function edit(field) {
   const chosen=source.files?.[0];
   byId("preview-name").textContent=chosen?chosen.name+" · "+chosen.size+" B":"尚未选择文件";
   byId("preview-kind-guide").textContent=wide?
-    "Lightning CSV · 最多 4 MiB。必填 step。默认识别 train_loss、val/acc、lr 等。只合并同一步的互补或等值指标，不填补缺失。":
+    "Lightning CSV · 最多 4 MiB。必填 step。同一步可合并互补或等值指标，不补缺失。":
     trainer?"Trainer JSON · 最多 4 MiB。从 log_history 提取 loss、learning_rate 和 eval_loss、eval_accuracy、eval_f1、eval_uar。":
     kind.value==="csv"?"标准 CSV 必须有 step、split，不使用引号。最多 1 MiB。":
     "标准 JSONL 每行一个对象，必填 step、split。最多 1 MiB。";
@@ -399,6 +403,7 @@ async function start(form,s) {
   s.wall=Date.now()+seconds*1000;
   s.until=performance.now()+seconds*1000;
   progress("准备本机预检",0,data.length);
+  byId("preview-progress").scrollIntoView({block:"nearest"});
   tick(s);
   timer=window.setInterval(()=>tick(s),1000);
   const handle=await control("file-preview-start",input);
@@ -491,15 +496,28 @@ export async function submit(form,ui) {
   const s=active;
   if (form.id!=="preview-import" || !s?.preview || s.busy || draining) return;
   const result=s.preview;
-  const label=String(new FormData(form).get("label") || "").trim();
+  const field=form.elements.namedItem("label");
+  if (!(field instanceof HTMLInputElement)) return;
+  const label=field.value.trim();
+  if (!label) {
+    field.focus();
+    notice("请填写不含隐私的本机标签。");
+    return;
+  }
   const standard=result.format==="series-input-1";
   const file=standard?result.source:result.output;
   let approval;
   s.busy=true;
   try {
-    check(label && room.count<room.max_count && room.available>=file.size,label?"FILE_BUDGET":"INVALID_NAME");
+    check(room.count<room.max_count && room.available>=file.size,"FILE_BUDGET");
     const data=await extract(s,result,"output");
     checkCurrent(s);
+    if (field.value.trim()!==label) {
+      notice("标签已变化，请重新核对导入。");
+      field.focus();
+      return;
+    }
+    field.readOnly=true;
     approval=await approve(form,{label,format:standard?result.source.type:"jsonl",size:file.size,sha256:file.sha256},
       data,null,new Date(s.wall).toISOString(),!standard);
     checkCurrent(s);
@@ -513,7 +531,10 @@ export async function submit(form,ui) {
   } catch (error) {
     failed(s,error);
     return;
-  } finally {s.busy=false;}
+  } finally {
+    field.readOnly=false;
+    s.busy=false;
+  }
   // All persistent decisions, reconciliation, pausing and continuation use the original intake path.
   clear();
   await send(approval,ui);

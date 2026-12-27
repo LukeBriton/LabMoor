@@ -16,12 +16,38 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 44)
+    numbers = range(27, 45)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
     assert BUILD["OFFLINE_GUIDES"] == tuple("docs/" + name for name in guides)
     return guides
+
+
+def test_candidate_requires_preview_guide_converter_example_and_cli_check():
+    support = {
+        "docs/44-file-preview.md",
+        "examples/lightning.synthetic.csv",
+        "tools/check-lightning.py",
+        "tools/check-controller-series.py",
+        "tools/check-manual.mjs",
+    }
+    runtime = {
+        "src/labmoor/controller/file_preview.py",
+        "src/labmoor/controller/lightning_csv.py",
+        "src/labmoor/controller/trainer_cli.py",
+        "src/labmoor/controller/trainer_history.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in support)
+    assert support | runtime <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in support | runtime)
+    assert set(BUILD["OFFLINE_SAMPLES"]) == {
+        "examples/metrics.synthetic.csv",
+        "examples/metrics.candidate.synthetic.csv",
+        "examples/trainer.synthetic.json",
+        "examples/lightning.synthetic.csv",
+    }
 
 
 def test_candidate_requires_observer_guide_mcp_and_browser_checks():
@@ -88,16 +114,19 @@ def test_candidate_requires_racing_guide_checks_and_runtime():
 def test_offline_links_preserve_examples_and_never_point_outside_kit():
     template = (TOOLS / "candidate-start.html").read_text("utf-8")
     guides = chapters(template)
-    paths = (*("docs/" + name for name in guides), "examples/trainer.synthetic.json")
+    paths = (*("docs/" + name for name in guides), *BUILD["OFFLINE_SAMPLES"])
+    installed = {Path(path).name for path in paths}
     examples = re.compile(r"```.*?```", re.S)
     for name in guides:
         doc = (TOOLS.parent / "docs" / name).read_bytes()
         flat = BUILD["offline_links"](doc, paths).decode("utf-8")
         assert examples.findall(flat) == examples.findall(doc.decode("utf-8"))
         for link in re.findall(r"\]\(([^()\s]+)\)", examples.sub("", flat)):
-            assert link.partition("#")[0] in {*guides, "trainer.synthetic.json"}
+            assert link.partition("#")[0] in installed
         if name in ("41-bounded-racing.md", "42-transfer-review.md", "43-race-observation.md"):
             assert flat == doc.decode("utf-8")
+        if name == "44-file-preview.md":
+            assert "(lightning.synthetic.csv)" in flat and "../examples/" not in flat
         if name == "37-trainer-history.md":
             assert "(trainer.synthetic.json)" in flat and "docs/adr/0072-" in flat
 
@@ -112,7 +141,7 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
     assert "<script" not in template and "http://" not in template and "https://" not in template
     names = chapters(template)
     inputs = [TOOLS.parent / "docs" / name for name in names]
-    samples = ["metrics.synthetic.csv", "metrics.candidate.synthetic.csv", "trainer.synthetic.json"]
+    samples = [Path(path).name for path in BUILD["OFFLINE_SAMPLES"]]
     for name in samples:
         assert name in template
         inputs.append(TOOLS.parent / "examples" / name)
@@ -335,6 +364,101 @@ def test_installed_trainer_history_guide_preserves_line_mapping():
     assert len(rows) == len(proof["lines"]) == 6
     assert proof["lines"][3]["record"] == 4
     assert proof["lines"][3]["sha256"] == hashlib.sha256(rows[3]).hexdigest()
+
+
+def test_lightning_guide_matches_cli_preview_files_and_curve(tmp_path, capsys):
+    import json
+    import shlex
+
+    from labmoor import cli
+    from labmoor.controller import series_codec
+
+    guide = (TOOLS.parent / "docs" / "44-file-preview.md").read_text("utf-8")
+    source = TOOLS.parent / "examples" / "lightning.synthetic.csv"
+    output = tmp_path / "converted-lightning"
+    variables = {"$Source": str(source), "$Out": str(output)}
+    (prefix,) = re.findall(
+        r"^    \$Reply = & \$Python -I -B -m labmoor (.+) @args --json$", guide, re.M
+    )
+    commands = re.findall(r"^(?:\$\w+ = )?Convert-LabMoorCsv(.*)$", guide, re.M)
+    assert prefix == "controller lightning-convert --file $Source"
+    assert commands == [
+        "",
+        " --out $Out --accept $Digest",
+        " --verify $Out --accept $Digest",
+        " --map 5:val:loss --map 7:val:f1",
+    ]
+    review, save, verify, mapped = commands
+
+    def invoke(arguments):
+        args = [variables.get(token, token) for token in shlex.split(prefix + arguments)]
+        assert cli.main([*args, "--json"]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result.pop("ok")
+        return result
+
+    preview = invoke(review)["preview"]
+    assert not output.exists()
+    assert preview["source"]["size"] == 216 and preview["output"]["size"] == 408
+    assert preview["source"]["sha256"] in guide and preview["output"]["sha256"] in guide
+    assert preview["digest"] in guide
+    assert preview["merged"] == 2 and preview["duplicates"] == 1
+    assert [(g["split"], g["rows"]) for g in preview["groups"]] == [("train", 3), ("val", 3)]
+    variables["$Digest"] = preview["digest"]
+    assert invoke(save) == dict(preview=preview, written=True)
+    assert invoke(verify) == dict(preview=preview, verified=True)
+
+    data = (output / "measurements.jsonl").read_bytes()
+    points = series_codec.parse(data, "jsonl")
+    curve = series_codec.curve(points, 0, "val", "accuracy")
+    assert curve["missing"] == 1
+    assert [(p["line"], p["step"], p["value"]) for p in curve["samples"]] == [
+        (2, 10, 0.76),
+        (6, 30, 0.84),
+    ]
+    proof = json.loads((output / "provenance.json").read_bytes())
+    line = proof["lines"][1]
+    assert line["line"] == 2 and line["sha256"] == points[1]["sha256"]
+    assert line["fields"] == {"accuracy": [4], "loss": [3, 4]}
+    origins = {entry["line"]: entry for entry in proof["source_lines"]}
+    assert 7 not in origins and origins[3]["offset"] == 90 and origins[3]["length"] == 18
+    original = source.read_bytes()[90:108]
+    assert hashlib.sha256(original).hexdigest() == origins[3]["sha256"]
+    custom = invoke(mapped)["preview"]
+    assert custom["digest"] != preview["digest"]
+    assert custom["groups"] == [
+        dict(segment=0, split="val", rows=3, counts=dict(epoch=2, loss=3, f1=3))
+    ]
+
+
+def test_lightning_example_browser_preflight_matches_offline_bytes():
+    import base64
+
+    from labmoor.controller import file_preview, lightning_csv
+
+    source = (TOOLS.parent / "examples" / "lightning.synthetic.csv").read_bytes()
+    preview, files = lightning_csv.convert(source, [])
+    session = file_preview.Previews()
+    chosen = dict(
+        kind="lightning",
+        size=len(source),
+        sha256=hashlib.sha256(source).hexdigest(),
+        restart_at=[],
+        mappings=None,
+        omit_zero_lr=False,
+    )
+    item = session.handle("file-preview-start", chosen)
+    assert item["seconds"] == 180 and item["chunk"] > len(source)
+    body = dict(id=item["id"], offset=0, data=base64.b64encode(source).decode())
+    assert session.handle("file-preview-append", body) == dict(
+        received=len(source), preview=preview
+    )
+    for part in ("output", "provenance"):
+        request = dict(id=item["id"], offset=0, part=part, digest=preview["digest"])
+        block = session.handle("file-preview-read", request)
+        assert block["next"] is None
+        assert base64.b64decode(block["data"], validate=True) == files[preview[part]["file"]]
+    assert session.handle("file-preview-drop", {"id": item["id"]}) == dict(closed=True)
 
 
 def test_walkthrough_step_alignment_and_file_receipts(tmp_path):
