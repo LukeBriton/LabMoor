@@ -40,20 +40,45 @@ class _Once(argparse.Action):
         setattr(namespace, self.dest, self.const if self.nargs == 0 else values)
 
 
-def setup(parser: argparse.ArgumentParser, *, lightning: bool = False) -> None:
-    source = "metrics.csv" if lightning else "trainer_state.json"
-    parser.add_argument("--file", action=_Once, type=Path, required=True, help=f"local {source}")
-    if lightning:
+CONVERTERS = ("trainer-convert", "lightning-convert", "tensorboard-convert")
+
+
+def setup(parser: argparse.ArgumentParser, operation: str = "trainer-convert") -> None:
+    parser.set_defaults(operation=operation)
+    if operation == "tensorboard-convert":
+        source = "closed, uncompressed TensorBoard event file"
+        restart = "TFRecord frame N (header is frame 1, repeatable)"
+        parser.description = (
+            "List scalar tags or preview one local event file without importing it. "
+            "Review the preview digest before writing or checking both files."
+        )
+        parser.add_argument(
+            "--catalog",
+            action=_Once,
+            nargs=0,
+            default=False,
+            const=True,
+            help="only list scalar tag numbers and hashes, without conversion options",
+        )
+    elif operation == "lightning-convert":
+        source = "metrics.csv"
+        restart = "physical CSV line N (header is line 1, repeatable)"
         parser.description = (
             "Preview a local Lightning CSV without importing it. "
             "Review the digest before writing or checking both files."
         )
+    else:
+        source = "trainer_state.json"
+        restart = "log_history record N (1-based, repeatable)"
+    parser.add_argument("--file", action=_Once, type=Path, required=True, help=f"local {source}")
+    if operation != "trainer-convert":
+        keys = "scalar tag numbers" if operation == "tensorboard-convert" else "columns"
         parser.add_argument(
             "--map",
             dest="mappings",
             action="append",
             metavar="N:SPLIT:METRIC",
-            help="replace defaults with the given 1-based columns, e.g. 3:val:loss (repeatable)",
+            help=f"replace defaults with the given 1-based {keys}, e.g. 3:val:loss (repeatable)",
         )
     parser.add_argument(
         "--restart-at",
@@ -61,9 +86,7 @@ def setup(parser: argparse.ArgumentParser, *, lightning: bool = False) -> None:
         type=int,
         default=[],
         metavar="N",
-        help="start a segment at physical CSV line N (header is line 1, repeatable)"
-        if lightning
-        else "start a segment at log_history record N (1-based, repeatable)",
+        help=f"start a segment at {restart}",
     )
     parser.add_argument(
         "--omit-zero-lr",
@@ -183,22 +206,45 @@ def _verify(target: Path, preview: Record, files: dict[str, bytes], spec: _Files
         require(policy.identity(current) == original, error, 5)
 
 
-def run(ns: argparse.Namespace, *, lightning: bool = False) -> Record:
+def run(ns: argparse.Namespace) -> Record:
     require(ns.out is None or ns.verify is None, "INVALID_REQUEST")
     require((ns.out is None and ns.verify is None) == (ns.accept is None), "INVALID_REQUEST")
-    if lightning:
+    if ns.operation == "tensorboard-convert":
+        if ns.catalog:
+            require(
+                ns.mappings is None
+                and not ns.restart_at
+                and not ns.omit_zero_lr
+                and ns.accept is None,
+                "INVALID_REQUEST",
+            )
+        from . import tensorboard_events
+
+        spec = _Files(
+            "TENSORBOARD",
+            tensorboard_events.MAX_SOURCE,
+            tensorboard_events.INDEX,
+            tensorboard_events.OUTPUT,
+        )
+        mapped = tensorboard_events.convert
+    elif ns.operation == "lightning-convert":
         from . import lightning_csv
 
         spec = _Files(
             "LIGHTNING", lightning_csv.MAX_SOURCE, lightning_csv.INDEX, lightning_csv.OUTPUT
         )
+        mapped = lightning_csv.convert
     else:
+        require(ns.operation == "trainer-convert", "INVALID_REQUEST")
         spec = _TRAINER
+        mapped = None
     try:
         source = _path(ns.file)
         data = _read(source, spec)
-        if lightning:
-            preview, files = lightning_csv.convert(
+        if ns.operation == "tensorboard-convert" and ns.catalog:
+            return dict(catalog=tensorboard_events.catalog(data))
+        if mapped is not None:
+            preview, files = mapped(
                 data, ns.restart_at, mappings=ns.mappings, omit_zero_lr=ns.omit_zero_lr
             )
         else:
