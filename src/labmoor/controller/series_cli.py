@@ -6,11 +6,12 @@ import argparse
 import base64
 import binascii
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import TypeVar
 
-from ..private import Problem, Record, digest, local_file, require
+from ..private import Problem, Record, decode, digest, local_file, require
 from ..snapshot import policy
 from . import client, identity, series, series_codec
 
@@ -18,6 +19,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 CHUNK = series.CHUNK
 MIN_PART = series.MIN_CHUNK
 MAX_PARTS = (series_codec.MAX_BYTES + MIN_PART - 1) // MIN_PART
+MAX_DESIGN = 32 * 1024
 CONTROL = {"series-pause": "PAUSED", "series-resume": "RECEIVING", "series-cancel": "CANCELLED"}
 READ = {
     "series-list": ("before", "limit"),
@@ -28,6 +30,11 @@ READ = {
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    group = commands.add_parser("series-cohort", help="compare matched seeds or folds at one step")
+    group.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+    group.add_argument("--design", type=Path, required=True, help="private local UTF-8 JSON design")
+    group.add_argument("--reviewed", help="preview digest after checking assignments and sources")
+
     compare = commands.add_parser("series-compare", help="review two measurements at exact steps")
     compare.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     for side in ("baseline", "candidate"):
@@ -288,8 +295,29 @@ def _export(home: Path, args: argparse.Namespace) -> Record:
     return dict(size=len(data), sha256=item["sha256"], verified=True)
 
 
+def _cohort(home: Path, args: argparse.Namespace) -> Record:
+    from . import cohort
+
+    # Never forward file paths, undeclared fields or unrelated JSON to a running service.
+    path = _path(home, args.design, output=False)
+    require(policy.plain(path).st_size <= MAX_DESIGN, "FILE_LIMIT")
+    raw = policy.stable(path, MAX_DESIGN)
+    try:
+        design = decode(raw, "INVALID_REQUEST")
+    except Problem:
+        raise Problem("INVALID_REQUEST") from None
+    cohort.design(design)
+    query: Record = dict(design=design)
+    if args.reviewed is not None:
+        require(re.fullmatch("[0-9a-f]{64}", args.reviewed), "INVALID_REQUEST")
+        query["reviewed"] = args.reviewed
+    return client.call(home, "series-cohort", query)
+
+
 def execute(home: Path, args: argparse.Namespace) -> Record:
     name = args.operation
+    if name == "series-cohort":
+        return _cohort(home, args)
     if name == "series-compare":
         from . import alignment_view
 
