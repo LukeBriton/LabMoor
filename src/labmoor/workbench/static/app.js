@@ -5,9 +5,9 @@ import {
 } from "./common.js";
 import {checkedInputs,compose,fileSelection,goToField,initial,preview,readForm} from "./compose.js";
 import {dashboard,nodes,projects,diagnostics,edition} from "./dashboard.js";
-import {library,scope,resources,resourceRows} from "./library.js";
+import {batch,checkObject,library,matchesReview,objectReport,sameBatch,scope,resources,resourceRows} from "./library.js";
 import {
-  authorize,copy,editDraft,eventDialog,failure,help,notice,recipeName,reportDialog,reviewRegistration,variantValues,verification,
+  authorize,copy,editDraft,eventDialog,failure,help,notice,open,recipeName,reportDialog,reviewRegistration,variantValues,verification,
   selectNodes,reviewNodes,observedNodes,snapshotDialog,reviewLocation,savedLocation,
   priorityDialog,organizeDialog,retryDialog,localDownload,closeSharing,editArguments,
   resourceDialog,useResourceDialog,closeStudy
@@ -345,8 +345,9 @@ async function readFiles(index,next,page) {
   const project_scope=fileProject,run=fileRun;
   if (fileScopeExists(index,project_scope,run)) {
     try {
-      const result=await call("sync-list",{mode:scope(next.page,next.key),page,run,project_scope});
-      if (result.run===fileRun && result.project_scope===fileProject) return result;
+      const mode=scope(next.page,next.key);
+      const result=await call("sync-list",{mode,page,run,project_scope});
+      if (result.mode===mode && result.run===fileRun && result.project_scope===fileProject) return result;
     } catch (err) {
       if (!(err instanceof LocalError && err.code==="PROJECT_CHANGED")) throw err;
     }
@@ -544,21 +545,92 @@ function capture() {
   if (form instanceof HTMLFormElement) draft=readForm(form);
 }
 
+function viewingFiles() {
+  const now=currentRoute();
+  if (deferred || !connected || now.page!==route.page || now.key!==route.key || now.pane!==route.pane) return false;
+  if (now.page==="detail") return now.pane==="outputs" && detail?.run===now.key;
+  return !!files && (now.page==="sync" || now.page==="results") && files.mode===scope(now.page,now.key) &&
+    files.run===fileRun && files.project_scope===fileProject;
+}
+
+/** @param {string} key */
+function selectedObject(key) {
+  if (!viewingFiles()) throw new LocalError("SYNC_CHANGED");
+  const item=files?.items.find(i=>i.key===key);
+  const owner=route.page==="detail"?detail:item;
+  const file=route.page==="detail"?detail?.files.find(i=>i.key===key):item;
+  if (!owner || !file || file.kind==="log" || !/^[0-9a-f]{64}$/.test(key)) throw new LocalError("SYNC_CHANGED");
+  return {run:owner.run,attempt:owner.attempt,file};
+}
+
+/** @param {"object-health"|"download-finalize"|"download-check"} action @param {string} key */
+async function localObject(action,key) {
+  const selected=selectedObject(key);
+  const {run,file}=selected;
+  if (action==="download-finalize" && !file.can_finalize || action==="download-check" && !file.can_check)
+    throw new LocalError("SYNC_UNAVAILABLE");
+  if (action!=="download-check" && !await checkObject(selected,action==="download-finalize")) return;
+  if (!viewingFiles()) return;
+  if (action==="object-health") {
+    const status=byId("object-checking");
+    status.textContent="正在核对选中对象的本机分段、发布副本与生成端声明。未连接远端。";
+    status.scrollIntoView({block:"nearest"});
+    try {
+      const result=await call(action,{run,key});
+      status.replaceChildren();
+      if (viewingFiles()) await objectReport(selected,result);
+    } finally {
+      status.replaceChildren();
+    }
+    return;
+  }
+  const local=await call(action,{run,key});
+  if (local.run!==run || local.key!==key) throw new LocalError("OBJECT_CHANGED");
+  if (!viewingFiles()) return;
+  await load();
+  if (!deferred) await localDownload(local);
+}
+
+/** Never carry a previous suggestion into a new scope, run or transfer window.
+ * @param {SyncPage} displayed @param {string} run */
+async function recommended(displayed,run) {
+  if (transfers.current) { notice("请先停止当前读取，再核对下一批。"); return; }
+  if (!viewingFiles() || batch(displayed)?.run!==run) throw new LocalError("SYNC_CHANGED");
+  const latest=await readFiles(data,route,0);
+  if (!viewingFiles()) return;
+  const r=latest && batch(latest);
+  if (!latest || !r || !sameBatch(displayed,latest)) {
+    await load();
+    if (!deferred) await open("建议已变化",html`<p>已重新读取本机台账。请核对当前范围，再决定下一步。</p>`);
+    return;
+  }
+  const key=latest.items[0].key;
+  if (r.action==="finalize") return localObject("download-finalize",key);
+  const params=r.action==="collect"?{run,names:latest.items.map(i=>i.name)}:{run,key};
+  const decision=await call("review",{operation:r.action,params});
+  if (!viewingFiles()) return;
+  if (!matchesReview(latest,decision)) throw new LocalError("SYNC_CHANGED");
+  await reviewed(decision,viewingFiles);
+}
+
 /** @param {RemoteOp} operation @param {RequestArgs} params */
 async function remote(operation,params) {
   capture();
   transfers.stop();
+  const scoped=(route.page==="sync" || route.page==="results" || route.page==="detail" && route.pane==="outputs") &&
+    ["collect","download","sync"].includes(operation);
+  if (scoped && !viewingFiles()) return;
   const decision=await call("review",{operation,params});
-  await reviewed(decision);
+  await reviewed(decision,scoped?viewingFiles:undefined);
 }
 
-/** @param {Review} decision */
-async function reviewed(decision) {
+/** @param {Review} decision @param {() => boolean} [present] */
+async function reviewed(decision,present=()=>true) {
   const operation=decision.operation;
   if (operation==="launch" && (!decision.manifest || !decision.plan ||
       decision.manifest.current.confirm!==decision.plan.confirm ||
       decision.manifest.current.snapshot!==decision.plan.snapshot)) throw new LocalError("SOURCE_MISMATCH");
-  if (!await authorize(data,decision)) return;
+  if (!present() || !await authorize(data,decision) || !present()) return;
   let response;
   try {
     response=await call("approve",{id:decision.id,digest:decision.digest});
@@ -822,6 +894,7 @@ async function press(action,value) {
     await load(true);
     document.getElementById("file-run")?.focus({preventScroll:true});
   }
+  else if (action==="task-recommend" && files) await recommended(files,value);
   else if (action==="task-batch" && files) {
     const keys=checkedTasks();
     const chosen=files.items.filter(f=>f.run===value && f.can_collect && keys.includes(f.key));
@@ -835,20 +908,14 @@ async function press(action,value) {
     render();
     shell.querySelector(".library")?.scrollIntoView({block:"start"});
   }
-  else if (action==="download" || action==="download-check" || action==="download-finalize") {
-    const item=files?.items.find(f=>f.key===value);
-    const row=item || detail?.files.find(f=>f.key===value);
-    const run=item?.run || detail?.run;
-    if (!run || !row) throw new LocalError("SYNC_CHANGED");
-    const params={run,key:row.key};
-    if (action==="download") {
-      if (!row.can_download) throw new LocalError("SYNC_UNAVAILABLE");
-      await remote("download",params);
-    } else {
-      const local=await call(action,params);
-      await load();
-      await localDownload(local);
-    }
+  else if (action==="download") {
+    const {file,run}=selectedObject(value);
+    if (!file.can_download) throw new LocalError("SYNC_UNAVAILABLE");
+    await remote("download",{run,key:file.key});
+  }
+  else if (action==="download-check" || action==="download-finalize" || action==="object-health") {
+    if (transfers.current) { notice("请先停止当前读取，再核对本机副本。"); return; }
+    await localObject(action,value);
   }
   else if ((action==="task-read" || action==="task-save") && files) {
     const item=files.items.find(f=>f.key===value);
@@ -1262,6 +1329,7 @@ document.addEventListener("change",event=>{
 });
 
 window.addEventListener("hashchange",()=>{
+  if (busy && modal.open && (files || route.page==="detail" && route.pane==="outputs")) modal.close("close");
   if (transfers.current && !transfers.present(transfers.current)) transfers.stop();
   if (diagnosing && !busy && currentRoute().page==="recovery") {
     diagnosing=false;

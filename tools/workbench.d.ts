@@ -170,10 +170,19 @@ type SyncItem = Output & {
 };
 type SyncPage = {
   project_scope:string|null;
+  recommendation?:TransferRecommendation|null;
   items:SyncItem[]; available:boolean; mode:string; count:number; page:number; last:number;
   run:string|null; totals:SyncTotals; counts:Record<string,number>;
 };
+type TransferRecommendation = {
+  run:string;attempt:string;action:"collect"|"download"|"finalize";network:boolean;bytes:number;
+};
+type AnalysisProgress = {
+  offset:number;remaining:MaybeNumber;verified:boolean;next_bytes:MaybeNumber;
+  warning?:"OUTPUT_CHANGED"|"GENERATION_CHANGED"|null;
+};
 type Output = {
+  analysis:AnalysisProgress|null;
   can_locate: boolean; key:string; saved_copy:boolean;
   can_download:boolean; can_finalize:boolean; can_check:boolean;
   download:{offset:number;at:TimeValue;action:"RANGE"|"PAUSED"|"LIMIT"|"FAILED"|"VERIFIED"|"EXPIRED"|"SEALED";
@@ -308,6 +317,15 @@ type WorkingReview = Omit<SnapshotReview,"current"> & {
   working:{project:string;origin:string;git:GitSummary|null;against:string|null};
 };
 type ObjectArgs = {run:string;key:string};
+type ObjectHealth = ObjectArgs & {
+  format:"object-health-1";attempt:string;kind:"artifact"|"checkpoint";
+  bytes:number;offset:number;ranges:number;remaining:number;
+  transfer:"INDEXED"|"PARTIAL"|"RECEIVED"|"SEALED"|"VERIFIED"|"DAMAGED";
+  claim:"NOT_APPLICABLE"|"ABSENT"|"PENDING"|"MATCH"|"MISMATCH"|"INVALID";
+  next:"REVIEW_DOWNLOAD"|"REVIEW_FINALIZE"|"REVIEW_METRICS"|"REVIEW_IDENTITY"|"CHECK"|"NONE";
+  error:string|null;range_error:MaybeNumber;required_bytes:MaybeNumber;shortfall_bytes:MaybeNumber;
+  sha256:string|null;source_error:string|null;
+};
 type ObjectLocal = ObjectArgs & {verified:boolean;bytes:number;location:string|null;sha256:string|null;metrics_matched:boolean};
 type RequestArgs = {host: RefKey} | {plan: string;confirm: string} | {run: string; names?: string[];minutes?:number} | ObjectArgs | {route:string;run:string};
 type ShareScope = {
@@ -420,6 +438,7 @@ type ApiMap = {
   "agent-close-study":[{handle:string},{closed:boolean}];
   "agent-draft":[AgentAction,Plan];
   "download-check":[ObjectArgs,ObjectLocal];
+  "object-health":[ObjectArgs,ObjectHealth];
   "download-finalize":[ObjectArgs,ObjectLocal];
   "describe-resource":[{key:string;confirm:string;stamp:string|null;role:string;version:string;
     note:string;comparison:string},{saved:boolean;stamp:string}];
