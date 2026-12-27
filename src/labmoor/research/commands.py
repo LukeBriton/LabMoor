@@ -114,6 +114,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "collect",
         "download",
         "download-check",
+        "object-health",
         "download-finalize",
         "detail",
         "progress",
@@ -374,6 +375,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "collect",
             "download",
             "download-check",
+            "object-health",
             "download-finalize",
             "detail",
             "progress",
@@ -387,7 +389,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             "reconcile-absence",
         ):
             sub.add_argument("--run", required=True)
-        if name in ("download", "download-check", "download-finalize"):
+        if name in ("download", "download-check", "download-finalize", "object-health"):
             sub.add_argument("--key", required=True, help="object key from research detail")
         if name == "follow":
             sub.add_argument(
@@ -947,6 +949,10 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         )
     if op == "log-page":
         return dict(page=logbook.browse(home, args.run, args.stream, args.before, args.anchor))
+    if op == "object-health":
+        from . import object_health
+
+        return dict(health=object_health.inspect(home, args.run, args.key))
     if op in ("download-check", "download-finalize"):
         return object_transfer.local(home, args.run, args.key, finish=op == "download-finalize")
     if op == "locate":

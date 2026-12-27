@@ -40,6 +40,9 @@ Object.assign(env,{HOME:base,USERPROFILE:base,APPDATA:base,LOCALAPPDATA:base,
   TEMP:base,TMP:base,TMPDIR:base,LC_ALL:"C.UTF-8"});
 const fixture=join(repo,"tests","browser_return_fixture.py");
 const select='.nav-foot button[data-action="browser-session"]';
+const panel='main .browser-panel';
+const manage=panel+' button[data-action="browser-session"]';
+const copy=panel+' button[data-action="browser-copy"]';
 const delay=(8*3600+90)*1000;
 
 async function bounded(promise,ms) {
@@ -146,18 +149,41 @@ async function profile(service,name,run) {
   }
 }
 
-function checkURL(page,service) {
+function checkURL(page,service,route="") {
   // Inspect only the public page location after the application has consumed the fragment.
-  assert(page.url()===service.origin+"/");
+  assert(page.url()===service.origin+"/"+(route?"#"+route:""));
 }
 
-async function ready(page,service,state) {
+async function ready(page,service,state,route="") {
   const idle="#shell:not([aria-busy]) ";
-  await page.locator(idle+select+'[data-return-mode="'+state+'"]').waitFor();
+  await page.locator(idle+select+'[data-return-mode="'+state+'"]').waitFor({state:"attached"});
   await page.locator(idle+'.workspace .toolbar button[data-action="reload"]').waitFor();
   assert.equal(await page.locator(".local-workspace").count(),Number(service.role==="controller"));
   assert.equal(await page.locator("#local-warning:not(:empty)").count(),0);
-  checkURL(page,service);
+  if (["","home","settings","diagnostics"].includes(route)) {
+    const surface=page.getByRole("region",{name:"浏览器回访"});
+    await surface.waitFor();
+    assert.equal(await page.locator(manage).getAttribute("data-return-mode"),state);
+    assert.equal(await page.locator(copy).count(),Number(state==="remembered"));
+    const text=await surface.innerText();
+    const labels={remembered:"已记住浏览器",tab:"仅当前标签",unknown:"回访设置待核对",missing:"回访资料不可用"};
+    assert(text.includes(labels[state]));
+    assert.match(text,/短会话(约剩|剩余不足|本段已到期)/);
+    assert(!text.includes("127.0.0.1"));
+  } else assert.equal(await page.locator(panel).count(),0);
+  checkURL(page,service,route);
+}
+
+async function visit(page,service,route,state) {
+  await page.locator('nav a[href="#'+route+'"]').click();
+  await page.locator('#shell:not([aria-busy]) nav a[href="#'+route+'"][aria-current="page"]').waitFor();
+  await ready(page,service,state,route);
+}
+
+async function fits(page) {
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+    [...document.querySelectorAll("#sidebar,.browser-panel,.browser-panel button,#dialog[open],#dialog[open] .dialog-body")]
+      .every(element=>element.scrollWidth<=element.clientWidth+1)));
 }
 
 async function denied(page,service,revoked=false) {
@@ -213,9 +239,7 @@ async function open(context,service,expected,{pair=false,clock=false}={}) {
 
 async function capture(page,service,name) {
   checkURL(page,service);
-  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
-    [...document.querySelectorAll("#sidebar,#dialog[open],#dialog[open] .dialog-body")]
-      .every(element=>element.scrollWidth<=element.clientWidth+1)));
+  await fits(page);
   if (!shots) return;
   // Empty synthetic dashboards only. Omit even the short disposable controller identifier.
   assert(await page.evaluate(()=>!/(?:#pair=|bearer |file:|127\.0\.0\.1|[a-f0-9]{32})/i
@@ -226,16 +250,21 @@ async function capture(page,service,name) {
     {flag:"wx",mode:0o600});
 }
 
-async function choose(page,service,state,{cancel=false,screen=""}={}) {
+async function choose(page,service,state,{cancel=false,screen="",inline=false,route=""}={}) {
   const mobile=screen==="mobile";
   if (mobile) {
     await page.setViewportSize(narrow);
-    await page.locator("#menu-open").click();
+    if (!inline) await page.locator("#menu-open").click();
   }
-  const button=page.locator(select+'[data-return-mode="'+state+'"]');
+  const button=page.locator((inline?manage:select)+'[data-return-mode="'+state+'"]');
   await button.scrollIntoViewIfNeeded();
+  const source=await button.elementHandle();
+  let operations=0;
+  const count=request=>{ if (request.url()===service.origin+"/v1/action") operations++; };
+  page.on("request",count);
   if (screen && state==="remembered") await capture(page,service,"remembered-"+screen);
-  await button.click();
+  if (inline) await button.press("Enter");
+  else await button.click();
   const dialog=page.locator("#dialog[open]");
   const accept=dialog.locator(".primary");
   await accept.waitFor();
@@ -243,14 +272,192 @@ async function choose(page,service,state,{cancel=false,screen=""}={}) {
   const explanation=await dialog.innerText();
   assert(explanation.includes("共享设备") && explanation.includes("8 小时"));
   assert(explanation.includes("操作仍需独立批准"));
+  if (state==="missing") {
+    assert(explanation.includes("服务曾签发回访授权"));
+    assert(!explanation.includes("复制回访网址"));
+  }
   if (screen && state==="tab") await capture(page,service,"remember-"+screen);
-  await dialog.locator(cancel?"#dialog-close":".primary").click();
+  if (inline) await dialog.locator(cancel?"#dialog-close":".primary").press("Enter");
+  else await dialog.locator(cancel?"#dialog-close":".primary").click();
   await dialog.waitFor({state:"hidden"});
+  await ready(page,service,cancel?state:(state==="tab"?"remembered":"tab"),route);
+  page.off("request",count);
+  assert.equal(operations,0);
+  assert(await source.evaluate(node=>node.isConnected && document.activeElement===node));
   if (mobile) {
-    await page.keyboard.press("Escape");
+    if (!inline) await page.keyboard.press("Escape");
     await page.setViewportSize(desktop);
   }
-  await ready(page,service,cancel?state:(state==="tab"?"remembered":"tab"));
+}
+
+async function diagnostics(page,service) {
+  const controller=service.role==="controller";
+  const route=controller?"settings":"diagnostics";
+  await visit(page,service,route,"remembered");
+  const text=await page.locator("main").innerText();
+  if (controller) {
+    assert.match(text,/Open-LabMoor/);
+    assert.match(text,/打开工作台/);
+    assert.match(text,/controller --home ROOT revisit/);
+    assert.match(text,/--no-browser/);
+    assert.match(text,/open.*撤销/);
+    assert.doesNotMatch(text,/controller --home ROOT open/);
+  } else {
+    assert.match(text,/原交互终端按 O 并回车/);
+    assert.match(text,/按 R 并回车.*失效/);
+    assert.doesNotMatch(text,/controller --home ROOT/);
+  }
+  await page.setViewportSize(narrow);
+  await fits(page);
+  // Capture the exact outgoing string for this synthetic tab only. Never touch the OS clipboard.
+  await page.evaluate(()=>{
+    let copied=false;
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+      async writeText(value) { copied=value===location.origin+"/"; },
+      copied() { return copied; }
+    }});
+  });
+  let requests=0;
+  const count=request=>{ if (request.method()==="POST") requests++; };
+  page.on("request",count);
+  await page.locator(copy).press("Enter");
+  await page.locator("#notice.show").filter({hasText:"已复制回访网址"}).waitFor();
+  assert(await page.evaluate(()=>navigator.clipboard.copied()));
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined}));
+  await page.locator(copy).click();
+  const fallback=page.locator("#dialog[open]");
+  await fallback.waitFor();
+  assert((await fallback.locator("pre").innerText())===service.origin+"/");
+  await fits(page);
+  await page.keyboard.press("Escape");
+  await fallback.waitFor({state:"hidden"});
+  page.off("request",count);
+  assert.equal(requests,0);
+  await choose(page,service,"remembered",{inline:true,route,cancel:true});
+  await page.setViewportSize(desktop);
+  if (controller) {
+    // Compatibility check only. Remove one advertised feature from a real fixture response.
+    const endpoint=service.origin+"/v1/action";
+    let changed=0;
+    await page.route(endpoint,async intercepted=>{
+      if (intercepted.request().postDataJSON().action!=="health") return intercepted.fallback();
+      const response=await intercepted.fetch({maxRetries:0,maxRedirects:0});
+      const data=await response.json();
+      data.result.features=data.result.features.filter(name=>name!=="browser-revisit-1");
+      changed++;
+      await intercepted.fulfill({response,json:data});
+    });
+    await page.reload();
+    await ready(page,service,"remembered",route);
+    assert.equal(changed,1);
+    assert.doesNotMatch(await page.locator("main").innerText(),/ROOT revisit/);
+    assert.match(await page.locator("main").innerText(),/Open-LabMoor/);
+    await page.unroute(endpoint);
+  }
+}
+
+async function retainEdits(page,service) {
+  const controller=service.role==="controller";
+  const route=controller?"projects":"runs";
+  await visit(page,service,route,"remembered");
+  const input=page.locator(controller?'main input[name="name"]':'main input[name="query"]');
+  const draft="未保存 Fold 2";
+  await input.fill(draft);
+  const field=await input.elementHandle();
+  for (const state of ["remembered","tab"]) {
+    await choose(page,service,state,{route});
+    assert(await field.evaluate(node=>node.isConnected));
+    assert.equal(await input.inputValue(),draft);
+  }
+  await visit(page,service,"home","remembered");
+}
+
+async function restrictedStorage(context,service) {
+  await context.addInitScript(()=>Object.defineProperty(window,"indexedDB",{value:undefined}));
+  const page=await open(context,service,"tab",{pair:true});
+  let requests=0;
+  page.on("request",request=>{ if (request.method()==="POST") requests++; });
+  assert.match(await page.locator(panel).innerText(),/无法保存站点数据/);
+  await page.locator(manage).click();
+  const dialog=page.locator("#dialog[open]");
+  await dialog.waitFor();
+  assert.equal(await dialog.locator("#dialog-approve").count(),0);
+  await page.keyboard.press("Escape");
+  await ready(page,service,"tab");
+  assert.equal(requests,0);
+}
+
+async function lostReply(context,service) {
+  const page=await open(context,service,"tab",{pair:true});
+  let changes=0;
+  await page.route(service.origin+"/v1/session",async route=>{
+    if (route.request().postDataJSON().op!=="remember") return route.fallback();
+    changes++;
+    // Discard a real service reply. The UI cannot infer whether the setting took effect.
+    const response=await route.fetch({maxRetries:0,maxRedirects:0});
+    assert(response.ok());
+    await response.dispose();
+    await route.abort();
+  });
+  await page.locator(manage).click();
+  await page.locator("#dialog[open] #dialog-approve").click();
+  const dialog=page.locator("#dialog[open]");
+  await dialog.getByText(/无法确认这次设置/).waitFor();
+  await dialog.locator("#dialog-close").click();
+  await ready(page,service,"unknown");
+  await page.locator(select).click();
+  await dialog.getByText(/上次设置的结果无法确认/).waitFor();
+  assert.equal(await dialog.locator("#dialog-approve").count(),0);
+  await page.keyboard.press("Escape");
+  await ready(page,service,"unknown");
+  assert.equal(changes,1);
+  const ops=[];
+  page.on("request",request=>{
+    if (request.url()===service.origin+"/v1/session") ops.push(request.postDataJSON().op);
+  });
+  await page.reload();
+  await ready(page,service,"missing");
+  assert.deepEqual(ops,["info"]);
+  assert(await page.evaluate(async()=>!(await indexedDB.databases()).some(db=>db.name==="labmoor-browser-1")));
+  await choose(page,service,"missing",{inline:true,cancel:true});
+  assert.deepEqual(ops,["info"]);
+  await choose(page,service,"missing",{inline:true});
+  assert.deepEqual(ops,["info","forget"]);
+  assert.equal(changes,1);
+}
+
+async function clearedStorage(context,service) {
+  const page=await open(context,service,"tab",{pair:true});
+  await choose(page,service,"tab",{inline:true});
+  const sibling=await open(context,service,"remembered");
+  // Remove only the isolated fixture's return data. Keep the live short session intact.
+  await page.evaluate(async()=>{
+    await new Promise((resolve,reject)=>{
+      const request=indexedDB.deleteDatabase("labmoor-browser-1");
+      request.onsuccess=()=>resolve();
+      request.onblocked=request.onerror=()=>reject(new Error("blocked"));
+    });
+    Object.defineProperty(navigator,"clipboard",{value:{
+      async writeText() { throw new Error("unexpected clipboard use"); }
+    }});
+  });
+  const ops=[];
+  context.on("request",request=>{
+    if (request.url()===service.origin+"/v1/session") ops.push(request.postDataJSON().op);
+  });
+  await page.locator(copy).click();
+  await ready(page,service,"missing");
+  assert(await page.locator(manage).evaluate(node=>document.activeElement===node));
+  assert.equal(await page.locator("dialog[open]").count(),0);
+  await sibling.reload();
+  await ready(sibling,service,"missing");
+  assert.deepEqual(ops,["info"]);
+  await choose(page,service,"missing");
+  assert.deepEqual(ops,["info","forget"]);
+  await deniedReload(sibling,service,true);
+  await sibling.close();
+  await choose(page,service,"tab",{inline:true});
+  await choose(page,service,"remembered",{inline:true});
 }
 
 async function exercise(service) {
@@ -258,8 +465,9 @@ async function exercise(service) {
   step("initial pairing");
   await profile(service,"personal",async context=>{
     const original=await open(context,service,"tab",{pair:true});
+    await capture(original,service,"home-desktop");
     step("cancel and reload");
-    await choose(original,service,"tab",{cancel:true,screen:"desktop"});
+    await choose(original,service,"tab",{cancel:true,screen:"desktop",inline:true});
     await original.reload();
     await ready(original,service,"tab");
     await original.close();
@@ -270,7 +478,18 @@ async function exercise(service) {
     step("remember");
     await service.signal("reopen");
     const paired=await open(context,service,"tab",{pair:true});
-    await choose(paired,service,"tab",{screen:"mobile"});
+    await paired.setViewportSize(narrow);
+    await capture(paired,service,"home-mobile");
+    await choose(paired,service,"tab",{screen:"mobile",inline:true});
+    await paired.locator('.toolbar button[data-action="theme"]').click();
+    await paired.locator('html[data-theme="dark"]').waitFor();
+    await paired.setViewportSize(narrow);
+    await capture(paired,service,"home-remembered-dark");
+    await paired.setViewportSize(desktop);
+    step("diagnostics and copy");
+    await diagnostics(paired,service);
+    step("keep ongoing edits");
+    await retainEdits(paired,service);
     await paired.close();
     step("new tab");
     await open(context,service,"remembered");
@@ -306,6 +525,7 @@ async function exercise(service) {
     step("forget during final minute");
     await service.signal("near-end");
     await page.clock.fastForward((8*3600-50)*1000);
+    assert.match(await page.locator(panel).innerText(),/剩余不足 1 分钟/);
     await choose(page,service,"remembered",{screen:"mobile"});
     step("revoked sibling");
     await deniedReload(sibling,service,true);
@@ -339,6 +559,15 @@ async function exercise(service) {
     await service.signal("advance");
     await deniedReload(replacement,service,false);
   });
+  step("unavailable browser storage");
+  await service.signal("reopen");
+  await profile(service,"restricted",context=>restrictedStorage(context,service));
+  step("lost response");
+  await service.signal("reopen");
+  await profile(service,"lost",context=>lostReply(context,service));
+  step("cleared return data");
+  await service.signal("reopen");
+  await profile(service,"cleared",context=>clearedStorage(context,service));
 }
 
 function cleanup() {
@@ -362,6 +591,9 @@ try {
   console.log(JSON.stringify({
     edition:source?"source":"wheel",version,chromium:browserVersion,workbenches:["research","controller"],
     defaultTab:true,rememberedRestart:true,freshProfileDenied:true,
+    desktopAndNarrowHome:true,diagnostics:true,keyboardAndFocus:true,unsavedEdits:true,
+    simulatedClipboardRootOnly:true,manualCopy:true,restrictedStorage:true,discardedReplyNoRetry:true,
+    lostEnrollmentReloadRevocable:true,clearedDataRevocable:true,simulatedMissingRevisitFeature:true,
     simulatedJumpSeconds:delay/1000,activeTabResumed:true,expiredTabReloaded:true,
     noImplicitStorage:true,forgetPreservedDeadline:true,forgottenProfileDenied:true,siblingRevoked:true,manualPairingRevoked:true
   }));

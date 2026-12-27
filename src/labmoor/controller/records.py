@@ -497,6 +497,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             from . import cohort, operations, plan_watch, race_rules, scheduling, screening
 
             health["features"] = [
+                "browser-revisit-1",
                 "local-alignment-1",
                 "plan-review-1",
                 "grid-templates-1",

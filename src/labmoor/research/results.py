@@ -13,6 +13,7 @@ from . import exports, records, segments, workspace
 from . import protocol as wire
 
 SERIES = frozenset({"follow", "collect"})
+COLLECT_ROUNDS = 16
 # Minutes -> (round cap, minimum interval). The short option retains the original policy.
 FOLLOW_WINDOWS = {3: (12, 10), 15: (45, 20), 60: (120, 30), 240: (480, 30)}
 MAX_ROUNDS = max(limit for limit, _ in FOLLOW_WINDOWS.values())
@@ -56,7 +57,7 @@ def window(mode: str, entry: Record, reads: list[Record], *, minutes: int = 3) -
             3,
         )
     return dict(
-        rounds=rounds if mode == "follow" else 16,
+        rounds=rounds if mode == "follow" else COLLECT_ROUNDS,
         interval=interval if mode == "follow" else 0,
         seconds=minutes * 60,
         chunk=wire.CHUNK,

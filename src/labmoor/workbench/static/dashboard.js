@@ -259,10 +259,11 @@ export function diagnostics(data) {
       ${button("help","恢复与配置指南","help","subtle small")}</div></section>
     <section class="panel pad"><h3>连接与会话</h3>
       <p>页面只访问本机回环服务。读取台账、查看记录和自检均不会发起 SSH。
-        远端操作需要逐项核对。重开配对后旧页签失效。</p>
+        远端操作需要逐项核对。回访不会恢复连续读取或重发请求。</p>
       <dl class="facts">${pairRow("当前时间显示",zone())}
         ${pairRow("快捷键","G 总览 · N 新建 · / 搜索实验 · Esc 关闭")}
-        ${pairRow("工作台重开","在原终端按 R 并回车")}
+        ${pairRow("返回原网址","在原交互终端按 O 并回车，用已记住的浏览器打开")}
+        ${pairRow("重新配对","等操作结束，按 R 并回车。旧页、回访设置与待确认的工作台审批将失效")}
       </dl>
       ${link("nodes","逐节点核对","nodes")}</section>
     </div>

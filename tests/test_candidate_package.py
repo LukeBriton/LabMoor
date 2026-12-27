@@ -16,7 +16,7 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 42)
+    numbers = range(27, 43)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
@@ -24,8 +24,31 @@ def chapters(template):
     return guides
 
 
+def test_candidate_requires_transfer_guide_cli_and_browser_support():
+    support = {
+        "docs/42-transfer-review.md",
+        "tools/check-transfer-review.py",
+        "tools/check-transfer-review.mjs",
+        "tests/transfer_view_fixture.py",
+    }
+    runtime = {
+        "src/labmoor/research/object_health.py",
+        "src/labmoor/research/sync_batch.py",
+        "src/labmoor/workbench/static/library.js",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in support)
+    assert support | runtime <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in support | runtime)
+
+
 def test_candidate_requires_racing_guide_checks_and_runtime():
-    support = {"docs/41-bounded-racing.md", "tools/check-racing.py", "tools/check-racing.mjs"}
+    support = {
+        "docs/41-bounded-racing.md",
+        "tools/check-racing.py",
+        "tools/check-racing.mjs",
+        "tools/check-race-switch.py",
+    }
     runtime = {
         "src/labmoor/controller/race_rules.py",
         "src/labmoor/controller/race_history.py",
@@ -49,7 +72,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
         assert examples.findall(flat) == examples.findall(doc.decode("utf-8"))
         for link in re.findall(r"\]\(([^()\s]+)\)", examples.sub("", flat)):
             assert link.partition("#")[0] in {*guides, "trainer.synthetic.json"}
-        if name == "41-bounded-racing.md":
+        if name in ("41-bounded-racing.md", "42-transfer-review.md"):
             assert flat == doc.decode("utf-8")
         if name == "37-trainer-history.md":
             assert "(trainer.synthetic.json)" in flat and "docs/adr/0072-" in flat

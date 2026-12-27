@@ -81,4 +81,6 @@
 | [0075](0075-research-recovery.md) | proposed | 在原研究根离线重放发送记录、预留、观测与核销依据 |
 | [0076](0076-measurement-cohorts.md) | proposed | 操作员按共同种子或折号核对本机测量资料、排除项和配对差异 |
 | [0077](0077-bounded-racing.md) | proposed | 本机合成分类器按统一种子逐轮筛选学习率、在审定预算内自动入队、恢复退役，8010 |
+| [0078](0078-transfer-review.md) | proposed | 研究文件的原始与分析进度、按尝试推荐下一批和单对象离线核对 |
 | [0079](0079-browser-return.md) | proposed | 可选记住个人浏览器、短会话更新、主动重新配对与本机入口 |
+| [0081](0081-revisit.md) | proposed | 只返回已记住的本机工作台，不重配现有页面 |

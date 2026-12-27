@@ -51,7 +51,12 @@ include docs/38-plan-watch.md
 include docs/39-research-recovery.md
 include docs/40-measurement-cohorts.md
 include docs/41-bounded-racing.md
+include docs/42-transfer-review.md
+include tools/check-transfer-review.py
+include tools/check-transfer-review.mjs
+include tests/transfer_view_fixture.py
 include tools/check-racing.py
+include tools/check-race-switch.py
 include tools/check-racing.mjs
 include tools/check-cohort.py
 include tools/check-cohort.mjs

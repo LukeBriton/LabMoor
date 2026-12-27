@@ -188,19 +188,19 @@ def _same_service(root: identity.Root, address: Record, expected: Record) -> Non
 
 def reviewed(home: Path, action: str, expected: Record) -> Record:
     """Send only to the reviewed instance. Recheck the mode at the service decision."""
-    require(action in ("pause", "resume", "drain", "open", "reopen"), "INVALID_REQUEST")
+    require(action in ("pause", "resume", "drain", "open", "reopen", "revisit"), "INVALID_REQUEST")
     root = identity.load(home)
     address = client.endpoint(root)
     _same_service(root, address, expected)
     args = dict(expected_mode=expected["mode"])
-    if action not in ("open", "reopen"):
+    if action not in ("open", "reopen", "revisit"):
         args["request"] = identity.new_id()
     result = client.exchange(root, address, OPERATOR, action, args)
-    if action == "reopen":
+    if action in ("reopen", "revisit"):
         if result.keys() == {"remembered"} and result["remembered"] is True:
             # Only the verified local endpoint supplies the port. Never open a returned URL.
             return dict(return_port=address["port"])
-        require(result.keys() == {"launcher"}, "INVALID_RESPONSE", 3)
+        require(action == "reopen" and result.keys() == {"launcher"}, "INVALID_RESPONSE", 3)
     return result
 
 
@@ -209,6 +209,15 @@ def _launch(url: str) -> bool:
         return webbrowser.open(url, new=2, autoraise=True)
     except (OSError, webbrowser.Error):
         return False
+
+
+def revisit(home: Path, *, browser: bool) -> Record:
+    """Return to an existing pairing. Never create, replace or extend a session."""
+    live = status(home)
+    require(live["service"] == "ONLINE", "SERVICE_UNAVAILABLE", 4)
+    result = reviewed(home, "revisit", live)
+    url = f"http://127.0.0.1:{result['return_port']}/"
+    return dict(return_url=url, opened=browser and _launch(url))
 
 
 def open_page(
