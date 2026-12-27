@@ -30,6 +30,7 @@ _LIMITS = {
 _RESTART_BOUNDS = {
     "trainer": (2, trainer_history.MAX_RECORDS),
     "lightning": (3, lightning_csv.MAX_RECORDS + 1),
+    "tensorboard": (2, tensorboard_events.MAX_RECORDS),
 }
 
 
@@ -116,10 +117,13 @@ def _begin(args: Record, now: float) -> _Pending:
         "INVALID_REQUEST",
     )
     if mappings is not None:
+        max_mappings = (
+            tensorboard_events.MAX_TAGS if kind == "tensorboard" else lightning_csv.MAX_COLUMNS
+        )
         require(
             kind in ("lightning", "tensorboard")
             and type(mappings) is list
-            and 0 < len(mappings) <= lightning_csv.MAX_COLUMNS
+            and 0 < len(mappings) <= max_mappings
             and all(type(v) is str and 0 < len(v) <= 32 for v in mappings),
             "INVALID_REQUEST",
         )

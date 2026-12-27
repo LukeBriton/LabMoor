@@ -64,6 +64,8 @@ def open_slot(shelf, raw=CSV, kind="lightning", **changes):
         dict(kind="lightning", restart_at=[2]),
         dict(kind="lightning", restart_at=[16386]),
         dict(kind="trainer", restart_at=[16385]),
+        dict(kind="tensorboard", restart_at=[16385]),
+        dict(kind="event-catalog", restart_at=[2]),
         dict(restart_at=True),
         dict(restart_at=[True]),
         dict(restart_at=[3, 3]),
@@ -93,7 +95,7 @@ def test_no_path_no_hidden_defaults_or_unlimited_buffers(changes):
 
 @pytest.mark.parametrize(
     "kind,bounds",
-    [("lightning", [3, 16385]), ("trainer", [2, 16384])],
+    [("lightning", [3, 16385]), ("trainer", [2, 16384]), ("tensorboard", [2, 16384])],
 )
 def test_admit_exact_format_bounds_before_receiving_content(kind, bounds):
     shelf = file_preview.Previews()
