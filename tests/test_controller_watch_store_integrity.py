@@ -149,6 +149,30 @@ def test_cached_grid_still_checks_each_metric_and_threshold(service, edit):
             permits.issued(db, dict(invalid), watch_cache=cache)
 
 
+@pytest.mark.parametrize("role", ["watch", "read"])
+def test_watch_revocation_uses_one_clock_read_without_reinterpreting_history(service, role):
+    key = project(service)
+    if role == "watch":
+        grant = issued(service, options(service, key))
+    else:
+        grant = issued(service, dict(project=key, seconds=600, role=role))
+    params = dict(grant=grant["id"], request=identity.new_id())
+    retired = write(service, "revoke", **params)
+    rows = [dict(r) for r in service.db.execute("SELECT * FROM events ORDER BY seq")]
+    at = retired["grant"]["revoked"]
+    assert rows[-1]["kind"] == "REVOKED" and rows[-1]["at"] == at
+    rows[-1]["at"] = (datetime.fromisoformat(at) + timedelta(seconds=1)).isoformat()
+    synthetic_chain(service.db, rows)
+    if role == "read":
+        assert write(service, "revoke", **params) == retired
+        store.verify(service.db)
+    else:
+        with pytest.raises(Problem, match="GRANT_DENIED"):
+            write(service, "revoke", **params)
+        with pytest.raises(Problem, match="GRANT_DENIED"):
+            store.verify(service.db)
+
+
 def test_mismatched_fingerprint_blocks_observation_and_export(root, tmp_path):
     with store.authority(root) as service:
         actor = issued(service, options(service, project(service)))["id"]
