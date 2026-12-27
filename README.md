@@ -14,11 +14,13 @@ With dev29, [relaunching the research workbench](docs/49-workbench-return.md) in
 can open the original running session. Keep the foreground terminal open and use the same profile.
 From dev31 you can [start a background research workbench](docs/51-workbench-service.md)
 with `labmoor --home ROOT workbench start`. Use `status` to check it and `stop` to end it.
+From dev32, use [Manage-LabMoor](docs/52-research-manager.md) in the research installation for these actions.
 
 一次性配对页限 3 分钟，默认会话最长 8 小时。在个人电脑上点侧栏下方的「记住此浏览器」，
 关闭所有浏览器窗口后仍可通过原网址返回，短会话按需更新。查看[桌面启动与撤销](docs/27-local-controller.md#关闭浏览器后直接返回)
 或[研究工作台终端快捷键](docs/23-research-workbench.md#打开工作台)。dev29 研究工作台使用默认方式启动时，
 保留原终端即可[再次双击原启动器](docs/49-workbench-return.md)返回。共享设备请保持默认。
+dev32 可在研究安装目录双击 `Manage-LabMoor.cmd`，选择[启动后台或返回工作台](docs/52-research-manager.md)。
 dev31 可[单独启动研究后台](docs/51-workbench-service.md)，原终端关闭后仍能回访。
 
 ## Local CPU candidate · 本机后台候选
@@ -31,7 +33,7 @@ Check both files against the original report before approving a numeric import i
 [Prepare an experiment matrix](docs/45-research-matrix.md) from a frozen draft. Review one
 parameter across seeds or folds. Each resulting draft needs its own placement and approval.
 
-The [dev31 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev32 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. On your own computer, opt in to remember your browser.
 Use `controller --home ROOT revisit` for the same running service. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
@@ -69,7 +71,7 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev31。用[分轮搜索](docs/41-bounded-racing.md)
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev32。用[分轮搜索](docs/41-bounded-racing.md)
 预先核对总预算，再让控制器逐轮选出候选。可授权助手[只观察这一次搜索](docs/43-race-observation.md)的判据和曲线。
 从 8010 或更早版本升级至 8011 需要停机备份和全新恢复目录。
 在受信的个人电脑上选「记住此浏览器」，关窗后可用启动器或 `controller --home ROOT revisit` 返回运行中的服务。

@@ -56,6 +56,7 @@ OFFLINE_GUIDES = (
     "docs/49-workbench-return.md",
     "docs/50-report-series.md",
     "docs/51-workbench-service.md",
+    "docs/52-research-manager.md",
 )
 OFFLINE_SAMPLES = (
     "examples/trainer.synthetic.json",
@@ -101,6 +102,12 @@ REQUIRED_SDIST = {
     "src/labmoor/workbench/static/alignment.js",
     *OFFLINE_GUIDES,
     *OFFLINE_SAMPLES,
+    "src/labmoor/workbench/desktop.py",
+    "src/labmoor/workbench/maintenance.py",
+    "tests/test_research_desktop.py",
+    "tests/test_research_maintenance.py",
+    "tests/test_research_manager_binding.py",
+    "tools/check-research-desktop.py",
     "src/labmoor/workbench/background.py",
     "src/labmoor/workbench/channel.py",
     "src/labmoor/workbench/managed.py",

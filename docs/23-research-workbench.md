@@ -143,6 +143,9 @@ dev29 起，原工作台仍运行且已记住浏览器时，也可[重复双击�
 同一用户、原路径拼写、同一账本与同一构建。第二次启动请求原进程打开干净网址，
 没有回执先查看原浏览器。研究启动器不会因此重新配对或撤销其他页。
 
+dev32 起也可双击研究应用中的 `Manage-LabMoor.cmd` [管理研究后台](52-research-manager.md)。
+先点「启动后台」，在个人浏览器选择记住。以后点「返回工作台」即可。
+
 dev31 起可[启动研究后台](51-workbench-service.md)，关闭启动终端后继续操作。
 用 `workbench status` 核对状态，已记住时用 `workbench revisit` 返回。
 明确选择 `workbench pair` 会撤销原页面，`workbench stop` 只停工作台。

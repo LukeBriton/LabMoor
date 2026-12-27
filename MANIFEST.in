@@ -61,6 +61,13 @@ include docs/48-research-report-library.md
 include docs/49-workbench-return.md
 include docs/50-report-series.md
 include docs/51-workbench-service.md
+include docs/52-research-manager.md
+include src/labmoor/workbench/desktop.py
+include src/labmoor/workbench/maintenance.py
+include tests/test_research_desktop.py
+include tests/test_research_maintenance.py
+include tests/test_research_manager_binding.py
+include tools/check-research-desktop.py
 include src/labmoor/workbench/background.py
 include src/labmoor/workbench/channel.py
 include src/labmoor/workbench/managed.py

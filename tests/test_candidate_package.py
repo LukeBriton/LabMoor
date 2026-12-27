@@ -16,7 +16,7 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 52)
+    numbers = range(27, 53)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
@@ -160,6 +160,22 @@ def test_candidate_requires_workbench_service_checks_and_guide():
         "tests/test_workbench_desktop.py",
         "tests/test_workbench_background_cli.py",
         "tests/test_workbench_managed.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_candidate_requires_research_manager_checks_and_guide():
+    required = {
+        "docs/52-research-manager.md",
+        "src/labmoor/workbench/desktop.py",
+        "src/labmoor/workbench/maintenance.py",
+        "tests/test_research_desktop.py",
+        "tests/test_research_maintenance.py",
+        "tests/test_research_manager_binding.py",
+        "tools/check-research-desktop.py",
     }
     manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
     assert all(manifest.count("include " + path) == 1 for path in required)
@@ -483,6 +499,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "49-workbench-return.md",
             "50-report-series.md",
             "51-workbench-service.md",
+            "52-research-manager.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":
