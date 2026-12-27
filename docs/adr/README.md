@@ -87,3 +87,4 @@
 | [0081](0081-revisit.md) | proposed | 只返回已记住的本机工作台，不重配现有页面 |
 | [0082](0082-lightning-csv.md) | proposed | 从 Lightning CSV 保留稀疏记录的原列、物理行和重复步依据，离线转换与复验 |
 | [0083](0083-file-preview.md) | proposed | 操作员限时预检整份指标文件，确认后单独登记，沿用 8011 |
+| [0084](0084-research-matrix.md) | proposed | 研究 v1 从冻结草稿生成两轴参数矩阵，原子保存、回执复核与逐项历史 |
