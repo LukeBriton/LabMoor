@@ -11,7 +11,8 @@ from itertools import product
 
 from ..execution import codec
 from ..private import Problem, Record, digest, encode, require
-from . import TARGET, analysis, records, reports, review_history, scheduling
+from ..snapshot import policy
+from . import TARGET, analysis, records, review_history, scheduling
 from .identity import OPERATOR, fields, identifier, number
 from .store import DB
 
@@ -26,6 +27,11 @@ _Task = tuple[Record, bool]
 def _checking() -> Iterator[None]:
     try:
         yield
+    except Problem as error:
+        # Client arguments were parsed before entering this ledger-only check.
+        if error.code == "INVALID_REQUEST":
+            raise Problem(_CHANGED, 5) from None
+        raise
     except (
         KeyError,
         TypeError,
@@ -51,12 +57,41 @@ def selection(binding: Record) -> str:
 
 def _sealed(event: sqlite3.Row) -> None:
     require(
-        event["previous"] is not None
+        1 < event["seq"] <= review_history.MAX_REVISION
+        and event["previous"] is not None
         and event["stamp"] == digest([event["previous"], *event[:-2]]),
         _CHANGED,
         5,
     )
     codec.timestamp(event["at"])
+
+
+def _project(db: DB, plan: Record) -> int:
+    project = records.project_info(db, records.Scope(), plan["project"])
+    codec.timestamp(project["created"])
+    raw = db.execute(
+        "SELECT content FROM sources WHERE id=? AND length(content) BETWEEN 1 AND ?",
+        (project["source"], 128 * 1024),
+    ).fetchone()
+    # At most 128 registrations. Avoid scanning every epoch from this project's other grids.
+    events = db.execute(
+        "SELECT seq FROM events INDEXED BY by_kind WHERE kind='PROJECT' AND project=? LIMIT 2",
+        (project["id"],),
+    ).fetchall()
+    require(len(events) == 1, _CHANGED, 5)
+    event = db.execute(_EVENTS + "WHERE e.seq=?", (events[0][0],)).fetchone()
+    _sealed(event)
+    require(
+        raw
+        and type(raw[0]) is bytes
+        and policy.hash_bytes(raw[0]) == project["source"] == plan["source"]
+        and event["actor"] == OPERATOR
+        and event["task"] is event["state"] is event["subject"] is None
+        and event["evidence"] == digest(project),
+        _CHANGED,
+        5,
+    )
+    return int(event["seq"])
 
 
 def _consumption(db: DB, plan: Record) -> sqlite3.Row:
@@ -75,6 +110,9 @@ def _consumption(db: DB, plan: Record) -> sqlite3.Row:
     require(len(pair) == len(latest) == 2, _CHANGED, 5)
     draft, used = pair
     approved = latest[1]
+    for actor in (draft["actor"], used["actor"]):
+        if actor != OPERATOR:
+            identifier(actor)
     for event, kind in ((draft, "DRAFT"), (approved, "APPROVED"), (used, "CONSUMED")):
         _sealed(event)
         require(
@@ -85,7 +123,7 @@ def _consumption(db: DB, plan: Record) -> sqlite3.Row:
             5,
         )
     require(
-        draft["seq"] < approved["seq"] < used["seq"] == latest[0]["seq"]
+        _project(db, plan) < draft["seq"] < approved["seq"] < used["seq"] == latest[0]["seq"]
         and draft["actor"] == plan["actor"]
         and approved["actor"] == OPERATOR
         and approved["evidence"] == digest([plan["digest"], plan["expires"]])
@@ -97,6 +135,12 @@ def _consumption(db: DB, plan: Record) -> sqlite3.Row:
 
 
 def _grid(db: DB, plan: Record) -> list[sqlite3.Row]:
+    fields(
+        plan,
+        "id project source created actor seeds rates epochs priority after target "
+        "state digest expires",
+        "runtime template",
+    )
     seeds, rates = plan["seeds"], plan["rates"]
     require(
         plan["target"] == TARGET
@@ -118,6 +162,30 @@ def _grid(db: DB, plan: Record) -> list[sqlite3.Row]:
     codec.timestamp(plan["expires"])
     if "runtime" in plan:
         codec.sha(plan["runtime"])
+    if "template" in plan:
+        from . import grid_history
+
+        # The digest binds this marker. Full template history is checked at ledger open.
+        marker = plan["template"]
+        require(
+            "runtime" in plan
+            and plan["actor"] == OPERATOR
+            and plan["after"] is None
+            and type(marker) is dict,
+            _CHANGED,
+            5,
+        )
+        fields(marker, "id version digest head changed")
+        identifier(marker["id"])
+        number(marker["version"], 1, grid_history.VERSIONS)
+        codec.sha(marker["digest"])
+        codec.sha(marker["head"])
+        changed = marker["changed"]
+        require(
+            type(changed) is list and changed == [k for k in grid_history.FIELDS if k in changed],
+            _CHANGED,
+            5,
+        )
     if plan["after"] is not None:
         require(
             db.execute(
@@ -127,12 +195,20 @@ def _grid(db: DB, plan: Record) -> list[sqlite3.Row]:
             _CHANGED,
             5,
         )
-    reports._check_project(db, records.Scope(), plan)
     rows = db.execute(
-        "SELECT id,rate,seed FROM tasks WHERE plan=? ORDER BY rate,seed LIMIT 17", (plan["id"],)
+        "SELECT id,rate,seed FROM tasks WHERE plan=? LIMIT 17", (plan["id"],)
     ).fetchall()
+    rows.sort(key=lambda row: (row["rate"], row["seed"]))
     observed = [(row["rate"], row["seed"]) for row in rows]
     require(observed == sorted(product(rates, seeds)), _CHANGED, 5)
+    queued = db.execute(
+        "SELECT task FROM events WHERE kind='TASK' AND subject=? LIMIT 17", (plan["id"],)
+    ).fetchall()
+    require(
+        len(queued) == len(rows) and {r[0] for r in queued} == {r["id"] for r in rows},
+        _CHANGED,
+        5,
+    )
     return rows
 
 
@@ -161,6 +237,8 @@ def _progress(db: DB, task: Record, modern: bool, states: list[sqlite3.Row]) -> 
         "ON p.task=t.id AND p.epoch=t.epoch WHERE t.id=?",
         (key,),
     ).fetchone()
+    from . import reports
+
     frame = reports._frame(raw)
     require(
         proof["project"] == task["project"]
@@ -187,15 +265,33 @@ def _trial(db: DB, key: str, plan: Record, used: sqlite3.Row) -> _Task:
         and states[0]["seq"] > used["seq"]
         and states[0]["actor"] == used["actor"]
         and task["project"] == plan["project"]
+        and task["created"] < plan["expires"]
         and task["plan"] == plan["id"],
         _CHANGED,
         5,
     )
-    for event in states:
+    _sealed(states[0])
+    for index, event in enumerate(states[1:], 1):
         _sealed(event)
+        operator = (
+            event["state"] == "CANCEL_REQUESTED"
+            or (index == 1 and event["state"] == "CANCELLED")
+            or (event["state"] == "BLOCKED" and task["reason"] == "RESTORED_REVIEW_REQUIRED")
+        )
+        carries_reason = event["state"] in ("BLOCKED", "FAILED") or (
+            event["state"] == "CANCELLED" and not operator
+        )
+        require(
+            event["subject"] is None
+            and event["actor"] == (OPERATOR if operator else "worker")
+            and event["evidence"] == (task["reason"] if carries_reason else None),
+            _CHANGED,
+            5,
+        )
     records.check_transitions(db, task)
     _progress(db, task, "runtime" in plan, states)
     choice = scheduling.current(db, task)
+    require(not choice["held"] or all(e["state"] != "RUNNING" for e in states), _CHANGED, 5)
     return task, task["state"] == "QUEUED" and choice["held"]
 
 
@@ -204,7 +300,7 @@ def _bound(db: DB, project: str | None, binding: Record) -> tuple[Record, list[_
     with _checking():
         plan = records.plan_info(db, records.Scope(), key)
         if project is not None:
-            require(identifier(project) == plan["project"], "PERMISSION_DENIED", 3)
+            require(project == plan["project"], "PERMISSION_DENIED", 3)
         require(binding["digest"] == plan["digest"], "INPUT_CHANGED", 3)
         require(plan["state"] == "CONSUMED" and "continuation" not in plan, "WATCH_UNAVAILABLE", 3)
         rows = _grid(db, plan)
@@ -244,7 +340,7 @@ def _decision(plan: Record, watch: Record) -> tuple[str, str]:
 
 def status(db: DB, project: str | None, binding: Record) -> Record:
     """No task IDs, reasons, timestamps, or secondary measures cross this boundary."""
-    plan, tasks = _bound(db, project, binding)
+    plan, tasks = _bound(db, identifier(project) if project is not None else None, binding)
     metric = binding["metric"]
     trials = [
         dict(
@@ -289,6 +385,8 @@ def status(db: DB, project: str | None, binding: Record) -> Record:
 
 def curve(db: DB, project: str, binding: Record, args: Record) -> Record:
     """Recheck the selected combination's entire history before returning any page."""
+    from . import reports
+
     require(type(args) is dict, "INVALID_REQUEST")
     fields(args, "seed rate", "after limit")
     seed = number(args["seed"], 0, 999999)
@@ -306,6 +404,8 @@ def curve(db: DB, project: str, binding: Record, args: Record) -> Record:
             _EVENTS + "WHERE e.task=? AND e.kind='PROGRESS' ORDER BY e.seq", (task["id"],)
         ):
             _sealed(proof)
+            if proof["subject"] is not None:
+                codec.sha(proof["subject"])
     end = after + limit
     metric = binding["metric"]
     return dict(
