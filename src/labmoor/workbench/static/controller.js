@@ -1,5 +1,6 @@
 // Entry point served only by the paired controller/1 service.
 import {control, LocalError, pair} from "./api.js";
+import {browserButton, manageBrowser, returnHelp} from "./browser.js";
 import {
   button, byId, empty, explain, html, icon, link, mount, note, short, stamp, toggleZone, zone
 } from "./common.js";
@@ -44,6 +45,7 @@ let gridKey="",gridVersion=0;
 let reportKey="", seriesKey="", archiveError="";
 let fileKey="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
+let unresolvedWrite=false;
 let comparisonError="";
 let latest=true, milestones=true;
 let followUntil=0, timer=0;
@@ -111,6 +113,7 @@ function menu() {
         </a>`)}
     </nav>
     <div class="nav-foot">
+      ${browserButton()}
       ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","nav-item")}
       <div class="local"><span></span>
         <div><b>合成研究 · 本机 CPU</b><small>LabMoor ${health.version}</small>
@@ -492,6 +495,7 @@ async function load(navigate=false) {
   health=info;
   projects=index.projects;
   stale=false;
+  unresolvedWrite=false;
   render(navigate);
 }
 
@@ -557,7 +561,7 @@ const messages={
   CHECKPOINT_CHANGED:"检查点校验未通过，已停止读取。",
   INPUT_CHANGED:"原计划或程序身份已改变，请核对原记录。",
   INVALID_REQUEST:"请求内容不符合约定，请核对参数和依赖。",
-  SESSION_REQUIRED:"当前标签页的配对已失效。请从同一本机控制根重新打开。"
+  SESSION_REQUIRED:"当前标签页的配对已失效。"
 };
 
 /** @param {string} code */
@@ -572,10 +576,12 @@ function locked(code) {
       <p>${code==="STOPPING"?"等待当前任务结束。请用 status 核对服务是否已停止。":
         (messages[code] || explain(code))}</p>
       <code>${code}</code>
-      <p>请在受信终端把 ROOT 替换为原合成根，确认服务状态后再打开工作台。</p>
+      ${code!=="STOPPING" && returnHelp()}
+      <p>需要重新配对时，请使用原启动器，或在受信终端把 ROOT 替换为原合成根，确认服务状态后再打开工作台。</p>
       <pre class="code-block">labmoor controller --home ROOT status
 labmoor controller --home ROOT open</pre>
-      ${writing && note("本次写入结果待核对。请在原控制器核对记录，不要重复提交。","warn")}
+      ${(writing || unresolvedWrite) &&
+        note("本次写入结果待核对。请在原控制器核对记录，不要重复提交。","warn")}
     </section>
   </main>`);
 }
@@ -596,13 +602,14 @@ async function showError(error) {
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) ||
     (page==="watch" && ["WATCH_UNAVAILABLE","UNKNOWN_PLAN","UNKNOWN_TASK"].includes(code)) || stale) {
     stale=true;
+    unresolvedWrite ||= unknown;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
       field.setAttribute("disabled","");
     }
     const status=page==="cohort"?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
     mount(warning,html`${note(status+(messages[code] || explain(code))+" · "+code,"bad")}
-      ${unknown && note("本次写入结果待核对，请勿重复提交。","warn")}
+      ${unresolvedWrite && note("本次写入结果待核对，请勿重复提交。","warn")}
       ${button("reload","重新读取","refresh","small")}`);
     warning.scrollIntoView({block:"start"});
     return;
@@ -988,6 +995,7 @@ async function gridAction(action,value) {
 /** @param {string} action @param {string} value */
 async function act(action,value) {
   if (!connected) return;
+  if (action==="browser-session") return manageBrowser();
   if (action==="reload") {
     await load();
     return;
