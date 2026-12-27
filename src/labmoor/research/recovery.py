@@ -41,6 +41,7 @@ _ERRORS = {
     "STATE_HISTORY",
     "UNKNOWN_RESEARCH_RUN",
     "UNSAFE_LEDGER",
+    "UNSAFE_PATH",
 }
 
 
@@ -54,6 +55,42 @@ def _arguments(args: Record) -> None:
         codec.integer(args.get("limit", 10), 1, 25)
     except Problem:
         raise Problem("INVALID_REQUEST") from None
+
+
+def _anchors(db: sqlite3.Connection) -> dict[str, dict[str, str]]:
+    """Read the original order and any adjacent state seals in one pass, also on old roots."""
+    keys = records.keys(db)  # Cross-check the complete reservation index before filtering.
+    claims: dict[str, dict[str, str]] = {}
+    rows = db.execute(
+        "SELECT a.subject,a.operation,s.rowid,s.outcome FROM audit a LEFT JOIN audit s "
+        "ON s.rowid=a.rowid+1 AND s.operation='research-state' AND s.subject=a.subject "
+        "WHERE a.operation IN ('research-reserve','research-send-fence') ORDER BY a.rowid"
+    )
+    for key, action, sealed, checksum in rows:
+        if action == "research-reserve":
+            claims[key] = {}
+        if sealed is not None:
+            require(type(checksum) is str and len(checksum) == 64, "STATE_HISTORY", 5)
+            claims[key][action] = checksum
+    require(set(keys) == claims.keys(), "RESERVATION_HISTORY", 5)
+    return claims
+
+
+def _initial(entry: Record, anchors: dict[str, str]) -> None:
+    # Early v3 has phase history but no state seals. Never synthesize one for these ledgers.
+    if not anchors:
+        return
+    initial = dict(entry, phase="PREPARING", status=None, error=None, cancel=None, copies={})
+    initial.pop("refusal", None)
+    initial.pop("release_at", None)
+    initial["preflight"] = None
+    if "research-reserve" in anchors:
+        require(anchors["research-reserve"] == digest(initial), "STATE_HISTORY", 5)
+    if "release_at" in entry:
+        sent = dict(
+            initial, phase="IN_FLIGHT", preflight=entry["preflight"], release_at=entry["release_at"]
+        )
+        require(anchors.get("research-send-fence") == digest(sent), "SEND_FENCE", 5)
 
 
 def _observation(entry: Record) -> None:
@@ -82,9 +119,31 @@ def _observation(entry: Record) -> None:
         require(status["supervisor"] and execution == expected, _CONFLICT, 5)
 
 
-def _verify(home: Path, db: sqlite3.Connection, plan: Record, entry: Record, item: Record) -> None:
+def _verify(
+    home: Path,
+    db: sqlite3.Connection,
+    plan: Record,
+    entry: Record,
+    item: Record,
+    anchors: dict[str, str],
+) -> None:
     """A damaged attempt must not disappear from totals, even on another page."""
+    fields = "submission submission_digest approval phase status error cancel copies preflight"
+    if "release_at" in entry:
+        fields += " release_at"
+    if "refusal" in entry:
+        fields += " refusal"
+    codec.fields(entry, fields)
+    require(
+        (entry["error"] is None or type(entry["error"]) is str)
+        and type(entry["copies"]) is dict
+        and (not entry["copies"] or entry["status"]),
+        _CONFLICT,
+        5,
+    )
     codec.uuid(plan["id"])
+    codec.timestamp(plan["created"])
+    codec.timestamp(plan["expires"])
     codec.sha(plan["capacity_group"])
     codec.integer(plan["scratch_bytes"], 0, 2**63 - 1)
     require(
@@ -98,7 +157,18 @@ def _verify(home: Path, db: sqlite3.Connection, plan: Record, entry: Record, ite
     )
     deployment.association(plan, item)
     verification.approval(db, home, entry, item)
+    stamp = entry["approval"]
+    authority = db.execute(
+        "SELECT body FROM research_grants WHERE id=?", (stamp["grant"],)
+    ).fetchone()
+    expires = min(plan["expires"], decode(authority[0])["expires"])
+    require(
+        plan["created"] <= stamp["at"] < expires == entry["submission"]["expires"],
+        "APPROVAL_MISMATCH",
+        5,
+    )
     verification.preflight(entry, plan["contract"])
+    _initial(entry, anchors)
     if entry["preflight"] is not None:
         codec.fields(entry["preflight"], "contract observed")
     if "refusal" in entry:
@@ -115,28 +185,39 @@ def _runner(home: Path, item: Record) -> None:
     )
 
 
-def _survey(db: sqlite3.Connection, item: Record) -> list[str]:
-    baseline = db.execute(
-        "SELECT at,body FROM research_observations WHERE id=? AND host=? AND binding=? "
-        "AND kind='survey' AND error IS NULL",
-        (item["survey"], item["host"], item["binding"]),
-    ).fetchone()
+def _survey_record(db: sqlite3.Connection, row: tuple[str, str, str, bytes]) -> Record:
+    key, at, checksum, raw = row
     audit = db.execute(
         "SELECT actor,outcome FROM audit WHERE operation='research-survey' AND subject=? LIMIT 2",
-        (item["survey"],),
+        (key,),
     ).fetchall()
-    require(baseline and audit == [(ledger.actor(), "VERIFIED")], "CORRUPT_OBSERVATION", 5)
-    codec.timestamp(baseline[0])
-    original = decode(baseline[1])
+    data = decode(raw)
+    codec.timestamp(at)
+    codec.sha(data["scope"])
+    require(
+        audit == [(ledger.actor(), "VERIFIED")]
+        and digest(data) == checksum
+        and encode(data) == raw
+        and type(data["report"]["storage"]["ok"]) is bool,
+        "CORRUPT_OBSERVATION",
+        5,
+    )
+    return data
+
+
+def _survey(db: sqlite3.Connection, item: Record) -> list[str]:
+    query = (
+        "SELECT id,at,digest,body FROM research_observations "
+        "WHERE host=? AND binding=? AND kind='survey' AND error IS NULL "
+    )
+    endpoint = (item["host"], item["binding"])
+    baseline = db.execute(query + "AND id=?", (*endpoint, item["survey"])).fetchone()
+    original = _survey_record(db, baseline)
     require(not requalification.changes(item, original["report"]), "CORRUPT_OBSERVATION", 5)
     # Keep known conflicts through outages, unrelated roots and incomplete storage probes.
     changes = requalification.conflicts(db, item)
-    latest = db.execute(
-        "SELECT body FROM research_observations WHERE host=? AND binding=? AND kind='survey' "
-        "AND error IS NULL ORDER BY rowid DESC LIMIT 1",
-        (item["host"], item["binding"]),
-    ).fetchone()
-    data = decode(latest[0])
+    latest = db.execute(query + "ORDER BY rowid DESC LIMIT 1", endpoint).fetchone()
+    data = original if latest[0] == item["survey"] else _survey_record(db, latest)
     if data["scope"] == original["scope"] and data["report"]["storage"]["ok"] is False:
         changes.append("STORAGE_UNVERIFIED")
     require(set(changes) <= _CHANGES, "CORRUPT_OBSERVATION", 5)
@@ -243,18 +324,18 @@ def _row(
 
 def _read(home: Path, db: sqlite3.Connection, args: Record) -> Record:
     single, before, limit = args.get("run"), args.get("before"), args.get("limit", 10)
-    keys = records.keys(db)
+    claims = _anchors(db)
     if single or before:
-        require((single or before) in keys, "UNKNOWN_RESEARCH_RUN", 3)
+        require((single or before) in claims, "UNKNOWN_RESEARCH_RUN", 3)
     if single:
-        keys = [single]
+        claims = {single: claims[single]}
     items: list[Record] = []
     result: Record = dict(
         format=FORMAT,
         at=codec.now(),
         network=False,
         scope="ONE" if single else "HELD",
-        total=len(keys),
+        total=len(claims),
         held=0,
         cpu=0,
         memory_mib=0,
@@ -263,15 +344,14 @@ def _read(home: Path, db: sqlite3.Connection, args: Record) -> Record:
         next=None,
     )
     reviews: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
-    installations = deployment.installations(db) if keys else {}
-    # Runs are inserted at reservation. Later observations only update them in place.
+    installations = deployment.installations(db) if claims else {}
     eligible = before is None
-    for key in keys:
+    for key in reversed(claims):
         plan, entry = records.load(db, key)
         target = plan["deployment"]
         require(target in installations, "DEPLOYMENT_MISSING", 5)
         item = installations[target]
-        _verify(home, db, plan, entry, item)
+        _verify(home, db, plan, entry, item, claims[key])
         storage, _ = records.storage_charge(plan, entry)
         contract = plan["contract"]
         inputs = contract["inputs"]
@@ -309,7 +389,8 @@ def inspect(home: Path, args: Record) -> Record:
             return _read(home, db, args)
     except Problem as error:
         if type(error.code) is str and error.code in _ERRORS:
-            raise Problem(error.code, error.status) from None
+            status = error.status if type(error.status) is int and 2 <= error.status <= 5 else 5
+            raise Problem(error.code, status) from None
         raise Problem(_CONFLICT, 5) from None
     except verification.DAMAGED:
         raise Problem(_CONFLICT, 5) from None
