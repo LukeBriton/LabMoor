@@ -82,12 +82,14 @@ def _initial(entry: Record, anchors: dict[str, str]) -> None:
     # Early v3 has phase history but no state seals. Never synthesize one for these ledgers.
     if not anchors:
         return
+    # reserve and send-fence are inseparable in one apply invocation. A later recovery
+    # observation may legitimately add the first seal to an otherwise unsealed old run.
+    require("research-reserve" in anchors, "STATE_HISTORY", 5)
     initial = dict(entry, phase="PREPARING", status=None, error=None, cancel=None, copies={})
     initial.pop("refusal", None)
     initial.pop("release_at", None)
     initial["preflight"] = None
-    if "research-reserve" in anchors:
-        require(anchors["research-reserve"] == digest(initial), "STATE_HISTORY", 5)
+    require(anchors["research-reserve"] == digest(initial), "STATE_HISTORY", 5)
     if "release_at" in entry:
         sent = dict(
             initial, phase="IN_FLIGHT", preflight=entry["preflight"], release_at=entry["release_at"]
@@ -152,8 +154,7 @@ def _verify(
         item["state"] == "VERIFIED"
         and item.get("capacity_group", plan["capacity_group"]) == plan["capacity_group"]
         and plan["ready"] is True
-        and plan["snapshot"] == plan["contract"]["snapshot"]
-        and encode(plan["contract"]) == encode(entry["submission"]["contract"]),
+        and plan["snapshot"] == plan["contract"]["snapshot"],
         "DEPLOYMENT_CHANGED",
         5,
     )

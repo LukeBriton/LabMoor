@@ -142,7 +142,7 @@ def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
         and sub["run"] == key == preview["run"]
         and sub["attempt"] == row[1] == preview["attempt"]
         and sub["plan"] == plan_digest(preview)
-        and sub["contract"] == preview["contract"]
+        and encode(sub["contract"]) == encode(preview["contract"])
         and entry["submission_digest"] == wire.submission(sub)
         and sub["approval"] == wire.h("approval", entry["approval"])
         and entry["approval"]["plan"] == sub["plan"]
@@ -158,7 +158,8 @@ def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
     elif status is not None:
         facts = evidence.replay(sub, status["events"], preview["node"])
         require(
-            all(facts[k] == status[k] for k in facts)
+            # Python equality accepts True == 1 == 1.0. Storage and process evidence may not.
+            encode(facts) == encode({k: status[k] for k in facts})
             and (
                 phase == facts["phase"]
                 if facts["phase"] in evidence.TERMINAL

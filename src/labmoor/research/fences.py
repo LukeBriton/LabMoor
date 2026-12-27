@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from ..execution import ledger
-from ..private import Record, decode, digest, require
+from ..private import Record, decode, digest, encode, require
 from . import audit_rows
+
+_TRANSPORT = {"research-submit", "research-status", "research-read", "research-cancel"}
 
 
 def index(db: sqlite3.Connection) -> None:
@@ -27,20 +30,66 @@ def missing(db: sqlite3.Connection, run: str) -> None:
 
 
 def reservations(db: sqlite3.Connection) -> list[str]:
-    keys = [r[0] for r in db.execute("SELECT id FROM research_runs ORDER BY rowid DESC")]
+    keys: list[str] = []
+    attempts: set[str] = set()
+    for run, attempt in db.execute("SELECT id,attempt FROM research_runs ORDER BY rowid DESC"):
+        keys.append(run)
+        attempts.add(attempt)
     seen: set[str] = set()
+    submits: dict[str, str] = {}
     actor = ledger.actor()
+    slots = ",".join("?" * len(audit_rows.STATE))
     for subject, owner, action, phase in db.execute(
-        "SELECT subject,actor,operation,outcome FROM audit WHERE operation IN "
-        "('research-reserve','research-send-fence','research-cancel-intent','research-state') "
-        "ORDER BY rowid"
+        f"SELECT subject,actor,operation,outcome FROM audit WHERE operation IN ({slots}) "
+        "ORDER BY rowid",
+        audit_rows.STATE,
     ):
+        # Transports share four operation names with Run decisions, but have 128-bit hex IDs.
+        # A remaining Run receipt is evidence even when the row and original fences are gone.
+        if action in _TRANSPORT and type(subject) is str and re.fullmatch("[0-9a-f]{32}", subject):
+            if action == "research-submit":
+                require(owner == actor and subject not in submits, "RESERVATION_HISTORY", 5)
+                submits[subject] = phase
+            continue
         if action == "research-reserve":
             require(subject not in seen and phase == "PREPARING", "RESERVATION_HISTORY", 5)
             seen.add(subject)
         require(subject in seen and owner == actor, "RESERVATION_HISTORY", 5)
     require(set(keys) == seen, "RESERVATION_HISTORY", 5)
+    _submissions(db, submits, attempts)
     return keys
+
+
+def _submissions(db: sqlite3.Connection, submits: dict[str, str], attempts: set[str]) -> None:
+    """A surviving submit intent precludes treating a lost Run and its audit as an empty root."""
+    code = "RESERVATION_HISTORY"
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_calls'"
+    ).fetchone():
+        require(not submits, code, 5)
+        return
+    # v3 writes canonical UTF-8 JSON. Filter in SQLite so probes, reads and downloads
+    # never cross into Python. Missing or altered audited submits also fail the final check.
+    calls = db.execute(
+        "SELECT id,intent FROM research_calls WHERE instr(intent,?)>0",
+        (b'"operation":"submit"',),
+    )
+    for key, raw in calls:
+        require(isinstance(raw, bytes) and key in submits, code, 5)
+        intent = decode(raw, code)
+        attempt = intent.get("attempt")
+        require(
+            intent.get("operation") == "submit"
+            and intent.get("id") == key
+            and isinstance(attempt, str)
+            and attempt in attempts
+            and encode(intent) == raw
+            and digest(intent) == submits.pop(key),
+            code,
+            5,
+        )
+    # A crash may leave a send fence without a call. The reverse is never valid.
+    require(not submits, code, 5)
 
 
 def state(db: sqlite3.Connection, run: str, entry: Record) -> None:
