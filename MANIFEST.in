@@ -60,6 +60,14 @@ include docs/47-validation-selection.md
 include docs/48-research-report-library.md
 include docs/49-workbench-return.md
 include docs/50-report-series.md
+include docs/51-workbench-service.md
+include src/labmoor/workbench/background.py
+include src/labmoor/workbench/channel.py
+include src/labmoor/workbench/managed.py
+include tools/check-research-background.mjs
+include tests/test_workbench_desktop.py
+include tests/test_workbench_background_cli.py
+include tests/test_workbench_managed.py
 include tools/check-report-series.py
 include tools/check-report-series.mjs
 include tests/report_series_fixture.py
