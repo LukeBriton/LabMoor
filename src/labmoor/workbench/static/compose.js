@@ -267,6 +267,8 @@ export function preview(data,plan) {
     ${!plan.ready && !plan.local_source && note("没有就绪的放置。请查看上面的原因，调整配置或刷新观测后重新预览。","warn")}
     ${plan.local_source?link("runs/drafts","查看本机草稿","list","btn wide"):
       button("launch","核对并提交","run","primary wide",plan.id,!plan.can_launch)}
+    ${plan.matrix && link("matrix/"+plan.matrix.id,"查看矩阵 · "+plan.matrix.index+" / "+plan.matrix.count,"list","btn wide")}
+    ${plan.local_source && plan.settings && link("matrix/from-"+plan.id,"参数矩阵 · seed / fold","plus","btn wide")}
     <button type="submit" class="btn wide" form="experiment">${icon("refresh")}重新预览</button>
     <div class="preview-actions">
       ${button("plan-files","核对文件","list","small",plan.id,!plan.settings || plan.bytes==null,
