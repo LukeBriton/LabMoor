@@ -496,7 +496,7 @@ function observerPanel(r) {
       ${button("race-grant-checked","已核对授权","","small",r.id)}
     </div>`:html`<form id="race-share" class="local-share-terms" autocomplete="off"
       data-race="${r.id}" data-digest="${r.digest}">
-      <label>有效时长（分钟）
+      <label>期限（分钟）
         <input type="number" id="race-minutes" name="minutes" required min="1" max="1440" step="1"
           value="${minutes}" aria-describedby="race-term">
       </label>
@@ -620,7 +620,8 @@ export function detail(projects,info) {
         <div><dt>未入队预算</dt><dd>${r.remaining_trials} 项 · ${r.remaining_work} 个 epoch</dd></div>
         <div><dt>批准的累计上限</dt><dd>${r.max_trials} 项 · ${r.max_work} 个 epoch</dd></div>
       </dl>
-      <p>批准于 ${time(r.created,true)} · 授权截止 ${time(r.expires,true)} · <span data-zone>${zone()}</span></p>
+      <p>批准于 ${time(r.created,true)} · ${observing(info)?"晋级截止":"授权截止"} ${time(r.expires,true)}
+        · <span data-zone>${zone()}</span></p>
       <p>${live?"仅运行模式可追加轮次。队满时等待，300 秒授权不可续期。":"已停止追加轮次，未入队预算不再使用。"}
         到期或关闭搜索不会取消已入队任务。</p>
       ${live && modeHint(info.mode,true)}

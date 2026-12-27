@@ -1427,12 +1427,12 @@ p + .local-client { margin-top:14px; }
 .race-access dl > div { display:grid; grid-template-columns:96px minmax(0,1fr); }
 .race-access dt { color:var(--muted); font-size:12px; }
 .race-access .local-grant-id { display:block; line-height:1.55; }
-#race-share { display:grid; grid-template-columns:minmax(0,120px) auto; gap:8px; }
+#race-share { display:grid; grid-template-columns:minmax(0,120px) minmax(0,1fr); gap:8px; }
 #race-share .micro { grid-column:1/-1; line-height:1.6; }
 .race-grant-pending { padding:12px; border-left:3px solid var(--warn); background:var(--subtle); }
 @media (max-width:960px) {
   .race-access { grid-template-columns:minmax(0,1fr); gap:13px; }
-  #race-share { grid-template-columns:minmax(0,120px) max-content; }
+  #race-share { max-width:360px; }
 }
 @media (max-width:490px) {
   .race-access dl > div { grid-template-columns:minmax(0,1fr); }

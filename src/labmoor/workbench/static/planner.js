@@ -546,7 +546,7 @@ export function delegation(projects,scope,grants,bound=false,page,watching=false
           </div>`}
           ${observing && g.search && html`<div class="local-grant-report">
             <div class="inline">${link("race/"+g.search.race,"查看原搜索","search")}
-              搜索 ${hash(g.search.race)} · 方案 ${hash(g.search.digest)}</div>
+              <span>搜索 ${hash(g.search.race)}</span><span>方案 ${hash(g.search.digest)}</span></div>
             <p class="micro">${permissions.race}撤销不停止搜索。</p>
           </div>`}
           ${g.revoked && html`<span class="micro">撤销于 ${time(g.revoked,true)} <span data-zone>${zone()}</span></span>`}
