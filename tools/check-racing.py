@@ -358,6 +358,7 @@ def restore(case: Case, controller: str) -> str:
     assert counts["projects"] == 1 and counts["plans"] == counts["consumed"] == 6
     assert counts["tasks"] == 26 and counts["points"] == 38 and counts["queued"] == 4
     assert not counts["approved"]
+    assert counts["races"] == 4 and counts["active_races"] == 2 and counts["race_rounds"] == 6
     params = ["--file", archive, "--sha256", saved["sha256"]]
     assert case.call("verify-backup", *params) == saved
     case.home = case.folder / "恢复 & 分轮"
@@ -367,6 +368,9 @@ def restore(case: Case, controller: str) -> str:
     assert result["restored"] and result["mode"] == "PAUSED" and result["service"] == "STOPPED"
     assert result["counts"] == dry["counts"] and result["blocked"] == dry["blocked"] == 4
     assert result["counts"]["queued"] == 0 and raw == archive.read_bytes()
+    assert result["retired_races"] == dry["retired_races"] == 2
+    assert result["counts"]["active_races"] == 0
+    assert result["counts"]["races"] == 4 and result["counts"]["race_rounds"] == 6
     assert isinstance(result["controller"], str) and result["controller"] != controller
     return result["controller"]
 

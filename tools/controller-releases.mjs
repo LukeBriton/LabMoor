@@ -3,9 +3,9 @@ import {strict as assert} from "node:assert";
 
 export const previous=Object.freeze({
   dev7:8001, dev8:8002, dev9:8003, dev10:8004, dev11:8005, dev12:8005,
-  dev13:8006, dev14:8006, dev15:8007, dev16:8008, dev17:8008, dev18:8009, dev19:8009
+  dev13:8006, dev14:8006, dev15:8007, dev16:8008, dev17:8008, dev18:8009, dev19:8009, dev20:8009
 });
-export const current=8009;
+export const current=8010;
 
 export function browserOptions(minimum,{allowExpiry=false}={}) {
   const args=process.argv.slice(2);
