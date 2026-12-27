@@ -69,8 +69,10 @@ def _generation(db: DB, seq: int, controller: str, end: sqlite3.Row | None) -> N
         first["kind"] == "SERVICE"
         and first["state"] == "INITIALIZED"
         and first["actor"] == OPERATOR
+        and first["project"] is first["task"] is first["evidence"] is None
         and first["stamp"] == digest(["", *first[:-1]])
     )
+    codec.timestamp(first["at"])
     initial = identifier(first["subject"])
     restore = _EVENTS + "WHERE e.kind='SERVICE' AND e.state='RESTORED' "
     previous = db.execute(restore + "AND e.seq<? ORDER BY e.seq DESC LIMIT 1", (seq,)).fetchone()
@@ -84,7 +86,14 @@ def _generation(db: DB, seq: int, controller: str, end: sqlite3.Row | None) -> N
     if not previous:
         _check(controller == initial)
     else:
-        _check(controller != initial and controller != previous["subject"])
+        _check(
+            controller != initial
+            and not db.execute(
+                "SELECT 1 FROM events WHERE kind='SERVICE' AND state='RESTORED' "
+                "AND subject=? AND seq<? LIMIT 1",
+                (controller, seq),
+            ).fetchone()
+        )
     if following:
         _check(
             controller == following["subject"] and end is not None and end["seq"] < following["seq"]
@@ -100,7 +109,7 @@ def _generation(db: DB, seq: int, controller: str, end: sqlite3.Row | None) -> N
 
 def _issuance(
     db: DB,
-    start: sqlite3.Row,
+    previous_event: sqlite3.Row,
     event: sqlite3.Row,
     plan: Record,
     tasks: list[Record],
@@ -110,12 +119,19 @@ def _issuance(
 ) -> None:
     # A single transaction issues a normal grid. No intervening operation can borrow approval.
     first = event["seq"] - len(tasks) - 3
-    _check(first == start["seq"] + 1 if index == 1 else first > boundary)
+    _check(first == previous_event["seq"] + 1 if index == 1 else first > boundary)
     mode = db.execute(
         _EVENTS + "WHERE e.kind='SERVICE' AND e.seq<? ORDER BY e.seq DESC LIMIT 1", (first,)
     ).fetchone()
     plan_watch._sealed(mode)
-    _check(mode["state"] == "RUNNING" or (index == 1 and mode["state"] == "PAUSED"))
+    identifier(mode["subject"])
+    _check(
+        mode["project"] is mode["task"] is mode["evidence"] is None
+        and (
+            (mode["state"] == "RUNNING" and mode["actor"] == OPERATOR)
+            or (index == 1 and mode["state"] == "PAUSED" and mode["actor"] in (OPERATOR, "worker"))
+        )
+    )
     rows = db.execute(
         _EVENTS + "WHERE e.seq>=? AND e.seq<? ORDER BY e.seq", (first, event["seq"])
     ).fetchall()
@@ -128,7 +144,7 @@ def _issuance(
     ).fetchone()
     _check(decisions[0] == 3)
     previous = plan["created"]
-    _check(start["at"] <= previous)
+    _check(previous_event["at"] <= previous)
     for row in rows:
         plan_watch._sealed(row)
         _check(
@@ -157,7 +173,7 @@ def _round(
     db: DB,
     race: sqlite3.Row,
     preview: Record,
-    start: sqlite3.Row,
+    previous_event: sqlite3.Row,
     entry: sqlite3.Row,
     event: sqlite3.Row,
     index: int,
@@ -200,12 +216,21 @@ def _round(
         and len(grid) == stage["trials"]
     )
     tasks = sorted((task for task, _ in grid), key=lambda t: (t["seed"], t["rate"]))
-    _issuance(db, start, event, plan, tasks, index, boundary, race["expires"])
+    _issuance(db, previous_event, event, plan, tasks, index, boundary, race["expires"])
     trials = []
     boundary = event["seq"]
     for task in tasks:
         if task["epoch"]:
             reports._check_points(task, records.history(db, task))
+            # _bound checks the latest frame. Earlier measurements must also retain
+            # their original event seals before a completed grid can authorize another.
+            if task["epoch"] > 1:
+                for proof in db.execute(
+                    _EVENTS + "WHERE e.task=? AND e.kind='PROGRESS' ORDER BY e.seq",
+                    (task["id"],),
+                ):
+                    plan_watch._sealed(proof)
+                    codec.sha(proof["subject"])
         last = db.execute(
             "SELECT seq FROM events WHERE task=? AND kind='TASK' ORDER BY seq DESC LIMIT 1",
             (task["id"],),
@@ -239,7 +264,8 @@ def _round(
 
 
 def _read(db: DB, key: str) -> tuple[Record, list[int]]:
-    race = db.execute("SELECT * FROM races WHERE id=?", (key,)).fetchone()
+    # The closed preview is under 1 KiB at every legal grid size.
+    race = db.execute("SELECT * FROM races WHERE id=? AND length(preview)<=4096", (key,)).fetchone()
     _check(race is not None)
     identifier(key)
     raw = race["preview"]
@@ -282,7 +308,16 @@ def _read(db: DB, key: str) -> tuple[Record, list[int]]:
             prior = digest(rounds[-1])
             rates = rounds[-1]["decision"]["selected"]
         current, boundary = _round(
-            db, race, preview, start, entry, events[index], index, prior, rates, boundary
+            db,
+            race,
+            preview,
+            events[index - 1],
+            entry,
+            events[index],
+            index,
+            prior,
+            rates,
+            boundary,
         )
         rounds.append(current)
         revisions.append(entry["seq"])
