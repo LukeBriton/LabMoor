@@ -47,6 +47,18 @@ class Session:
         self._identity = policy.identity(policy.plain(self.launcher))
         self._sha = policy.hash_bytes(content)
 
+    def pending(self) -> tuple[Path, str]:
+        """Identify the original, unconsumed launch page for a local desktop client."""
+        with self.lock:
+            require(self._code and time.monotonic() < self.deadline, "PAIRING_EXPIRED", 3)
+            require(
+                policy.identity(policy.plain(self.launcher)) == self._identity
+                and policy.hash_bytes(policy.stable(self.launcher, 4096)) == self._sha,
+                "MANAGEMENT_CHANGED",
+                3,
+            )
+            return self.launcher, self._sha
+
     def _retire(self) -> None:
         self._code = None
         try:

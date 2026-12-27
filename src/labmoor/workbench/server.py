@@ -222,21 +222,31 @@ class Server(ThreadingHTTPServer):
     def reopen(self) -> None:
         """Called only on the local accept loop. A partially read request counts as busy."""
         require(self.app.authorize is None, "INTERACTIVE_ONLY", 3)
+        with self.exclusive(in_request=False):
+            self._replace_session()
+
+    def _replace_session(self) -> None:
+        require(self.app.authorize is None, "INTERACTIVE_ONLY", 3)
+        app = Service(self.app.home)
+        session = Session(self.app.home, self.origin)
+        try:
+            self.app.reader.close()
+            self.app.reviews.clear()
+            self.session.close()
+            self.app, self.session = app, session
+        except BaseException:
+            session.close()
+            raise
+
+    @contextmanager
+    def exclusive(self, *, in_request: bool) -> Iterator[None]:
+        """Reserve all slots except the one held by a desktop request, if any."""
         reserved = 0
         try:
-            for _ in range(CONNECTIONS):
+            for _ in range(CONNECTIONS - int(in_request)):
                 require(self.slots.acquire(blocking=False), "WORKBENCH_BUSY", 3)
                 reserved += 1
-            app = Service(self.app.home)
-            session = Session(self.app.home, self.origin)
-            try:
-                self.app.reader.close()
-                self.app.reviews.clear()
-                self.session.close()
-                self.app, self.session = app, session
-            except BaseException:
-                session.close()
-                raise
+            yield
         finally:
             for _ in range(reserved):
                 self.slots.release()
