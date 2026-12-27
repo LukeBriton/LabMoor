@@ -1,6 +1,7 @@
 """An observation grant follows one approval even when the plan is approved twice."""
 
 from contextlib import closing
+from unittest.mock import patch
 
 import pytest
 from test_controller_decisions import project, write
@@ -10,7 +11,7 @@ from test_controller_plan_watch import complete, copy_ledger
 from test_controller_racing import detail, launch
 from test_controller_reviews import grant
 
-from labmoor.controller import identity, operations, records, store, worker
+from labmoor.controller import identity, operations, race_history, records, store, worker
 from labmoor.private import Problem, digest, encode
 
 
@@ -78,6 +79,26 @@ def test_same_preview_is_not_a_shared_search_and_revoke_is_independent(service):
     assert observer(service, another)["search"] == view
     assert detail(service, second)["state"] == "ACTIVE"
     store.verify(service.db)
+
+
+def test_one_private_replay_per_request_is_never_reused_between_pages(service):
+    first = launch(service, project(service), epochs=[2, 3])
+    token = authorize(service, first)
+    args = dict(index=1, seed=2, rate=20, limit=1)
+    with patch.object(race_history, "detail", wraps=race_history.detail) as replay:
+        for index, (action, spec) in enumerate(
+            [("health", {}), ("race-status", {}), ("race-curve", args)], 1
+        ):
+            observer(service, token, action, **spec)
+            assert replay.call_count == index
+    while task := worker.claim(service):
+        complete(service, task)
+    page = observer(service, token, "race-curve", **args)["curve"]
+    assert page["next"] == 1
+    with service.transaction(write=True) as db:
+        db.execute("UPDATE race_rounds SET prior=? WHERE stage=2", ("2" * 64,))
+    with pytest.raises(Problem, match="GRANT_DENIED"):
+        observer(service, token, "race-curve", after=page["next"], **args)
 
 
 def test_replayed_round_decisions_and_paginated_curves_match_task_history(service):

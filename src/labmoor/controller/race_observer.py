@@ -37,16 +37,22 @@ def _bound(db: DB, project: str, binding: Record) -> Record:
 
 def validate(db: DB, service: Store, project: str, binding: Record) -> Record:
     data = _bound(db, project, binding)
-    if data["state"] == "ACTIVE":
-        require(data["preview"]["controller"] == service.root.id, "RACE_DAMAGED", 5)
+    _current(service, data)
     return data
 
 
-def origin(db: DB, project: str, binding: Record, cache: WatchCache | None) -> int:
+def _current(service: Store, data: Record) -> None:
+    if data["state"] == "ACTIVE":
+        require(data["preview"]["controller"] == service.root.id, "RACE_DAMAGED", 5)
+
+
+def origin(
+    db: DB, project: str, binding: Record, cache: WatchCache | None
+) -> tuple[int, Record | None]:
     """Verify each distinct binding once per offline snapshot or grant listing."""
     key = ("race/" + project, binding["race"], binding["digest"])
     if cache is not None and key in cache:
-        return cache[key]
+        return cache[key], None
     try:
         data = _bound(db, project, binding)
     except Problem as exc:
@@ -58,7 +64,7 @@ def origin(db: DB, project: str, binding: Record, cache: WatchCache | None) -> i
     seq = int(first[0])
     if cache is not None:
         cache[key] = seq
-    return seq
+    return seq, data
 
 
 def _round(row: Record) -> Record:
@@ -86,14 +92,16 @@ def _round(row: Record) -> Record:
 
 
 def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Record:
-    if scope.role != "race" or scope.search is None or scope.project is None:
+    data = scope.observed
+    if scope.role != "race" or data is None or scope.project is None:
         raise Problem("PERMISSION_DENIED", 3)
     require(action in READS or action == "health", "PERMISSION_DENIED", 3)
     if action == "race-curve":
         fields(args, "index seed rate", "after limit")
     else:
         fields(args)
-    data = validate(db, service, scope.project, scope.search)
+    require(data["project"] == scope.project, "GRANT_DENIED", 3)
+    _current(service, data)
     ref = digest([FORMAT, data["id"], data["digest"]])
     metric = data["metric"]
     if action == "health":

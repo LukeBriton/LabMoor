@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .. import __version__
 from ..execution import codec
@@ -39,13 +39,14 @@ class Scope:
     permit: Record | None = None
     snapshot: Record | None = None
     watch: Record | None = None
-    search: Record | None = None
+    # A private, verified replay. Only used while this read transaction is open.
+    observed: Record | None = field(default=None, repr=False)
 
     def select(self, project: str | None) -> str | None:
         require(
             self.snapshot is None
             and self.watch is None
-            and self.search is None
+            and self.observed is None
             and self.role not in ("report", "watch", "race"),
             "PERMISSION_DENIED",
             3,
@@ -63,7 +64,7 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
     row = db.execute("SELECT rowid,* FROM grants WHERE id=?", (identifier(actor),)).fetchone()
     require(row and 0 < row["rowid"] < permits.CURSOR_END, "GRANT_DENIED", 3)
     require(row["revoked"] is None, "GRANT_REVOKED", 3)
-    summary = permits.issued(db, dict(row))
+    summary, observed = permits.resolve(db, dict(row))
     require(
         not db.execute(
             "SELECT 1 FROM events WHERE kind='REVOKED' AND subject=?", (actor,)
@@ -79,7 +80,7 @@ def authorize(db: DB, service: Store, actor: str, action: str) -> Scope:
         from . import race_observer
 
         require(action in race_observer.READS or action == "health", "PERMISSION_DENIED", 3)
-        return Scope(actor, role, row["project"], row["expires"], search=summary["search"])
+        return Scope(actor, role, row["project"], row["expires"], observed=observed)
     if role == "watch":
         require(action in WATCH or action == "health", "PERMISSION_DENIED", 3)
         return Scope(actor, role, row["project"], row["expires"], watch=summary["watch"])

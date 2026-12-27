@@ -201,6 +201,14 @@ def issued(
     db: DB, raw: Record, *, version: int | None = None, watch_cache: WatchCache | None = None
 ) -> Record:
     """Verify the effective role including its limits, never just the backing read row."""
+    return resolve(db, raw, version=version, watch_cache=watch_cache)[0]
+
+
+def resolve(
+    db: DB, raw: Record, *, version: int | None = None, watch_cache: WatchCache | None = None
+) -> tuple[Record, Record | None]:
+    """Return a verified grant and its search replay for use in this transaction only."""
+    observed = None
     # Offline review history also resolves its original authors in 8007 and 8008.
     if version is None:
         version = int(db.execute("PRAGMA user_version").fetchone()[0])
@@ -216,7 +224,7 @@ def issued(
     if "search" in data:
         from . import race_observer
 
-        origin = race_observer.origin(db, data["project"], data["search"], watch_cache)
+        origin, observed = race_observer.origin(db, data["project"], data["search"], watch_cache)
         require(origin < sequence, "GRANT_DENIED", 3)
         _watch_seconds(db, data)
     if "watch" in data:
@@ -236,7 +244,7 @@ def issued(
             "GRANT_DENIED",
             3,
         )
-    return data
+    return data, observed
 
 
 def watch_request(db: DB, data: Record) -> str:
