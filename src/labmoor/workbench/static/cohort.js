@@ -1,6 +1,7 @@
 // Group assignments are entered by the operator. Alignment and statistics are service results.
 import {cohortEvidence,control,LocalError} from "./api.js";
 import {button,byId,empty,html,link,mount,note,option,short} from "./common.js";
+import {open} from "./dialogs.js";
 
 export const errors={
   COHORT_CHANGED:"来源或结果与本次方案不符，已移除旧结果。请刷新并重新核对。",
@@ -77,7 +78,8 @@ export async function read() {
   check(items.length<=128 && new Set(items.map(t=>t.id)).size===items.length);
   const ready=items.filter(t=>t.state==="READY");
   for (const item of ready) {
-    check(/^[a-f0-9]{32}$/.test(item.id) && sha.test(item.sha256) && sha.test(item.receipt || "") &&
+    check(typeof item.id==="string" && /^[a-f0-9]{32}$/.test(item.id) &&
+      typeof item.sha256==="string" && sha.test(item.sha256) && typeof item.receipt==="string" && sha.test(item.receipt) &&
       ["csv","jsonl"].includes(item.format) && typeof item.label==="string" && item.received===item.size);
   }
   for (const group of draft.groups) for (const member of group.members) {
@@ -215,7 +217,8 @@ function design(form) {
   if ((axis!=="seed" && axis!=="fold") || (split!=="val" && split!=="test") ||
       (metric!=="accuracy" && metric!=="uar" && metric!=="f1" && metric!=="loss"))
     throw new LocalError("INVALID_REQUEST");
-  if (!step || !count(Number(step))) return problem(form,"step","步号必须是 0 至 9007199254740991 的整数。");
+  if (!/^\d+$/.test(step) || !count(Number(step)))
+    return problem(form,"step","步号必须是 0 至 9007199254740991 的整数。");
   const labels=new Set(),ids=new Set(),units=new Set();
   for (const [i,group] of groups.entries()) {
     const name=group.label.toLowerCase();
@@ -228,10 +231,10 @@ function design(form) {
       if (ids.has(member.id) || !library.some(t=>t.id===member.id))
         return problem(form,"file-"+key,"请选择尚未分配的文件。同一资料的不同片段不能作为独立样本。");
       ids.add(member.id);
-      if (!member.segment || !count(Number(member.segment),63))
+      if (!/^\d+$/.test(member.segment) || !count(Number(member.segment),63))
         return problem(form,"segment-"+key,"请填写 0 至 63 的片段号。");
       const unit=Number(member.unit);
-      if (!member.unit || !count(unit,999999) || assigned.has(unit))
+      if (!/^\d+$/.test(member.unit) || !count(unit,999999) || assigned.has(unit))
         return problem(form,"unit-"+key,"请填写 0 至 999999 的整数，同组内不能重复编号。");
       units.add(unit);
       assigned.add(unit);
@@ -355,9 +358,9 @@ function confirmation(p) {
   </section>`;
 }
 
-/** @param {CohortCell} cell */
-function point(cell) {
-  return html`<td>${cell.status==="OK"?html`<strong>${cell.value}</strong>`:
+/** @param {CohortCell} cell @param {string} label */
+function point(cell,label) {
+  return html`<td data-label="${label}">${cell.status==="OK"?html`<strong>${cell.value}</strong>`:
     html`<span class="warn">${missing[cell.status]}</span>`}
     ${cell.line!==null && html`<span class="sub">行 ${cell.line} · 偏移 ${cell.offset} B · 长度 ${cell.length} B</span>`}
     ${cell.id && html`<span class="sub">资料 ${short(cell.id)}</span>`}</td>`;
@@ -394,19 +397,21 @@ function results({preview:p,result:r}) {
         <th scope="col">差值均值</th><th scope="col">差值标准差</th><th scope="col">胜 / 平 / 负</th>
       </tr></thead><tbody>${r.groups.map((g,i)=>html`<tr>
         <th scope="row">${d.groups[i].label}${!i && html`<span class="sub">基线</span>`}</th>
-        ${ranked && html`<td>${g.rank}</td>`}<td>${g.available}</td><td>${g.n}</td>
-        <td>${number(g.mean)}</td><td>${number(g.stdev)}</td><td>${number(g.delta_mean)}</td><td>${number(g.delta_stdev)}</td>
-        <td>${i && enough?[g.wins,g.ties,g.losses].join(" / "):"—"}</td>
+        ${ranked && html`<td data-label="名次">${g.rank}</td>`}
+        <td data-label="有效数">${g.available}</td><td data-label="n">${g.n}</td>
+        <td data-label="均值">${number(g.mean)}</td><td data-label="标准差">${number(g.stdev)}</td>
+        <td data-label="差值均值">${number(g.delta_mean)}</td><td data-label="差值标准差">${number(g.delta_stdev)}</td>
+        <td data-label="胜 / 平 / 负">${i && enough?[g.wins,g.ties,g.losses].join(" / "):"—"}</td>
       </tr>`)}</tbody></table>
     </div>
     <h3>逐编号测量矩阵</h3>
-    <p class="micro">只对齐精确步号，不插值、不补零。原行号从 1 起，偏移从 0 起，长度含原行尾。窄屏可横向滚动。</p>
+    <p class="micro">只对齐精确步号，不插值、不补零。原行号从 1 起，偏移从 0 起，长度含原行尾。</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="逐编号测量矩阵">
       <table class="cohort-table cohort-matrix"><thead><tr><th scope="col">${axes[d.axis]}</th>
         ${d.groups.map(g=>html`<th scope="col">${g.label}</th>`)}</tr></thead>
         <tbody>${p.units.map((unit,j)=>html`<tr>
-          <th scope="row">${unit}<span class="sub ${r.common.includes(unit)?"good":"warn"}">${r.common.includes(unit)?"共同":"排除"}</span></th>
-          ${d.groups.map((_,i)=>point(r.cells[i*p.units.length+j]))}
+          <th scope="row">${axes[d.axis]} ${unit}<span class="sub ${r.common.includes(unit)?"good":"warn"}">${r.common.includes(unit)?"共同":"排除"}</span></th>
+          ${d.groups.map((g,i)=>point(r.cells[i*p.units.length+j],g.label))}
         </tr>`)}</tbody>
       </table>
     </div>
@@ -431,6 +436,7 @@ export async function preview(form) {
   const input=design(form);
   if (!input) return;
   const at=revision;
+  mount(byId("cohort-output"),html`<p role="status">正在核对所选的本机指标文件…</p>`);
   const packet=await control("series-cohort",{design:input});
   if (at!==revision || location.hash!=="#cohort" || !form.isConnected) return;
   exact(packet,"preview");
@@ -449,12 +455,13 @@ async function confirm() {
   const prior=review;
   clear();
   const at=revision;
+  mount(byId("cohort-output"),html`<p role="status">正在重新核对原件并计算共同编号…</p>`);
   const response=await cohortEvidence(input,prior.digest);
   if (at!==revision || location.hash!=="#cohort" || !form.isConnected) return;
   exact(response.value,"preview result");
   const {preview:p,result}=response.value;
   validatePreview(p,input);
-  check(p.digest===prior.digest);
+  check(p.digest===prior.digest && JSON.stringify(p)===JSON.stringify(prior));
   validateResult(p,result);
   evidence=response;
   review=p;
@@ -473,9 +480,11 @@ async function segments(key,form) {
       t.sha256!==item.sha256 || summary.rows!==item.rows) throw new LocalError("SERIES_CHANGED");
   const panel=byId("cohort-hint-"+key);
   mount(panel,html`<details open><summary>${item.label} · 按拆分查看片段</summary>
-    ${summary.groups.map(g=>html`<div class="inline">
-      ${button("cohort-pick","选片段 "+g.segment,"","small",key+"-"+g.segment)}
-      <span>${g.split==="train"?"训练集":splits[g.split]} · 步号 ${g.first_step} 至 ${g.last_step} · ${g.rows} 行</span>
+    ${[...new Set(summary.groups.map(g=>g.segment))].map(segment=>html`<div class="inline">
+      ${button("cohort-pick","选片段 "+segment,"","small",key+"-"+segment)}
+      ${summary.groups.filter(g=>g.segment===segment).map(g=>html`<span>
+        ${g.split==="train"?"训练集":splits[g.split]} · 步号 ${g.first_step} 至 ${g.last_step} · ${g.rows} 行
+      </span>`)}
     </div>`)}
   </details>`);
   panel.querySelector("summary")?.focus();
@@ -509,13 +518,18 @@ export async function act(action,value,save) {
   const size=groups.flatMap(g=>g.members).length;
   const room=size<Math.min(library.length,24);
   let focus="axis";
-  if (action==="cohort-reset") draft=initial();
+  if (action==="cohort-reset") {
+    if (!await open("重置比较方案",html`<p>将清空本页分组、预览和结果。已接收的指标文件仍会保留。</p>`,"重置方案")) return;
+    draft=initial();
+  }
   else if (action==="cohort-group" && groups.length<6 && room) {
     let index=1;
     while (groups.some(g=>g.label==="候选 "+index)) index++;
     focus="label-"+groups.length;
     groups.push({label:"候选 "+index,members:[blank()]});
   } else if (action==="cohort-remove" && i>0 && groups.length>2) {
+    if (groups[i].members.some(m=>m.id) && !await open("移除候选组",
+      html`<p>将移除「${groups[i].label}」的全部文件分配。已接收的指标文件仍会保留。</p>`,"移除组")) return;
     groups.splice(i,1);
     focus="label-"+Math.min(i,groups.length-1);
   } else if (action==="cohort-add" && room) {

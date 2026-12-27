@@ -600,7 +600,8 @@ async function showError(error) {
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
       field.setAttribute("disabled","");
     }
-    mount(warning,html`${note("当前页面保留上次读取的内容，写入已停用。"+(messages[code] || explain(code))+" · "+code,"bad")}
+    const status=page==="cohort"?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
+    mount(warning,html`${note(status+(messages[code] || explain(code))+" · "+code,"bad")}
       ${unknown && note("本次写入结果待核对，请勿重复提交。","warn")}
       ${button("reload","重新读取","refresh","small")}`);
     warning.scrollIntoView({block:"start"});
