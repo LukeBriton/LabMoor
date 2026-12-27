@@ -22,7 +22,8 @@
 1. `file-preview-start {kind,size,sha256,restart_at,mappings,omit_zero_lr}`
    返回 `{id,chunk:49152,seconds:180}`。kind 为 `csv`、`jsonl`、`trainer` 或 `lightning`。
    前两者沿用 1 MiB 限制，转换原件最多 4 MiB。`restart_at` 默认 []，Trainer 从 1 计记录，
-   Lightning 从 1 计物理行含表头。`mappings` 默认 null，自定义时为 Lightning 的
+   Lightning 从 1 计物理行含表头。为保留第一段，接收原件前检查 Trainer 位置为 2–16384，
+   Lightning 为 3–16385。收齐后再次按实际内容核对。`mappings` 默认 null，自定义时为 Lightning 的
    `--map` 参数字符串数组。`omit_zero_lr` 为布尔值。标准数值文件只接受默认选项。
 2. `file-preview-append {id,offset,data}`，每次发送连续的标准 Base64，除最后一段外
    正好 49,152 原始字节。返回 `{received,preview}`，未收齐时 preview 为 null。
