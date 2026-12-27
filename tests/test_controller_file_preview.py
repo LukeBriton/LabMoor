@@ -61,6 +61,9 @@ def open_slot(shelf, raw=CSV, kind="lightning", **changes):
         dict(sha256=[]),
         dict(sha256="0" * 63),
         dict(restart_at=[1]),
+        dict(kind="lightning", restart_at=[2]),
+        dict(kind="lightning", restart_at=[16386]),
+        dict(kind="trainer", restart_at=[16385]),
         dict(restart_at=True),
         dict(restart_at=[True]),
         dict(restart_at=[3, 3]),
@@ -86,6 +89,16 @@ def test_no_path_no_hidden_defaults_or_unlimited_buffers(changes):
         with pytest.raises(Problem):
             shelf.handle("file-preview-start", dict(options(), **changes))
     assert open_slot(shelf) != open_slot(shelf)
+
+
+@pytest.mark.parametrize(
+    "kind,bounds",
+    [("lightning", [3, 16385]), ("trainer", [2, 16384])],
+)
+def test_admit_exact_format_bounds_before_receiving_content(kind, bounds):
+    shelf = file_preview.Previews()
+    key = open_slot(shelf, kind=kind, restart_at=bounds)
+    assert shelf.handle("file-preview-drop", {"id": key}) == {"closed": True}
 
 
 def test_capacity_and_fixed_expiry_apply_to_incomplete_and_completed_uploads(monkeypatch):
