@@ -12,10 +12,12 @@ import importlib.metadata
 import json
 import os
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
@@ -24,6 +26,37 @@ ENTRY = "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import m
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+@contextmanager
+def disposable(prefix):
+    """An exited Windows service may briefly retain its synthetic working directory."""
+    tmp = tempfile.TemporaryDirectory(prefix=prefix)
+    path = Path(tmp.name).resolve(strict=True)
+    original = path.stat()
+    try:
+        yield path
+    finally:
+        for attempt in range(6):
+            try:
+                tmp.cleanup()
+                break
+            except PermissionError as error:
+                if (
+                    os.name != "nt"
+                    or attempt == 5
+                    or getattr(error, "winerror", None) not in (5, 32)
+                ):
+                    raise
+                time.sleep(0.02 * 2**attempt)
+                current = path.lstat()
+                if (
+                    not os.path.samestat(original, current)
+                    or not stat.S_ISDIR(current.st_mode)
+                    or getattr(current, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    or path.resolve(strict=True) != path
+                ):
+                    raise
 
 
 def app(wheel):
@@ -255,8 +288,8 @@ def main():
     case = None
     try:
         entry = app(args.require_wheel)
-        with tempfile.TemporaryDirectory(prefix="lm-series-") as tmp:
-            case = Check(entry, Path(tmp).resolve())
+        with disposable("lm-series-") as tmp:
+            case = Check(entry, tmp)
             case.exercise()
     except Exception:
         stage = case.stage if case else "installation"

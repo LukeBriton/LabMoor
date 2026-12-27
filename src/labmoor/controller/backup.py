@@ -453,9 +453,11 @@ def _retire(db: store.DB, source: Record, sha256: str) -> None:
             state="DRAFT",
             evidence=stamp,
         )
-    delegates = db.execute("SELECT id,project,role,expires FROM grants WHERE revoked IS NULL")
+    delegates = db.execute("SELECT * FROM grants WHERE revoked IS NULL")
+    watches: permits.WatchCache = {}
     for row in delegates.fetchall():
         key = row["id"]
+        grant = permits.issued(db, dict(row), watch_cache=watches)
         db.execute("UPDATE grants SET revoked=? WHERE id=?", (now, key))
         store.event(
             db,
@@ -463,7 +465,8 @@ def _retire(db: store.DB, source: Record, sha256: str) -> None:
             "REVOKED",
             project=row["project"],
             subject=key,
-            evidence=digest(permits.issued(db, dict(row, revoked=now))),
+            evidence=digest(dict(grant, revoked=now)),
+            at=now,
         )
     pending = db.execute("SELECT id,project FROM tasks WHERE state='QUEUED'")
     reason = "RESTORED_REVIEW_REQUIRED"

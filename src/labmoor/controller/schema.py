@@ -15,6 +15,7 @@ from . import (
     SCHEMA,
     SERIES_SCHEMA,
     SHARE_SCHEMA,
+    TEMPLATE_SCHEMA,
 )
 
 TABLES = {
@@ -157,6 +158,15 @@ TABLES["grid_templates"] = """(
 DDL["grid_templates"] = f"CREATE TABLE grid_templates {TABLES['grid_templates']}"
 
 
+TEMPLATE_DDL = DDL.copy()
+TABLES["grant_watches"] = """(
+        grant_id TEXT PRIMARY KEY NOT NULL REFERENCES grants,
+        plan TEXT NOT NULL REFERENCES plans, digest TEXT NOT NULL,
+        metric TEXT NOT NULL, threshold INTEGER NOT NULL
+    )"""
+DDL["grant_watches"] = f"CREATE TABLE grant_watches {TABLES['grant_watches']}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
@@ -167,6 +177,7 @@ def layout(version: int) -> dict[str, str]:
         SERIES_SCHEMA: SERIES_DDL,
         SHARE_SCHEMA: SHARE_DDL,
         REVIEW_SCHEMA: REVIEW_DDL,
+        TEMPLATE_SCHEMA: TEMPLATE_DDL,
         SCHEMA: DDL,
     }[version]
 
@@ -176,10 +187,15 @@ def tables(version: int) -> tuple[str, ...]:
     return tuple(name for name in TABLES if name in definitions)
 
 
-def check(db: sqlite3.Connection, version: int = SCHEMA) -> None:
-    require(db.execute("PRAGMA user_version").fetchone()[0] == version, "INCOMPATIBLE", 3)
+def matches(db: sqlite3.Connection, version: int = SCHEMA) -> bool:
+    if version not in READABLE or db.execute("PRAGMA user_version").fetchone()[0] != version:
+        return False
     definitions = dict(db.execute("SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL"))
-    require(definitions == layout(version), "INCOMPATIBLE", 3)
+    return definitions == layout(version)
+
+
+def check(db: sqlite3.Connection, version: int = SCHEMA) -> None:
+    require(matches(db, version), "INCOMPATIBLE", 3)
 
 
 def upgrade(db: sqlite3.Connection, version: int) -> None:

@@ -1,0 +1,22 @@
+/** Known controller schemas exercised by the isolated Chromium fixtures. */
+import {strict as assert} from "node:assert";
+
+export const previous=Object.freeze({
+  dev7:8001, dev8:8002, dev9:8003, dev10:8004, dev11:8005, dev12:8005,
+  dev13:8006, dev14:8006, dev15:8007, dev16:8008, dev17:8008
+});
+export const current=8009;
+
+export function browserOptions(minimum,{allowExpiry=false}={}) {
+  const args=process.argv.slice(2);
+  const source=args.includes("--source");
+  const installed=args.includes("--require-wheel");
+  const expiry=args.includes("--expiry");
+  const older=args.filter(x=>Object.hasOwn(previous,x.slice(2)) && x.startsWith("--"));
+  assert(source!==installed && (!expiry || allowExpiry) && older.length<=1);
+  assert(args.length===1+Number(expiry)+older.length,"Unknown or duplicate check argument");
+  if (older.length) {
+    assert(Number(older[0].slice(5))>=minimum,"Select a supported older installation");
+  }
+  return {source,expiry,older,schema:older.length?previous[older[0].slice(2)]:current};
+}

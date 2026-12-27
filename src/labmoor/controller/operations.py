@@ -264,22 +264,36 @@ def cancel(db: DB, scope: Scope, args: Record) -> Record:
 
 
 def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
+    at = None
     if action == "grant":
-        restricted = args.get("role") == "submit"
-        sharing = args.get("role") == "report"
-        required = " plan digest" if restricted else " report digest" if sharing else ""
+        role = args.get("role", "")
+        require(
+            role in ("read", "prepare", "execute", "submit", "report", "watch"), "INVALID_REQUEST"
+        )
+        required = {
+            "submit": " plan digest",
+            "report": " report digest",
+            "watch": " plan digest metric threshold",
+        }
         fields(
             args,
-            "project role seconds" + required,
-            "approved_until revision" if restricted else "",
+            "project role seconds" + required.get(role, ""),
+            "approved_until revision" if role == "submit" else "",
         )
         project = project_info(db, Scope(), args["project"])["id"]
-        role = args["role"]
-        require(role in ("read", "prepare", "execute", "submit", "report"), "INVALID_REQUEST")
         seconds = number(args["seconds"], 60, 86400)
         permits.check_index(db, adding=True)
-        expires = expiry(seconds)
-        if restricted:
+        if role == "watch":
+            from . import plan_watch
+
+            watch = {k: args[k] for k in ("plan", "digest", "metric", "threshold")}
+            plan_watch.validate(db, project, watch)
+            # One timestamp makes the requested lifetime verifiable from the sealed receipt.
+            at = codec.now()
+            expires = (datetime.fromisoformat(at) + timedelta(seconds=seconds)).isoformat()
+        else:
+            expires = expiry(seconds)
+        if role == "submit":
             plan = reviewed(
                 db, Scope(), {k: args[k] for k in ("plan", "digest", "revision") if k in args}
             )
@@ -293,7 +307,7 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
                 3,
             )
             expires = min(plan["expires"], expires)
-        if sharing:
+        elif role == "report":
             from . import shared_report
 
             binding = dict(report=identifier(args["report"]), sha256=args["digest"])
@@ -305,34 +319,43 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
             (
                 key,
                 project,
-                "read" if restricted or sharing else role,
+                "read" if role in required else role,
                 expires,
                 policy.hash_bytes(secret),
             ),
         )
-        if restricted:
+        if role == "submit":
             db.execute(
                 "INSERT INTO grant_plans VALUES(?,?,?,?,?)",
                 (key, plan["id"], plan["digest"], plan["expires"], decision),
             )
-        if sharing:
+        elif role == "report":
             db.execute(
                 "INSERT INTO grant_reports VALUES(?,?,?)",
                 (key, binding["report"], binding["sha256"]),
             )
+        elif role == "watch":
+            db.execute(
+                "INSERT INTO grant_watches VALUES(?,?,?,?,?)",
+                (key, watch["plan"], watch["digest"], watch["metric"], watch["threshold"]),
+            )
+        raw = db.execute("SELECT * FROM grants WHERE id=?", (key,)).fetchone()
+        data = permits.describe(db, dict(raw))
+        require(data["role"] == role, "GRANT_DENIED", 3)
+        if role == "watch":
+            require(encode(data["watch"]) == encode(watch), "GRANT_DENIED", 3)
     else:
         fields(args, "grant")
         key = identifier(args["grant"])
+        raw = db.execute("SELECT * FROM grants WHERE id=?", (key,)).fetchone()
+        require(raw and raw["revoked"] is None, "GRANT_DENIED", 3)
+        data = permits.issued(db, dict(raw))
+        at = codec.now()
         updated = db.execute(
-            "UPDATE grants SET revoked=? WHERE id=? AND revoked IS NULL", (codec.now(), key)
+            "UPDATE grants SET revoked=? WHERE id=? AND revoked IS NULL", (at, key)
         )
         require(updated.rowcount == 1, "GRANT_DENIED", 3)
-    data = dict(
-        db.execute(
-            "SELECT id,project,role,expires,revoked FROM grants WHERE id=?", (key,)
-        ).fetchone()
-    )
-    data = permits.describe(db, data) if action == "grant" else permits.issued(db, data)
+        data["revoked"] = at
     event(
         db,
         OPERATOR,
@@ -340,6 +363,7 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
         project=data["project"],
         subject=key,
         evidence=digest(data),
+        at=at,
     )
     return dict(grant=data)
 
@@ -421,6 +445,10 @@ def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> 
                 require(
                     row["stamp"] == digest([actor, request, stamp, result]), "REQUEST_CHANGED", 5
                 )
+                if action in ("grant", "revoke"):
+                    permits.verify_receipt(db, actor, action, stamp, result)
+                    if action == "grant":
+                        require(result["grant"]["role"] == params.get("role"), "REQUEST_CHANGED", 5)
                 if action in ("template-save", "template-apply"):
                     from . import grid_templates
 

@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,15 @@ REQUIRED_SDIST = {
     "docs/35-grid-templates.md",
     "docs/36-report-screening.md",
     "docs/37-trainer-history.md",
+    "docs/38-plan-watch.md",
+    "tools/offline-manual.py",
+    "tools/check-manual.mjs",
+    "tools/controller-releases.mjs",
+    "tools/check-watch-mcp.py",
+    "tools/check-plan-watch.mjs",
+    "src/labmoor/agent/watch.py",
+    "src/labmoor/controller/plan_watch.py",
+    "src/labmoor/workbench/static/watch.js",
     "examples/trainer.synthetic.json",
     "tools/check-screening.mjs",
     "tools/check-trainer-history.py",
@@ -442,6 +452,7 @@ def build(commit, dest):
             "docs/35-grid-templates.md",
             "docs/36-report-screening.md",
             "docs/37-trainer-history.md",
+            "docs/38-plan-watch.md",
             "examples/trainer.synthetic.json",
             "examples/metrics.synthetic.csv",
             "examples/metrics.candidate.synthetic.csv",
@@ -454,6 +465,19 @@ def build(commit, dest):
             target = output / Path(path).name
             target.write_bytes(data)
             support.append(target)
+        guides = [src / path for path in paths if path.endswith(".md")]
+        samples = [src / path for path in paths if path.startswith("examples/")]
+        manual = output / "Manual.html"
+        render = runpy.run_path(str(src / "tools" / "offline-manual.py"))["render"]
+        manual.write_bytes(render(guides, samples))
+        verify(
+            all(
+                template.count(f'href="Manual.html#chapter-{path.name.split("-")[0]}"') == 1
+                for path in guides
+            ),
+            "manual navigation",
+        )
+        support.append(manual)
         kit = offline_kit(output, version, timestamp, [wheel, *support])
         files.extend([*support, kit])
         checks = output / "SHA256SUMS"

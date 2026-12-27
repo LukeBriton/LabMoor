@@ -364,7 +364,7 @@ function templateEvidence(source) {
 }
 
 /** @param {LocalProject[]} projects @param {LocalPlan[]} plans */
-export function proposals(projects,plans,bound=false,templates=false) {
+export function proposals(projects,plans,bound=false,templates=false,watching=false) {
   if (!plans.length) return html`<section class="panel">${empty("没有匹配的计划",
     "保存草稿后，可以核对本机参数、依赖和来源。","flask")}</section>`;
   return html`<section class="panel">
@@ -401,6 +401,8 @@ export function proposals(projects,plans,bound=false,templates=false) {
           false,"复制参数到新草稿，从第 1 轮开始训练")}
         ${bound && p.state==="APPROVED" && !p.review_blocker && !p.continuation && !expired(p) &&
           button("permit-plan","委托入队","shield","small subtle",p.id,false,"只委托此计划的入队权限")}
+        ${watching && p.state==="CONSUMED" && !p.continuation &&
+          button("watch-plan","观察进度","pulse","small primary",p.id,false,"查看全部组合并核对一项指标目标")}
         ${p.review?.status==="DRAFT" && !p.review_blocker && button("review-request","送审","","small",p.id)}
         ${p.review && (p.state==="DRAFT" || p.state==="APPROVED") &&
           button("review-close",p.state==="DRAFT"?"拒绝":"撤回批准","","small danger",p.id)}
@@ -457,7 +459,8 @@ export async function review(p,projects) {
 
 /** @type {Record<LocalRole,string>} */
 const roles={
-  read:"只读",prepare:"准备草稿",execute:"执行已批准计划",submit:"仅此计划入队",report:"单份报告只读"
+  read:"只读",prepare:"准备草稿",execute:"执行已批准计划",submit:"仅此计划入队",report:"单份报告只读",
+  watch:"单计划观察"
 };
 
 /** @type {Record<LocalRole,string>} */
@@ -465,20 +468,28 @@ const permissions={
   read:"查询此项目、计划、任务、事件和比较结果。",
   prepare:"除查询外，可在此项目创建待审草稿。没有审批和入队权限。",
   report:"可读取报告内的参数、随机种子、任务状态、逐轮指标和统计结果，并按种子配对分析。",
+  watch:"可读取种子、学习率、进度和一项指标的逐轮值与目标结果。项目、计划和任务的 ID 不公开。不能读取其他指标或操作任务。",
   submit:"可查询整个项目，只能将下列一份普通计划入队。不能起草、批准、续训或取消任务。",
   execute:"可查询、准备普通草稿，并在有效期内执行本项目已批准的普通计划。续训仅限操作员。"
 };
 
+export const watchMetrics={accuracy:"验证准确率",f1:"宏平均 F1",uar:"平均类别召回率 UAR",val_loss:"验证损失"};
+/** @param {Pick<WatchScope,"metric"|"threshold">} goal */
+export const watchGoal=goal=>watchMetrics[goal.metric]+(goal.metric==="val_loss"?" ≤ ":" ≥ ")+
+  rate(goal.threshold)+(goal.metric==="val_loss"?" nat":"");
+
 /** @param {LocalProject[]} projects @param {string} scope @param {LocalGrant[]} grants
  * @param {boolean} [bound] @param {{index:number,more:boolean}} [page] */
-export function delegation(projects,scope,grants,bound=false,page) {
+export function delegation(projects,scope,grants,bound=false,page,watching=false) {
   return html`<div class="local-split">
     <form class="panel form-block" id="delegate">
       <h2>${page?"签发项目权限":"签发限时权限"}</h2>
       <p>一个 Agent 使用一份授权。使用外部模型前，请先核对允许披露的数据。</p>
       ${page && html`<p class="local-scope-help">只共享一份报告？请在 ${link("reports","历史报告","box")}
         打开原报告，选择「核对共享范围」。</p>`}
-      ${bound && html`<p class="micro">只想委托一份计划？请在 ${link("plans","草稿与审批","right")} 打开已批准的普通计划，选择「委托入队」。</p>`}
+      ${watching && html`<p class="local-scope-help">只跟踪一份计划？在 ${link("plans","草稿与审批","pulse")}
+        找到已入队的普通计划，选择「观察进度」核对目标。</p>`}
+      ${bound && html`<p class="micro">只想委托一次入队？请在 ${link("plans","草稿与审批","right")} 打开已批准的普通计划，选择「委托入队」。受托方可读取整个项目。</p>`}
       ${projects.length?html`
         <label>登记项目<select name="project" required>
           ${option("","请明确选择登记项目",scope)}${choices(projects,scope)}</select></label>
@@ -519,6 +530,14 @@ export function delegation(projects,scope,grants,bound=false,page) {
             <div class="inline">${link("report/"+g.snapshot.report,"报告 "+short(g.snapshot.report),"box")}
               <span class="micro">SHA-256 ${hash(g.snapshot.sha256)}</span></div>
             <p class="micro">仅限这份封存结果。不能查看项目、任务标识、指标文件或新增实验。</p>
+          </div>`}
+          ${watching && g.watch && html`<div class="local-grant-report">
+            <div class="inline">计划 ${hash(g.watch.plan)} · 计划摘要 ${hash(g.watch.digest)}</div>
+            <div class="spread">
+              <strong>${watchGoal(g.watch)}</strong>
+              ${button("watch-open","核对原目标","pulse","small",g.id)}
+            </div>
+            <p class="micro">${permissions.watch}</p>
           </div>`}
           ${g.revoked && html`<span class="micro">撤销于 ${time(g.revoked,true)} <span data-zone>${zone()}</span></span>`}
           <div class="spread"><span class="micro">有效至 ${time(g.expires,true)} <span data-zone>${zone()}</span></span>
@@ -579,9 +598,15 @@ export function revokeReview(grant,projects) {
       ${pairRow("权限",roles[grant.role])}
       ${pairRow("授权引用",html`<code class="local-grant-id">${grant.id}</code>`)}
       ${grant.permit && pairRow("限定计划",grant.permit.plan)}
+      ${grant.watch && html`${pairRow("限定计划",html`<code class="local-grant-id">${grant.watch.plan}</code>`)}
+        ${pairRow("末轮均值目标",watchGoal(grant.watch))}
+        ${pairRow("有效至",stamp(grant.expires,true)+" "+zone())}`}
       ${grant.snapshot && pairRow("报告 ID",html`<code class="local-grant-id">${grant.snapshot.report}</code>`)}
     </dl>
-    ${grant.snapshot?html`<p>完整报告 SHA-256</p>
+    ${grant.watch?html`<p>完整计划摘要</p>
+      <pre class="code-block confirm-digest">${grant.watch.digest}</pre>
+      <p>撤销后不能凭此授权继续读取进度和曲线。已披露的内容无法收回，原任务和其他授权不受影响。</p>`:
+      grant.snapshot?html`<p>完整报告 SHA-256</p>
       <pre class="code-block confirm-digest">${grant.snapshot.sha256}</pre>
       <p>撤销后无法再凭此授权读取报告。已披露的数据无法收回，原报告与其他授权不受影响。</p>`:
       html`<p>撤销后，该 Agent 不能再凭此授权调用控制器。已入队的任务仍保留，其他授权不受影响。</p>`}

@@ -10,9 +10,8 @@ import {isAbsolute,join,resolve,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const source=process.argv[2]==="--source";
-assert(process.argv.length===3 && (source || process.argv[2]==="--require-wheel"));
-const schema=8008;
+import {browserOptions} from "./controller-releases.mjs";
+const {source,schema,older}=browserOptions(16);
 const root=resolve("src");
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");
@@ -629,6 +628,7 @@ async function main() {
   assert.equal(cli("init").schema,schema);
   const service=start();
   assert.equal(service.version,code.version);
+  if (older.length) assert.equal(service.version,"0.1.0."+older[0].slice(2));
   assert.equal(service.build,code.build);
   console.log("%s %s · build %s",source?"Checkout":"Wheel",code.version,code.build);
   const fixtures=await setup();

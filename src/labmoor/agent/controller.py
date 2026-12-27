@@ -1,4 +1,4 @@
-"""Grant-bound stdio adapter for a synthetic project or frozen report. No ledger access."""
+"""Grant-bound stdio for a synthetic project, report or one grid. No ledger access."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any, BinaryIO
 
 from ..controller import REVIEW_SCHEMA, SCHEMA, SHARE_SCHEMA
 from ..private import Problem, Record, encode, local_file, require
-from . import stdio, tools
+from . import stdio, tools, watch
 from .contracts import FLAG, NUMBER, TIME, array, choices, fields, integer, matches, maybe, tool
 
 INFO_NAME = "labmoor-controller"
@@ -22,7 +22,7 @@ ERRORS = frozenset(
         "DRAFT_LIMIT DEPENDENCY_MISMATCH SERVICE_STOPPING RATE_LIMIT METRICS_GAP "
         "METRICS_CHANGED CHECKPOINT_CHANGED REPORT_CHANGED "
         "PAIRED_GROUP_MISSING PAIRED_RUNTIME_MISMATCH REVIEW_CHANGED REVIEW_CLOSED "
-        "REVIEW_CONFLICT REVIEW_REQUIRED REVIEW_DAMAGED"
+        "REVIEW_CONFLICT REVIEW_REQUIRED REVIEW_DAMAGED WATCH_CHANGED WATCH_UNAVAILABLE"
     ).split()
 )
 PREFIX = "labmoor_controller_"
@@ -263,6 +263,8 @@ def _shared_menu(schema: int) -> list[Record]:
 def menu(role: str, *, schema: int = SCHEMA) -> list[Record]:
     """Return this adapter's public static contract, independent of any installed grant."""
     require(matches(integer(SHARE_SCHEMA, SCHEMA), schema), "INCOMPATIBLE", 3)
+    if role == "watch":
+        return watch.menu(schema)
     if role == "report":
         return _shared_menu(schema)
     reviews = schema >= REVIEW_SCHEMA
@@ -384,6 +386,9 @@ def _call(home: Path, key: str, action: str, args: Record) -> Record:
 
 def _scope(home: Path, key: str) -> Record:
     health = _call(home, key, "health", {})
+    if health.get("role") == "watch" or "plan_digest" in health:
+        watch.validate_scope(health)
+        return dict(health)
     if health.get("role") == "report" or "report_sha256" in health:
         require(
             matches(SHARED_SCOPE, health) and health["at"] < health["expires"], "GRANT_DENIED", 3
@@ -504,7 +509,11 @@ def _check_review(action: str, args: Record, data: Record) -> None:
 def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) -> Record:
     action = item["name"].removeprefix(PREFIX)
     project = scope.get("project")
-    if scope["role"] == "report":
+    if scope["role"] == "watch":
+        raw = scope if action == "health" else _call(home, key, action.replace("_", "-"), args)
+        if action != "health":
+            watch.validate(action, args, raw, scope)
+    elif scope["role"] == "report":
         if action == "shared_paired":
             require(args["baseline"] != args["candidate"], "INVALID_ARGUMENTS", 3)
         raw = scope if action == "health" else _call(home, key, action.replace("_", "-"), args)
@@ -564,7 +573,10 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
         require(len(encode(result)) <= 60000, "RESULT_LIMIT", 3)
         # If a grant closes or the serving instance changes mid-request, withhold the reply.
         current = _scope(home, key)
-        binding = ("report_sha256",) if scope["role"] == "report" else ("project",)
+        binding = {
+            "report": ("report_sha256",),
+            "watch": ("plan_digest", "metric", "threshold"),
+        }.get(scope["role"], ("project",))
         for field in (
             "role",
             "expires",

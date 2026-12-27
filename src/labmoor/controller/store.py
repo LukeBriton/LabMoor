@@ -223,6 +223,8 @@ class Store:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             self._pending = [] if write else None
             try:
+                # A live writer must never interpret a missing binding table as a legacy root.
+                schema.check(db)
                 row = db.execute("SELECT instance FROM controller").fetchone()
                 require(row is not None and row[0] == self.instance, "STALE_INSTANCE", 3)
                 yield db
@@ -303,7 +305,7 @@ def authority(root: Root, *, expected: str | None = None) -> Iterator[Store]:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     if (
-                        db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA
+                        schema.matches(db)
                         and db.execute(
                             "UPDATE controller SET instance=NULL,stopped=? WHERE instance=?",
                             (codec.now(), instance),

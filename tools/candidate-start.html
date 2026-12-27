@@ -39,6 +39,8 @@ dt{color:var(--muted);font-size:.92em}dd{margin:0 0 .6em}small{color:var(--muted
 <h2>只让助手复核一份报告</h2>
 <p>在「历史报告」查看已保存的报告。在「仅共享这份报告」填写期限，核对完整摘要和分享范围再签发。在「Agent 授权」复制引用，按本包 MCP 说明使用专用角色 <code>report</code>。仅在允许向该客户端披露数据时签发。</p>
 <p>助手可以读取所选试验的数值和逐轮曲线、计算同种子差值。它无法读取整个项目、后续实验或导入文件。撤销后无法继续读取，已披露的信息无法收回。</p>
+<h2>跟踪一组正在进行的任务</h2>
+<p>在「草稿与审批」查看「已入队」计划，选择「观察进度」。核对末轮主指标和目标，按需刷新。需要助手时单独签发限时观察授权。助手只能看到这一组参数的进度和这项指标，无法批准、入队或取消实验。</p>
 <h2>用一份指标文件核对曲线</h2>
 <p>如果手头有 Trainer 日志，参照下方的转换说明，先用随包的 <code>trainer.synthetic.json</code> 试转。核对记录编号后只导入生成的 <code>measurements.jsonl</code>。原始状态文件和索引留在本机。</p>
 <p>在「指标文件」选择解压目录的 <code>metrics.synthetic.csv</code>，格式选 CSV，标签填「计数重置示例」。核对摘要后确认导入。切到片段 0、val、F1，应有 5 项有效值、1 项缺失。片段 1 从头计数，两个片段分别显示。</p>
@@ -54,17 +56,18 @@ dt{color:var(--muted);font-size:.92em}dd{margin:0 0 .6em}small{color:var(--muted
 </section>
 <h2>详细操作说明</h2>
 <nav aria-label="离线文档">
-<a href="27-local-controller.md">启动与 Linux 安装</a>
-<a href="28-controller-mcp.md">MCP 受托协作</a>
-<a href="29-local-experiment.md">指标和续算</a>
-<a href="30-controller-backup.md">备份和恢复</a>
-<a href="31-controller-reports.md">历史报告</a>
-<a href="32-local-measurements.md">指标文件与来源</a>
-<a href="33-measurement-comparison.md">按步比较两次训练</a>
-<a href="34-plan-review.md">送审和撤回批准</a>
-<a href="35-grid-templates.md">保存和复用参数模板</a>
-<a href="36-report-screening.md">按共同种子筛选学习率</a>
-<a href="37-trainer-history.md">转换 Trainer 历史</a>
+<a href="Manual.html#chapter-27">启动与 Linux 安装</a>
+<a href="Manual.html#chapter-28">MCP 受托协作</a>
+<a href="Manual.html#chapter-29">指标和续算</a>
+<a href="Manual.html#chapter-30">备份和恢复</a>
+<a href="Manual.html#chapter-31">历史报告</a>
+<a href="Manual.html#chapter-32">指标文件与来源</a>
+<a href="Manual.html#chapter-33">按步比较两次训练</a>
+<a href="Manual.html#chapter-34">送审和撤回批准</a>
+<a href="Manual.html#chapter-35">保存和复用参数模板</a>
+<a href="Manual.html#chapter-36">按共同种子筛选学习率</a>
+<a href="Manual.html#chapter-37">转换 Trainer 历史</a>
+<a href="Manual.html#chapter-38">跟踪进度和单指标授权</a>
 </nav>
 <p><small>上述文件可以用文本编辑器阅读。指向源码、测试和决策记录的引用须在对应提交的仓库中查看。原有控制根继续由原版管理，本包不会自动迁移或切换正式安装。</small></p>
 <section>
