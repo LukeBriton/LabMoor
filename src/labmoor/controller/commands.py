@@ -66,6 +66,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "races",
         "race",
         "open",
+        "revisit",
         "pause",
         "resume",
         "drain",
@@ -134,7 +135,12 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             op.add_argument(
                 "--capacity", type=int, default=1, help="1–4 concurrent local CPU processes"
             )
-        if name == "open":
+        if name in ("open", "revisit"):
+            op.description = (
+                "Replace the browser pairing. All earlier tabs and remembered access will expire."
+                if name == "open"
+                else "Return to the remembered browser without replacing an existing pairing."
+            )
             op.add_argument("--no-browser", action="store_true")
         if name in ("templates", "template-save", "template-apply"):
             op.add_argument("--template", required=name == "template-apply")
@@ -269,6 +275,7 @@ def capabilities() -> Record:
             "approved-plan-grant-1",
             "local-measurements-1",
             "local-maintenance-1",
+            "browser-revisit-1",
             "frozen-report-grant-1",
             "grant-pages-1",
             "local-alignment-1",
@@ -318,6 +325,8 @@ def execute(args: argparse.Namespace) -> Record:
         return dict(service="STOPPED")
     if name == "open":
         return lifecycle.open_page(home, browser=not args.no_browser)
+    if name == "revisit":
+        return lifecycle.revisit(home, browser=not args.no_browser)
     if name == "doctor":
         root = identity.load(home, accept_previous=True)
         return dict(
