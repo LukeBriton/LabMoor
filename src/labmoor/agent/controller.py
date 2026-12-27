@@ -605,7 +605,8 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
             require(current[field] == scope[field], "GRANT_DENIED", 3)
         return result
     except Problem as exc:
-        return tools.failure(exc.code if exc.code in ERRORS else "LOCAL_UNAVAILABLE")
+        code = exc.code
+        return tools.failure(code if type(code) is str and code in ERRORS else "LOCAL_UNAVAILABLE")
     except Exception:
         return tools.failure("LOCAL_UNAVAILABLE")
 
