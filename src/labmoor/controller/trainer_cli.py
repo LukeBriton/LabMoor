@@ -6,11 +6,25 @@ import argparse
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..private import Problem, Record, local_file, require
 from ..snapshot import policy
 from . import identity, trainer_history
+
+
+@dataclass(frozen=True)
+class _Files:
+    prefix: str
+    limit: int
+    index: str
+    output: str
+
+
+_TRAINER = _Files(
+    "TRAINER", trainer_history.MAX_SOURCE, trainer_history.INDEX, trainer_history.OUTPUT
+)
 
 
 class _Once(argparse.Action):
@@ -26,17 +40,30 @@ class _Once(argparse.Action):
         setattr(namespace, self.dest, self.const if self.nargs == 0 else values)
 
 
-def setup(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--file", action=_Once, type=Path, required=True, help="local trainer_state.json"
-    )
+def setup(parser: argparse.ArgumentParser, *, lightning: bool = False) -> None:
+    source = "metrics.csv" if lightning else "trainer_state.json"
+    parser.add_argument("--file", action=_Once, type=Path, required=True, help=f"local {source}")
+    if lightning:
+        parser.description = (
+            "Preview a local Lightning CSV without importing it. "
+            "Review the digest before writing or checking both files."
+        )
+        parser.add_argument(
+            "--map",
+            dest="mappings",
+            action="append",
+            metavar="N:SPLIT:METRIC",
+            help="replace defaults with the given 1-based columns, e.g. 3:val:loss (repeatable)",
+        )
     parser.add_argument(
         "--restart-at",
         action="append",
         type=int,
         default=[],
         metavar="N",
-        help="start a segment at log_history record N (1-based, repeatable)",
+        help="start a segment at physical CSV line N (header is line 1, repeatable)"
+        if lightning
+        else "start a segment at log_history record N (1-based, repeatable)",
     )
     parser.add_argument(
         "--omit-zero-lr",
@@ -101,9 +128,9 @@ def _path(selected: Path) -> Path:
     return path
 
 
-def _read(source: Path) -> bytes:
-    require(policy.plain(source).st_size <= trainer_history.MAX_SOURCE, "TRAINER_LIMIT")
-    return policy.stable(source, trainer_history.MAX_SOURCE)
+def _read(source: Path, spec: _Files) -> bytes:
+    require(policy.plain(source).st_size <= spec.limit, f"{spec.prefix}_LIMIT")
+    return policy.stable(source, spec.limit)
 
 
 def _destination(selected: Path) -> Path:
@@ -113,65 +140,81 @@ def _destination(selected: Path) -> Path:
     return target
 
 
-def _publish(target: Path, files: dict[str, bytes]) -> None:
+def _publish(target: Path, files: dict[str, bytes], spec: _Files) -> None:
     # Exclusive mkdir also protects existing empty directories on POSIX. Publish JSONL last.
     target.mkdir(mode=0o700)
     identity.private(target, directory=True)
-    for name in (trainer_history.INDEX, trainer_history.OUTPUT):
+    for name in (spec.index, spec.output):
         path = target / name
         data = files[name]
         require(not os.path.lexists(path), "OUTPUT_EXISTS", 3)
         policy.publish(path, data)
-        require(policy.stable(path, len(data)) == data, "TRAINER_WRITE", 5)
+        require(policy.stable(path, len(data)) == data, f"{spec.prefix}_WRITE", 5)
     policy.durable(target.parent)
 
 
-def _verify(target: Path, preview: Record, files: dict[str, bytes]) -> None:
+def _verify(target: Path, preview: Record, files: dict[str, bytes], spec: _Files) -> None:
     """Trust only the regenerated pair. Never follow paths or instructions from disk."""
     identity.private(target, directory=True)
+    error = f"{spec.prefix}_VERIFY"
     before = {target: policy.identity(policy.plain(target, directory=True))}
     missing = set(files)
     with os.scandir(target) as entries:
         for entry in entries:
-            require(entry.name in missing, "TRAINER_VERIFY", 5)
+            require(entry.name in missing, error, 5)
             missing.remove(entry.name)
-    require(not missing, "TRAINER_VERIFY", 5)
-    for field, name in (("provenance", trainer_history.INDEX), ("output", trainer_history.OUTPUT)):
+    require(not missing, error, 5)
+    for field, name in (("provenance", spec.index), ("output", spec.output)):
         path = target / name
         identity.private(path)
         expected = files[name]
         info = policy.plain(path)
         before[path] = policy.identity(info)
-        require(info.st_size == len(expected), "TRAINER_VERIFY", 5)
+        require(info.st_size == len(expected), error, 5)
         actual = policy.stable(path, len(expected))
         require(
             actual == expected and policy.hash_bytes(actual) == preview[field]["sha256"],
-            "TRAINER_VERIFY",
+            error,
             5,
         )
     # Detect a replacement of the first file while the second one was being read.
     for path, original in before.items():
         current = policy.plain(path, directory=path == target)
-        require(policy.identity(current) == original, "TRAINER_VERIFY", 5)
+        require(policy.identity(current) == original, error, 5)
 
 
-def run(ns: argparse.Namespace) -> Record:
+def run(ns: argparse.Namespace, *, lightning: bool = False) -> Record:
     require(ns.out is None or ns.verify is None, "INVALID_REQUEST")
     require((ns.out is None and ns.verify is None) == (ns.accept is None), "INVALID_REQUEST")
+    if lightning:
+        from . import lightning_csv
+
+        spec = _Files(
+            "LIGHTNING", lightning_csv.MAX_SOURCE, lightning_csv.INDEX, lightning_csv.OUTPUT
+        )
+    else:
+        spec = _TRAINER
     try:
         source = _path(ns.file)
-        data = _read(source)
-        preview, files = trainer_history.convert(data, ns.restart_at, omit_zero_lr=ns.omit_zero_lr)
+        data = _read(source, spec)
+        if lightning:
+            preview, files = lightning_csv.convert(
+                data, ns.restart_at, mappings=ns.mappings, omit_zero_lr=ns.omit_zero_lr
+            )
+        else:
+            preview, files = trainer_history.convert(
+                data, ns.restart_at, omit_zero_lr=ns.omit_zero_lr
+            )
         if ns.accept is None:
             return dict(preview=preview)
-        require(ns.accept == preview["digest"], "TRAINER_CHANGED", 3)
+        require(ns.accept == preview["digest"], f"{spec.prefix}_CHANGED", 3)
         if ns.verify is not None:
-            _verify(_destination(ns.verify), preview, files)
-            require(_read(source) == data, "INPUT_CHANGED", 3)
+            _verify(_destination(ns.verify), preview, files, spec)
+            require(_read(source, spec) == data, "INPUT_CHANGED", 3)
             return dict(preview=preview, verified=True)
         target = _destination(ns.out)
-        require(_read(source) == data, "INPUT_CHANGED", 3)
-        _publish(target, files)
+        require(_read(source, spec) == data, "INPUT_CHANGED", 3)
+        _publish(target, files, spec)
         return dict(preview=preview, written=True)
     except FileExistsError:
         error = Problem("OUTPUT_EXISTS", 3)
