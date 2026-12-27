@@ -23,9 +23,15 @@ from test_agent_controller import (
     invoke,
 )
 from test_agent_controller import endpoint as endpoint
+from test_controller_decisions import project, write
+from test_controller_decisions import root as root
+from test_controller_decisions import service as service
+from test_controller_plan_watch import complete
+from test_controller_race_observer import authorize
+from test_controller_racing import launch
 
 from labmoor.agent import contracts, controller, stdio
-from labmoor.controller import OBSERVER_SCHEMA, RACE_SCHEMA, race_rules
+from labmoor.controller import OBSERVER_SCHEMA, RACE_SCHEMA, operations, race_rules, worker
 from labmoor.private import Problem, digest, encode
 
 FORMAT = "race-observer-1"
@@ -367,6 +373,7 @@ def test_invalid_input_does_not_reach_the_observation_action(observer, action, a
         (Problem("RACE_DAMAGED"), "RACE_DAMAGED"),
         (Problem("UNKNOWN_RACE"), "LOCAL_UNAVAILABLE"),
         (Problem(HIDDEN), "LOCAL_UNAVAILABLE"),
+        (Problem([HIDDEN]), "LOCAL_UNAVAILABLE"),
         (ValueError(HIDDEN), "LOCAL_UNAVAILABLE"),
     ],
 )
@@ -377,17 +384,220 @@ def test_only_closed_error_codes_and_no_implicit_retry(observer, error, code):
     assert observer.calls == [("health", {}), ("race-curve", SELECTION)]
 
 
-def test_exact_threshold_and_selection_do_not_follow_display_rounding(observer):
-    # One mean is strictly below 0.5 even though the displayed binary means coincide.
+@pytest.mark.parametrize("goal,wrong", [(None, "TIED"), (500, "TARGET_MET")])
+def test_exact_threshold_and_selection_do_not_follow_display_rounding(observer, goal, wrong):
+    # A mean below 0.5 can round to 0.5 in the reported value.
     def score(seed, rate):
-        return math.nextafter(0.5, 0.0) if rate == 1 and seed == 0 else 0.5
+        if goal is None:
+            return math.nextafter(0.5, 0.0) if rate == 1 and seed == 0 else 0.5
+        if rate == 1:
+            return 0.25
+        return math.nextafter(0.5, 0.0) if seed == 0 else 0.5
 
-    search = projection(visible=1, rates=(1, 50), epochs=(1, 2), measure=score)
+    observer.health["goal"] = goal
+    search = projection(visible=1, rates=(1, 50), epochs=(1, 2), measure=score, goal=goal)
     decision = search["rounds"][0]["decision"]
-    assert [g["mean"] for g in decision["groups"]] == [0.5, 0.5]
+    assert [g["mean"] for g in decision["groups"]] == [0.5 if goal is None else 0.25, 0.5]
     assert decision["selected"] == [50]
     observer.values["race-status"]["search"] = search
     assert invoke(observer, "race_status")["structuredContent"]["search"] == search
-    decision.update(outcome="TIED", selected=[])
+    decision.update(outcome=wrong, selected=[])
     seal(search)
     assert "RACE_DAMAGED" in str(invoke(observer, "race_status"))
+
+
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        (dict(visible=1), "PROMOTE"),
+        (dict(state="INPUT_CHANGED"), "PROMOTE"),
+        (dict(metric="uar", state="CLOSED", trial_states=("RUNNING",)), "WAIT"),
+        (dict(metric="f1", state="EXPIRED", trial_states=("CANCEL_REQUESTED",)), "WAIT"),
+        (dict(state="RETIRED", trial_states=("BLOCKED",)), "INCOMPLETE"),
+        (dict(trial_states=("FAILED", "QUEUED")), "INCOMPLETE"),
+        (dict(state="INCOMPLETE", trial_states=("INTERRUPTED", "CANCELLED")), "INCOMPLETE"),
+        (dict(visible=1, state="TIED", measure=lambda *_: 0.5), "TIED"),
+        (dict(visible=1, state="TARGET_MET", goal=625), "TARGET_MET"),
+        (dict(visible=1, state="TARGET_MET", goal=1000000, metric="val_loss"), "TARGET_MET"),
+        (dict(metric="val_loss", state="COMPLETE", goal=0, visible=3), "COMPLETE"),
+        (dict(epochs=(1, 200), state="COMPLETE", rates=(1, 1000)), "COMPLETE"),
+        (dict(epochs=(2, 5), state="COMPLETE", rates=(1, 2, 3, 4)), "COMPLETE"),
+    ],
+)
+def test_round_progress_and_administrative_endings(observer, options, expected):
+    search = projection(**options)
+    observer.health.update(metric=search["metric"], goal=search["goal"])
+    observer.values["race-status"]["search"] = search
+    assert search["rounds"][-1]["decision"]["outcome"] == expected
+    assert invoke(observer, "race_status")["structuredContent"]["search"] == search
+
+
+@pytest.mark.parametrize("visible", [1, 2, 3])
+def test_full_capacity_fits_the_same_stdio_frame_at_every_stage(observer, visible):
+    search = projection(
+        visible=visible, seeds=(0, 1, 2, 999999), rates=(1, 2, 3, 1000), epochs=(198, 199, 200)
+    )
+    assert search["max_trials"] == 28 and search["max_work"] == 5560
+    observer.values["race-status"]["search"] = search
+    assert invoke(observer, "race_status")["structuredContent"]["search"] == search
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        ("format", HIDDEN),
+        ("evidence", "f" * 64),
+        ("search_ref", OTHER),
+        ("metric", "uar"),
+        ("goal", 0),
+        ("project", PROJECT),
+        ("state", "COMPLETE"),
+        ("state", "INCOMPLETE"),
+        ("direction", "minimize"),
+        ("used_trials", 11),
+        ("max_trials", 11),
+        ("used_work", 27),
+        ("max_work", 41),
+        ("max_work", 36),
+        ("max_work", 430),
+        ("rounds.0.index", True),
+        ("rounds.0.epochs", 0),
+        ("rounds.0.plan", PLAN),
+        ("rounds.1.index", 1),
+        ("rounds.1.total", 5),
+        ("rounds.1.finished", 3),
+        ("rounds.1.completed_epochs", 15),
+        ("rounds.0.trials.0.id", TASK),
+        ("rounds.0.trials.0.seed", 999999),
+        ("rounds.0.trials.0.epoch", 1),
+        ("rounds.0.trials.0.state", "QUEUED"),
+        ("rounds.1.trials.0.rate", 1),
+        ("rounds.1.trials.0.value", None),
+        ("rounds.1.trials.0.value", 1.001),
+        ("rounds.1.trials.0.value", True),
+        ("rounds.1.trials.0.value", 0.7),
+        ("rounds.0.decision.groups.0.rank", 1),
+        ("rounds.0.decision.groups.0.rate", 50),
+        ("rounds.0.decision.groups.0.n", 1),
+        ("rounds.0.decision.groups.0.stdev", 0.0),
+        ("rounds.0.decision.groups.0.mean", 0.12),
+        ("rounds.0.decision.selected", [1000, 50]),
+        ("rounds.1.decision.direction", "minimize"),
+        ("rounds.1.decision.note", HIDDEN),
+        ("rounds.1.decision.outcome", "COMPLETE"),
+    ],
+)
+def test_recomputing_the_digest_cannot_excuse_invalid_rounds(observer, path, value):
+    search = observer.values["race-status"]["search"]
+    *keys, field = path.split(".")
+    row = search
+    for k in keys:
+        row = row[int(k) if k.isdecimal() else k]
+    row[field] = value
+    if field != "evidence":
+        seal(search)
+    result = invoke(observer, "race_status")
+    assert result["isError"] and "structuredContent" not in result
+
+
+def test_future_work_requires_feasible_epochs_and_promotion_cannot_skip_a_seed(observer):
+    # Six tasks at epoch 2 have used 12 epochs. The remaining 4+2 tasks require
+    # distinct, increasing budgets of at least 3 and 4 epochs, i.e. 20 more epochs.
+    for budget in (18, 30, 33, 1212):
+        search = projection(visible=1)
+        search["max_work"] = budget
+        observer.values["race-status"]["search"] = seal(search)
+        assert "RACE_DAMAGED" in str(invoke(observer, "race_status"))
+    for change in (dict(seeds=(2, 999999)), dict(rates=(1, 20, 1000))):
+        search = projection()
+        # Both rounds are independently valid. Their grids must also agree across rounds.
+        search["rounds"][1] = projection(**change)["rounds"][1]
+        observer.values["race-status"]["search"] = seal(search)
+        assert "RACE_DAMAGED" in str(invoke(observer, "race_status"))
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        dict(search_ref=OTHER),
+        dict(metric="f1"),
+        dict(index=1),
+        dict(rate=900),
+        dict(seed=1),
+        dict(next=4),
+        dict(plan_digest=SOURCE),
+        dict(points=[dict(epoch=1, value=0.1, task=TASK)]),
+        dict(points=[dict(epoch=1, value=0.8), dict(epoch=1, value=0.8)]),
+        dict(points=[dict(epoch=2, value=0.2)]),
+        dict(points=[dict(epoch=1, value=1.1)]),
+        dict(points=[dict(epoch=1, value=math.inf)]),
+        dict(points=[dict(epoch=1, value=math.nan)]),
+    ],
+)
+def test_bad_curve_page_never_leaves_the_client(observer, edit):
+    observer.values["race-curve"]["curve"].update(edit)
+    assert invoke(observer, "race_curve", SELECTION)["isError"]
+
+
+def test_curve_cursors_and_boundaries(observer):
+    page = observer.values["race-curve"]["curve"]
+    points = page["points"]
+    assert invoke(observer, "race_curve", dict(SELECTION, limit=2))["isError"]
+    page.update(points=points[:2], next=2)
+    first = invoke(observer, "race_curve", dict(SELECTION, limit=2))["structuredContent"]
+    page.update(points=points[2:], next=None)
+    second = invoke(observer, "race_curve", dict(SELECTION, after=first["curve"]["next"]))
+    assert first["curve"]["points"] + second["structuredContent"]["curve"]["points"] == points
+    page.update(points=[dict(epoch=n, value=0.2) for n in range(151, 201)], next=200)
+    args = dict(SELECTION, after=150, limit=50)
+    assert invoke(observer, "race_curve", args)["isError"]
+    page["next"] = None
+    assert invoke(observer, "race_curve", args)["structuredContent"]["curve"] == page
+    page.update(points=[])
+    assert not invoke(observer, "race_curve", dict(SELECTION, after=200))["isError"]
+
+
+def test_sqlite_projection_during_promotion_and_revocation(service, monkeypatch):
+    """Use the real grant and CPU ledger. Only the local IPC transport is replaced."""
+    key = project(service)
+    receipt = launch(service, key, epochs=[1, 3])
+    token = authorize(service, receipt)
+    home = service.root.home
+    revoke = False
+
+    def local_call(path, grant, action, args):
+        assert path == home and grant == token
+        before = service.db.total_changes
+        result = operations.handle(service, action, args, grant)
+        assert before == service.db.total_changes
+        if revoke and action == "race-status":
+            write(service, "revoke", grant=grant)
+        return result
+
+    monkeypatch.setattr(controller, "_call", local_call)
+
+    def read(action, **kwargs):
+        out = controller.invoke(home, token, controller.PREFIX + action, kwargs, True)
+        for secret in (key, token, receipt["id"], receipt["digest"], *receipt["plans"]):
+            assert secret not in str(out)
+        return out
+
+    assert len(controller.definitions(home, token, True)) == 3
+    data = read("race_status")["structuredContent"]["search"]
+    assert data["search_ref"] == digest([FORMAT, receipt["id"], receipt["digest"]])
+    assert data["rounds"][0]["decision"]["outcome"] == "WAIT"
+    assert "INVALID_REQUEST" in str(read("race_curve", index=2, seed=2, rate=80))
+    while item := worker.claim(service):
+        complete(service, item)
+    table = read("race_status")["structuredContent"]["search"]
+    assert table["state"] == "COMPLETE" and table["search_ref"] == data["search_ref"]
+    final = table["rounds"][1]["trials"][0]
+    selector = dict(index=2, seed=final["seed"], rate=final["rate"])
+    page = read("race_curve", **selector, limit=2)["structuredContent"]["curve"]
+    assert page["next"] == 2
+    end = read("race_curve", **selector, after=page["next"])["structuredContent"]["curve"]
+    assert end["points"] == [dict(epoch=3, value=final["value"])] and end["next"] is None
+    revoke = True
+    withheld = read("race_status")
+    assert "GRANT_REVOKED" in str(withheld) and "structuredContent" not in withheld
+    assert not controller.definitions(home, token, True)
