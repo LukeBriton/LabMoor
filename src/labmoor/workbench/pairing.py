@@ -1,4 +1,4 @@
-"""One-page, one-process pairing on the operator's private filesystem."""
+"""Private pairing and optional browser return bound to one workbench process."""
 
 from __future__ import annotations
 
@@ -8,13 +8,16 @@ import re
 import threading
 import time
 from pathlib import Path
-from secrets import token_hex
+from secrets import token_bytes, token_hex
 
-from ..private import Problem, require
+from ..private import Problem, Record, require
 from ..snapshot import policy
 
 PAIR_SECONDS = 180
 SESSION_SECONDS = 8 * 3600
+CHALLENGE_SECONDS = 30
+CHALLENGES = 8
+RENEW_BEFORE = 120
 
 
 class Session:
@@ -23,6 +26,11 @@ class Session:
         self.lock = threading.Lock()
         self._code: str | None = token_hex(32)
         self._bearer: str | None = None
+        self._binding: str | None = None
+        self._return_key: bytes | None = None
+        self._challenges: dict[str, float] = {}
+        self._previous: str | None = None
+        self._previous_until = 0.0
         self.deadline = time.monotonic() + PAIR_SECONDS
         self.launcher = policy.folder(home.absolute(), "research", "sessions") / (
             "open-" + token_hex(8) + ".html"
@@ -69,25 +77,122 @@ class Session:
             self.deadline = time.monotonic() + SESSION_SECONDS
             return self._bearer
 
+    @staticmethod
+    def _matches(value: str | None, header: str) -> bool:
+        return bool(value and header.isascii() and hmac.compare_digest(header, "Bearer " + value))
+
+    def _active(self, header: str, now: float, *, current: bool = False) -> bool:
+        return (now < self.deadline and self._matches(self._bearer, header)) or (
+            not current and now < self._previous_until and self._matches(self._previous, header)
+        )
+
     def verify(self, header: str) -> None:
         with self.lock:
-            require(
-                self._bearer
-                and time.monotonic() < self.deadline
-                and header.isascii()
-                and hmac.compare_digest(header, "Bearer " + self._bearer),
-                "SESSION_REQUIRED",
-                3,
-            )
+            require(self._active(header, time.monotonic()), "SESSION_REQUIRED", 3)
+
+    def _clear_return(self) -> None:
+        self._binding = None
+        self._return_key = None
+        self._challenges.clear()
+        self._previous = None
+        self._previous_until = 0.0
+
+    def _renew(self, now: float) -> None:
+        if now < self.deadline:
+            self._previous, self._previous_until = self._bearer, self.deadline
+        else:
+            self._previous, self._previous_until = None, 0.0
+        self._bearer = token_hex(32)
+        self.deadline = now + SESSION_SECONDS
+
+    def browser(self, body: Record, header: str) -> Record:
+        """Manage a single, opt-in, process-bound return key. Never run a user action."""
+        op = body.get("op")
+        with self.lock:
+            now = time.monotonic()
+            if op in ("challenge", "resume"):
+                require(not header, "INVALID_REQUEST")
+                self._binding_matches(body.get("binding"))
+                if op == "challenge":
+                    require(body.keys() == {"op", "binding"}, "INVALID_REQUEST")
+                    while len(self._challenges) >= CHALLENGES:
+                        self._challenges.pop(next(iter(self._challenges)))
+                    nonce = token_hex(32)
+                    self._challenges[nonce] = now + CHALLENGE_SECONDS
+                    return dict(nonce=nonce)
+                require(body.keys() == {"op", "binding", "nonce", "proof"}, "INVALID_REQUEST")
+                self._prove(body["nonce"], body["proof"], now)
+                if not self._bearer or now + RENEW_BEFORE >= self.deadline:
+                    self._renew(now)
+                return dict(bearer=self._bearer, seconds=int(self.deadline - now))
+
+            require(self._active(header, now, current=op != "info"), "SESSION_REQUIRED", 3)
+            if op == "info":
+                require(body.keys() == {"op"}, "INVALID_REQUEST")
+                end = self.deadline if self._matches(self._bearer, header) else self._previous_until
+                return dict(
+                    remembered=bool(self._binding), binding=self._binding, seconds=int(end - now)
+                )
+            if op == "remember":
+                require(body.keys() == {"op"}, "INVALID_REQUEST")
+                require(self._binding is None, "BROWSER_CHANGED", 3)
+                self._binding = token_hex(16)
+                self._return_key = token_bytes(32)
+                return dict(binding=self._binding, key=self._return_key.hex())
+            require(op == "forget" and body.keys() == {"op", "binding"}, "INVALID_REQUEST")
+            self._binding_matches(body["binding"])
+            self._clear_return()
+            self._bearer = token_hex(32)
+            return dict(bearer=self._bearer, seconds=int(self.deadline - now))
+
+    def _binding_matches(self, value: object) -> None:
+        require(
+            type(value) is str
+            and re.fullmatch("[0-9a-f]{32}", value)
+            and self._binding
+            and hmac.compare_digest(value, self._binding),
+            "BROWSER_CHANGED",
+            3,
+        )
+
+    def _prove(self, nonce: object, proof: object, now: float) -> None:
+        if not isinstance(nonce, str) or not re.fullmatch("[0-9a-f]{64}", nonce):
+            raise Problem("BROWSER_CHANGED", 3)
+        until = self._challenges.pop(nonce, 0.0)
+        key = self._return_key
+        require(
+            now < until
+            and key
+            and type(proof) is str
+            and re.fullmatch("[0-9a-f]{64}", proof)
+            and hmac.compare_digest(
+                hmac.digest(
+                    key,
+                    f"labmoor-browser-return-1\n{self._binding}\n{nonce}".encode("ascii"),
+                    "sha256",
+                ).hex(),
+                proof,
+            ),
+            "BROWSER_CHANGED",
+            3,
+        )
 
     def expire(self) -> None:
         with self.lock:
-            if self._code and time.monotonic() >= self.deadline:
-                self._retire()
+            now = time.monotonic()
+            if now >= self.deadline:
+                if self._code:
+                    self._retire()
+                self._bearer = None
+            if now >= self._previous_until:
+                self._previous = None
+            while self._challenges and next(iter(self._challenges.values())) <= now:
+                self._challenges.pop(next(iter(self._challenges)))
 
     def close(self) -> None:
         with self.lock:
             if self._code:
                 self._retire()
+            self._clear_return()
             self._bearer = None
             self.deadline = 0

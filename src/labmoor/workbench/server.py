@@ -334,7 +334,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if (
             not self.trusted()
-            or self.path not in ("/v1/pair", "/v1/action")
+            or self.path not in ("/v1/pair", "/v1/action", "/v1/session")
+            or (
+                self.path == "/v1/session"
+                and (
+                    self.headers.get_all("Cookie")
+                    or len(self.headers.get_all("Authorization") or []) > 1
+                )
+            )
             or self.header("Origin") != self.server.origin
             or self.header("X-LabMoor") != "workbench"
             or self.header("Content-Type").lower() != "application/json"
@@ -355,7 +362,9 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(int(length))
             require(len(raw) == int(length), "INVALID_REQUEST")
             body = decode(raw, "INVALID_REQUEST")
-            if self.path == "/v1/pair":
+            if self.path == "/v1/session":
+                result = self.server.session.browser(body, self.header("Authorization"))
+            elif self.path == "/v1/pair":
                 codec.fields(body, "code")
                 result = dict(bearer=self.server.session.pair(body["code"]))
             else:
