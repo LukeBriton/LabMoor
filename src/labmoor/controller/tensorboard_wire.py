@@ -130,8 +130,9 @@ def _scalar_shape(data: bytes) -> bool:
     return scalar
 
 
-def _tensor(data: bytes) -> tuple[float, str] | None:
+def _tensor(data: bytes, *, allowed: bool) -> tuple[float, str] | None:
     dtype = 0
+    version = 0
     scalar = True
     stores = 0
     storage = 0
@@ -141,7 +142,9 @@ def _tensor(data: bytes) -> tuple[float, str] | None:
             dtype, _ = _varint(raw)
         elif field == 2:
             scalar = _scalar_shape(raw)
-        elif field >= 4:
+        elif field == 3:
+            version, _ = _varint(raw)
+        else:
             if field in (5, 6, 9, 12):
                 require(len(raw) % (4 if field in (5, 9) else 8) == 0, _FORMAT)
             elif field in (7, 10, 11, 13, 16, 17):
@@ -150,7 +153,7 @@ def _tensor(data: bytes) -> tuple[float, str] | None:
                     _, pos = _varint(raw, pos)
             stores += 1
             storage, token = field, raw
-    if not scalar or dtype not in (1, 2):
+    if not allowed or version != 0 or not scalar or dtype not in (1, 2):
         return None
     # DT_FLOAT/DT_DOUBLE each carry exactly one raw little-endian or typed value.
     width = 4 if dtype == 1 else 8
@@ -171,15 +174,21 @@ def _value(data: bytes, index: int) -> Scalar | None:
         tag = b""
     require(tag, _FORMAT)
     require(len(fields.keys() & {2, 3, 4, 5, 6, 8}) <= 1, _FORMAT)
+    allowed = True
     if 9 in fields:
         metadata = dict(_fields(fields[9], {1: (2,), 2: (2,), 3: (2,), 4: (0,)}))
         plugin = dict(_fields(metadata.get(1, b""), {1: (2,), 2: (2,)}))
-        if plugin.get(1, b"") not in (b"", b"scalars"):
-            return None
-    if 2 in fields:
+        # Only DATA_CLASS_UNKNOWN and DATA_CLASS_SCALAR can represent scalars.
+        allowed = metadata.get(4, b"\x00") in (b"\x00", b"\x01") and plugin.get(1, b"") in (
+            b"",
+            b"scalars",
+        )
+    if allowed and 2 in fields:
         return Scalar(index, tag, _float(fields[2]), "simple32")
-    if 8 in fields and (pair := _tensor(fields[8])) is not None:
-        return Scalar(index, tag, *pair)
+    if 8 in fields:
+        pair = _tensor(fields[8], allowed=allowed)
+        if pair is not None:
+            return Scalar(index, tag, *pair)
     return None
 
 
