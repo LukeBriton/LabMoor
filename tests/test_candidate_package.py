@@ -22,9 +22,9 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
         assert template.count(name) == 1
     assert "<script" not in template and "http://" not in template and "https://" not in template
     names = re.findall('href="([^"]+)"', template)
-    assert len(names) == len(set(names)) == 9 and all(Path(name).name == name for name in names)
+    assert len(names) == len(set(names)) == 11 and all(Path(name).name == name for name in names)
     inputs = [TOOLS.parent / "docs" / name for name in names]
-    samples = ["metrics.synthetic.csv", "metrics.candidate.synthetic.csv"]
+    samples = ["metrics.synthetic.csv", "metrics.candidate.synthetic.csv", "trainer.synthetic.json"]
     for name in samples:
         assert name in template
         inputs.append(TOOLS.parent / "examples" / name)
@@ -71,6 +71,26 @@ def test_installed_walkthrough_inputs_and_missing_f1():
     assert series_codec.curve(points, 0, "val", "f1")["missing"] == 1
     assert series_codec.curve(points, 0, "val", "f1")["n"] == 5
     assert series_codec.curve(points, 1, "train", "loss")["samples"][0]["step"] == 0
+
+
+def test_installed_trainer_history_guide_preserves_line_mapping():
+    import json
+
+    from labmoor.controller import trainer_history
+
+    data = (TOOLS.parent / "examples" / "trainer.synthetic.json").read_bytes()
+    preview, files = trainer_history.convert(data, [])
+    assert preview["source"]["sha256"] == (
+        "6e6d6f0bb3a4b9b49a95326f794ca6338330ffe90748e6ff8af0a8fd15a9c2f7"
+    )
+    assert preview["output"]["sha256"] == (
+        "d9cd2b36f4940a58e07c33dce6702a195a562dd87094a8ad8555876d6f5f1398"
+    )
+    rows = files[trainer_history.OUTPUT].splitlines(keepends=True)
+    proof = json.loads(files[trainer_history.INDEX])
+    assert len(rows) == len(proof["lines"]) == 6
+    assert proof["lines"][3]["record"] == 4
+    assert proof["lines"][3]["sha256"] == hashlib.sha256(rows[3]).hexdigest()
 
 
 def test_walkthrough_step_alignment_and_file_receipts(tmp_path):

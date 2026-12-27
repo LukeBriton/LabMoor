@@ -1,6 +1,6 @@
 # 按步比较两次训练
 
-适用 dev14 至 dev16 的[本机控制器](27-local-controller.md)。无需登记项目或执行任务。
+适用 dev14 至 dev17 的[本机控制器](27-local-controller.md)。无需登记项目或执行任务。
 [导入 CSV 或 JSONL](32-local-measurements.md) 后，操作员可以在已有资料间对齐步号，
 查看曲线、差值和每个值的原始位置。仅使用你明确选择并已获准留在本机的文件。
 原件、比较结果和标签均不能通过 MCP 读取。此流程与[合成试验配对](31-controller-reports.md)分开。
@@ -112,6 +112,6 @@ foreach ($Info in @($Files.json,$Files.csv)) {
 - 总计最多 32 个比较目录、96 MiB。达到任一上限时仍可读取原始资料、查看和分页。
   [离线备份](30-controller-backup.md)包含原件，不含比较目录。恢复到新根后可用相同
   ID、选择和口径重新核对生成。仅限有权接收内容的操作者接触明文备份与导出。
-- dev15 使用 8007，dev16 使用 8008。接续旧资料请先停机并[恢复至新根](30-controller-backup.md)。
+- dev15 使用 8007，dev16 和 dev17 使用 8008。接续旧资料请先停机并[恢复至新根](30-controller-backup.md)。
 - dev13 与 dev14 同为 8006，另装应用后须先停机再切换。只有声明
   `local-alignment-1` 的服务支持按步比较。旧版没有此入口，原始数值文件仍可使用。

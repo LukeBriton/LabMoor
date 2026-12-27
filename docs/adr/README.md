@@ -75,3 +75,5 @@
 | [0069](0069-plan-review.md) | proposed | 按版本送审计划、拒绝和撤回未入队的批准，合成根 8007 |
 | [0070](0070-grid-templates.md) | proposed | 操作员按版本保存、核对、复用参数模板，变体独立审批，合成根 8008 |
 | [0071](0071-report-screening.md) | proposed | 按共同种子对封存实验筛选学习率，另行审阅独立复验草稿 |
+| [0072](0072-trainer-history.md) | proposed | 本机转换 Trainer 历史并保留行号和记录序号 |
+| [0073](0073-reproducible-builds.md) | proposed | 以提交时间规范源码包，复核成员和内容，复建离线 ZIP |

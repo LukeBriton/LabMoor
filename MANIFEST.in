@@ -42,6 +42,11 @@ include docs/32-local-measurements.md
 include docs/33-measurement-comparison.md
 include docs/34-plan-review.md
 include docs/35-grid-templates.md
+include docs/36-report-screening.md
+include docs/37-trainer-history.md
+include examples/trainer.synthetic.json
+include tools/check-screening.mjs
+include tools/check-trainer-history.py
 include tools/check-grid-templates.mjs
 include tools/check-template-mcp.py
 include tools/check-plan-review.mjs

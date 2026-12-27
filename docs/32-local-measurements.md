@@ -1,6 +1,6 @@
 # 本机指标文件
 
-适用 controller/1。dev11 和 dev12 使用 8005，dev13 和 dev14 使用 8006，dev15 使用 8007，dev16 使用 8008。已有 CSV 或 JSONL 的研究者可以在
+适用 controller/1。dev11 和 dev12 使用 8005，dev13 和 dev14 使用 8006，dev15 使用 8007，dev16 和 dev17 使用 8008。已有 CSV 或 JSONL 的研究者可以在
 本机按拆分和计数片段核对曲线，查到原始行，再导出逐字节相同的文件。
 手工导入的资料单独存放，不归入训练任务、Run、Attempt、审批或检查点。
 不会接触 SSH 节点。MCP 与受托授权均无资料访问权。
@@ -35,6 +35,8 @@
 `4d5bd31d5b6295803e86e33b79e2085410d5589f4e64f9f32c7e7c1604f820fe`。
 [按步比较示例](33-measurement-comparison.md)说明怎样对照两份文件，区分某一步没有记录
 和有记录但缺少该指标，并将差值及两侧来源导出到私有目录。
+
+dev17 可[先转换已有 Trainer 历史](37-trainer-history.md)，再单独预检和接收 JSONL。
 
 ## 准备文件
 

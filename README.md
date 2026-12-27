@@ -7,13 +7,16 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev16 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev17 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
 Operators can decline drafts or withdraw unconsumed approvals before jobs enter the queue.
 Operators can save [versioned parameter templates](docs/35-grid-templates.md) and start
 a fresh draft from any version. Each draft needs separate approval.
+[Screen a frozen grid on common seeds](docs/36-report-screening.md) and review a replication
+draft with fresh seeds. [Convert Trainer history](docs/37-trainer-history.md) offline and
+trace imported measurements back to their original records.
 Operators can hold or reprioritize individual queued jobs. Each
 claimed job runs in a separate Python process. Give an agent project read access with
 permission to enqueue a single reviewed plan. To share only a frozen report, issue
@@ -29,10 +32,12 @@ Use `App\Manage-LabMoor.cmd` on Windows with Tk to inspect the installation, sto
 service, check an archive and rehearse a restore before creating a new controller.
 Keep the original installation and controller for ongoing research.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev16。工作台、CLI 和 MCP
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev17。工作台、CLI 和 MCP
 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
 拒绝草稿或撤回尚未消费的批准。还可以[保存参数模板](docs/35-grid-templates.md)，
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
+可从封存网格中[按共同种子筛选学习率](docs/36-report-screening.md)并用新种子起草复验。
+已有训练日志可[离线转换 Trainer 历史](docs/37-trainer-history.md)，导入后按行找回原始记录。
 可以委托 Agent 读取项目并仅提交一份已批准的计划。若只想分享一份封存报告，
 可单独授权查看该报告的统计、曲线和配对差值。在历史报告内选择两种学习率，
 核对同一种子下的差值及缺失原因。可复核[多种子分类实验](docs/29-local-experiment.md)的逐轮曲线、

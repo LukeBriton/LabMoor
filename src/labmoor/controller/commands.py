@@ -26,6 +26,7 @@ from . import (
     screening,
     series_cli,
     store,
+    trainer_cli,
 )
 
 Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
@@ -39,6 +40,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     series_cli.register(sub)
     for name in (
         "capabilities",
+        "trainer-convert",
         "init",
         "start",
         "serve",
@@ -87,6 +89,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         op = sub.add_parser(name)
         op.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+        if name == "trainer-convert":
+            trainer_cli.setup(op)
         if name in operations.WRITES and name != "stop":
             op.add_argument("--request", help="stable 32-hex request ID for this decision")
         if name == "backup":
@@ -231,6 +235,7 @@ def capabilities() -> Record:
             "plan-review-1",
             "grid-templates-1",
             screening.FORMAT,
+            "trainer-history-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
@@ -245,6 +250,8 @@ def execute(args: argparse.Namespace) -> Record:
     name = args.operation
     if name == "capabilities":
         return dict(capabilities=capabilities())
+    if name == "trainer-convert":
+        return trainer_cli.run(args)
     if name == "verify-backup":
         from . import backup
 
