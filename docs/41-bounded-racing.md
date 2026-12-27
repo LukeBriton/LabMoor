@@ -2,7 +2,7 @@
 
 用两个随机种子试四档学习率。先各训练 1 个 epoch，只让表现较好的两档进入第二轮，最后让一档训练到 5 个 epoch。三轮全部完成时共用 30 个 epoch。若把八个组合都直接训到 5 个 epoch，则要用 40 个。节省的代价是早期落后的配置不会再参加后面的比较。
 
-本章适用 dev21 和 dev22 候选的本机 CPU 控制器，格式为 `local-race-1`。仅操作员可审阅、批准和关闭搜索。练习用[内置分类实验](29-local-experiment.md)和固定合成数据，不接收用户脚本、模型或文件路径，也不派发到研究服务器或 GPU。
+本章适用 dev21 至 dev23 候选的本机 CPU 控制器，格式为 `local-race-1`。仅操作员可审阅、批准和关闭搜索。dev23 可另行[授权观察一次搜索](43-race-observation.md)。练习用[内置分类实验](29-local-experiment.md)和固定合成数据，不接收用户脚本、模型或文件路径，也不派发到研究服务器或 GPU。
 
 ## 在工作台运行
 
@@ -82,7 +82,7 @@ Invoke-LabMoorRace health
 Invoke-LabMoorRace projects
 ```
 
-在 `health` 输出中核对 `controller` 和 `mode`。确认 `target` 为 `local-cpu`，`schema` 为 `8010`，`features` 含 `local-race-1`。从 `projects` 取目标项目的完整 `id`。命令行的学习率和目标均为整数千分数，`350` 对应界面 `0.350`。训练轮数和种子按原整数输入。
+在 `health` 输出中核对 `controller` 和 `mode`。确认 `target` 为 `local-cpu`，`schema` 为 `8010` 或 `8011`，`features` 含 `local-race-1`。从 `projects` 取目标项目的完整 `id`。命令行的学习率和目标均为整数千分数，`350` 对应界面 `0.350`。训练轮数和种子按原整数输入。
 
 ```powershell
 $ProjectId = Read-Host "输入已核对的项目 ID"
@@ -159,8 +159,8 @@ Invoke-LabMoorRace race-close --race $RaceId --revision $Revision --request $Clo
 
 ## 升级与新根恢复
 
-dev21 和 dev22 使用 8010。同结构切换先停机，审批与搜索期限保持原值。8001–8009 的旧根只供本版离线检查和停机备份。旧应用也不能直接启动 8010。按[停机备份和新根恢复流程](30-controller-backup.md)先停原服务，核对备份和独立保存的摘要，使用相应候选在尚不存在的新目录预演、确认恢复。不在原目录升级，不同时启动两边派发。
+dev21 和 dev22 使用 8010。同结构切换先停机，审批与搜索期限保持原值。dev23 使用 8011，只能离线检查和导出 8001–8010 的停机旧根。旧应用不能直接启动 8011。按[停机备份和新根恢复流程](30-controller-backup.md)先停原服务，核对备份和独立保存的摘要，使用相应候选在尚不存在的新目录预演、确认恢复。不在原目录升级，不同时启动两边派发。
 
-8010 的备份统计包含 `races`、`active_races`、`race_rounds`。核对预演和实际恢复的 `retired_races`，应与备份中的未结束搜索数相同。更早备份没有搜索统计，退役数为 0。
+8010 和 8011 的备份统计包含 `races`、`active_races`、`race_rounds`。核对预演和实际恢复的 `retired_races`，应与备份中的未结束搜索数相同。更早备份没有搜索统计，退役数为 0。
 
 恢复后控制器身份改变，新根保持停机和暂停。历史结果保留。原来仍在进行的搜索标为 `RETIRED`，原排队任务标为 `BLOCKED`，原因是 `RESTORED_REVIEW_REQUIRED`。旧授权和请求缓存不会随恢复继续生效。逐项确认旧记录后，如需新计算，在新根重新预览、独立批准。恢复不会改变原根的搜索期限或自动切换应用绑定。
