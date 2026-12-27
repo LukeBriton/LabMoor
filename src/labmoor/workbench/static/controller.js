@@ -577,7 +577,7 @@ function locked(code) {
         (messages[code] || explain(code))}</p>
       <code>${code}</code>
       ${code!=="STOPPING" && returnHelp()}
-      <p>需要重新配对时，请使用原启动器，或在受信终端把 ROOT 替换为原合成根，确认服务状态后再打开工作台。</p>
+      <p>更换浏览器或清除站点数据后，可在原维护窗口选择「重新配对」。也可在受信终端把 ROOT 替换为原合成根，核对服务状态后重新配对。</p>
       <pre class="code-block">labmoor controller --home ROOT status
 labmoor controller --home ROOT open</pre>
       ${(writing || unresolvedWrite) &&

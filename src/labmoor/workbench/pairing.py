@@ -90,6 +90,10 @@ class Session:
         with self.lock:
             require(self._active(header, time.monotonic()), "SESSION_REQUIRED", 3)
 
+    def remembered(self) -> bool:
+        with self.lock:
+            return self._binding is not None
+
     def _clear_return(self) -> None:
         self._binding = None
         self._return_key = None

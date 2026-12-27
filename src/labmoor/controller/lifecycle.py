@@ -188,24 +188,49 @@ def _same_service(root: identity.Root, address: Record, expected: Record) -> Non
 
 def reviewed(home: Path, action: str, expected: Record) -> Record:
     """Send only to the reviewed instance. Recheck the mode at the service decision."""
-    require(action in ("pause", "resume", "drain", "open"), "INVALID_REQUEST")
+    require(action in ("pause", "resume", "drain", "open", "reopen"), "INVALID_REQUEST")
     root = identity.load(home)
     address = client.endpoint(root)
     _same_service(root, address, expected)
     args = dict(expected_mode=expected["mode"])
-    if action != "open":
+    if action not in ("open", "reopen"):
         args["request"] = identity.new_id()
-    return client.exchange(root, address, OPERATOR, action, args)
+    result = client.exchange(root, address, OPERATOR, action, args)
+    if action == "reopen":
+        if result.keys() == {"remembered"} and result["remembered"] is True:
+            # Only the verified local endpoint supplies the port. Never open a returned URL.
+            return dict(return_port=address["port"])
+        require(result.keys() == {"launcher"}, "INVALID_RESPONSE", 3)
+    return result
 
 
-def open_page(home: Path, *, browser: bool, expected: Record | None = None) -> Record:
-    result = client.call(home, "open", {}) if expected is None else reviewed(home, "open", expected)
+def _launch(url: str) -> bool:
+    try:
+        return webbrowser.open(url, new=2, autoraise=True)
+    except (OSError, webbrowser.Error):
+        return False
+
+
+def open_page(
+    home: Path, *, browser: bool, expected: Record | None = None, reuse: bool = False
+) -> Record:
+    if reuse:
+        if expected is None or not browser:
+            raise Problem("REVIEW_REQUIRED", 3)
+        result = reviewed(home, "reopen", expected)
+        if "return_port" in result:
+            url = f"http://127.0.0.1:{result['return_port']}/"
+            return dict(return_url=url, opened=_launch(url))
+    elif expected is None:
+        result = client.call(home, "open", {})
+    else:
+        result = reviewed(home, "open", expected)
     name = result["launcher"]
     require(re.fullmatch(r"research/sessions/open-[a-f0-9]{16}\.html", name), "INVALID_RESPONSE", 3)
     path = home.absolute() / name
     policy.tree(path.parent)
     identity.private(path)
-    opened = browser and webbrowser.open(path.as_uri(), new=2, autoraise=True)
+    opened = browser and _launch(path.as_uri())
     return dict(launcher=name, opened=opened)
 
 

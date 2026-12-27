@@ -22,6 +22,7 @@ def _actions(status: str, mode: str) -> list[str]:
         return []
     return [
         "open",
+        "pair",
         *{
             "RUNNING": ["pause", "drain"],
             "DRAINING": ["pause", "resume"],
@@ -131,10 +132,11 @@ class Center:
                 )
             elif action == "stop":
                 lifecycle.stop(self.home, expected=expected)
-            elif action == "open":
-                return dict(
-                    action=action, **lifecycle.open_page(self.home, browser=True, expected=expected)
+            elif action in ("open", "pair"):
+                result = lifecycle.open_page(
+                    self.home, browser=True, expected=expected, reuse=action == "open"
                 )
+                return dict(action=action, **result)
             else:
                 lifecycle.reviewed(self.home, action, expected)
             return dict(action=action)
