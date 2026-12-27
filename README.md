@@ -23,7 +23,7 @@ Selecting a suggested batch does not start a connection.
 [Prepare an experiment matrix](docs/45-research-matrix.md) from a frozen draft. Review one
 parameter across seeds or folds. Each resulting draft needs its own placement and approval.
 
-The [dev25 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev26 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. On your own computer, opt in to remember your browser.
 Use `controller --home ROOT revisit` for the same running service. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
@@ -50,6 +50,7 @@ into a fresh, paused controller. Training is limited to the built-in classifier 
 Operators can also [import local CSV or JSONL metrics](docs/32-local-measurements.md),
 resume interrupted transfers and [compare two curves at matching steps](docs/33-measurement-comparison.md).
 [Preview or convert logs](docs/44-file-preview.md) from Lightning and Trainer before import.
+[Review TensorBoard scalar tags](docs/46-tensorboard-scalars.md) offline and trace a converted value to its original event frame.
 [Compare groups at one step](docs/40-measurement-cohorts.md) across matched seeds or folds.
 Review missing observations and replay the exported evidence against the original files.
 Each value links back to its original row. Imported files stay private
@@ -59,7 +60,7 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev25。用[分轮搜索](docs/41-bounded-racing.md)
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev26。用[分轮搜索](docs/41-bounded-racing.md)
 预先核对总预算，再让控制器逐轮选出候选。可授权助手[只观察这一次搜索](docs/43-race-observation.md)的判据和曲线。
 从 8010 或更早版本升级至 8011 需要停机备份和全新恢复目录。
 在受信的个人电脑上选「记住此浏览器」，关窗后可用启动器或 `controller --home ROOT revisit` 返回运行中的服务。
@@ -73,6 +74,7 @@ root, [review held attempts offline](docs/39-research-recovery.md) before taking
 在原研究工作台[离线核对预留](docs/39-research-recovery.md)，追溯提交失联、取消请求和终态回执。
 已有训练日志可[离线转换 Trainer 历史](docs/37-trainer-history.md)，导入后按行找回原始记录。
 导入前可[预检文件或转换 Lightning 和 Trainer 日志](docs/44-file-preview.md)，下载每个指标的来源索引。
+也可[离线核对 TensorBoard 标量](docs/46-tensorboard-scalars.md)，自行选择标签，从曲线追溯到原件中的事件帧。
 可按[共同种子或折号比较多组结果](docs/40-measurement-cohorts.md)，核对缺项、差值和每行来源，下载证据后独立复算。
 可以委托 Agent 读取项目并仅提交一份已批准的计划。若只想分享一份封存报告，
 可单独授权查看该报告的统计、曲线和配对差值。在历史报告内选择两种学习率，
