@@ -41,6 +41,7 @@ from . import (
     recovery,
     refusals,
     registration,
+    report_export,
     report_library,
     reporting,
     results,
@@ -75,7 +76,7 @@ class _Once(argparse.Action):
     ) -> None:
         if getattr(namespace, self.dest) is not None:
             raise argparse.ArgumentError(self, "specify only once")
-        setattr(namespace, self.dest, values)
+        setattr(namespace, self.dest, self.const if self.nargs == 0 else values)
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
@@ -141,6 +142,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "compare",
         "report",
         *report_library.RESPONSES,
+        report_export.CATALOG,
         "tensorboard",
         "log-page",
         "cancel",
@@ -472,13 +474,35 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 "--after", action=_Once, help="last report SHA-256 on the previous page"
             )
             sub.add_argument("--limit", action=_Once, type=int, help="1-12 local entries")
-        if name in ("report-show", "report-rows", "report-curve"):
+        if name in ("report-show", "report-rows", "report-curve", report_export.CATALOG):
             sub.add_argument(
                 "--report", action=_Once, required=True, help="exact SHA-256 of a saved report"
             )
-        if name in ("report-rows", "report-curve"):
+        if name in ("report-rows", "report-curve", report_export.CATALOG):
             sub.add_argument(
                 "--experiment", action=_Once, type=int, required=True, help="1-based index"
+            )
+        if name == report_export.CATALOG:
+            sub.add_argument(
+                "--axis", action=_Once, help="one physical history column used as step"
+            )
+            sub.add_argument(
+                "--column", action="append", metavar="FIELD=SPLIT", help="repeat for 1 to 8 fields"
+            )
+            sub.add_argument(
+                "--allow-limited",
+                action=_Once,
+                nargs=0,
+                const=True,
+                help="acknowledge a limited history",
+            )
+            sub.add_argument(
+                "--expect", action=_Once, help="reviewed preview digest for output or check"
+            )
+            target = sub.add_mutually_exclusive_group()
+            target.add_argument("--output", action=_Once, type=Path, help="new private directory")
+            target.add_argument(
+                "--check", action=_Once, type=Path, help="verify files without writing"
             )
         if name == "report-rows":
             sub.add_argument("--after", action=_Once, type=int, help="number of rows already read")
@@ -859,6 +883,8 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(registration=route_registry.retire(home, args.route, args.confirm))
     if op == "routes":
         return dict(routes=route_recovery.inspect(home, args.run))
+    if op == report_export.CATALOG:
+        return report_export.run(home, args)
     if op in report_library.RESPONSES:
         query = {
             name: value

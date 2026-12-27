@@ -26,6 +26,7 @@ from ..research import (
     records,
     recovery,
     registration,
+    report_export,
     report_library,
     reporting,
     resource_book,
@@ -145,6 +146,9 @@ class Service:
             if action == "compare":
                 codec.fields(args, "items")
                 return comparison.select(self.home, args["items"])
+            if action in report_export.ACTIONS:
+                require(self.authorize is None, "OPERATOR_REQUIRED", 3)
+                return report_export.inspect(self.home, action, args)
             if action in report_library.RESPONSES:
                 return report_library.inspect(self.home, action, args)
             if action == "report":
