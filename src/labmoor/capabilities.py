@@ -11,6 +11,7 @@ from .execution import codec, layout, ledger
 from .private import Problem, Record, digest, require
 from .research import (
     access,
+    argument_review,
     compatibility,
     deployment,
     object_reader,
@@ -79,6 +80,7 @@ def local() -> Record:
             report_series=report_series.FORMAT,
             desktop="research-maintenance-1",
             background="research-workbench-1",
+            argument_review=argument_review.FORMAT,
             capabilities=list(protocol.CAPABILITIES),
             cpu_by_runner=dict(deployment.CPU_LIMITS),
             max_cpu=protocol.CPU_MAX,

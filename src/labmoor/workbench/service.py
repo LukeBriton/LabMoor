@@ -12,6 +12,7 @@ from ..private import Problem, Record, digest, require
 from ..research import (
     access,
     actions,
+    argument_review,
     comparison,
     composition,
     control,
@@ -108,6 +109,9 @@ class Service:
             if action == "retry-draft":
                 codec.fields(args, "run attempt confirm")
                 return drafts.retry(self.home, args["run"], args["attempt"], args["confirm"])
+            if action == "argument-review":
+                require(self.authorize is None, "OPERATOR_REQUIRED", 3)
+                return argument_review.inspect(self.home, args)
             if action == "matrix-preview":
                 return matrix.preview(self.home, args)
             if action == "matrix-save":

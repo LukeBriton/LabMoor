@@ -124,6 +124,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "variants",
         "matrix",
         "matrix-view",
+        "argument-review",
         "archive-template",
         "restore-template",
         "launch",
@@ -343,6 +344,10 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name in ("launch", "replan", "withdraw"):
             sub.add_argument("--confirm", required=True, help="exact preview digest")
             sub.add_argument("--plan", required=True)
+        if name == "argument-review":
+            sub.description = "Review a visible draft against its frozen Python arguments offline."
+            sub.add_argument("--plan", required=True, action=_Once)
+            sub.add_argument("--confirm", required=True, action=_Once)
         if name == "matrix-view":
             sub.description = "Read the current history of a saved draft matrix."
             sub.add_argument("--matrix", required=True, action=_Once, help="exact matrix digest")
@@ -983,6 +988,12 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         mode = "current" if args.current or not provenance.sealed(old, entry) else "frozen"
         return dict(
             template=templates.save(home, args.label, old["id"], records.plan_digest(old), mode)
+        )
+    if op == "argument-review":
+        from . import argument_review
+
+        return dict(
+            arguments=argument_review.inspect(home, dict(plan=args.plan, confirm=args.confirm))
         )
     if op in ("matrix", "matrix-view"):
         from . import matrix
