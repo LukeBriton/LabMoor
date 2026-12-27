@@ -1342,6 +1342,16 @@ p + .local-client { margin-top:14px; }
 /* Reviewed comparisons of independent measurement files. */
 .cohort, .cohort section, .cohort form, .cohort article { min-width:0; overflow-wrap:anywhere; }
 .cohort .panel { scroll-margin-top:18px; }
+.cohort-load { margin-bottom:16px; }
+#cohort-match:not(:empty) { margin-top:14px; }
+.cohort-matches ul {
+  max-height:320px; overflow:auto; margin:12px 0; padding:0; list-style:none; font-size:13px;
+  border:1px solid var(--line); border-radius:7px;
+}
+.cohort-matches li { display:flex; align-items:center; gap:5px 14px; flex-wrap:wrap; padding:10px 12px; }
+.cohort-matches li + li { border-top:1px solid var(--line); }
+.cohort-matches li span:first-child { flex:1 1 280px; }
+.cohort-matches li code { font:12px/1.6 var(--mono); color:var(--muted); }
 .cohort p { margin:9px 0; line-height:1.65; }
 .cohort p:last-child { margin-bottom:0; }
 .cohort-options, .cohort-member, .cohort-sources, .cohort-samples {

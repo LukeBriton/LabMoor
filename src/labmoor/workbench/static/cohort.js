@@ -33,12 +33,16 @@ let library=[];
 let review=null;
 /** @type {{value:CohortEvidence;raw:string}|null} */
 let evidence=null;
+/** @type {CohortDesign|null} */
+let pending=null;
 let revision=0;
 
 export function clear() {
   revision++;
   review=null;
   evidence=null;
+  pending=null;
+  document.getElementById("cohort-match")?.replaceChildren();
   document.getElementById("cohort-output")?.replaceChildren();
   document.getElementById("cohort-warning")?.replaceChildren();
 }
@@ -60,6 +64,91 @@ const count=(n,max=maxStep)=>Number.isSafeInteger(n) && n>=0 && n<=max;
 /** @param {number[]} values @param {number[]} expected */
 const same=(values,expected)=>Array.isArray(values) && values.length===expected.length &&
   values.every((n,i)=>n===expected[i]);
+
+// The importer accepts only the GUI's own encoding, including its final LF.
+const designLimit=32*1024;
+/** @param {CohortDesign} design */
+const designText=design=>JSON.stringify(design,null,2)+"\n";
+
+/** @param {Uint8Array} bytes @returns {CohortDesign} */
+function decodeDesign(bytes) {
+  check(bytes.length>0 && bytes.length<=designLimit);
+  const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
+  const data=/** @type {CohortDesign} */(JSON.parse(text));
+  const encoded=new TextEncoder().encode(designText(data));
+  check(bytes.length===encoded.length && bytes.every((byte,i)=>byte===encoded[i]));
+  exact(data,"axis split metric step groups");
+  check(["seed","fold"].includes(data.axis) && ["val","test"].includes(data.split) &&
+    ["accuracy","uar","f1","loss"].includes(data.metric) && count(data.step) &&
+    Array.isArray(data.groups) && data.groups.length>=2 && data.groups.length<=6);
+  const names=new Set(),ids=new Set(),units=new Set();
+  // The display alphabet rules out paths and URLs. Also exclude the credential
+  // markers in identity.label that can occur within that alphabet.
+  const sensitive=/private key|ssh-(rsa|ed25519) |sk-[a-z0-9_-]{8}|gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16}|bearer +\S/i;
+  for (const group of data.groups) {
+    exact(group,"label members");
+    const label=group.label;
+    check(typeof label==="string" && label.trim()===label && /^[a-zA-Z0-9一-鿿_. -]{1,48}$/.test(label) &&
+      /[a-zA-Z0-9一-鿿]/.test(label) && !sensitive.test(label) && !names.has(label.toLowerCase()) &&
+      Array.isArray(group.members) && group.members.length>=1 && group.members.length<=12);
+    names.add(label.toLowerCase());
+    const assigned=new Set();
+    for (const member of group.members) {
+      exact(member,"id segment unit");
+      check(typeof member.id==="string" && /^[0-9a-f]{32}$/.test(member.id) && !ids.has(member.id) &&
+        count(member.segment,63) && count(member.unit,999999) && !assigned.has(member.unit));
+      ids.add(member.id);
+      assigned.add(member.unit);
+      units.add(member.unit);
+    }
+  }
+  check(ids.size<=24 && units.size<=12);
+  return data;
+}
+
+const discard=()=>button("cohort-discard","取消载入","","small");
+
+/** @param {CohortDesign} data */
+function matches(data) {
+  const files=new Map(library.map(t=>[t.id,t.label]));
+  const all=data.groups.flatMap(group=>group.members);
+  const missing=all.filter(m=>!files.has(m.id)).length;
+  pending=missing?null:data;
+  return html`<div class="cohort-matches">
+    <h3>已匹配 ${all.length-missing} 份 · 缺失或未就绪 ${missing} 份</h3>
+    ${context(data)}
+    <ul tabindex="0" aria-label="方案中的资料与本机匹配结果">
+      ${data.groups.map((g,i)=>g.members.map(m=>html`<li>
+        <span>${i?"候选 "+i:"基线"} · ${g.label} · ${axes[data.axis]} ${m.unit} · 片段 ${m.segment}</span>
+        <span class="${files.has(m.id)?"good":"warn"}">${files.get(m.id) ?? "缺失或未就绪"}</span>
+        <code>${m.id}</code>
+      </li>`))}
+    </ul>
+    ${missing?note("当前清单中找不到全部已就绪资料。请核对原控制根和资料 ID，刷新清单后重新载入。原分组未改动。","warn"):
+      note("仅核对了清单里的资料 ID。采用方案将替换当前分组，仍需单独预览并确认来源。")}
+    <div class="actions">${button("cohort-adopt","采用方案并替换分组","","primary","",!!missing)}${discard()}</div>
+  </div>`;
+}
+
+/** @param {HTMLInputElement} input @param {File} file */
+async function loadDesign(input,file) {
+  clear();
+  const at=revision;
+  const box=byId("cohort-match");
+  mount(box,html`<div class="actions"><span>正在本机检查方案…</span>${discard()}</div>`);
+  try {
+    check(file.size>0 && file.size<=designLimit);
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if (at!==revision || !input.isConnected || input.disabled || location.hash!=="#cohort") return;
+    check(bytes.length===file.size);
+    mount(box,matches(decodeDesign(bytes)));
+  } catch {
+    if (at!==revision || !input.isConnected || input.disabled || location.hash!=="#cohort") return;
+    pending=null;
+    mount(box,html`<div role="alert">${note("无法载入，原分组未改动。请选择本工作台下载的方案 JSON（UTF-8，最多 32 KiB），保留原始字段和排版。请勿选择完整证据文件。","bad")}</div>`);
+  }
+  box.focus();
+}
 
 export async function read() {
   clear();
@@ -152,11 +241,19 @@ function editor() {
 }
 
 export function content() {
-  if (library.length<2) return html`<section class="panel">
+  const load=html`<section class="panel pad cohort-load">
+    <div class="spread">
+      <span>已有下载的方案？先在浏览器中匹配本机资料，无需提交文件。</span>
+      ${button("cohort-load","载入方案 JSON","","small")}
+    </div>
+    <input type="file" id="cohort-file" accept=".json,application/json" aria-label="选择已下载的分组方案" hidden>
+    <div id="cohort-match" tabindex="-1" aria-live="polite"></div>
+  </section>`;
+  if (library.length<2) return html`<div class="cohort">${load}<section class="panel">
     ${empty("至少需要两份已就绪文件","请逐份接收指标文件并等候核验。每份文件只能分配给一组中的一个编号。","compare")}
     ${link("measurements","返回指标文件","back","btn center")}
-  </section>`;
-  return html`<div class="cohort">
+  </section></div>`;
+  return html`<div class="cohort">${load}
     <form id="cohort-design" autocomplete="off">${editor()}</form>
     <div id="cohort-output"></div>
   </div>`;
@@ -185,6 +282,12 @@ function capture(form) {
 
 /** @param {HTMLInputElement|HTMLSelectElement} input */
 export function edit(input) {
+  if (input.id==="cohort-file" && input instanceof HTMLInputElement) {
+    const file=input.files?.[0];
+    input.value="";
+    if (file && !input.disabled && input.isConnected && location.hash==="#cohort") void loadDesign(input,file);
+    return;
+  }
   if (input.id==="cohort-consent" && input instanceof HTMLInputElement) {
     const action=byId("cohort-confirm");
     if (action instanceof HTMLButtonElement) action.disabled=!input.checked;
@@ -493,9 +596,19 @@ async function segments(key,form) {
 /** @param {string} action @param {string} value @param {(filename:string,data:Blob)=>void} save */
 export async function act(action,value,save) {
   if (location.hash!=="#cohort") return;
+  if (action==="cohort-load") {
+    clear();
+    byId("cohort-file").click();
+    return;
+  }
+  if (action==="cohort-discard") {
+    clear();
+    document.querySelector('[data-action="cohort-load"]')?.closest("button")?.focus();
+    return;
+  }
   if (action==="cohort-confirm") return confirm();
   if (action==="cohort-design" && review) {
-    save("cohort-design.json",new Blob([JSON.stringify(review.design,null,2)+"\n"],{type:"application/json"}));
+    save("cohort-design.json",new Blob([designText(review.design)],{type:"application/json"}));
     return;
   }
   if (action==="cohort-evidence" && evidence) {
@@ -504,6 +617,16 @@ export async function act(action,value,save) {
   }
   const form=byId("cohort-design");
   if (!(form instanceof HTMLFormElement)) return;
+  if (action==="cohort-adopt" && pending) {
+    const {axis,metric,split,step,groups}=pending;
+    clear();
+    draft={axis,metric,split,step:String(step),groups:groups.map(g=>({label:g.label,
+      members:g.members.map(m=>({id:m.id,segment:String(m.segment),unit:String(m.unit)}))}))};
+    mount(form,editor());
+    mount(byId("cohort-match"),note("已替换分组，尚未提交。请检查分配，再预览并核对来源。"));
+    field(form,"axis").focus();
+    return;
+  }
   if (action==="cohort-segments") return segments(value,form);
   const [i,j,segment]=value.split("-").map(Number);
   if (action==="cohort-pick") {
