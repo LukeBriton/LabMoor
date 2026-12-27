@@ -59,6 +59,16 @@ include docs/46-tensorboard-scalars.md
 include docs/47-validation-selection.md
 include docs/48-research-report-library.md
 include docs/49-workbench-return.md
+include docs/50-report-series.md
+include tools/check-report-series.py
+include tools/check-report-series.mjs
+include tests/report_series_fixture.py
+include src/labmoor/workbench/static/reportseries.js
+include src/labmoor/research/report_series.py
+include src/labmoor/research/report_export.py
+include src/labmoor/controller/series_files.py
+include tests/test_research_report_series.py
+include tests/test_research_report_export.py
 include tools/check-research-return.mjs
 include src/labmoor/workbench/revisit.py
 include tests/test_workbench_revisit.py

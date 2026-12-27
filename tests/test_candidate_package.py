@@ -16,7 +16,7 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 50)
+    numbers = range(27, 51)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
@@ -121,6 +121,28 @@ def test_candidate_requires_workbench_return_checks_and_guide():
         "src/labmoor/workbench/revisit.py",
         "tests/test_workbench_revisit.py",
         "tools/check-installed-return.mjs",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_candidate_requires_report_series_checks_and_guide():
+    required = {
+        "docs/50-report-series.md",
+        "tools/check-report-series.py",
+        "tools/check-report-series.mjs",
+        "tests/report_series_fixture.py",
+        "src/labmoor/workbench/static/reportseries.js",
+        "src/labmoor/research/report_series.py",
+        "src/labmoor/research/report_export.py",
+        "src/labmoor/controller/series_files.py",
+        "tests/test_research_report_series.py",
+        "tests/test_research_report_export.py",
+        "tools/check-report-library.py",
+        "tests/report_library_fixture.py",
+        "tools/check-selection.py",
     }
     manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
     assert all(manifest.count("include " + path) == 1 for path in required)
@@ -442,6 +464,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "47-validation-selection.md",
             "48-research-report-library.md",
             "49-workbench-return.md",
+            "50-report-series.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":
