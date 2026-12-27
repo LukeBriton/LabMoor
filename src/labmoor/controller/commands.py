@@ -68,6 +68,9 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "approve",
         "review-request",
         "review-close",
+        "templates",
+        "template-save",
+        "template-apply",
         "enqueue",
         "tasks",
         "task",
@@ -97,6 +100,26 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         if name == "open":
             op.add_argument("--no-browser", action="store_true")
+        if name in ("templates", "template-save", "template-apply"):
+            op.add_argument("--template", required=name == "template-apply")
+        if name in ("template-save", "template-apply"):
+            op.add_argument("--head", required=name == "template-apply")
+        if name == "template-save":
+            op.add_argument("--name")
+            op.add_argument("--plan", required=True)
+            op.add_argument("--digest", required=True)
+            op.add_argument("--revision", type=int, required=True)
+        if name == "template-apply":
+            op.add_argument("--version", type=int, required=True)
+            op.add_argument("--digest", required=True)
+            op.add_argument("--seeds", type=int, nargs="+")
+            op.add_argument("--rates", type=int, nargs="+", help="thousandths")
+            op.add_argument("--epochs", type=int)
+            op.add_argument("--priority", type=int)
+        if name == "templates":
+            op.add_argument("--project")
+            op.add_argument("--before", type=int)
+            op.add_argument("--limit", type=int)
         if name == "register":
             op.add_argument("--name", required=True)
         if name in ("draft", "grant", "plans", "tasks", "events", "reports"):
@@ -199,6 +222,7 @@ def capabilities() -> Record:
             "grant-pages-1",
             "local-alignment-1",
             "plan-review-1",
+            "grid-templates-1",
         ],
         remote=False,
         queue=operations.MAX_QUEUE,

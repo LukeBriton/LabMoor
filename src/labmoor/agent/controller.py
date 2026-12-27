@@ -537,6 +537,9 @@ def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) ->
     }
     data: Record = _project(item["outputSchema"], values, project)
     require(matches(item["outputSchema"], data), "INCOMPATIBLE", 3)
+    if action == "events":
+        # Never turn private template activity into a visible UNKNOWN event.
+        require(all(row["kind"] != "TEMPLATE_SAVED" for row in raw["items"]), "NOT_SHARED", 3)
     if scope["role"] == "report" and action != "health":
         _check_shared(action, args, data)
     if scope["schema"] >= REVIEW_SCHEMA and action in ("request_review", "plans"):

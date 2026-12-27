@@ -154,6 +154,7 @@ def test_previous_schema_only_upgraded_in_staged_database(tmp_path):
         db.execute("DROP TABLE reports")
         db.execute("DROP TABLE measurement_steps")
         db.execute("DROP TABLE measurements")
+        db.execute("DROP TABLE grid_templates")
         db.execute("DROP INDEX plan_events")
         db.execute("DROP TABLE review_actions")
         db.execute("DROP TABLE grant_reports")

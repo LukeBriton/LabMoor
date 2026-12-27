@@ -15,6 +15,9 @@ from . import (
     SCHEDULE_SCHEMA,
     SERIES_SCHEMA,
     TARGET,
+    TEMPLATE_SCHEMA,
+    grid_history,
+    grid_templates,
     permits,
     records,
     review_history,
@@ -119,7 +122,7 @@ def _grants(db: DB, version: int) -> None:
         )
 
 
-def _requests(db: DB, version: int) -> None:
+def _requests(db: DB, version: int, templates: grid_history.Cache) -> None:
     # Dev7 did not store input documents. Match the authenticated reply to its operation.
     actions = {
         "register": "project",
@@ -137,6 +140,8 @@ def _requests(db: DB, version: int) -> None:
     }
     if version >= REVIEW_SCHEMA:
         actions.update({"review-request": "review", "review-close": "review"})
+    if version >= TEMPLATE_SCHEMA:
+        actions.update({"template-save": "template", "template-apply": "plan"})
     reviewed: set[int] = set()
     for row in db.execute("SELECT * FROM requests"):
         actor = row["actor"]
@@ -157,6 +162,9 @@ def _requests(db: DB, version: int) -> None:
             "REQUEST_CHANGED",
             5,
         )
+        if row["action"] in ("template-save", "template-apply"):
+            require(actor == OPERATOR, "REQUEST_CHANGED", 5)
+            grid_templates.receipt(db, row["action"], response, templates)
         if "review" in response:
             revision = reviews.verify_receipt(
                 db, actor, row["action"], row["args_digest"], response["review"]
@@ -165,7 +173,7 @@ def _requests(db: DB, version: int) -> None:
             reviewed.add(revision)
 
 
-def _plan(db: DB, key: str, version: int) -> None:
+def _plan(db: DB, key: str, version: int, templates: grid_history.Cache) -> None:
     plan = plan_info(db, Scope(), key)
     project = records.project_info(db, Scope(), plan["project"])
     codec.timestamp(plan["created"])
@@ -176,6 +184,9 @@ def _plan(db: DB, key: str, version: int) -> None:
             "SELECT project FROM tasks WHERE id=?", (identifier(plan["after"]),)
         ).fetchone()
         require(dependency and dependency[0] == project["id"], "DEPENDENCY_MISMATCH", 5)
+    if "template" in plan:
+        require(version >= TEMPLATE_SCHEMA, "INCOMPATIBLE", 5)
+        grid_history.origin(db, plan, templates)
     if "runtime" in plan:
         require(version >= REPORT_SCHEMA, "INCOMPATIBLE", 5)
         _hash(plan["runtime"])
@@ -290,9 +301,10 @@ def check(db: DB, version: int) -> None:
     _grants(db, version)
     if version >= REVIEW_SCHEMA:
         review_history.check_index(db)
+    templates = grid_history.verify(db) if version >= TEMPLATE_SCHEMA else {}
     for (key,) in db.execute("SELECT id FROM plans"):
-        _plan(db, key, version)
-    _requests(db, version)
+        _plan(db, key, version, templates)
+    _requests(db, version, templates)
     for (key,) in db.execute("SELECT id FROM tasks"):
         check_task(db, task_info(db, Scope(), key))
     if version >= SERIES_SCHEMA:

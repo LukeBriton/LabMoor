@@ -10,6 +10,7 @@ from . import (
     PREVIOUS,
     READABLE,
     REPORT_SCHEMA,
+    REVIEW_SCHEMA,
     SCHEDULE_SCHEMA,
     SCHEMA,
     SERIES_SCHEMA,
@@ -145,6 +146,17 @@ DDL["review_actions"] = f"CREATE TABLE review_actions {TABLES['review_actions']}
 DDL["plan_events"] = "CREATE INDEX plan_events ON events(subject,seq)"
 
 
+REVIEW_DDL = DDL.copy()
+TABLES["grid_templates"] = """(
+        id TEXT NOT NULL, version INTEGER NOT NULL, project TEXT NOT NULL REFERENCES projects,
+        name TEXT NOT NULL, plan TEXT NOT NULL REFERENCES plans,
+        seq INTEGER NOT NULL UNIQUE REFERENCES events, body BLOB NOT NULL,
+        stamp TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(id,version), UNIQUE(project,name,version)
+    )"""
+DDL["grid_templates"] = f"CREATE TABLE grid_templates {TABLES['grid_templates']}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
@@ -154,6 +166,7 @@ def layout(version: int) -> dict[str, str]:
         GRANT_SCHEMA: GRANT_DDL,
         SERIES_SCHEMA: SERIES_DDL,
         SHARE_SCHEMA: SHARE_DDL,
+        REVIEW_SCHEMA: REVIEW_DDL,
         SCHEMA: DDL,
     }[version]
 

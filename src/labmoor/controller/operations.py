@@ -22,6 +22,8 @@ WRITES = (
         "approve",
         "review-request",
         "review-close",
+        "template-save",
+        "template-apply",
         "enqueue",
         "cancel",
         "grant",
@@ -67,7 +69,14 @@ def check_source(db: DB, source: str) -> None:
     require(row and policy.hash_bytes(row[0]) == source == training.source(), "INPUT_CHANGED", 3)
 
 
-def draft(db: DB, scope: Scope, args: Record, *, lineage: Record | None = None) -> Record:
+def draft(
+    db: DB,
+    scope: Scope,
+    args: Record,
+    *,
+    lineage: Record | None = None,
+    template: Record | None = None,
+) -> Record:
     fields(args, "project seeds rates epochs", "priority after")
     project = project_info(db, scope, args["project"])
     check_source(db, project["source"])
@@ -110,6 +119,10 @@ def draft(db: DB, scope: Scope, args: Record, *, lineage: Record | None = None) 
         after=after,
         target=TARGET,
     )
+    if template is not None:
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        require(lineage is None and after is None, "TEMPLATE_SOURCE", 3)
+        body["template"] = template
     if lineage is not None:
         require(scope == Scope(), "PERMISSION_DENIED", 3)
         body["continuation"] = lineage
@@ -336,6 +349,14 @@ def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Re
         return series.write(db, scope.actor, action, args)
     if action in ("review-request", "review-close"):
         return reviews.change(db, scope, action, args)
+    if action in ("template-save", "template-apply"):
+        from . import grid_templates
+
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        if action == "template-save":
+            return grid_templates.save(db, args)
+        settings, reference = grid_templates.prepare(db, args)
+        return draft(db, scope, settings, template=reference)
     if action == "schedule":
         from . import scheduling
 
@@ -400,6 +421,10 @@ def handle(service: Store, action: str, args: Record, actor: str = OPERATOR) -> 
                 require(
                     row["stamp"] == digest([actor, request, stamp, result]), "REQUEST_CHANGED", 5
                 )
+                if action in ("template-save", "template-apply"):
+                    from . import grid_templates
+
+                    grid_templates.receipt(db, action, result, {})
                 if action in ("review-request", "review-close"):
                     require(set(result) == {"review"}, "REQUEST_CHANGED", 5)
                     reviews.verify_receipt(db, actor, action, stamp, result["review"])

@@ -117,6 +117,7 @@ Project files, relative to the repository root.
 - `docs/adr/0067-frozen-report-access.md`
 - `docs/adr/0068-measurement-comparison.md`
 - `docs/adr/0069-plan-review.md`
+- `docs/adr/0070-grid-templates.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -313,6 +314,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/series-codec.md`
 - `docs/evidence/P08/series-scale.md`
 - `docs/evidence/P08/series-upgrade.md`
+- `docs/evidence/P08/template-mcp.md`
 - `docs/evidence/P09/dev10.md`
 - `docs/evidence/P09/dev11.md`
 - `docs/evidence/P09/dev12.md`
@@ -399,6 +401,8 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/diagnostics.py`
 - `src/labmoor/controller/executor.py`
 - `src/labmoor/controller/grant_file.py`
+- `src/labmoor/controller/grid_history.py`
+- `src/labmoor/controller/grid_templates.py`
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/launcher.py`
 - `src/labmoor/controller/lifecycle.py`
@@ -618,6 +622,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_stdio.py`
 - `tests/test_agent_storage_numbers.py`
 - `tests/test_agent_study.py`
+- `tests/test_agent_template_projection.py`
 - `tests/test_candidate_package.py`
 - `tests/test_capabilities.py`
 - `tests/test_cleanup.py`
@@ -635,6 +640,7 @@ Project files, relative to the repository root.
 - `tests/test_controller_desktop.py`
 - `tests/test_controller_diagnostics.py`
 - `tests/test_controller_executor.py`
+- `tests/test_controller_grid_templates.py`
 - `tests/test_controller_lifecycle.py`
 - `tests/test_controller_maintenance.py`
 - `tests/test_controller_paired.py`
@@ -789,6 +795,7 @@ Project files, relative to the repository root.
 - `tools/check-routes.py`
 - `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`
+- `tools/check-template-mcp.py`
 - `tools/check-tensorboard.py`
 - `tools/check-ui.mjs`
 - `tools/controller-browser.mjs`

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..execution import codec
 from ..private import Problem, Record, digest, require
-from . import continuation, records, store, training
+from . import continuation, grid_history, records, store, training
 from . import review_history as history
 from .identity import OPERATOR, fields, identifier, number
 from .records import Scope
@@ -55,9 +55,11 @@ def page(db: DB, scope: Scope, args: Record) -> Record:
     rows = db.execute(sql + " ORDER BY p.rowid DESC LIMIT ?", (*params, limit + 1)).fetchall()
     source = training.source() if rows and scope.actor == OPERATOR else None
     items = []
+    templates: grid_history.Cache = {}
     for row in rows[:limit]:
         plan = records.plan_info(db, scope, row["id"])
         info = history.current(db, plan, now)
+        grid_history.origin(db, plan, templates)
         status = info["status"]
         require("review_state" not in args or args["review_state"] == status, history.DAMAGED, 5)
         if status in history.TERMINAL:
@@ -71,6 +73,7 @@ def page(db: DB, scope: Scope, args: Record) -> Record:
 
 def guard(db: DB, plan: Record, args: Record, *, approving: bool = False) -> Record:
     view = history.current(db, plan)
+    grid_history.origin(db, plan, {})
     require(view["status"] != "CONSUMED", "ALREADY_CONSUMED", 3)
     require(view["status"] not in history.TERMINAL, "REVIEW_CLOSED", 3)
     if "revision" in args:

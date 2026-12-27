@@ -86,10 +86,12 @@ def visible(scope: Scope, result: Record) -> Record:
         if name in result:
             result[name].pop("runtime", None)
             result[name].pop("continuation", None)
+            result[name].pop("template", None)
     for name in ("items", "tasks"):
         for row in result.get(name, []):
             row.pop("runtime", None)
             row.pop("continuation", None)
+            row.pop("template", None)
     return result
 
 
@@ -335,7 +337,7 @@ def events(db: DB, scope: Scope, args: Record) -> Record:
         query += " AND project=?"
         params.append(project)
     if scope.actor != OPERATOR:
-        query += " AND kind NOT IN ('REPORT','INHERITED','SCHEDULE')"
+        query += " AND kind NOT IN ('REPORT','INHERITED','SCHEDULE','TEMPLATE_SAVED')"
     if milestones:
         query += " AND kind != 'PROGRESS'"
     if latest:
@@ -435,7 +437,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
         if scope.actor == OPERATOR:
             from . import operations, scheduling
 
-            health["features"] = ["local-alignment-1", "plan-review-1"]
+            health["features"] = ["local-alignment-1", "plan-review-1", "grid-templates-1"]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:
             health["permit"] = scope.permit
@@ -447,6 +449,11 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             (scope.project, scope.project),
         )
         return dict(projects=[dict(r) for r in rows])
+    if action == "templates":
+        from . import grid_templates
+
+        require(scope == Scope(), "PERMISSION_DENIED", 3)
+        return grid_templates.page(db, args)
     if action == "grants":
         require(scope == Scope(), "PERMISSION_DENIED", 3)
         return _grants(db, args)

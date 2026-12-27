@@ -13,6 +13,7 @@ from . import (
     SCHEMA,
     TARGET,
     backup,
+    grid_history,
     identity,
     operations,
     records,
@@ -129,6 +130,9 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
             expired_approvals=expiry,
         ),
         storage=dict(
+            **grid_history.counts(db),
+            template_limit=grid_history.LIMIT,
+            template_versions_limit=grid_history.TOTAL,
             ledger_bytes=pages * page_bytes,
             free_page_bytes=free_pages * page_bytes,
             backup_max_bytes=backup.LIMIT,

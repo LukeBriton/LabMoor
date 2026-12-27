@@ -105,6 +105,7 @@ def test_report_schema_with_continuation_and_waiting_child(tmp_path):
         db.execute("BEGIN IMMEDIATE")
         db.execute("DROP TABLE measurement_steps")
         db.execute("DROP TABLE measurements")
+        db.execute("DROP TABLE grid_templates")
         db.execute("DROP INDEX plan_events")
         db.execute("DROP TABLE review_actions")
         db.execute("DROP TABLE grant_reports")

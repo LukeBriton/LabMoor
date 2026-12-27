@@ -17,7 +17,19 @@ from ..execution import codec
 from ..private import Problem, Record, decode, digest, encode, require
 from ..research import access
 from ..snapshot import policy
-from . import API, READABLE, REPORT_SCHEMA, SCHEMA, SERIES_SCHEMA, TARGET, identity, schema, store
+from . import (
+    API,
+    READABLE,
+    REPORT_SCHEMA,
+    SCHEMA,
+    SERIES_SCHEMA,
+    TARGET,
+    TEMPLATE_SCHEMA,
+    grid_history,
+    identity,
+    schema,
+    store,
+)
 from .identity import OPERATOR, Root
 
 FORMAT = "local-backup-1"
@@ -149,6 +161,8 @@ def _statistics(db: store.DB) -> Record:
             series_ready=states.get("READY", 0),
             series_paused=states.get("PAUSED", 0),
         )
+    if db.execute("PRAGMA user_version").fetchone()[0] >= TEMPLATE_SCHEMA:
+        counts.update(grid_history.counts(db))
     return counts
 
 
