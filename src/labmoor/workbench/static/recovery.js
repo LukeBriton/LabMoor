@@ -37,9 +37,20 @@ function count(n) { return Number.isSafeInteger(n) && n>=0; }
 function valid(s,pattern) { return typeof s==="string" && pattern.test(s); }
 
 // Only the closed, redacted wire schema may enter the evidence viewer.
+const rowKeys=new Set(("run attempt node phase execution observation control created_at release_at "+
+  "accepted_at started_at observed_at finished_at held cpu memory_mib gpu_slots storage_bytes "+
+  "fence proof changes issues next_step").split(" "));
+const pageKeys=new Set("format at network scope total held cpu memory_mib gpu_slots items next evidence".split(" "));
+
+/** @param {object} data @param {Set<string>} keys */
+function exact(data,keys) {
+  const names=Object.keys(data);
+  return names.length===keys.size && names.every(key=>keys.has(key));
+}
+
 /** @param {RecoveryRow} r */
 function validRow(r) {
-  return !!r && Object.keys(r).length===23 && valid(r.run,uuid) && valid(r.attempt,uuid) &&
+  return !!r && exact(r,rowKeys) && valid(r.run,uuid) && valid(r.attempt,uuid) &&
     valid(r.node,/^[0-9a-f]{20}$/) && typeof r.held==="boolean" &&
     [r.cpu,r.memory_mib,r.gpu_slots].every(count) && valid(r.storage_bytes,/^(0|[1-9]\d*)$/) &&
     utc(r.created_at) && [r.release_at,r.accepted_at,r.started_at,r.observed_at,r.finished_at]
@@ -57,17 +68,18 @@ function validRow(r) {
 
 /** @param {RecoveryPage} page @param {RecoveryQuery} query */
 function validPage(page,query) {
-  if (!page || Object.keys(page).length!==12 || page.format!=="research-recovery-1" ||
+  if (!page || !exact(page,pageKeys) || page.format!=="research-recovery-1" ||
       page.network!==false || !utc(page.at) || !valid(page.evidence,/^[0-9a-f]{64}$/) ||
       ![page.total,page.held,page.cpu,page.memory_mib,page.gpu_slots].every(count) ||
       page.held>page.total || !Array.isArray(page.items) || !page.items.every(validRow)) return false;
   const rows=page.items;
   if (query.run) return page.scope==="ONE" && page.next===null && page.total===1 &&
     rows.length===1 && rows[0].run===query.run && page.held===Number(rows[0].held);
-  return page.scope==="HELD" && rows.length<=Math.min(page.held,query.limit || 10) &&
-    (query.before || rows.length===Math.min(page.held,query.limit || 10)) &&
+  const size=query.limit ?? 10;
+  return page.scope==="HELD" && rows.length<=Math.min(page.held,size) &&
+    (query.before || (rows.length===Math.min(page.held,size) && !!page.next===(page.held>size))) &&
     new Set(rows.map(r=>r.run)).size===rows.length && rows.every(r=>r.held && r.run!==query.before) &&
-    (page.next===null || page.next===rows.at(-1)?.run && valid(page.next,uuid));
+    (page.next===null || rows.length===size && page.next===rows.at(-1)?.run && valid(page.next,uuid));
 }
 
 /** @type {RecoveryPage|null} */
@@ -101,9 +113,9 @@ export async function read(run,action="",value="") {
     if (validPage(result,query)) snapshot=result;
     else error="RECOVERY_RESPONSE";
   } catch (err) {
-    if (!(err instanceof LocalError) ||
-        ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(err.code)) throw err;
-    error=err.code;
+    if (err instanceof LocalError && ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(err.code))
+      throw err;
+    error=err instanceof LocalError?err.code:"RECOVERY_RESPONSE";
   }
 }
 
@@ -165,7 +177,7 @@ function card(r) {
 /** @param {RecoveryRow} r */
 function single(r) {
   const stages=[
-    ["本机批准",r.created_at],["放行发送",r.release_at],["收到接收回执",r.accepted_at],
+    ["本机批准",r.created_at],["放行发送",r.release_at],["记录接收",r.accepted_at],
     ["入口放行",r.started_at],["最近观测",r.observed_at],["记录终态",r.finished_at]
   ];
   return html`<section class="panel pad recovery-one">
@@ -174,7 +186,7 @@ function single(r) {
     ${alerts(r)}
     <div class="recovery-advice"><strong>下一步</strong> ${steps[r.next_step]}</div>
     <div class="recovery-columns">
-      <div><h3>分步证据 · ${zone()}</h3>
+      <div><h3>分步证据 · <span data-recovery-zone>${zone()}</span></h3>
         <ol class="recovery-stages">${stages.map(([stage,at])=>html`
           <li class="${at?"recorded":""}"><span>${stage}</span>${at?time(at,true):"暂无记录"}</li>`)}
         </ol>
@@ -188,7 +200,7 @@ function single(r) {
           ${pairRow("阶段",phases[r.phase])}
           ${pairRow("发送围栏",fences[r.fence])}
           ${pairRow("核对依据",proofs[r.proof])}
-          ${pairRow("控制",r.control==="NONE"?"无取消请求":"已请求取消")}
+          ${pairRow("控制",r.control==="NONE"?"无本机取消请求记录":"已请求取消")}
         </dl>
       </div>
     </div>
@@ -248,11 +260,11 @@ export function content(run) {
   return html`<div class="recovery">
     <div class="spread recovery-intro">
       <div><strong>只读核对 · 仅本机台账</strong>
-        ${page && html`<p>快照 ${time(page.at,true)} ${zone()}</p>`}
+        ${page && html`<p>快照 ${time(page.at,true)} <span data-recovery-zone>${zone()}</span></p>`}
       </div>
       <form id="recovery-search" class="actions" autocomplete="off">
         <label for="recovery-run">原 Run</label>
-        <input id="recovery-run" required pattern="${uuid.source}" maxlength="36" spellcheck="false"
+        <input id="recovery-run" required pattern="${uuid.source}" spellcheck="false"
           placeholder="输入完整 Run UUID" title="请填写完整的 36 位小写 Run UUID">
         <button class="btn" type="submit">核对单项</button>
       </form>

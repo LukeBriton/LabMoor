@@ -476,8 +476,7 @@ async function readIndex(focus=plan?.id) {
     if (!index?.counts || !index.queue || !index.sync || !index.compatibility || !Array.isArray(index.runs))
       throw new LocalError("LOCAL_ERROR");
     return index;
-  }
-  catch (err) {
+  } catch (err) {
     const code=err instanceof LocalError?err.code:"LOCAL_ERROR";
     if (sessionExpired(code)) locked(code);
     else localOnly(code);
@@ -759,8 +758,8 @@ async function press(action,value) {
     if (current.page!==route.page || current.key!==route.key) return;
     if (action==="zone") {
       toggleZone();
-      render();
-      shell.querySelector('[data-action="zone"]')?.closest("button")?.focus();
+      for (const el of shell.querySelectorAll("time")) el.textContent=stamp(el.dateTime,true);
+      for (const el of shell.querySelectorAll('[data-recovery-zone],[data-action="zone"]')) el.textContent=zone();
     } else if (action==="reload" || action.startsWith("recovery-")) {
       if (action==="recovery-first") history.replaceState(null,"","#recovery");
       await load(true,action,value);
@@ -1264,6 +1263,10 @@ document.addEventListener("change",event=>{
 
 window.addEventListener("hashchange",()=>{
   if (transfers.current && !transfers.present(transfers.current)) transfers.stop();
+  if (diagnosing && !busy && currentRoute().page==="recovery") {
+    diagnosing=false;
+    connected=true;
+  }
   if (!connected) return;
   if (busy) { deferred=true; return; }
   void task(()=>load(true));
