@@ -526,6 +526,9 @@ def test_failure_after_multiple_plan_and_audit_writes_rolls_back_entire_batch(pe
         "missing",
         "audit",
         "metadata",
+        "version_bool",
+        "ready_number",
+        "empty_contract",
         "index",
         "attempt",
         "input",
@@ -549,6 +552,12 @@ def test_partial_or_inconsistent_history_cannot_be_reissued_or_repaired(peer, fa
         else:
             if fault == "metadata":
                 del item["matrix"]
+            elif fault == "version_bool":
+                item["draft_version"] = True
+            elif fault == "ready_number":
+                item["ready"] = 0
+            elif fault == "empty_contract":
+                item["contract"] = {}
             elif fault == "index":
                 item["matrix"]["index"] = True
             elif fault == "attempt":
@@ -650,6 +659,31 @@ def test_reservation_and_explicit_unsent_release_stay_bound_to_the_same_attempt(
         assert released["rows"][0] == dict(reserved, phase="NOT_SENT")
         assert matrix.view(home, saved["id"]) == released
     assert verification.verify(home)["ok"] and "submit" not in peer.commands
+
+
+def test_matrix_replay_preserves_ambiguous_submission_without_another_attempt(peer):
+    home = peer.home
+    request, saved = batch(peer)
+    row = saved["rows"][0]
+    plan = drafts.change(home, "replan", row["draft"], row["confirm"])["plan"]
+    grant = authorize(home, peer.host, ["hello", "preflight", "submit"], plan["confirm"])
+    peer.mode = "lose-submit"
+    with pytest.raises(Problem, match="SSH_TIMEOUT"):
+        control.apply(home, plan["id"], plan["confirm"], grant)
+    before = history(home)
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        replay = matrix.save(home, request, saved["id"])
+        assert matrix.view(home, saved["id"]) == replay
+    assert replay["rows"][0] == dict(
+        row,
+        current=plan["id"],
+        confirm=plan["confirm"],
+        phase="AMBIGUOUS",
+        run=plan["run"],
+        attempt=plan["attempt"],
+    )
+    assert history(home) == before and peer.commands.count("submit") == 1
+    assert verification.verify(home)["runs"][0]["reconcile"]
 
 
 def test_only_original_attempt_advances_a_member_and_retry_is_an_independent_draft(peer):
