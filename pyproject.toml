@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "labmoor"
-version = "0.1.0.dev22"
+version = "0.1.0.dev23"
 description = "Local research workbench for reviewed CPU, single-GPU and dual-GPU experiments over SSH"
 readme = "README.md"
 requires-python = ">=3.11"
