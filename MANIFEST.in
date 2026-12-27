@@ -74,6 +74,8 @@ include tools/check-controller-series.py
 include tools/check-controller-desktop.py
 include tools/measurements-browser.mjs
 include tests/browser_fixture.py
+include tests/browser_return_fixture.py
+include tools/check-browser-return.mjs
 include tests/installed_peer.py
 include examples/experiment.target.toml.example
 include examples/easytier.synthetic.toml

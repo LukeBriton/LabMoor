@@ -166,6 +166,12 @@ class Check:
         assert "3 分钟" in hint
         name = re.search(r"research/sessions/open-[a-f0-9]{16}\.html$", hint)
         assert name and (self.home / name[0]).is_file()
+        assert self.active("pair")
+        with patch.object(lifecycle.webbrowser, "open", return_value=False) as opening:
+            self.click("pair")
+            opening.assert_called_once()
+        assert not (self.home / name[0]).exists()
+        assert "3 分钟" in window.text["launcher"].get()
         self.click("pause")
         assert self.active("resume") and not self.active("pause")
         self.click("resume")

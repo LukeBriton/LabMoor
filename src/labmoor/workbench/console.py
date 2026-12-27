@@ -4,6 +4,13 @@ from __future__ import annotations
 
 import os
 import sys
+from enum import IntEnum
+
+
+class ConsoleRequest(IntEnum):
+    NONE = 0
+    REPAIR = 1
+    OPEN = 2
 
 
 class Reopen:
@@ -21,30 +28,35 @@ class Reopen:
         except (OSError, ValueError):
             pass
 
-    def line(self, char: str) -> bool:
+    def line(self, char: str) -> ConsoleRequest:
         """Keep only a parser state. Discard arbitrary input without storing or echoing it."""
         if char in ("\r", "\n"):
-            found = self._state == "request"
+            found = {"r": ConsoleRequest.REPAIR, "o": ConsoleRequest.OPEN}.get(
+                self._state, ConsoleRequest.NONE
+            )
             self._state = ""
             return found
-        self._state = "request" if not self._state and char in ("r", "R") else "discard"
-        return False
+        self._state = (
+            char.lower() if not self._state and char in ("r", "R", "o", "O") else "discard"
+        )
+        return ConsoleRequest.NONE
 
-    def requested(self) -> bool:
+    def requested(self) -> ConsoleRequest:
         if not self.enabled:
-            return False
+            return ConsoleRequest.NONE
         try:
             if not os.isatty(0):
                 self.enabled = False
-                return False
-            request = False
+                return ConsoleRequest.NONE
+            request = ConsoleRequest.NONE
             if sys.platform == "win32":
                 import msvcrt
 
                 for _ in range(128):
                     if not msvcrt.kbhit():
                         break
-                    request |= self.line(msvcrt.getwch())
+                    found = self.line(msvcrt.getwch())
+                    request = request or found
             else:
                 import select
 
@@ -53,8 +65,9 @@ class Reopen:
                     if not raw:
                         self.enabled = False
                     for byte in raw:
-                        request |= self.line(chr(byte))
+                        found = self.line(chr(byte))
+                        request = request or found
             return request
         except (OSError, ValueError):
             self.enabled = False
-            return False
+            return ConsoleRequest.NONE

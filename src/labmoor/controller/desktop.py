@@ -34,7 +34,8 @@ _MODE = {
 }
 _CONTROL = {
     "start": ("启动服务", "按原调度模式启动。若允许调度，既有任务或资料核验可能立即开始。"),
-    "open": ("打开工作台", "生成限时配对文件，交由默认浏览器打开。仅在私有桌面操作。"),
+    "open": ("打开工作台", "优先使用已记住的浏览器。尚未记住时生成限时配对文件。"),
+    "pair": ("重新配对", "撤销原来记住的浏览器，使旧页面失效。生成新的限时配对文件。"),
     "pause": ("暂停调度", "暂停领取新任务和新核验，已在执行的工作将继续。"),
     "resume": ("恢复调度", "允许继续处理可运行的任务及已收齐的指标资料。"),
     "drain": ("排空队列", "停止接收新任务，完成可派发工作后暂停。暂缓任务仍留在队列。"),
@@ -328,7 +329,7 @@ class Window:
             style = "TButton"
             if key in {"open", "start", "export", "restore"}:
                 style = "Main.TButton"
-            if key in {"stop", "recover"}:
+            if key in {"stop", "recover", "pair"}:
                 style = "Danger.TButton"
             btn = self._button(group, key, _LABELS[key], partial(self._command, key), style)
             btn.pack(side="left", padx=(0, 8))
@@ -379,7 +380,7 @@ class Window:
         self._field(pane, 4, "wheel", "安装包 SHA-256", output=True, fixed=True)
         self._line(pane, 5, "", "counts", "Head.TLabel")
         self._line(pane, 6, "", "history")
-        self._actions(pane, 7, ("overview", "start", "open", "recover"))
+        self._actions(pane, 7, ("overview", "start", "open", "pair", "recover"))
         self._actions(pane, 8, ("pause", "resume", "drain", "stop"))
         self._line(pane, 9, "", "hint")
         self._line(pane, 10, "关闭维护窗口不停止服务。F5 刷新状态，Alt + 1 / 2 / 3 切换页签。")
@@ -675,8 +676,13 @@ class Window:
         if data.get("action") != key:
             self._fail("LOCAL_IO")
             return
-        if key == "open":
-            if data["opened"] is False and _LAUNCHER.fullmatch(data["launcher"]):
+        if key in ("open", "pair"):
+            if data["opened"] is False and "return_url" in data:
+                self._set(
+                    feedback="请在记住的浏览器中打开下方网址。已换浏览器时可选择「重新配对」。",
+                    launcher=data["return_url"],
+                )
+            elif data["opened"] is False and _LAUNCHER.fullmatch(data["launcher"]):
                 self._set(
                     feedback="浏览器未自动打开。请在本机私下打开配对文件，切勿分享。",
                     launcher="请在 3 分钟内打开绑定目录中的  " + data["launcher"],
