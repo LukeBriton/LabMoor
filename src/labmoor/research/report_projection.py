@@ -19,7 +19,7 @@ _COLUMNS = telemetry.NUMERIC.union(telemetry.CATEGORIES)
 _SCHEMAS = (reporting.SCHEMA, reporting.MIXED_SCHEMA, reporting.COMPARISON_SCHEMA)
 
 
-class _Row(NamedTuple):
+class Row(NamedTuple):
     experiment: int
     section: str
     row: int
@@ -58,8 +58,8 @@ def _values(names: list[str], cells: list[str]) -> Record:
     return result
 
 
-def _rows(report: Record, table: bytes) -> Iterator[_Row]:
-    """Consume once in file order, including experiments outside the selected page."""
+def rows(report: Record, table: bytes) -> Iterator[Row]:
+    """Consume the entire iterator to verify all experiments, row counts and trailing bytes."""
     info = report["csv"]
     require(
         type(table) is bytes
@@ -109,7 +109,7 @@ def _rows(report: Record, table: bytes) -> Iterator[_Row]:
             seen.update(values)
             if section == "summary" or (origin == "last_row" and position == count):
                 require(encode(values) == encode(final), _CHANGED, 3)
-            yield _Row(index, section, row, line, offset, raw, values)
+            yield Row(index, section, row, line, offset, raw, values)
     require(
         stream.tell() == len(table)
         and seen == set(names)
@@ -162,7 +162,7 @@ def _project(action: str, args: Record, report: Record, table: bytes) -> Record:
     base = dict(format=FORMAT, verified=True, sha256=args["report"])
     if action == "report-show":
         fields: list[set[str]] = [set() for _ in experiments]
-        for point in _rows(report, table):
+        for point in rows(report, table):
             if point.section == "history":
                 fields[point.experiment - 1].update(telemetry.NUMERIC.intersection(point.values))
         return dict(
@@ -187,7 +187,7 @@ def _project(action: str, args: Record, report: Record, table: bytes) -> Record:
         require(field in telemetry.NUMERIC, "REPORT_NO_DATA", 3)
         values = [
             p.values.get(field)
-            for p in _rows(report, table)
+            for p in rows(report, table)
             if p.experiment == index and p.section == "history"
         ]
         n = sum(v is not None for v in values)
@@ -205,7 +205,7 @@ def _project(action: str, args: Record, report: Record, table: bytes) -> Record:
     require(type(after) is int and after >= 0 and type(limit) is int and 1 <= limit <= 32, _INVALID)
     items = []
     total = 0
-    for point in _rows(report, table):
+    for point in rows(report, table):
         if point.experiment != index:
             continue
         if after <= total < after + limit:
