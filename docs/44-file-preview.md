@@ -1,6 +1,6 @@
 # 导入前预检与转换训练日志
 
-在 dev24 至 dev32 的[本机 CPU 工作台](27-local-controller.md)打开「指标文件」→「预检与转换」，
+在 dev24 至 dev33 的[本机 CPU 工作台](27-local-controller.md)打开「指标文件」→「预检与转换」，
 先检查整份文件，再决定是否保留。标准 CSV 和 JSONL 可以直接预检。
 [Trainer JSON](37-trainer-history.md) 和 Lightning CSV 可以先转成标准 JSONL。
 dev26 还支持[TensorBoard 事件文件](46-tensorboard-scalars.md)，先查标签再决定采集哪些标量。

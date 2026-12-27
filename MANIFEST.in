@@ -62,6 +62,11 @@ include docs/49-workbench-return.md
 include docs/50-report-series.md
 include docs/51-workbench-service.md
 include docs/52-research-manager.md
+include docs/53-training-arguments.md
+include src/labmoor/research/argument_review.py
+include src/labmoor/research/argument_tokens.py
+include src/labmoor/workbench/static/arguments.js
+include tests/test_research_argument_review.py
 include src/labmoor/workbench/desktop.py
 include src/labmoor/workbench/maintenance.py
 include tests/test_research_desktop.py
