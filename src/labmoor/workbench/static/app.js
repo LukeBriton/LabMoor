@@ -1269,6 +1269,12 @@ document.addEventListener("click",event=>{
   const target=event.target.closest("[data-action]");
   if (!(target instanceof HTMLButtonElement)) return;
   const {action="",value=""}=target.dataset;
+  if (action==="saved-series-close" && connected && route.page==="saved-report" && !deferred) {
+    saved.closeSeries();
+    render();
+    saved.focus(action);
+    return;
+  }
   if (diagnosing && !busy) {
     if (action==="diagnose") void task(async()=>{ await verification(null,await call("verify",{})); });
     if (action==="retry-local") void task(reopenIndex);
@@ -1306,6 +1312,7 @@ document.addEventListener("submit",event=>{
       else go("saved-report/"+key);
     } else if (form.id==="saved-column") void task(()=>press("saved-curve",String(fields.get("field"))));
     else if (form.id==="saved-jump") void task(()=>press("saved-point",String(fields.get("row"))));
+    else if (form.id==="report-series-form") void task(()=>press("saved-series-preview",""));
     return;
   }
   if (form instanceof HTMLFormElement && viewingMatrix() && !busy) {
@@ -1364,6 +1371,7 @@ document.addEventListener("input",event=>{
   if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement ||
     control instanceof HTMLTextAreaElement)) return;
   if (control.form?.id==="matrix-form") matrix.invalidate();
+  if (control.form?.id==="report-series-form") saved.editSeries(control.form,control.name);
   if (control.form?.id==="experiment") {
     if (control.id==="file-filter") { fileSelection(control.form); return; }
     invalidate();

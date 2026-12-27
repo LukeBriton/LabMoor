@@ -2,6 +2,9 @@
 import {call,LocalError} from "./api.js";
 import {button,empty,explain,html,icon,link,mount,note,option,short,status,time,zone} from "./common.js";
 import {eventDialog} from "./dialogs.js";
+import * as series from "./reportseries.js";
+
+export {edit as editSeries,close as closeSeries} from "./reportseries.js";
 
 const format="research-report-library-1";
 const listSize=6,rowSize=12;
@@ -176,6 +179,7 @@ let curve=null;
 let cursors=[""],selected=1,start=0,point=1,highlight=0,error="",field="";
 
 function clear() {
+  series.close();
   listing=null;
   report=null;
   rows=null;
@@ -222,6 +226,10 @@ export async function read(key,action,value,current) {
   error="";
   try {
     if (key!==null && !sha(key)) throw new LocalError("INVALID_REPORT");
+    if (report && report.sha256===key && action.startsWith("saved-series")) {
+      await series.act(report,report.experiments[selected-1],action,current);
+      return;
+    }
     if (report && report.sha256===key && action==="saved-events") {
       await events(key,current);
       return;
@@ -292,6 +300,7 @@ const problems={
   REPORT_INDEX_LIMIT:"报告目录超过 4,096 项，无法列出。可用已知摘要直接复核。",
   REPORT_INDEX_UNAVAILABLE:"扫描时目录发生变化或暂时无法读取。请手动重新读取，或按完整摘要复核。",
   REPORT_RESPONSE:"收到的报告、实验或原行信息与本次请求不符。请核对原控制根再读取。",
+  REPORT_SERIES_CHANGED:"目录、转换预览或下载内容与已核验的信息不一致，已停止本次转换。请重新复核，勿混用先前下载的文件。",
   REPORT_FILE_CHANGED:"报告文件缺失、内容变化或无法安全读取。请保留现有文件并核对原副本。",
   REPORT_CHANGED:"原报告与可重放的证据不一致，无法确认原始内容。",
   REPORT_HISTORY_UNAVAILABLE:"现有台账无法还原保存时的历史证据。请核对原始台账和审计链。",
@@ -378,7 +387,10 @@ function source(item) {
   const m=item.metrics;
   return html`<div class="spread">
     <h3>实验 ${item.index} · ${short(item.run,8)} ${status(item.execution)}</h3>
-    ${link("detail/"+item.run,"切换到当前 Run","arrow","btn small saved-current")}
+    <div class="actions">
+      ${button("saved-series","转换数值序列","down","small")}
+      ${link("detail/"+item.run,"切换到当前 Run","arrow","btn small saved-current")}
+    </div>
   </div>
   <p class="micro">终态 ${time(item.finished_at,true)} <span data-saved-zone>${zone()}</span> · 退出码 ${item.exit_code ?? "未记录"}
     · 当前 Run 可能已有后续同步。下列内容只取自旧报告。</p>
@@ -535,7 +547,7 @@ function contents(doc) {
       <span>CSV · SHA-256</span><code class="saved-digest">${doc.csv.sha256}</code>
     </div>
     <p class="micro">${doc.experiments.length} 项实验 · CSV ${doc.csv.rows} 行 · ${doc.csv.bytes} B。
-      仅保存事件文件时写入本机，需要另行确认。</p>
+      可按实验另存数值序列，或确认后导出整份报告的事件文件。原报告保持不变。</p>
   </section>
   <section class="panel pad" id="saved-experiment" tabindex="-1">
     <div class="actions" role="group" aria-label="按原报告序号切换实验">
@@ -545,7 +557,7 @@ function contents(doc) {
     </div>
     ${source(item)}
   </section>
-  ${controls(item)}${rows && records(rows)}${comparison(doc)}`;
+  ${series.content()}${controls(item)}${rows && records(rows)}${comparison(doc)}`;
 }
 
 /** @param {string|null} key */
@@ -565,6 +577,7 @@ export function content(key) {
 
 /** @param {string} action */
 export function focus(action) {
+  if (!error && action.startsWith("saved-series")) return series.focus();
   const id=error?"saved-error":action==="saved-curve"?"saved-graph":
     action==="saved-rows"?"saved-rows":action==="saved-point"?"saved-row-"+highlight:
     action==="saved-experiment"?"saved-experiment":"main";

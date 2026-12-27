@@ -78,6 +78,7 @@ FILES = {
             "metrics",
             "compare",
             "reportlibrary",
+            "reportseries",
             "library",
             "training",
             "transfer",
