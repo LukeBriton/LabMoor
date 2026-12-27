@@ -53,6 +53,9 @@ include docs/40-measurement-cohorts.md
 include docs/41-bounded-racing.md
 include docs/42-transfer-review.md
 include docs/43-race-observation.md
+include docs/44-file-preview.md
+include examples/lightning.synthetic.csv
+include tools/check-lightning.py
 include tools/check-race-mcp.py
 include tools/check-race-observer.mjs
 include tools/check-transfer-review.py

@@ -48,6 +48,13 @@ OFFLINE_GUIDES = (
     "docs/41-bounded-racing.md",
     "docs/42-transfer-review.md",
     "docs/43-race-observation.md",
+    "docs/44-file-preview.md",
+)
+OFFLINE_SAMPLES = (
+    "examples/trainer.synthetic.json",
+    "examples/metrics.synthetic.csv",
+    "examples/metrics.candidate.synthetic.csv",
+    "examples/lightning.synthetic.csv",
 )
 REQUIRED_SDIST = {
     "tools/install-local.py",
@@ -86,6 +93,10 @@ REQUIRED_SDIST = {
     "src/labmoor/controller/alignment_export.py",
     "src/labmoor/workbench/static/alignment.js",
     *OFFLINE_GUIDES,
+    *OFFLINE_SAMPLES,
+    "tools/check-lightning.py",
+    "src/labmoor/controller/lightning_csv.py",
+    "src/labmoor/controller/file_preview.py",
     "tools/offline-manual.py",
     "tools/check-manual.mjs",
     "tools/controller-releases.mjs",
@@ -128,15 +139,12 @@ REQUIRED_SDIST = {
     "src/labmoor/agent/watch.py",
     "src/labmoor/controller/plan_watch.py",
     "src/labmoor/workbench/static/watch.js",
-    "examples/trainer.synthetic.json",
     "tools/check-screening.mjs",
     "tools/check-trainer-history.py",
     "src/labmoor/controller/screening.py",
     "src/labmoor/controller/trainer_cli.py",
     "src/labmoor/controller/trainer_history.py",
     "src/labmoor/workbench/static/screening.js",
-    "examples/metrics.synthetic.csv",
-    "examples/metrics.candidate.synthetic.csv",
 }
 WINDOWS = r"""@echo off
 setlocal DisableDelayedExpansion
@@ -486,13 +494,7 @@ def build(commit, dest):
             template = template.replace(key, value)
         guide.write_bytes(template.encode("utf-8"))
         support = [manifest, cmd, guide]
-        paths = (
-            "tools/install-local.py",
-            *OFFLINE_GUIDES,
-            "examples/trainer.synthetic.json",
-            "examples/metrics.synthetic.csv",
-            "examples/metrics.candidate.synthetic.csv",
-        )
+        paths = ("tools/install-local.py", *OFFLINE_GUIDES, *OFFLINE_SAMPLES)
         for path in paths:
             data = (src / path).read_bytes()
             safe(path, data)
