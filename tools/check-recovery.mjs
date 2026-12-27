@@ -1,6 +1,7 @@
 /** Actual loopback research workbench and isolated synthetic protocol peer.
  * LABMOOR_TEST_PYTHON=/path/to/python node tools/check-recovery.mjs --source
- * Select --require-wheel to verify an installed wheel. The interpreter needs pytest.
+ * Select --require-wheel to verify an installed wheel. For an app without pytest,
+ * point LABMOOR_TEST_SUPPORT to the test environment's site-packages directory.
  */
 import {strict as assert} from "node:assert";
 import {spawn} from "node:child_process";
@@ -39,6 +40,10 @@ else:
     assert dist.read_text("WHEEL") and dist.version==labmoor.__version__
     assert file==Path(dist.locate_file("labmoor/__init__.py")).resolve()
     assert file.is_relative_to(Path(sys.prefix).resolve()) and repo/"src" not in file.parents
+    if sys.argv[3]:
+        support=Path(sys.argv[3])
+        assert support.is_absolute() and (support/"pytest/__init__.py").is_file()
+        sys.path.append(str(support))
 sys.path.insert(0,str(repo/"tests"))
 from test_research_control import Local,transport
 from test_research_budget import alias
@@ -147,7 +152,8 @@ async function bounded(promise,ms) {
   }
 }
 
-const child=spawn(python,["-I","-B","-X","utf8","-c",fixture,root,wheel?"wheel":"source"],{
+const child=spawn(python,["-I","-B","-X","utf8","-c",fixture,root,wheel?"wheel":"source",
+  process.env.LABMOOR_TEST_SUPPORT || ""],{
   cwd:root,windowsHide:true,stdio:["pipe","pipe","pipe"]
 });
 let stage="fixture",browser,errors=0;

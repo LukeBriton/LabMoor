@@ -18,6 +18,7 @@ from .research import (
     offline,
     protocol,
     records,
+    recovery,
     refusals,
     storage_budget,
 )
@@ -71,6 +72,7 @@ def local() -> Record:
         runners=[codec.RUNNER, policy.VERSION, *deployment.CPU_LIMITS],
         research=dict(
             protocol=3,
+            offline_recovery=recovery.FORMAT,
             capabilities=list(protocol.CAPABILITIES),
             cpu_by_runner=dict(deployment.CPU_LIMITS),
             max_cpu=protocol.CPU_MAX,

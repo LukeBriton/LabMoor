@@ -229,6 +229,29 @@ async def shared(root, versions, state):
         assert not (await reader("scope"))["isError"]
 
 
+def check_recovery(root, state, *, completed):
+    """Check across real wheel boundaries without writing to the research root."""
+    app, home = root / "new", root / "控制器"
+    path = home / "execution" / "ledger.sqlite3"
+    before = path.read_bytes()
+    page = cli(app, home, "recovery")["recovery"]
+    assert page["network"] is False and page["scope"] == "HELD" and page["total"] == 1
+    assert page["held"] == len(page["items"]) == int(not completed)
+    single = cli(app, home, "recovery", "--run", state["run"])["recovery"]
+    assert single["scope"] == "ONE" and single["network"] is False
+    assert single["held"] == page["held"]
+    (row,) = single["items"]
+    assert row["run"] == state["run"] and row["attempt"] == state["attempt"]
+    assert row["fence"] == "CROSSED" and row["held"] is not completed
+    if completed:
+        assert row["phase"] == row["execution"] == "SUCCEEDED"
+        assert row["proof"] == "TERMINAL" and row["next_step"] == "REVIEW_RESULT"
+    else:
+        assert page["items"] == [row] and row["phase"] == "AMBIGUOUS"
+        assert row["proof"] == "NONE" and row["next_step"] == "RECONCILE_ORIGINAL"
+    assert before == path.read_bytes()
+
+
 def exercise(root, args, first, second):
     wheels = {
         "old": (args.baseline, args.baseline_sha256),
@@ -254,12 +277,18 @@ def exercise(root, args, first, second):
         "research-3.1",
     )
     state = simulate(root / first, "launch", dict(version=version))
+    recovery = info["research"].get("offline_recovery") == "research-recovery-1"
+    if recovery:
+        check_recovery(root, state, completed=False)
     snapshot = cli(root / "new", home, "capabilities", "--controller")["capabilities"]
     assert snapshot["ledger"]["held"] == snapshot["ledger"]["uncertain_submissions"] == 1
     state = simulate(root / second, "recover", state)
     other_schema = state.pop("schemas")
     other_hash = state.pop("catalog")
     state = simulate(root / first, "resume", state)
+    if recovery:
+        check_recovery(root, state, completed=True)
+        print("Read-only recovery confirmed original ambiguous and terminal Attempt", flush=True)
     assert (state["catalog"] if first == "new" else other_hash) == info["mcp"]["typed_contract"]
     if first == "old":
         require_compatible(state["schemas"], other_schema)

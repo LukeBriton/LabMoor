@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev17 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev18 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -34,6 +34,7 @@ DEV14_PIN = "3752d006446a3331b9222d558770b6de6ff7a44d927393aeb8f25c79a01a0b03"
 DEV15_PIN = "c9ea660577efdbc8ae76c0f47cb9c78c5971641db6d7bfb4737ea51b409f2cbb"
 DEV16_PIN = "5d62c329a1a9346471815c4837ba08c3616aec93d7d89ac229a3d2aac5e4fcc8"
 DEV17_PIN = "f9a871362585dc9dbfcfa6f248639a023d9cab47a48233240555a24e5e08272e"
+DEV18_PIN = "3e2241f88e37e72b4c2365bb39b0ff3fcd0bda07179928a43b89efec534e40ef"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -46,6 +47,7 @@ PINS = {
     15: DEV15_PIN,
     16: DEV16_PIN,
     17: DEV17_PIN,
+    18: DEV18_PIN,
 }
 SCHEMAS = {
     7: 8001,
@@ -60,6 +62,7 @@ SCHEMAS = {
     16: 8008,
     17: 8008,
     18: 8009,
+    19: 8009,
 }
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
@@ -820,13 +823,18 @@ def handoff(
             assert cli(program, home, "grants")["grants"] == grants[::-1]
             series_budget(program, home, fixtures, 0)
             if earlier["schema"] >= 8008:
-                assert ("report-screening-1" in live["features"]) == (program is current)
-                screen_history(
-                    current, home, evidence, old_cli=previous if program is previous else None
-                )
+                screening = "report-screening-1" in capabilities["operator_features"]
+                assert ("report-screening-1" in live["features"]) == screening
+                screen_history(current, home, evidence, old_cli=None if screening else previous)
                 assert cli(program, home, "plans") == plans
                 assert cli(program, home, "task", "--task", pending["id"])["task"] == pending
                 restored_grids(program, home, grids)
+                if live["schema"] >= 8009:
+                    (binding,) = [g["watch"] for g in grants if g["role"] == "watch"]
+                    selector = [v for k, value in binding.items() for v in ("--" + k, value)]
+                    status = cli(program, home, "plan-watch", *selector)["watch"]
+                    assert status["plan_digest"] == binding["digest"]
+                    assert status["held"] == 1 and status["next_step"] == "REVIEW_HOLDS"
 
 
 def first_measurement(program, home):
@@ -1136,13 +1144,16 @@ def check(base, args, release, wheel, successor):
     if version >= 8008:
         assert "grid-templates-1" in after["operator_features"]
         if old_version >= 8007:
-            previous_menu = {k: v for k, v in after["mcp"].items() if k != "watch"}
+            previous_menu = {
+                k: v for k, v in after["mcp"].items() if k != "watch" or old_version >= 8009
+            }
             assert before["mcp"] == previous_menu
     if successor >= 17:
         assert "report-screening-1" in after["operator_features"]
         assert ("report-screening-1" in before.get("operator_features", [])) == (release >= 17)
     if version >= 8009:
-        assert "plan-watch-1" in after["operator_features"] and "watch" not in before["mcp"]
+        assert "plan-watch-1" in after["operator_features"]
+        assert ("watch" in before["mcp"]) == (old_version >= 8009)
         assert after["mcp"]["watch"] == [
             "labmoor_controller_health",
             "labmoor_controller_watch_status",
@@ -1200,6 +1211,25 @@ def check(base, args, release, wheel, successor):
             prior_plans = cli(previous, old, "plans")
             assert prior_plans["next"] is None
             assert sum(p["review"]["status"] == "APPROVED" for p in prior_plans["items"]) == 2
+        if old_version >= 8009:
+            observer = cli(
+                previous,
+                old,
+                "grant",
+                "--project",
+                key,
+                "--role",
+                "watch",
+                "--seconds",
+                900,
+                *consumed,
+                "--metric",
+                "accuracy",
+                "--threshold",
+                812,
+            )["grant"]
+            assert observer["role"] == "watch" and observer["watch"]["plan"] == pending["plan"]
+            original_grants.append(observer)
         if compatible:
             live = cli(previous, old, "health")
             assert live["build"] == before["build"]
@@ -1233,8 +1263,9 @@ def check(base, args, release, wheel, successor):
         archive,
         (old_version, version),
         len(history) + 1,
-        retired=len(original_grants) - int(old_version >= 8006),
+        retired=len(original_grants) - int(old_version >= 8006) - int(old_version >= 8009),
         report_shares=int(old_version >= 8006),
+        watches=int(old_version >= 8009),
         compatible=compatible,
         fixtures=fixtures,
         templates=len(grids),
@@ -1390,6 +1421,10 @@ def check(base, args, release, wheel, successor):
                     blocked(previous, copy, pending)
                     blocked(previous, copy, waiting)
                     assert schedule_events(previous, copy) == choices
+                    if old_version >= 8009:
+                        retired_grants(previous, copy, grants)
+                        closed = cli(previous, copy, "plan-watch", *selector)["watch"]
+                        assert closed["verdict"] == "INCOMPLETE" and closed["held"] == 0
                 records = cli(previous, copy, "series-list")["items"]
                 assert [item["state"] for item in records] == [
                     "CANCELLED",
@@ -1505,13 +1540,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev17-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev18-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 18)
+    successor = pinned.get(args.candidate_sha256, 19)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated
