@@ -1,0 +1,12 @@
+{
+  "global_step": 30,
+  "log_history": [
+    {"step": 10, "epoch": 0.5, "loss": 0.82, "learning_rate": 5e-5, "grad_norm": 1.2},
+    {"step": 10, "epoch": 0.5, "eval_loss": 0.78, "eval_accuracy": 0.60, "eval_f1": 0.56, "eval_uar": 0.58},
+    {"step": 20, "epoch": 1.0, "loss": 0.60, "learning_rate": 3e-5},
+    {"step": 20, "epoch": 1.0, "eval_loss": 0.57, "eval_accuracy": 0.72, "eval_f1": 0.70, "eval_uar": 0.69},
+    {"step": 30, "epoch": 1.5, "loss": 0.51, "learning_rate": 1e-5},
+    {"step": 30, "epoch": 1.5, "eval_loss": 0.55, "eval_accuracy": 0.76, "eval_f1": 0.74, "eval_uar": 0.73},
+    {"step": 30, "train_runtime": 12.1, "train_loss": 0.6433}
+  ]
+}
