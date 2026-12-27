@@ -604,6 +604,31 @@ type LocalPaired = LocalPairQuery & {
   definitions:Record<keyof LocalPoint,string>;warnings:("INCOMPLETE"|"SINGLE_SEED"|"NO_PAIRS")[];evidence:string;
 };
 type ScreenMetric = Exclude<LocalMetric,"loss">;
+type RaceInput = {
+  project:string;seeds:number[];rates:number[];epochs:number[];metric:ScreenMetric;target:MaybeNumber;
+};
+type RaceStage = {index:number;epochs:number;keep:number;trials:number;work:number};
+type RacePreview = {
+  format:"local-race-1";controller:string;source:string;runtime:string;input:RaceInput;
+  direction:"maximize"|"minimize";priority:5;seconds:300;stages:RaceStage[];max_trials:number;max_work:number;digest:string;
+};
+type RaceState = "ACTIVE"|"CLOSED"|"EXPIRED"|"RETIRED"|"INPUT_CHANGED"|"TARGET_MET"|"COMPLETE"|"TIED"|"INCOMPLETE";
+type RaceReceipt = {
+  id:string;project:string;digest:string;state:RaceState;revision:number;plans:string[];expires:string;
+};
+type RaceSummary = RaceReceipt & {metric:ScreenMetric;target:MaybeNumber;created:string;max_trials:number;max_work:number};
+type RaceTrial = {id:string;seed:number;rate:number;state:LocalTaskState;epoch:number;value:MaybeNumber};
+type RaceDecision = {
+  outcome:"WAIT"|"INCOMPLETE"|"TARGET_MET"|"COMPLETE"|"TIED"|"PROMOTE";direction:RacePreview["direction"];
+  groups:{rate:number;n:number;mean:MaybeNumber;stdev:MaybeNumber;rank:MaybeNumber}[];selected:number[];
+};
+type RaceRound = {
+  index:number;plan:string;digest:string;epochs:number;rates:number[];seeds:number[];finished:number;
+  total:number;completed_epochs:number;trials:RaceTrial[];decision:RaceDecision;
+};
+type RaceDetail = RaceSummary & {
+  preview:RacePreview;rounds:RaceRound[];used_trials:number;used_work:number;remaining_trials:number;remaining_work:number;
+};
 type ScreenQuery = {report:string;epochs:number;metric:ScreenMetric;top:number;seeds?:number[]};
 type ScreenGroup = {
   rate:number;rank:number|null;mean:number|null;stdev:number|null;selected:boolean;
@@ -720,6 +745,11 @@ type ControllerMap = {
   diagnostics:[{},LocalDiagnostics];
   projects:[{},{projects:LocalProject[]}];
   register:[LocalRequest & {name:string},{project:LocalProject}];
+  "race-preview":[RaceInput,{preview:RacePreview}];
+  "race-start":[LocalRequest & RaceInput & {reviewed:string},{race:RaceReceipt}];
+  "race-close":[LocalRequest & {race:string;revision:number},{race:RaceReceipt}];
+  races:[LocalQuery & {project:string},LocalPage<RaceSummary>];
+  race:[{race:string},{race:RaceDetail}];
   draft:[LocalRequest & LocalGrid,{plan:LocalPlan}];
   templates:[LocalQuery & {template?:string},LocalPage<GridTemplate>];
   "template-save":[GridSave,{template:GridTemplate}];
