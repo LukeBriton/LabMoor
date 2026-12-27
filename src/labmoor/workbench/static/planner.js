@@ -59,7 +59,7 @@ export function input(form,field) {
 
 /** Parse exact decimal thousandths. Admission, quota and uniqueness are server decisions.
  * @param {string} value @param {boolean} [lr] */
-function numbers(value,lr=false) {
+export function numbers(value,lr=false) {
   return value.split(/[,，]/).map(item=>{
     const part=item.trim();
     if (!lr && /^\d{1,6}$/.test(part)) return Number(part);

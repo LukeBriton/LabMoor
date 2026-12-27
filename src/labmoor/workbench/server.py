@@ -80,6 +80,7 @@ FILES = {
             "grids",
             "monitor",
             "paired",
+            "screening",
             "measurements",
             "alignment",
         )

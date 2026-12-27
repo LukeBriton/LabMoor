@@ -567,6 +567,20 @@ type LocalPaired = LocalPairQuery & {
   metrics:Record<LocalMetric,{mean:number|null;stdev:number|null}>;
   definitions:Record<keyof LocalPoint,string>;warnings:("INCOMPLETE"|"SINGLE_SEED"|"NO_PAIRS")[];evidence:string;
 };
+type ScreenMetric = Exclude<LocalMetric,"loss">;
+type ScreenQuery = {report:string;epochs:number;metric:ScreenMetric;top:number;seeds?:number[]};
+type ScreenGroup = {
+  rate:number;rank:number|null;mean:number|null;stdev:number|null;selected:boolean;
+  values:{seed:number;task:string|null;value:number|null;reason:LocalPairExclusion["reason"]}[];
+};
+type Screening = Omit<ScreenQuery,"seeds"> & {
+  format:"report-screening-1";direction:"minimize"|"maximize";
+  report_sha256:string;input_sha256:string;project:string;source:string|null;runtime:string|null;
+  seeds:number[];used_seeds:number[];replication_seeds:number[];n:number;missing:number;ignored:number;
+  groups:ScreenGroup[];warnings:("INCOMPLETE"|"SINGLE_SEED"|"NO_PAIRS"|"TIED_CUTOFF"|"IGNORED_EPOCHS"|"SELECTION_BIAS")[];
+  blocker:"SCREEN_GROUPS"|"SCREEN_SEEDS"|"SCREEN_RUNTIME"|"SCREEN_NEW_SEEDS"|"SCREEN_REUSED"|"SCREEN_GRID"|null;
+  proposal:Omit<LocalGrid,"after">|null;evidence:string;
+};
 type LocalArchiveSeries = {report:string;task:string;points:LocalPoint[];next:number|null};
 type LocalExportFile = {file:string;bytes:number;sha256:string};
 type LocalReportExport = {
@@ -672,6 +686,7 @@ type ControllerMap = {
   report:[{report:string},LocalArchive];
   "report-series":[{report:string;task:string;after?:number;limit?:number},LocalArchiveSeries];
   "report-paired":[LocalPairQuery,{paired:LocalPaired}];
+  "report-screen":[ScreenQuery,{screen:Screening}];
   "report-export":[{report:string},LocalReportExport];
   "series-list":[{before?:number;limit?:number},SeriesListing];
   "series-info":[{series:string},SeriesInfo];

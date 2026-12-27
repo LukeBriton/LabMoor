@@ -11,7 +11,7 @@ let current=null;
 
 /** @type {[LocalMetric,string][]} */
 const metrics=[["loss","训练损失"],["val_loss","验证损失"],["accuracy","准确率"],["f1","宏平均 F1"],["uar","UAR"]];
-const exclusions={
+export const exclusions={
   ABSENT:"报告中无此项",CANCELLED:"已取消",BLOCKED:"已阻塞",INTERRUPTED:"已中断",FAILED:"失败",
   CONTINUATION:"从检查点续训",RUNTIME_UNVERIFIED:"运行环境未核验"
 };
@@ -100,7 +100,7 @@ function pairValues(data,row,index) {
 }
 
 /** @param {LocalArchive} record @param {string} id */
-function taskLink(record,id) {
+export function taskLink(record,id) {
   const t=record.tasks.find(t=>t.id===id);
   return t && t.epoch>0?link("report/"+record.report.id+"/"+id,"曲线 "+short(id,8),"chart"):
     link("task/"+id,"原任务 "+short(id,8),"flask");
