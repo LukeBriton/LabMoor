@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 render: Callable[[list[Path], list[Path]], bytes] = runpy.run_path(
     str(ROOT / "tools" / "offline-manual.py")
 )["render"]
-CHAPTERS = range(27, 45)
+CHAPTERS = range(27, 46)
 GUIDES = [next((ROOT / "docs").glob(f"{n}-*.md")) for n in CHAPTERS]
 SAMPLES = [
     ROOT / "examples" / name
@@ -83,6 +83,8 @@ def test_real_chapters_cross_references_samples_and_exact_code() -> None:
     assert "chapter-42-离线核对一个对象" in page.ids
     assert "chapter-43-核对搜索引用" in page.ids
     assert "chapter-44-从曲线查回原件" in page.ids
+    assert "chapter-45-回查矩阵和处理缺项" in page.ids
+    assert 'href="#chapter-39-如何阅读">核对预留</a>' in text
     assert 'href="#chapter-32-查看来源曲线与导出">逐行记录</a>' in text
     assert 'href="lightning.synthetic.csv" download>合成宽表</a>' in text
     assert 'href="#chapter-41-在工作台运行">分轮搜索示例</a>' in text

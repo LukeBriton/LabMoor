@@ -16,12 +16,91 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 45)
+    numbers = range(27, 46)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
     assert BUILD["OFFLINE_GUIDES"] == tuple("docs/" + name for name in guides)
     return guides
+
+
+def test_candidate_requires_matrix_guide_checks_fixture_and_runtime():
+    required = {
+        "docs/45-research-matrix.md",
+        "tools/check-research-matrix.py",
+        "tools/check-research-matrix.mjs",
+        "tools/measure-research-matrix.py",
+        "tools/check-installed-return.mjs",
+        "tools/install-local.py",
+        "tools/check-transfer-review.py",
+        "tests/transfer_view_fixture.py",
+        "tests/research_matrix_fixture.py",
+        "tests/test_research_matrix.py",
+        "tests/test_research_plan_stream.py",
+        "src/labmoor/workbench/static/matrix.js",
+        "src/labmoor/research/matrix.py",
+        "src/labmoor/research/matrix_history.py",
+        "src/labmoor/research/matrix_design.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_matrix_guide_checks_review_save_and_lookup_on_disposable_drafts(tmp_path, capsys):
+    import json
+    import shlex
+    from unittest.mock import patch
+
+    from labmoor import cli, transport
+
+    guide = (TOOLS.parent / "docs" / "45-research-matrix.md").read_text("utf-8")
+    (argv,) = re.findall(r"```text\n(.*?)\n```", guide, re.S)
+    (spec,) = re.findall(r"^\$Spec = @\(\n(.*?)^\)$", guide, re.M | re.S)
+    calls = re.findall(
+        r"^& \$Python -I -B -m labmoor --home \$Research research (.+) --json$", guide, re.M
+    )
+    assert calls == [
+        "drafts",
+        "matrix @Spec",
+        "matrix @Spec --save $Reviewed",
+        "matrix-view --matrix $Reviewed",
+        "verify",
+    ]
+    prepare = runpy.run_path(str(TOOLS / "measure-research-matrix.py"))["prepare"]
+    with patch.object(transport, "_run", side_effect=AssertionError):
+        home, parent = prepare(tmp_path)
+        variables = {"$Plan": parent["id"], "$Confirm": parent["confirm"]}
+
+        def run(line):
+            tokens = shlex.split(line.replace("@Spec", spec.replace(",", " ")))
+            args = [variables.get(token, token) for token in tokens]
+            assert cli.main(["--home", str(home), "research", *args, "--json"]) == 0
+            result = json.loads(capsys.readouterr().out)
+            assert result["ok"]
+            return result
+
+        (draft,) = run(calls[0])["drafts"]["plans"]
+        assert draft["id"] == parent["id"] and draft["confirm"] == parent["confirm"]
+        assert draft["settings"]["argv"] == argv.splitlines()
+        preview = run(calls[1])["matrix"]
+        assert preview["saved"] is False and preview["count"] == 6
+        assert preview["snapshot"] == draft["snapshot"] and preview["axis"] == "seed"
+        assert preview["position"] == 2 and preview["unit_position"] == 4
+        assert [(row["value"], row["unit"]) for row in preview["rows"]] == [
+            (value, unit) for value in ("1e-3", "0.02") for unit in ("17", "43", "0")
+        ]
+        vector = json.dumps(preview["rows"][3]["argv"], separators=(",", ":"))
+        assert f"第 4 项应为 `{vector}`" in guide
+        variables["$Reviewed"] = preview["id"]
+        saved = run(calls[2])["matrix"]
+        assert saved["saved"] is True and saved["id"] == preview["id"]
+        assert all(row["phase"] == "DRAFT" and row["run"] is None for row in saved["rows"])
+        assert run(calls[3])["matrix"] == saved
+        check = run(calls[4])["verification"]
+        assert check["ok"] and not check["runs"]
+        assert check["plans"] == dict(total=7, open=7, closed=0, linked=0)
 
 
 def test_candidate_requires_preview_guide_converter_example_and_cli_check():
@@ -123,7 +202,12 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
         assert examples.findall(flat) == examples.findall(doc.decode("utf-8"))
         for link in re.findall(r"\]\(([^()\s]+)\)", examples.sub("", flat)):
             assert link.partition("#")[0] in installed
-        if name in ("41-bounded-racing.md", "42-transfer-review.md", "43-race-observation.md"):
+        if name in (
+            "41-bounded-racing.md",
+            "42-transfer-review.md",
+            "43-race-observation.md",
+            "45-research-matrix.md",
+        ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":
             assert "(lightning.synthetic.csv)" in flat and "../examples/" not in flat

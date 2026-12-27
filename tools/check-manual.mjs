@@ -145,6 +145,12 @@ async function navigate() {
   assert.equal(await page.locator('#chapter-44 a[download][href="lightning.synthetic.csv"]').count(),1);
   await page.locator('#chapter-44 .topics a[href="#chapter-44-从曲线查回原件"]').click();
   await anchor("chapter-44-从曲线查回原件");
+  await page.locator('#contents a[href="#chapter-45"]').click();
+  await anchor("chapter-45");
+  await page.locator('#chapter-45 .topics a[href="#chapter-45-回查矩阵和处理缺项"]').click();
+  await anchor("chapter-45-回查矩阵和处理缺项");
+  await page.locator('#chapter-45 a[href="#chapter-39-如何阅读"]').click();
+  await anchor("chapter-39-如何阅读");
   await page.locator('.bar a[href="#samples"]').click();
   await anchor("samples");
   await capture("examples");
@@ -191,6 +197,9 @@ async function layouts() {
   stage="return to local installation guide";
   await page.locator('a[href="START-HERE.html"]').click();
   await page.waitForURL(url("START-HERE.html"));
+  await page.locator('a[href="Manual.html#chapter-45"]').click();
+  await anchor("chapter-45");
+  await page.locator('a[href="START-HERE.html"]').click();
   await page.locator('a[href="Manual.html#chapter-44"]').click();
   await anchor("chapter-44");
   if (!source) {
