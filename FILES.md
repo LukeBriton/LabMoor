@@ -58,6 +58,7 @@ Project files, relative to the repository root.
 - `docs/42-transfer-review.md`
 - `docs/43-race-observation.md`
 - `docs/44-file-preview.md`
+- `docs/45-research-matrix.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -141,6 +142,7 @@ Project files, relative to the repository root.
 - `docs/adr/0081-revisit.md`
 - `docs/adr/0082-lightning-csv.md`
 - `docs/adr/0083-file-preview.md`
+- `docs/adr/0084-research-matrix.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -322,6 +324,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/local-executor.md`
 - `docs/evidence/P08/local-transfer.md`
 - `docs/evidence/P08/maintenance-desktop.md`
+- `docs/evidence/P08/matrix-reading.md`
 - `docs/evidence/P08/mixed-clients.md`
 - `docs/evidence/P08/paired-browser.md`
 - `docs/evidence/P08/paired.md`
@@ -555,6 +558,9 @@ Project files, relative to the repository root.
 - `src/labmoor/research/limits.py`
 - `src/labmoor/research/locations.py`
 - `src/labmoor/research/logbook.py`
+- `src/labmoor/research/matrix.py`
+- `src/labmoor/research/matrix_design.py`
+- `src/labmoor/research/matrix_history.py`
 - `src/labmoor/research/measurement.py`
 - `src/labmoor/research/monitor.py`
 - `src/labmoor/research/object_audit.py`
@@ -656,6 +662,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/library.js`
 - `src/labmoor/workbench/static/logbook.js`
 - `src/labmoor/workbench/static/mark.svg`
+- `src/labmoor/workbench/static/matrix.js`
 - `src/labmoor/workbench/static/measurements.js`
 - `src/labmoor/workbench/static/metrics.js`
 - `src/labmoor/workbench/static/monitor.js`
@@ -673,6 +680,7 @@ Project files, relative to the repository root.
 - `tests/browser_fixture.py`
 - `tests/browser_return_fixture.py`
 - `tests/installed_peer.py`
+- `tests/research_matrix_fixture.py`
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_controller.py`
 - `tests/test_agent_controller_reviews.py`
@@ -806,6 +814,7 @@ Project files, relative to the repository root.
 - `tests/test_research_local_drafts.py`
 - `tests/test_research_locations.py`
 - `tests/test_research_logbook.py`
+- `tests/test_research_matrix.py`
 - `tests/test_research_measurement_scope.py`
 - `tests/test_research_measurements.py`
 - `tests/test_research_monitor.py`
@@ -817,6 +826,7 @@ Project files, relative to the repository root.
 - `tests/test_research_operator_review.py`
 - `tests/test_research_organization.py`
 - `tests/test_research_plan_replay.py`
+- `tests/test_research_plan_stream.py`
 - `tests/test_research_project_scope.py`
 - `tests/test_research_protocol.py`
 - `tests/test_research_provenance.py`
@@ -890,6 +900,7 @@ Project files, relative to the repository root.
 - `tools/check-controller-upgrade.py`
 - `tools/check-file-preview.mjs`
 - `tools/check-grid-templates.mjs`
+- `tools/check-installed-return.mjs`
 - `tools/check-lightning-training.py`
 - `tools/check-lightning.py`
 - `tools/check-local-transfer.py`
@@ -905,6 +916,8 @@ Project files, relative to the repository root.
 - `tools/check-recovery.mjs`
 - `tools/check-report-mcp.py`
 - `tools/check-report-share.mjs`
+- `tools/check-research-matrix.mjs`
+- `tools/check-research-matrix.py`
 - `tools/check-review-mcp.py`
 - `tools/check-routes.py`
 - `tools/check-screening.mjs`
@@ -922,6 +935,7 @@ Project files, relative to the repository root.
 - `tools/install-local.py`
 - `tools/measure-controller.py`
 - `tools/measure-legacy-ledger.py`
+- `tools/measure-research-matrix.py`
 - `tools/measure-series.py`
 - `tools/measurements-browser.mjs`
 - `tools/offline-manual.py`
