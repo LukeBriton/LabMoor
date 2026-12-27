@@ -356,8 +356,10 @@ def detail(db: DB, key: str) -> Record:
     raise Problem("UNKNOWN_RACE", 3)
 
 
-def summary(db: DB, key: str) -> Record:
+def summary(db: DB, key: str, *, controller: str | None = None) -> Record:
     data = detail(db, key)
+    if controller is not None and data["state"] == "ACTIVE":
+        _check(data["preview"]["controller"] == controller)
     return {name: data[name] for name in _SUMMARY}
 
 
@@ -374,7 +376,8 @@ def receipt(db: DB, action: str, stamp: str, result: Record) -> None:
         )
         key = identifier(result["race"]["id"])
         require(db.execute("SELECT 1 FROM races WHERE id=?", (key,)).fetchone(), _REQUEST, 5)
-        data, revisions = _read(db, key)
+        with _checking():
+            data, revisions = _read(db, key)
         original = {name: data[name] for name in _RECEIPT}
         if action == "race-start":
             params = dict(data["preview"]["input"], reviewed=data["digest"])
