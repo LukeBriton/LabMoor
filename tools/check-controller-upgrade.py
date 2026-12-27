@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev19 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev20 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -36,6 +36,7 @@ DEV16_PIN = "5d62c329a1a9346471815c4837ba08c3616aec93d7d89ac229a3d2aac5e4fcc8"
 DEV17_PIN = "f9a871362585dc9dbfcfa6f248639a023d9cab47a48233240555a24e5e08272e"
 DEV18_PIN = "3e2241f88e37e72b4c2365bb39b0ff3fcd0bda07179928a43b89efec534e40ef"
 DEV19_PIN = "a0dbde5c60fd5cfb6076dcc95c3a498be81e186735d83398652eddcf502c59c3"
+DEV20_PIN = "98839dc45ea43165154732cf1d326c4674d17bfd9b02bd8983e34c5c6d33ee41"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -50,6 +51,7 @@ PINS = {
     17: DEV17_PIN,
     18: DEV18_PIN,
     19: DEV19_PIN,
+    20: DEV20_PIN,
 }
 SCHEMAS = {
     7: 8001,
@@ -66,6 +68,7 @@ SCHEMAS = {
     18: 8009,
     19: 8009,
     20: 8009,
+    21: 8010,
 }
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
@@ -393,6 +396,11 @@ def migrate(
     assert summary["counts"]["shared"] == retired + report_shares + watches
     assert summary["counts"]["reports"] == int(before >= 8002)
     measurement_counts(summary["counts"], before, fixtures, restoring=False)
+    for key in ("races", "active_races", "race_rounds"):
+        if before >= 8010:
+            assert summary["counts"][key] == 0
+        else:
+            assert key not in summary["counts"]
     if before >= 8008:
         assert summary["counts"]["templates"] == templates
         assert summary["counts"]["template_versions"] == 2 * templates
@@ -419,6 +427,9 @@ def migrate(
         assert result["reset_approvals"] == retired
         assert result["revoked"] == retired + report_shares + watches
         measurement_counts(result["counts"], after, fixtures, restoring=True)
+        if after >= 8010:
+            assert result["retired_races"] == 0
+            assert all(result["counts"][k] == 0 for k in ("races", "active_races", "race_rounds"))
         if after >= 8008:
             for key in ("templates", "template_versions"):
                 assert result["counts"][key] == summary["counts"].get(key, 0)
@@ -1157,6 +1168,9 @@ def check(base, args, release, wheel, successor):
     if successor >= 20:
         assert "local-cohort-1" in after["operator_features"]
         assert ("local-cohort-1" in before.get("operator_features", [])) == (release >= 20)
+    if version >= 8010:
+        assert "local-race-1" in after["operator_features"]
+        assert ("local-race-1" in before.get("operator_features", [])) == (old_version >= 8010)
     if version >= 8009:
         assert "plan-watch-1" in after["operator_features"]
         assert ("watch" in before["mcp"]) == (old_version >= 8009)
@@ -1546,13 +1560,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev19-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev20-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 20)
+    successor = pinned.get(args.candidate_sha256, 21)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

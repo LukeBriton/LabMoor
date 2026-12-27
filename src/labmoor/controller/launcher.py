@@ -44,8 +44,11 @@ def run(app: Path, pin: str, args: list[str]) -> int:
             result = lifecycle.stop(home, expected=status)
             print(json.dumps(dict(result, ok=True), sort_keys=True))
             return 0
-        opened = lifecycle.open_page(home, browser=not args, expected=status)
-        if not opened["opened"]:
+        opened = lifecycle.open_page(home, browser=not args, expected=status, reuse=not args)
+        if not opened["opened"] and "return_url" in opened:
+            print("Use the remembered browser profile:", opened["return_url"])
+            print("To replace the pairing, choose Re-pair in the manager or run --no-open.")
+        elif not opened["opened"]:
             print("Open within 3 min under the controller root:", opened["launcher"])
         return 0
     except Problem as exc:
