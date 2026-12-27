@@ -9,6 +9,7 @@ import * as screening from "./screening.js";
 import * as watch from "./watch.js";
 import * as files from "./measurements.js";
 import * as align from "./alignment.js";
+import * as cohort from "./cohort.js";
 import * as grids from "./grids.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
@@ -77,7 +78,7 @@ let records={items:[],next:0,more:false};
 let seed=null;
 
 const tracking=()=>followUntil>performance.now();
-const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment";
+const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment" || page==="cohort";
 const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
 /** @param {LocalHealth} service */
@@ -89,7 +90,7 @@ const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features)
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
 const reportSharing=(service=health)=>[8006,8007,8008,8009].includes(service.schema ?? 0);
-const title=()=>page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
+const title=()=>page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
@@ -162,8 +163,9 @@ function content() {
     case "reports":
     case "events":return paginated();
     case "measurements":
-    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health));
+    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health),cohort.supported(health));
     case "alignment":return align.content();
+    case "cohort":return cohort.content();
     case "report":
       if (!archive) return html`<section class="panel pad">${note(messages[archiveError] || archiveError,"bad")}
         ${link("reports","返回历史报告","back")}</section>`;
@@ -191,7 +193,8 @@ function headline() {
     ${page==="measurement" && link("measurements","指标文件","back","btn small")}
     ${button("follow",tracking()?"停止跟踪":"跟踪 2 分钟",tracking()?"stop":"pulse","small")}
   </div>`;
-  if (page==="measurement") return link("measurements","指标文件","back","btn small");
+  if (page==="measurements" && cohort.supported(health)) return link("cohort","按种子或折号比较","compare","btn primary small");
+  if (page==="measurement" || page==="cohort") return link("measurements","指标文件","back","btn small");
   if (page==="watch") return html`<div class="actions">
     ${button("watch-source","原计划","back","small",watchKey)}
     ${link("agents","Agent 授权","shield","btn small")}
@@ -315,7 +318,7 @@ function route() {
   const alignment=/^alignment\/([a-f0-9]{32})$/.exec(raw);
   const template=/^grid\/([a-f0-9]{32})\/([1-9]|[12][0-9]|3[0-2])$/.exec(raw);
   const nextPage=match?"task":observation?"watch":saved?"report":file?"measurement":alignment?"alignment":template?"grid":
-    Object.hasOwn(routes,raw)?raw:"home";
+    raw==="cohort"?"cohort":Object.hasOwn(routes,raw)?raw:"home";
   if (nextPage!==page || (file && fileKey!==file[1])) cursors=[0];
   fileKey=file?.[1] ?? alignment?.[1] ?? "";
   watchKey=observation?.[1] ?? "";
@@ -366,6 +369,7 @@ function checkedPlans(list,service,filtered=false) {
 
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
+  if (page==="cohort") cohort.clear();
   if (navigate) route();
   const info=await control("health",{});
   if (info.api!=="controller/1" || info.target!=="local-cpu" || info.role!=="operator" ||
@@ -375,6 +379,7 @@ async function load(navigate=false) {
   if (!hasArchive(info) && (page==="reports" || page==="report")) page="home";
   if (!hasFiles(info) && filePage()) page="home";
   if (page==="alignment" && !hasAlignment(info)) page="measurement";
+  if (page==="cohort" && !cohort.supported(info)) page="measurements";
   if ((page==="grids" || page==="grid") && !grids.supported(info)) page="home";
   if (page==="watch" && !watch.supported(info)) page="home";
   const index=await control("projects",{});
@@ -394,6 +399,9 @@ async function load(navigate=false) {
       break;
     case "alignment":
       await align.read(fileKey,files.selectedCurve(fileKey),navigate);
+      break;
+    case "cohort":
+      await cohort.read();
       break;
     case "measurements":
     case "measurement":
@@ -492,6 +500,7 @@ const messages={
   ...continuationReasons,
   ...files.errors,
   ...align.errors,
+  ...cohort.errors,
   ...grids.errors,
   ...watch.errors,
   REVIEW_CHANGED:"审阅版本已经变化。请核对最新决定和计划摘要。",
@@ -574,6 +583,7 @@ labmoor controller --home ROOT open</pre>
 /** @param {unknown} error */
 async function showError(error) {
   const code=error instanceof LocalError?error.code:"LOCAL_ERROR";
+  if (page==="cohort") cohort.clear();
   stopFollow();
   if (!health || ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","CONTROLLER_CHANGED"].includes(code)) {
     locked(code);
@@ -582,7 +592,7 @@ async function showError(error) {
   const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
-    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","REVIEW_DAMAGED","TEMPLATE_DAMAGED","WATCH_CHANGED",
+    "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","COHORT_CHANGED","REVIEW_DAMAGED","TEMPLATE_DAMAGED","WATCH_CHANGED",
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) ||
     (page==="watch" && ["WATCH_UNAVAILABLE","UNKNOWN_PLAN","UNKNOWN_TASK"].includes(code)) || stale) {
     stale=true;
@@ -590,7 +600,8 @@ async function showError(error) {
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
       field.setAttribute("disabled","");
     }
-    mount(warning,html`${note("当前页面保留上次读取的内容，写入已停用。"+(messages[code] || explain(code))+" · "+code,"bad")}
+    const status=page==="cohort"?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
+    mount(warning,html`${note(status+(messages[code] || explain(code))+" · "+code,"bad")}
       ${unknown && note("本次写入结果待核对，请勿重复提交。","warn")}
       ${button("reload","重新读取","refresh","small")}`);
     warning.scrollIntoView({block:"start"});
@@ -697,6 +708,8 @@ async function submit(form) {
     await load();
   } else if (form.id==="align-find" && page==="alignment" && hasAlignment(health)) {
     await align.find(form);
+  } else if (form.id==="cohort-design" && page==="cohort" && cohort.supported(health)) {
+    await cohort.preview(form);
   } else if (form.id==="watch-target" && page==="watch" && watch.supported(health)) {
     watch.validate(form);
     await load();
@@ -1013,6 +1026,8 @@ async function act(action,value) {
     await gridAction(action,value);
   } else if (action.startsWith("align-") && page==="alignment" && hasAlignment(health)) {
     await align.act(action,value,flag=>{writing=flag;});
+  } else if (action.startsWith("cohort-") && page==="cohort" && cohort.supported(health)) {
+    await cohort.act(action,value,save);
   } else if (action.startsWith("series-") && filePage() && hasFiles(health)) {
     await files.act(action,value,fileUI);
   } else if (action==="previous" || action==="next") {
@@ -1283,6 +1298,7 @@ shell.addEventListener("input",event=>{
     else mount(byId("grid-summary"),gridSummary(field.form,projects));
   }
   if (field.form?.id==="screen-form") screening.clear();
+  if (page==="cohort" && !stale) cohort.edit(field);
   if (page==="watch" && !stale && (field.form?.id==="watch-target" || field.form?.id==="watch-share")) {
     watch.edit(field.form);
   }
@@ -1291,6 +1307,10 @@ shell.addEventListener("input",event=>{
 
 shell.addEventListener("change",event=>{
   const field=event.target;
+  if (page==="cohort" && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
+    if (!stale) cohort.edit(field);
+    return;
+  }
   if (page==="grid" && field instanceof HTMLSelectElement && field.id==="grid-version" && grids.supported(health)) {
     const version=Number(field.value);
     field.value=String(gridVersion);
@@ -1332,6 +1352,7 @@ shell.addEventListener("change",event=>{
 
 window.addEventListener("hashchange",()=>{
   if (!connected) return;
+  if (page==="cohort") cohort.clear();
   files.halt(true);
   stopFollow();
   if (modal.open) modal.close("close");

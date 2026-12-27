@@ -1,0 +1,545 @@
+// Group assignments are entered by the operator. Alignment and statistics are service results.
+import {cohortEvidence,control,LocalError} from "./api.js";
+import {button,byId,empty,html,link,mount,note,option,short} from "./common.js";
+import {open} from "./dialogs.js";
+
+export const errors={
+  COHORT_CHANGED:"来源或结果与本次方案不符，已移除旧结果。请刷新并重新核对。",
+  COHORT_REVIEW_REQUIRED:"分组或来源已变化。请重新预览并确认每项分配。",
+  COHORT_RANGE:"统计结果超出可表示范围，请检查所选指标的原值与单位。"
+};
+/** @param {LocalHealth} service */
+export const supported=service=>service.role==="operator" && service.schema===8009 &&
+  Array.isArray(service.features) && service.features.includes("local-cohort-1");
+
+const metrics={accuracy:"准确率",uar:"UAR",f1:"F1",loss:"损失"};
+const splits={val:"验证集",test:"测试集"};
+const axes={seed:"种子",fold:"折号"};
+const missing={NO_MEMBER:"未分配文件",NO_SPLIT:"无此拆分或片段",NO_STEP:"无此步号",NO_VALUE:"该行无此指标"};
+const sha=/^[0-9a-f]{64}$/;
+const maxStep=Number.MAX_SAFE_INTEGER;
+
+/** @typedef {{id:string;segment:string;unit:string}} Member */
+/** @typedef {{label:string;members:Member[]}} Assignment */
+/** @typedef {{axis:string;split:string;metric:string;step:string;groups:Assignment[]}} Draft */
+const blank=()=>({id:"",segment:"0",unit:""});
+/** @returns {Draft} */
+const initial=()=>({axis:"seed",split:"val",metric:"accuracy",step:"",
+  groups:[{label:"基线",members:[blank()]},{label:"候选 1",members:[blank()]}]});
+let draft=initial();
+/** @type {SeriesItem[]} */
+let library=[];
+/** @type {CohortPreview|null} */
+let review=null;
+/** @type {{value:CohortEvidence;raw:string}|null} */
+let evidence=null;
+let revision=0;
+
+export function clear() {
+  revision++;
+  review=null;
+  evidence=null;
+  document.getElementById("cohort-output")?.replaceChildren();
+  document.getElementById("cohort-warning")?.replaceChildren();
+}
+
+/** @param {unknown} value */
+function check(value) {
+  if (!value) throw new LocalError("COHORT_CHANGED");
+}
+
+/** @param {object} value @param {string} keys */
+function exact(value,keys) {
+  const names=keys.split(" ");
+  check(value && Object.keys(value).length===names.length && names.every(key=>Object.hasOwn(value,key)));
+}
+
+/** @param {number} n @param {number} [max] */
+const count=(n,max=maxStep)=>Number.isSafeInteger(n) && n>=0 && n<=max;
+
+/** @param {number[]} values @param {number[]} expected */
+const same=(values,expected)=>Array.isArray(values) && values.length===expected.length &&
+  values.every((n,i)=>n===expected[i]);
+
+export async function read() {
+  clear();
+  // At most 128 series in a root. Never load the file bytes into the editor.
+  /** @type {SeriesItem[]} */
+  const items=[];
+  let before=0;
+  for (let i=0;i<7;i++) {
+    const page=await control("series-list",{limit:20,...(before?{before}:{})});
+    check(Array.isArray(page.items) && page.items.length<=20);
+    items.push(...page.items);
+    if (page.next===null) break;
+    check(i<6 && count(page.next) && page.next>0 && (!before || page.next<before));
+    before=page.next;
+  }
+  check(items.length<=128 && new Set(items.map(t=>t.id)).size===items.length);
+  const ready=items.filter(t=>t.state==="READY");
+  for (const item of ready) {
+    check(typeof item.id==="string" && /^[a-f0-9]{32}$/.test(item.id) &&
+      typeof item.sha256==="string" && sha.test(item.sha256) && typeof item.receipt==="string" && sha.test(item.receipt) &&
+      ["csv","jsonl"].includes(item.format) && typeof item.label==="string" && item.received===item.size);
+  }
+  for (const group of draft.groups) for (const member of group.members) {
+    if (!member.id) continue;
+    const prior=library.find(t=>t.id===member.id);
+    const current=ready.find(t=>t.id===member.id);
+    if (!current || !prior || current.sha256!==prior.sha256 || current.receipt!==prior.receipt) {
+      member.id="";
+      throw new LocalError("SERIES_CHANGED");
+    }
+  }
+  library=ready;
+}
+
+/** @param {string} key @param {Record<string,string>} options @param {string} selected @param {string} label */
+function choice(key,options,selected,label) {
+  return html`<label>${label}<select name="${key}">
+    ${Object.entries(options).map(([k,v])=>option(k,v,selected))}
+  </select></label>`;
+}
+
+/** @param {Member} member @param {string} key @param {boolean} removable */
+function memberRow(member,key,removable) {
+  return html`<div class="cohort-member">
+    <label class="cohort-file">指标文件<select name="file-${key}" required>
+      ${option("","选择已就绪文件",member.id)}
+      ${library.map(t=>option(t.id,t.label+" · "+t.format.toUpperCase()+" · "+short(t.id),member.id))}
+    </select></label>
+    <label>片段<input name="segment-${key}" type="number" min="0" max="63" required value="${member.segment}"></label>
+    <label><span data-cohort-unit>${draft.axis==="seed"?"种子":"折号"}</span>
+      <input name="unit-${key}" type="number" min="0" max="999999" required value="${member.unit}"></label>
+    <div class="actions">
+      ${button("cohort-segments","查片段","","small",key,!member.id)}
+      ${button("cohort-drop","移除","","small subtle",key,!removable)}
+    </div>
+    <div class="cohort-hint" id="cohort-hint-${key}"></div>
+  </div>`;
+}
+
+function editor() {
+  const size=draft.groups.flatMap(group=>group.members).length;
+  return html`<section class="panel pad">
+    <div class="spread"><h2>1 · 分配文件</h2>
+      <span class="micro">已就绪 ${library.length} 份 · 已设 ${size} / 24 个位置</span></div>
+    <p>首组是基线。请按实际训练分配编号，同一编号在各组中代表对应的种子或交叉验证折。</p>
+    <div class="cohort-options">
+      ${choice("axis",axes,draft.axis,"按什么配对")}
+      ${choice("split",splits,draft.split,"数据拆分")}
+      ${choice("metric",metrics,draft.metric,"指标")}
+      <label>精确步号<input name="step" type="number" min="0" max="${maxStep}" required
+        value="${draft.step}" placeholder="填写共同 step"></label>
+    </div>
+    <p class="micro">每份文件仅用一次，重启片段不能充当重复训练。同组编号不能重复，全表最多 12 个编号。可先查片段和步号范围。</p>
+    ${draft.groups.map((group,i)=>html`<fieldset class="cohort-group">
+      <legend>${i?"候选组 "+i:"基线组"}</legend>
+      <div class="spread"><label class="inline">组名
+        <input name="label-${i}" required maxlength="48" value="${group.label}">
+      </label>
+      ${i>0 && draft.groups.length>2 && button("cohort-remove","移除组","","small subtle",String(i))}</div>
+      ${group.members.map((member,j)=>memberRow(member,i+"-"+j,group.members.length>1))}
+      ${button("cohort-add","添加文件","plus","small",String(i),size>=Math.min(24,library.length))}
+    </fieldset>`)}
+    <div id="cohort-warning" role="alert"></div>
+    <div class="spread"><div class="actions">
+      ${button("cohort-group","添加候选组","plus","small","",draft.groups.length>=6 || size>=Math.min(24,library.length))}
+      ${button("cohort-reset","重置方案","","small subtle")}
+    </div><button class="btn primary" type="submit">预览分组与来源</button></div>
+    <p class="micro">方案仅在当前页面会话中保留，关闭或重新载入标签页前可下载。请勿在组名中填写隐私信息。</p>
+  </section>`;
+}
+
+export function content() {
+  if (library.length<2) return html`<section class="panel">
+    ${empty("至少需要两份已就绪文件","请逐份接收指标文件并等候核验。每份文件只能分配给一组中的一个编号。","compare")}
+    ${link("measurements","返回指标文件","back","btn center")}
+  </section>`;
+  return html`<div class="cohort">
+    <form id="cohort-design" autocomplete="off">${editor()}</form>
+    <div id="cohort-output"></div>
+  </div>`;
+}
+
+/** @param {HTMLFormElement} form @param {string} name */
+function field(form,name) {
+  const el=form.elements.namedItem(name);
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) throw new LocalError("COHORT_CHANGED");
+  return el;
+}
+
+/** @param {HTMLFormElement} form */
+function capture(form) {
+  for (const name of /** @type {const} */(["axis","split","metric","step"])) draft[name]=field(form,name).value;
+  draft.groups.forEach((group,i)=>{
+    group.label=field(form,"label-"+i).value;
+    group.members.forEach((member,j)=>{
+      const key=i+"-"+j;
+      member.id=field(form,"file-"+key).value;
+      member.segment=field(form,"segment-"+key).value;
+      member.unit=field(form,"unit-"+key).value;
+    });
+  });
+}
+
+/** @param {HTMLInputElement|HTMLSelectElement} input */
+export function edit(input) {
+  if (input.id==="cohort-consent" && input instanceof HTMLInputElement) {
+    const action=byId("cohort-confirm");
+    if (action instanceof HTMLButtonElement) action.disabled=!input.checked;
+    return;
+  }
+  if (input.form?.id!=="cohort-design") return;
+  clear();
+  capture(input.form);
+  if (input.name==="axis") for (const label of input.form.querySelectorAll("[data-cohort-unit]"))
+    label.textContent=input.value==="seed"?"种子":"折号";
+  if (input.name.startsWith("file-")) {
+    const key=input.name.slice(5);
+    const button=input.form.querySelector('[data-action="cohort-segments"][data-value="'+key+'"]');
+    if (button instanceof HTMLButtonElement) button.disabled=!input.value;
+    byId("cohort-hint-"+key).replaceChildren();
+  }
+}
+
+/** @param {HTMLFormElement} form @param {string} name @param {string} message */
+function problem(form,name,message) {
+  mount(byId("cohort-warning"),note(message,"bad"));
+  field(form,name).focus();
+  return null;
+}
+
+/** @param {HTMLFormElement} form @returns {CohortDesign|null} */
+function design(form) {
+  capture(form);
+  const {axis,split,metric,step,groups}=draft;
+  if ((axis!=="seed" && axis!=="fold") || (split!=="val" && split!=="test") ||
+      (metric!=="accuracy" && metric!=="uar" && metric!=="f1" && metric!=="loss"))
+    throw new LocalError("INVALID_REQUEST");
+  if (!/^\d+$/.test(step) || !count(Number(step)))
+    return problem(form,"step","步号必须是 0 至 9007199254740991 的整数。");
+  const labels=new Set(),ids=new Set(),units=new Set();
+  for (const [i,group] of groups.entries()) {
+    const name=group.label.toLowerCase();
+    if (labels.has(name) || name.trim()!==name || !/[a-z0-9一-鿿]/.test(name) || /[^a-z0-9一-鿿_. -]/.test(name))
+      return problem(form,"label-"+i,"请使用不同的组名，限制 1 至 48 个汉字、英文字母、数字、空格、句点、下划线或短横线，首尾不留空格。");
+    labels.add(name);
+    const assigned=new Set();
+    for (const [j,member] of group.members.entries()) {
+      const key=i+"-"+j;
+      if (ids.has(member.id) || !library.some(t=>t.id===member.id))
+        return problem(form,"file-"+key,"请选择尚未分配的文件。同一资料的不同片段不能作为独立样本。");
+      ids.add(member.id);
+      if (!/^\d+$/.test(member.segment) || !count(Number(member.segment),63))
+        return problem(form,"segment-"+key,"请填写 0 至 63 的片段号。");
+      const unit=Number(member.unit);
+      if (!/^\d+$/.test(member.unit) || !count(unit,999999) || assigned.has(unit))
+        return problem(form,"unit-"+key,"请填写 0 至 999999 的整数，同组内不能重复编号。");
+      units.add(unit);
+      assigned.add(unit);
+      if (units.size>12) return problem(form,"unit-"+key,"所有组最多使用 12 个不同编号。");
+    }
+  }
+  return {axis,split,metric,step:Number(step),groups:groups.map(group=>({label:group.label,
+    members:group.members.map(m=>({id:m.id,segment:Number(m.segment),unit:Number(m.unit)}))}))};
+}
+
+/** @param {CohortPreview} p @param {CohortDesign} expected */
+function validatePreview(p,expected) {
+  exact(p,"format design units sources digest");
+  const d=p.design;
+  exact(d,"axis split metric step groups");
+  check(p.format==="local-cohort-1" && typeof p.digest==="string" && sha.test(p.digest) &&
+    d.axis===expected.axis && d.split===expected.split && d.metric===expected.metric &&
+    d.step===expected.step && Array.isArray(d.groups) && d.groups.length===expected.groups.length);
+  const all=expected.groups.flatMap(g=>g.members);
+  const units=[...new Set(all.map(m=>m.unit))].sort((a,b)=>a-b);
+  check(same(p.units,units) && Array.isArray(p.sources) && p.sources.length===all.length);
+  for (const [i,g] of d.groups.entries()) {
+    exact(g,"label members");
+    const group=expected.groups[i];
+    check(g.label===group.label && Array.isArray(g.members) && g.members.length===group.members.length);
+    for (const [j,m] of g.members.entries()) {
+      exact(m,"id segment unit");
+      const original=group.members[j];
+      check(m.id===original.id && m.segment===original.segment && m.unit===original.unit);
+    }
+  }
+  for (const [i,s] of p.sources.entries()) {
+    exact(s,"id label format sha256 receipt segment rows n first_step last_step");
+    const item=library.find(t=>t.id===all[i].id);
+    check(item && s.id===item.id && s.label===item.label && s.sha256===item.sha256 &&
+      s.receipt===item.receipt && s.format===item.format && s.segment===all[i].segment &&
+      count(s.rows,item.rows) && count(s.n,s.rows) &&
+      (s.rows===0?s.first_step===null && s.last_step===null:
+        s.first_step!==null && s.last_step!==null && count(s.first_step,s.last_step) && count(s.last_step)));
+  }
+}
+
+/** @param {CohortPreview} p @param {CohortResult} r */
+function validateResult(p,r) {
+  exact(r,"direction verdict common excluded cells groups evidence");
+  const d=p.design;
+  check(typeof r.evidence==="string" && sha.test(r.evidence) &&
+    r.direction===(d.metric==="loss"?"minimize":"maximize") &&
+    Array.isArray(r.cells) && r.cells.length===p.units.length*d.groups.length &&
+    Array.isArray(r.groups) && r.groups.length===d.groups.length &&
+    Array.isArray(r.common) && Array.isArray(r.excluded));
+  const n=r.common.length;
+  check(r.verdict===(n<2?"INSUFFICIENT":d.split==="test"?"DESCRIPTIVE":"RANKED"));
+  for (const [i,c] of r.cells.entries()) {
+    exact(c,"group unit id status line offset length value");
+    const group=Math.floor(i/p.units.length),unit=p.units[i%p.units.length];
+    const member=d.groups[group].members.find(m=>m.unit===unit);
+    check(c.group===group && c.unit===unit && c.id===(member?.id ?? null) &&
+      (member?["OK","NO_STEP","NO_SPLIT","NO_VALUE"].includes(c.status):c.status==="NO_MEMBER") &&
+      (c.status==="OK"?Number.isFinite(c.value):c.value===null));
+    const row=c.status==="OK" || c.status==="NO_VALUE";
+    check(row?c.line!==null && count(c.line) && c.line>0 && c.offset!==null && count(c.offset) &&
+        c.length!==null && count(c.length,1024) && c.length>0:
+      c.line===null && c.offset===null && c.length===null);
+  }
+  const common=p.units.filter(u=>r.cells.every(c=>c.unit!==u || c.status==="OK"));
+  check(same(r.common,common) && same(r.excluded,p.units.filter(u=>!common.includes(u))));
+  for (const [i,g] of r.groups.entries()) {
+    exact(g,"group available n mean stdev delta_mean delta_stdev wins ties losses rank");
+    check(g.group===i && g.n===n && g.available===r.cells.filter(c=>c.group===i && c.status==="OK").length &&
+      [g.wins,g.ties,g.losses].every(v=>count(v,n)) &&
+      g.wins+g.ties+g.losses===(i && n>=2?n:0) &&
+      (n>=2?Number.isFinite(g.mean) && Number.isFinite(g.stdev):g.mean===null && g.stdev===null) &&
+      (n>=2 && i?Number.isFinite(g.delta_mean) && Number.isFinite(g.delta_stdev):
+        g.delta_mean===null && g.delta_stdev===null) &&
+      (r.verdict==="RANKED"?g.rank!==null && count(g.rank,r.groups.length) && g.rank>0:g.rank===null));
+  }
+}
+
+/** @param {CohortDesign} d */
+function context(d) {
+  return html`<p>按${axes[d.axis]}配对 · ${splits[d.split]} · ${metrics[d.metric]}（${d.metric}） · 步号 ${d.step}</p>`;
+}
+
+/** @param {CohortPreview} p */
+function sources(p) {
+  const d=p.design;
+  let index=0;
+  return html`<div class="cohort-sources">
+    ${d.groups.map((g,i)=>g.members.map(m=>{
+      const s=p.sources[index++];
+      return html`<article>
+        <h3>${i?"候选 "+i:"基线"} · ${g.label} · ${axes[d.axis]} ${m.unit}</h3>
+        <p>${s.label} · ${s.format.toUpperCase()} · 片段 ${s.segment}</p>
+        <p class="${s.n?"micro":"warn"}">${splits[d.split]} ${s.rows} 行 · 指标有效 ${s.n} 行 ·
+          ${s.rows?"步号 "+s.first_step+" 至 "+s.last_step:"无此拆分或片段"}</p>
+        <dl>${[["资料 ID",s.id],["文件 SHA-256",s.sha256],["核验回执",s.receipt]].map(([key,value])=>
+          html`<div><dt>${key}</dt><dd><code>${value}</code></dd></div>`)}
+        </dl>
+      </article>`;
+    }))}
+  </div><p class="micro">来源预览 SHA-256</p><code class="cohort-digest">${p.digest}</code>`;
+}
+
+const download=()=>button("cohort-design","下载方案 JSON","down","small");
+
+/** @param {CohortPreview} p */
+function confirmation(p) {
+  return html`<section id="cohort-review" class="panel pad section" tabindex="-1">
+    <header class="spread"><h2>2 · 核对分组与来源</h2>${download()}</header>
+    ${context(p.design)}
+    <p>编号并集 · ${p.units.join("、")}</p>
+    <p class="micro">下列计数覆盖对应片段和拆分的全部记录。步号在范围内，也可能没有该步或指标。</p>
+    ${sources(p)}
+    <label class="cohort-consent"><input type="checkbox" id="cohort-consent">
+      我已核对文件、片段与编号的对应关系，确认各组的数据拆分、预处理、指标定义、单位和步号含义可比。
+    </label>
+    <button class="btn primary" type="button" id="cohort-confirm" data-action="cohort-confirm" disabled>
+      确认并计算
+    </button>
+  </section>`;
+}
+
+/** @param {CohortCell} cell @param {string} label */
+function point(cell,label) {
+  return html`<td data-label="${label}">${cell.status==="OK"?html`<strong>${cell.value}</strong>`:
+    html`<span class="warn">${missing[cell.status]}</span>`}
+    ${cell.line!==null && html`<span class="sub">行 ${cell.line} · 偏移 ${cell.offset} B · 长度 ${cell.length} B</span>`}
+    ${cell.id && html`<span class="sub">资料 ${short(cell.id)}</span>`}</td>`;
+}
+
+/** @param {MaybeNumber} value */
+const number=value=>value===null?"—":String(value);
+
+/** @param {CohortEvidence} packet */
+function results({preview:p,result:r}) {
+  const d=p.design;
+  const ranked=r.verdict==="RANKED";
+  const enough=r.verdict!=="INSUFFICIENT";
+  const label={INSUFFICIENT:"共同编号不足",DESCRIPTIVE:"测试集描述",RANKED:"验证集排名"};
+  return html`<section id="cohort-result" class="panel pad section" tabindex="-1">
+    <div class="spread"><h2>3 · ${label[r.verdict]}</h2>
+      <div class="actions">${download()}${button("cohort-evidence","下载完整证据 JSON","down","primary small")}</div>
+    </div>
+    ${context(d)}
+    <div class="cohort-samples">
+      <div><strong>共同编号 · ${r.common.length} 个</strong><p>${r.common.join("、") || "无"}</p></div>
+      <div><strong>已排除 · ${r.excluded.length} 个</strong><p>${r.excluded.join("、") || "无"}</p></div>
+    </div>
+    ${!enough && note("至少需要 2 个所有组都有有效值的编号。这里只列出覆盖情况和原始测量，不计算统计量或名次。","warn")}
+    ${d.split==="test" && note("测试集只做描述，不排名、不推荐参数。")}
+    <h3>各组汇总</h3>
+    <p class="micro">有效数含本组所有有效编号，n 仅计所有组共同有效的编号，每个编号等权。
+      差值为候选减基线，标准差均为样本标准差。${r.direction==="maximize"?"原比例，越高越好。":"原损失单位，越低越好。"}
+      ${ranked && "按全精度均值排名，同均值并列。"}— 表示不适用。</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="分组统计">
+      <table class="cohort-table"><thead><tr><th scope="col">组名</th>
+        ${ranked && html`<th scope="col">名次</th>`}
+        <th scope="col">有效数</th><th scope="col">n</th><th scope="col">均值</th><th scope="col">标准差</th>
+        <th scope="col">差值均值</th><th scope="col">差值标准差</th><th scope="col">胜 / 平 / 负</th>
+      </tr></thead><tbody>${r.groups.map((g,i)=>html`<tr>
+        <th scope="row">${d.groups[i].label}${!i && html`<span class="sub">基线</span>`}</th>
+        ${ranked && html`<td data-label="名次">${g.rank}</td>`}
+        <td data-label="有效数">${g.available}</td><td data-label="n">${g.n}</td>
+        <td data-label="均值">${number(g.mean)}</td><td data-label="标准差">${number(g.stdev)}</td>
+        <td data-label="差值均值">${number(g.delta_mean)}</td><td data-label="差值标准差">${number(g.delta_stdev)}</td>
+        <td data-label="胜 / 平 / 负">${i && enough?[g.wins,g.ties,g.losses].join(" / "):"—"}</td>
+      </tr>`)}</tbody></table>
+    </div>
+    <h3>逐编号测量矩阵</h3>
+    <p class="micro">只对齐精确步号，不插值、不补零。原行号从 1 起，偏移从 0 起，长度含原行尾。</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="逐编号测量矩阵">
+      <table class="cohort-table cohort-matrix"><thead><tr><th scope="col">${axes[d.axis]}</th>
+        ${d.groups.map(g=>html`<th scope="col">${g.label}</th>`)}</tr></thead>
+        <tbody>${p.units.map((unit,j)=>html`<tr>
+          <th scope="row">${axes[d.axis]} ${unit}<span class="sub ${r.common.includes(unit)?"good":"warn"}">${r.common.includes(unit)?"共同":"排除"}</span></th>
+          ${d.groups.map((g,i)=>point(r.cells[i*p.units.length+j],g.label))}
+        </tr>`)}</tbody>
+      </table>
+    </div>
+    ${note("只描述已提供的记录，不能推断显著性、独立性或数据划分一致。请另行核对训练预算、检查点选择及测试集使用情况。")}
+    <details><summary>复查各组来源与预览摘要</summary>${sources(p)}</details>
+    <p class="micro">完整证据 SHA-256 · 下载含资料标签与来源信息，请私下保管。</p>
+    <code class="cohort-digest">${r.evidence}</code>
+  </section>`;
+}
+
+/** @param {ReturnType<typeof html>} section @param {string} id */
+function show(section,id) {
+  mount(byId("cohort-output"),section);
+  const target=byId(id);
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"start"});
+}
+
+/** @param {HTMLFormElement} form */
+export async function preview(form) {
+  clear();
+  const input=design(form);
+  if (!input) return;
+  const at=revision;
+  mount(byId("cohort-output"),html`<p role="status">正在核对所选的本机指标文件…</p>`);
+  const packet=await control("series-cohort",{design:input});
+  if (at!==revision || location.hash!=="#cohort" || !form.isConnected) return;
+  exact(packet,"preview");
+  validatePreview(packet.preview,input);
+  review=packet.preview;
+  show(confirmation(review),"cohort-review");
+}
+
+async function confirm() {
+  const ok=byId("cohort-consent");
+  const form=byId("cohort-design");
+  if (!review || !(ok instanceof HTMLInputElement) || !ok.checked || !(form instanceof HTMLFormElement)) return;
+  const input=design(form);
+  if (!input) { clear();return; }
+  validatePreview(review,input);
+  const prior=review;
+  clear();
+  const at=revision;
+  mount(byId("cohort-output"),html`<p role="status">正在重新核对原件并计算共同编号…</p>`);
+  const response=await cohortEvidence(input,prior.digest);
+  if (at!==revision || location.hash!=="#cohort" || !form.isConnected) return;
+  exact(response.value,"preview result");
+  const {preview:p,result}=response.value;
+  validatePreview(p,input);
+  check(p.digest===prior.digest && JSON.stringify(p)===JSON.stringify(prior));
+  validateResult(p,result);
+  evidence=response;
+  review=p;
+  show(results(response.value),"cohort-result");
+}
+
+/** @param {string} key @param {HTMLFormElement} form */
+async function segments(key,form) {
+  const series=field(form,"file-"+key).value;
+  const item=library.find(t=>t.id===series);
+  if (!item) return;
+  const at=revision;
+  const {series:t,summary}=await control("series-info",{series});
+  if (revision!==at || !form.isConnected || field(form,"file-"+key).value!==series) return;
+  if (!summary || t.id!==series || t.state!=="READY" || t.receipt!==item.receipt ||
+      t.sha256!==item.sha256 || summary.rows!==item.rows) throw new LocalError("SERIES_CHANGED");
+  const panel=byId("cohort-hint-"+key);
+  mount(panel,html`<details open><summary>${item.label} · 按拆分查看片段</summary>
+    ${[...new Set(summary.groups.map(g=>g.segment))].map(segment=>html`<div class="inline">
+      ${button("cohort-pick","选片段 "+segment,"","small",key+"-"+segment)}
+      ${summary.groups.filter(g=>g.segment===segment).map(g=>html`<span>
+        ${g.split==="train"?"训练集":splits[g.split]} · 步号 ${g.first_step} 至 ${g.last_step} · ${g.rows} 行
+      </span>`)}
+    </div>`)}
+  </details>`);
+  panel.querySelector("summary")?.focus();
+}
+
+/** @param {string} action @param {string} value @param {(filename:string,data:Blob)=>void} save */
+export async function act(action,value,save) {
+  if (location.hash!=="#cohort") return;
+  if (action==="cohort-confirm") return confirm();
+  if (action==="cohort-design" && review) {
+    save("cohort-design.json",new Blob([JSON.stringify(review.design,null,2)+"\n"],{type:"application/json"}));
+    return;
+  }
+  if (action==="cohort-evidence" && evidence) {
+    save("cohort-evidence.json",new Blob([evidence.raw],{type:"application/json"}));
+    return;
+  }
+  const form=byId("cohort-design");
+  if (!(form instanceof HTMLFormElement)) return;
+  if (action==="cohort-segments") return segments(value,form);
+  const [i,j,segment]=value.split("-").map(Number);
+  if (action==="cohort-pick") {
+    const target=field(form,"segment-"+i+"-"+j);
+    target.value=String(segment);
+    edit(target);
+    target.focus();
+    return;
+  }
+  capture(form);
+  const groups=draft.groups;
+  const size=groups.flatMap(g=>g.members).length;
+  const room=size<Math.min(library.length,24);
+  let focus="axis";
+  if (action==="cohort-reset") {
+    if (!await open("重置比较方案",html`<p>将清空本页分组、预览和结果。已接收的指标文件仍会保留。</p>`,"重置方案")) return;
+    draft=initial();
+  }
+  else if (action==="cohort-group" && groups.length<6 && room) {
+    let index=1;
+    while (groups.some(g=>g.label==="候选 "+index)) index++;
+    focus="label-"+groups.length;
+    groups.push({label:"候选 "+index,members:[blank()]});
+  } else if (action==="cohort-remove" && i>0 && groups.length>2) {
+    if (groups[i].members.some(m=>m.id) && !await open("移除候选组",
+      html`<p>将移除「${groups[i].label}」的全部文件分配。已接收的指标文件仍会保留。</p>`,"移除组")) return;
+    groups.splice(i,1);
+    focus="label-"+Math.min(i,groups.length-1);
+  } else if (action==="cohort-add" && room) {
+    focus="file-"+i+"-"+groups[i].members.length;
+    groups[i].members.push(blank());
+  } else if (action==="cohort-drop" && groups[i].members.length>1) {
+    groups[i].members.splice(j,1);
+    focus="file-"+i+"-"+Math.min(j,groups[i].members.length-1);
+  } else return;
+  clear();
+  mount(form,editor());
+  field(form,focus).focus();
+}

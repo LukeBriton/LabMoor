@@ -11,8 +11,8 @@ export class LocalError extends Error {
   }
 }
 
-/** @param {string} route @param {object} body @returns {Promise<unknown>} */
-async function post(route, body) {
+/** @param {string} route @param {object} body @param {boolean} [cohort] @returns {Promise<unknown>} */
+async function post(route, body, cohort=false) {
   /** @type {Record<string,string>} */
   const headers = {"Content-Type": "application/json", "X-LabMoor": "workbench"};
   if (bearer) headers.Authorization = "Bearer " + bearer;
@@ -21,6 +21,16 @@ async function post(route, body) {
     credentials: "omit", mode: "same-origin", cache: "no-store", redirect: "error",
     referrerPolicy: "no-referrer"
   }).catch(() => { throw new LocalError("CONNECTION_LOST"); });
+  if (cohort && response.ok) {
+    // Keep Python's decimal tokens (including 1.0) for a reproducible evidence download.
+    // The paired service emits a single, canonical result envelope. Never save the envelope.
+    const text=await response.text().catch(()=>{ throw new LocalError("CONNECTION_LOST"); });
+    const prefix='{"result":';
+    if (!text.startsWith(prefix) || !text.endsWith("}")) throw new LocalError("COHORT_CHANGED");
+    const raw=text.slice(prefix.length,-1);
+    try { return {value:JSON.parse(raw),raw}; }
+    catch { throw new LocalError("COHORT_CHANGED"); }
+  }
   const packet = await response.json().catch(() => { throw new LocalError("CONNECTION_LOST"); });
   if (!response.ok) {
     if (response.status === 401) {
@@ -65,4 +75,10 @@ export async function call(action, args) {
  */
 export async function control(action, args) {
   return /** @type {ControllerMap[K][1]} */ (await post("/v1/action", {action,args}));
+}
+
+/** @param {CohortDesign} design @param {string} reviewed */
+export async function cohortEvidence(design,reviewed) {
+  const body={action:"series-cohort",args:{design,reviewed}};
+  return /** @type {{value:CohortEvidence;raw:string}} */ (await post("/v1/action",body,true));
 }
