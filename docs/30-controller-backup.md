@@ -1,6 +1,6 @@
 # 本机 CPU 控制器的停机备份和异地恢复
 
-适用 dev25 的[离线维护](adr/0059-offline-maintenance.md)、
+适用 dev26 的[离线维护](adr/0059-offline-maintenance.md)、
 [排程历史](adr/0062-controller-scheduling.md)、
 [单计划授权](adr/0064-approved-plan-grant.md)、[单份报告授权](adr/0067-frozen-report-access.md)和
 [送审记录](34-plan-review.md)、[参数模板](35-grid-templates.md)、[计划观察](38-plan-watch.md)、[分轮搜索](41-bounded-racing.md)及[搜索观察](43-race-observation.md)。仅处理
@@ -8,7 +8,7 @@
 项目仍按[共存指南](26-version-coexistence.md)管理。备份是含项目名称、合成训练
 源码、指标、检查点和历史标识的私有明文文件。不要上传、提交或放进共享目录。
 
-| 原根 | 直接启动 | dev25 停机导出 | dev25 恢复 |
+| 原根 | 直接启动 | dev26 停机导出 | dev26 恢复 |
 |---|---|---|---|
 | dev7，8001 | 仅 dev7 | 支持 | 新建 8011，保留历史，旧检查点缺少运行环境凭证 |
 | dev8，8002 | 兼容的 dev8 | 支持 | 新建 8011，保留续算来源、检查点和报告 |
@@ -20,11 +20,11 @@
 | dev16 和 dev17，8008 | 两个兼容版本 | 支持 | 新建 8011，保留模板名称、版本和计划引用，重新核对审批 |
 | dev18 至 dev20，8009 | 三个兼容版本 | 支持 | 新建 8011，保留观察授权历史，撤销原授权 |
 | dev21 和 dev22，8010 | 两个兼容版本 | 支持 | 新建 8011，保留逐轮记录，未结束的搜索转为 RETIRED |
-| dev23 至 dev25，8011 | 同结构，先停机 | 支持 | 新建 8011，保留单搜索授权的绑定历史，撤销原授权 |
+| dev23 至 dev26，8011 | 同结构，先停机 | 支持 | 新建 8011，保留单搜索授权的绑定历史，撤销原授权 |
 | 其他模式或未知 schema | 本流程拒绝 | 拒绝 | 拒绝 |
 
 **同一根切换仅适用于有明确兼容证据的构建**，例如 dev11 与 dev12 同为 8005，
-dev13 与 dev14 同为 8006，dev16 与 dev17 同为 8008，dev18 至 dev20 同为 8009，dev21 与 dev22 同为 8010，dev23 至 dev25 同为 8011。由 8001 至 8010 升级到 8011 请走新根恢复。
+dev13 与 dev14 同为 8006，dev16 与 dev17 同为 8008，dev18 至 dev20 同为 8009，dev21 与 dev22 同为 8010，dev23 至 dev26 同为 8011。由 8001 至 8010 升级到 8011 请走新根恢复。
 以下同根绑定方法仅用于兼容版本之间切换。先用原应用确认停机，保存备份，
 再在新目录安装应用，传 `--local-cpu --home $Root --expect-controller $Tag`，
 其中 `$Tag` 是原根已独立核对的 16 位标识。不要传 `--initialize`。
@@ -38,8 +38,8 @@ dev13 与 dev14 同为 8006，dev16 与 dev17 同为 8008，dev18 至 dev20 同�
 2. 准备操作者独享的本地目录。Windows 须按继承的 ACL 核对访问权，Unix 父目录须由
    当前用户拥有且不向组或其他用户开放。不要使用符号链接、联接点、硬链接、UNC
    或其他控制器和应用内部的路径。归档文件和恢复目标必须原先不存在。
-3. 使用已核对的 dev25 运行维护命令。可先按[隔离安装步骤](27-local-controller.md)
-   将 dev25 安装到全新应用并初始化空的练习根。维护命令逐次指定真实操作目标，
+3. 使用已核对的 dev26 运行维护命令。可先按[隔离安装步骤](27-local-controller.md)
+   将 dev26 安装到全新应用并初始化空的练习根。维护命令逐次指定真实操作目标，
    不会改写应用绑定。以下 PowerShell 示例中的相对路径须替换为本次批准的隔离路径。
 
 ```powershell
@@ -57,7 +57,7 @@ $Target = ".\Private\RecoveredController"
 ```
 
 旧根的 `doctor` 输出中，`status.service` 为 `OFFLINE_ONLY` 表示只能离线检查和导出。
-核对 `ledger.schema` 与 `ledger.service`，后者须为 `STOPPED`。dev25 不能启动
+核对 `ledger.schema` 与 `ledger.service`，后者须为 `STOPPED`。dev26 不能启动
 8001 至 8010 的根，dev7 至 dev22 也不能启动已恢复的 8011 根。此流程不在原目录升级。
 
 单独保管成功结果中的 `sha256`、`schema`、`controller_tag` 和 `counts`。
@@ -89,7 +89,7 @@ $Pin = Read-Host "Reviewed archive SHA-256"
 & $New -I -B -m labmoor controller --home $Target stop
 ```
 
-要把启动器绑定到恢复结果，使用已独立核对的 dev25 wheel 和全新应用目录，
+要把启动器绑定到恢复结果，使用已独立核对的 dev26 wheel 和全新应用目录，
 传入恢复成功结果的 **新** 16 位 `controller_tag`。沿用[安装检查](27-local-controller.md)
 的 `--local-cpu --expect-controller`，不要使用 `--initialize` 或编辑原绑定。
 恢复、启动和恢复派发分别需要显式操作。先复核研究内容和权限再决定是否 `resume`。
@@ -151,7 +151,7 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 |---|---|
 | `CONTROLLER_BUSY` | 核对原服务、运行记录和正常停机结果。残留实例、未结束任务或 SQLite 辅助文件需要原版本先处理。不要手动删锁或辅助文件 |
 | `BACKUP_DIGEST`、`BACKUP_FORMAT`、`BACKUP_INVALID` 或审计错误 | 保留原件，从已核对的来源重新取得完整包和独立摘要 |
-| `INCOMPATIBLE` | 核对应用和 schema，使用兼容的旧版停机，再用 dev25 离线导出 |
+| `INCOMPATIBLE` | 核对应用和 schema，使用兼容的旧版停机，再用 dev26 离线导出 |
 | `BACKUP_OVERLAP`、`ROOT_EXISTS`、`BACKUP_EXISTS` | 选择不重叠的新路径，保留已有内容 |
 | `BACKUP_LIMIT`、`BACKUP_IO` | 核对大小、权限及空间，保留原库，确认后用新路径重试 |
 
