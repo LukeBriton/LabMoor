@@ -89,3 +89,4 @@
 | [0083](0083-file-preview.md) | proposed | 操作员限时预检整份指标文件，确认后单独登记，沿用 8011 |
 | [0084](0084-research-matrix.md) | proposed | 研究 v1 从冻结草稿生成两轴参数矩阵，原子保存、回执复核与逐项历史 |
 | [0094](0094-closed-read-history.md) | proposed | 停机备份识别已撤销的历史重启检查，不增加执行权限 |
+| [0095](0095-adjustable-limits.md) | proposed | 本机分根资源上限、搜索预算和兼容旧归档的 research-3.5 |
