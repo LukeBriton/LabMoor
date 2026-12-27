@@ -15,7 +15,8 @@ const source=process.argv[2]==="--source";
 const kit=process.argv[3];
 assert(source?process.argv.length===3:
   process.argv.length===4 && process.argv[2]==="--kit" && isAbsolute(kit));
-const samples=["metrics.synthetic.csv","metrics.candidate.synthetic.csv","trainer.synthetic.json"];
+const samples=["metrics.synthetic.csv","metrics.candidate.synthetic.csv","trainer.synthetic.json",
+  "lightning.synthetic.csv"];
 const folder=source?resolve("docs"):kit;
 const names=readdirSync(folder).filter(name=>/^(?:2[7-9]|[3-9]\d)-[a-z0-9-]+\.md$/.test(name)).sort();
 const guides=names.map(name=>join(folder,name));
@@ -139,6 +140,11 @@ async function navigate() {
   await anchor("chapter-35");
   await page.locator('#chapter-35 a[href="#chapter-27-独立-cli"]').click();
   await anchor("chapter-27-独立-cli");
+  await page.locator('#contents a[href="#chapter-44"]').click();
+  await anchor("chapter-44");
+  assert.equal(await page.locator('#chapter-44 a[download][href="lightning.synthetic.csv"]').count(),1);
+  await page.locator('#chapter-44 .topics a[href="#chapter-44-从曲线查回原件"]').click();
+  await anchor("chapter-44-从曲线查回原件");
   await page.locator('.bar a[href="#samples"]').click();
   await anchor("samples");
   await capture("examples");
@@ -185,9 +191,11 @@ async function layouts() {
   stage="return to local installation guide";
   await page.locator('a[href="START-HERE.html"]').click();
   await page.waitForURL(url("START-HERE.html"));
+  await page.locator('a[href="Manual.html#chapter-44"]').click();
+  await anchor("chapter-44");
   if (!source) {
-    const link=page.locator('a[href="Manual.html#chapter-27"]').first();
-    await link.click();
+    await page.locator('a[href="START-HERE.html"]').click();
+    await page.locator('a[href="Manual.html#chapter-27"]').click();
     await anchor("chapter-27");
   }
 }

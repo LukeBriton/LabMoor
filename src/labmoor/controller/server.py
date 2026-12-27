@@ -14,7 +14,7 @@ from ..private import Problem, Record, decode, encode, require
 from ..research.exposure import code
 from ..workbench import server as web
 from ..workbench.pairing import Session
-from . import API, client, operations, store
+from . import API, client, file_preview, operations, store
 from .identity import OPERATOR, fields, identifier
 from .store import Store
 
@@ -26,11 +26,20 @@ class Local(web.Server):
     def __init__(self, service: Store):
         self.service = service
         self.guard = threading.Lock()
+        self.previews = file_preview.Previews()
         self.nonces: dict[str, float] = {}
         self.calls: deque[float] = deque()
         super().__init__(service.root.home, 0, None)
         self.session.close()
         self.timeout = 0.2
+
+    def service_actions(self) -> None:
+        super().service_actions()
+        if self.guard.acquire(blocking=False):
+            try:
+                self.previews.expire()
+            finally:
+                self.guard.release()
 
     def handler(self) -> type[web.Handler]:
         return Handler
@@ -52,6 +61,11 @@ class Local(web.Server):
         with self.guard:
             self.session.verify(authorization)
             self.capacity()
+            if type(name) is str and name in file_preview.ACTIONS:
+                require(not self.service.stopping.is_set(), "SERVICE_STOPPING", 4)
+                result = self.previews.handle(name, args)
+                self.session.verify(authorization)
+                return result
             return operations.handle(self.service, name, args)
 
     def open_page(self, args: Record, *, action: str = "open") -> Record:
@@ -71,6 +85,7 @@ class Local(web.Server):
             replacement = Session(self.service.root.home, self.origin)
             self.session.close()
             self.session = replacement
+            self.previews.clear()
             path = replacement.launcher.relative_to(self.service.root.home)
             return dict(launcher=path.as_posix())
 
@@ -178,5 +193,7 @@ def listening(service: Store) -> Iterator[Local]:
         try:
             yield server
         finally:
-            server.session.close()
+            with server.guard:
+                server.session.close()
+                server.previews.clear()
             server.app.reader.close()
