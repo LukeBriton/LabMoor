@@ -37,6 +37,7 @@ def test_package_catalog_needs_no_controller_or_grant(tmp_path, capsys):
         "research-3.4",
     ]
     assert info["research"]["offline_recovery"] == "research-recovery-1"
+    assert info["research"]["report_library"] == "research-report-library-1"
     assert info["research"]["cpu_by_runner"] == {
         "research-3.1": 2,
         "research-3.2": 2**20,

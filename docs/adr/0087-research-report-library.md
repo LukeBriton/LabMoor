@@ -1,13 +1,13 @@
 # ADR-0087 · 在研究工作台查阅保存过的报告
 
-状态 proposed，dev28。关联 [0022](0022-local-tensorboard.md)、[0056](0056-historical-report.md)、
+状态 proposed，dev28。能力 `research.report_library` 为 `research-report-library-1`。关联 [0022](0022-local-tensorboard.md)、[0056](0056-historical-report.md)、
 [0025](0025-local-research-management.md)。原报告生成后只能立即确认下一步或自行保管摘要。
 为原 research v1 操作员增加离线查找、按原报告核验、逐行回查和曲线。保留 v1、v2、v3
 的原字节、原来源与比较口径。无数据库迁移、目录创建、自动重建、隐式同步或新 MCP 权限。
 
 ## 发现
 
-`research --home ROOT report-list [--after SHA] [--limit N]` 和配对工作台同名动作，
+`labmoor --home ROOT research report-list [--after SHA] [--limit N]` 和配对工作台同名动作，
 字段 `{after?:SHA, limit?:int}`，limit 1–12，默认 6。CLI 输出 `reports`，
 工作台直接返回下列投影。均为 `research-report-library-1`。所有 ID 与时间按原协议，
 报告、文件、来源 SHA 为小写 64 位十六进制。未知字段、布尔数字、任意路径拒绝。
@@ -21,7 +21,7 @@ state = FILES_ONLY | UNAVAILABLE
 只在已存在的 research 根中枚举固定目录 `research/reports`，不创建缺失目录。
 拒绝目录链链接、重解析点、文件硬链接和类型错误。扫描上限 4096 项，超额整页报
 `REPORT_INDEX_LIMIT`，仍可按已知摘要打开。其它名称仅统计 skipped，绝不回显。
-按小写摘要升序，after 为排除式下界，不指称保存次序。total 含摘要形状正确的异常项。
+按小写摘要升序，after 为排除式下界，不指称保存次序。一次枚举时根目录身份或内容变化则报 REPORT_INDEX_UNAVAILABLE。total 含摘要形状正确的异常项。
 只查看当前页。常规文件以现有安全读法核对 report.json 身份和摘要（目录页单份
 文档最多 512 KiB），检查原声明的 CSV 存在、文件类型与大小、报告版本和必要头字段。
 FILES_ONLY 表示尚未验证历史来源和 CSV 内容。不可读取、格式异常、文件不全时标记
