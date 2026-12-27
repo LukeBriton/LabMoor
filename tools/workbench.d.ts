@@ -644,6 +644,28 @@ type SeriesInfo = {series:SeriesItem;summary:SeriesSummary|null};
 type SeriesUpdate = LocalRequest & {series:string;revision:number};
 type SeriesAck = {series:SeriesItem};
 type SeriesPart = {offset:number;data:string;next:number|null;sha256:string};
+type CohortMember = {id:string;segment:number;unit:number};
+type CohortDesign = {
+  axis:"seed"|"fold";split:"val"|"test";metric:"accuracy"|"uar"|"f1"|"loss";step:number;
+  groups:{label:string;members:CohortMember[]}[];
+};
+type CohortSource = Omit<AlignSource,"first_step"|"last_step"> & {first_step:MaybeNumber;last_step:MaybeNumber};
+type CohortPreview = {
+  format:"local-cohort-1";design:CohortDesign;units:number[];sources:CohortSource[];digest:string;
+};
+type CohortCell = {
+  group:number;unit:number;id:string|null;status:"OK"|"NO_MEMBER"|"NO_SPLIT"|"NO_STEP"|"NO_VALUE";
+  line:MaybeNumber;offset:MaybeNumber;length:MaybeNumber;value:MaybeNumber;
+};
+type CohortGroup = {
+  group:number;available:number;n:number;mean:MaybeNumber;stdev:MaybeNumber;delta_mean:MaybeNumber;
+  delta_stdev:MaybeNumber;wins:number;ties:number;losses:number;rank:MaybeNumber;
+};
+type CohortResult = {
+  direction:"maximize"|"minimize";verdict:"INSUFFICIENT"|"DESCRIPTIVE"|"RANKED";
+  common:number[];excluded:number[];cells:CohortCell[];groups:CohortGroup[];evidence:string;
+};
+type CohortEvidence = {preview:CohortPreview;result:CohortResult};
 type AlignSide = "baseline"|"candidate";
 type AlignInput = {
   baseline:string;baseline_segment:number;candidate:string;candidate_segment:number;
@@ -709,6 +731,7 @@ type ControllerMap = {
   "series-data":[{series:string;after?:number;limit?:number},LocalPage<SeriesPoint>];
   "series-curve":[SeriesFilter & {series:string},{curve:SeriesCurve}];
   "series-source":[{series:string;offset:number},SeriesPart];
+  "series-cohort":[{design:CohortDesign;reviewed?:string},{preview:CohortPreview}|CohortEvidence];
   "series-compare":[AlignInput & ({reviewed?:never}|({reviewed:string;limit?:number} & AlignCursor)),
     {preview:AlignPreview}|AlignPage];
   "series-compare-export":[AlignInput & {reviewed:string;evidence:string},AlignExport];
