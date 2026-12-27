@@ -17,6 +17,8 @@ from . import (
     evidence,
     fences,
     limits,
+    matrix_design,
+    matrix_history,
     object_ledger,
     object_transfer,
     offline,
@@ -268,23 +270,28 @@ def attempt(
 
 
 def plan_inventory(db: sqlite3.Connection) -> Record:
-    used = set(fences.reservations(db))
+    reserved = set(fences.reservations(db))
+    used: set[str] = set()
+    matrices: set[str] = set()
     closed = fences.closures(db)
     previous = {nxt: key for key, nxt in closed.items() if nxt is not None}
-    actor = ledger.actor()
     total = 0
-    for key, run, sha, raw in db.execute("SELECT id,run,digest,body FROM research_plans"):
+    for plan in records.audited_plans(db):
+        key, run = plan["id"], plan["run"]
         codec.uuid(key)
         codec.uuid(run)
-        plan = records.checked_plan(key, run, sha, raw, actor)
-        fences.planned(db, key, sha, actor)
+        if "matrix" in plan:
+            matrices.add(matrix_design.link(plan)["id"])
         require(plan.get("previous_plan") == previous.get(key), "CLOSURE_HISTORY", 5)
-        if run in used:
+        if run in reserved:
             require(key not in closed, "CLOSURE_HISTORY", 5)
-            used.remove(run)
+            require(run not in used, "PLAN_HISTORY", 5)
+            used.add(run)
         total += 1
     count = db.execute("SELECT count(*) FROM audit WHERE operation='research-plan'").fetchone()[0]
-    require(not used and count == total, "PLAN_HISTORY", 5)
+    require(used == reserved and count == total, "PLAN_HISTORY", 5)
+    for group in sorted(matrices):
+        matrix_history.inspect(db, group, closed, reserved)
     linked = db.execute("SELECT count(*) FROM research_runs").fetchone()[0]
     return dict(total=total, linked=linked, closed=len(closed), open=total - linked - len(closed))
 

@@ -62,11 +62,13 @@ function queueItem(data,p) {
       ${button("priority",["低","普通","高"][p.organization.priority+1]+"优先级","",
         p.organization.priority===1?"small priority-high":"small subtle",p.id,!p.organization.available)}
       ${button("load-plan","查看配置","settings","small",p.id,!p.settings)}
+      ${p.local_source && p.settings && link("matrix/from-"+p.id,"参数矩阵","plus","btn small")}
       ${button("replan","重新评估","refresh","small",p.id,!p.settings)}
       ${button("withdraw","移出","","small subtle",p.id)}
       ${p.can_launch && button("launch","核对并提交","run","small primary",p.id,!p.settings)}
     </div></div>
     <div class="queue-meta">${variantTag(p)}
+      ${p.matrix && link("matrix/"+p.matrix.id,"查看矩阵 · "+p.matrix.index+" / "+p.matrix.count,"list")}
       ${p.settings && html`<span>${p.settings.group} · ${p.settings.entry}</span>
         ${p.settings.description && html`<span>${p.settings.description}</span>`}
         ${p.settings.dataset_label && html`<span>数据集标签 · ${p.settings.dataset_label}</span>`}
@@ -150,7 +152,9 @@ export function queue(data,archive,page) {
   ${active.length>0 && html`<section class="section"><header class="section-heading"><h2>持有资源的尝试</h2>
     <span class="micro">即使暂不可达也保留原节点和占用</span></header>
     <div class="panel">${runTable(data,active)}</div></section>`}
-  <div class="section-heading"><h2>人工调度</h2><span class="micro">逐项核对并批准 · 自动提交和自动重试已关闭</span></div>
+  <div class="section-heading"><h2>人工调度</h2>
+    ${link("matrix","参数矩阵与回查","list","btn small")}
+    <span class="micro">逐项核对并批准 · 自动提交和自动重试已关闭</span></div>
   ${!archive && queueFilters(data)}
   ${plansPanel(data,true,archive,page,true)}`;
 }

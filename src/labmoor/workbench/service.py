@@ -19,6 +19,7 @@ from ..research import (
     eventfiles,
     locations,
     logbook,
+    matrix,
     object_transfer,
     organization,
     reading,
@@ -105,6 +106,15 @@ class Service:
             if action == "retry-draft":
                 codec.fields(args, "run attempt confirm")
                 return drafts.retry(self.home, args["run"], args["attempt"], args["confirm"])
+            if action == "matrix-preview":
+                return matrix.preview(self.home, args)
+            if action == "matrix-save":
+                params = args.copy()
+                review = params.pop("review")
+                return matrix.save(self.home, params, review)
+            if action == "matrix-view":
+                codec.fields(args, "matrix")
+                return matrix.view(self.home, args["matrix"])
             if action == "drafts":
                 codec.fields(args, "before")
                 return drafts.listing(self.home, args["before"])
