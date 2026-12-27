@@ -391,7 +391,28 @@ type InputReview = {
   issues:{field:string;code:string}[];
   nodes:{node:RefKey;registered_at:string;environment:boolean;missing:number;matches:boolean}[];
 };
+type RecoveryQuery = {run:string;before?:never;limit?:never}|{run?:never;before?:string;limit?:number};
+type RecoveryRow = {
+  run:string;attempt:string;node:string;
+  phase:"PREPARING"|"IN_FLIGHT"|"AMBIGUOUS"|"OBSERVED"|"SUCCEEDED"|"FAILED"|"CANCELLED"|"REJECTED"|"NOT_SENT";
+  execution:"UNKNOWN"|"STARTING"|"RUNNING"|"SUCCEEDED"|"FAILED"|"CANCELLED"|"REJECTED"|"NOT_SENT";
+  observation:"FRESH"|"STALE"|"UNREACHABLE"|"NEVER_OBSERVED";control:"NONE"|"CANCEL_REQUESTED";
+  created_at:string;release_at:TimeValue;accepted_at:TimeValue;started_at:TimeValue;
+  observed_at:TimeValue;finished_at:TimeValue;
+  held:boolean;cpu:number;memory_mib:number;gpu_slots:number;storage_bytes:`${bigint}`;
+  fence:"BEFORE"|"CROSSED"|"UNSENT";proof:"NONE"|"RECEIPT"|"TERMINAL"|"REFUSAL"|"ABSENCE"|"UNSENT";
+  changes:("BOOT_CHANGED"|"NODE_CHANGED"|"STORAGE_CHANGED"|"STORAGE_UNVERIFIED")[];
+  issues:("DEPLOYMENT_DRIFT"|"IDENTITY_REVIEW"|"RUNNER_REVIEW"|"SURVEY_REVIEW")[];
+  next_step:"CHECK_SENDER"|"UNSENT"|"REVIEW_RESULT"|"REVIEW_REFUSAL"|"REVIEW_IDENTITY"|
+    "VERIFY_CANCEL"|"RECONCILE_ORIGINAL"|"OBSERVE";
+};
+type RecoveryPage = {
+  format:"research-recovery-1";at:string;network:false;scope:"HELD"|"ONE";
+  total:number;held:number;cpu:number;memory_mib:number;gpu_slots:number;
+  items:RecoveryRow[];next:string|null;evidence:string;
+};
 type ApiMap = {
+  recovery:[RecoveryQuery,RecoveryPage];
   "agent-inbox":[{page:number},Inbox];
   "agent-review":[AgentAction,Review];
   "agent-decline":[AgentAction,{declined:boolean}];
@@ -441,7 +462,7 @@ type ApiMap = {
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "training" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare" |
-  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics";
+  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics" | "recovery";
 type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query:string;status:string;group:string;host:string;project:string;
   environment:string;tag:string;after:string;before:string;archive:string};

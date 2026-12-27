@@ -19,18 +19,19 @@ import {LogPages} from "./logbook.js";
 import {inspectSample,rows as sampleRows} from "./metrics.js";
 import {experiment,experiments,filtered,filters,logText,queue} from "./experiments.js";
 import {comparison,tray} from "./compare.js";
+import * as recovery from "./recovery.js";
 
 /** @type {Record<Page,string>} */
 const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",
   nodes:"节点与环境",projects:"项目",compare:"结果对比",queue:"实验队列",resources:"环境与资源",
-  sync:"同步中心",results:"结果与检查点",agent:"Agent 与 MCP",diagnostics:"诊断与设置"};
+  sync:"同步中心",results:"结果与检查点",agent:"Agent 与 MCP",diagnostics:"诊断与设置",recovery:"预留核对"};
 /** @type {[Page,string,string][]} */
 const routes=[
   ["home","home","总览"],["new","plus","新建实验"],["queue","list","实验队列"],
   ["runs","flask","实验记录"],["compare","compare","结果对比"],
   ["results","box","结果与检查点"],["sync","down","同步中心"],
   ["nodes","nodes","计算节点"],["resources","chip","环境与资源"],["projects","source","项目与源码"],
-  ["agent","log","Agent 与 MCP"],["diagnostics","settings","诊断与设置"]
+  ["recovery","shield","预留核对"],["agent","log","Agent 与 MCP"],["diagnostics","settings","诊断与设置"]
 ];
 const shell=byId("shell");
 const modal=/** @type {HTMLDialogElement} */ (byId("dialog"));
@@ -99,6 +100,7 @@ const transfers=new Transfers({
 
 function menu() {
   const current=route.page==="detail"?"runs":route.page;
+  const index=current==="recovery"?null:data;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
@@ -106,14 +108,15 @@ function menu() {
       ${(i===0 || i===5 || i===7 || i===10) && html`<p>${i===0?"实验":i===5?"文件":i===7?"资源":"工具"}</p>`}
       <a href="#${key}" class="nav-item" aria-current="${key===current?"page":"false"}">
         ${icon(glyph,19)}${name}
-        ${key==="runs" && data.counts.running>0 && html`<span class="nav-count">${data.counts.running}</span>`}
-        ${key==="queue" && data.queue.active>0 && html`<span class="nav-count">${data.queue.active}</span>`}
-        ${key==="sync" && data.sync.saved>0 && html`<span class="nav-count">${data.sync.saved}</span>`}
+        ${index && key==="runs" && index.counts.running>0 && html`<span class="nav-count">${index.counts.running}</span>`}
+        ${index && key==="queue" && index.queue.active>0 && html`<span class="nav-count">${index.queue.active}</span>`}
+        ${index && key==="sync" && index.sync.saved>0 && html`<span class="nav-count">${index.sync.saved}</span>`}
       </a>`)}</nav>
     <div class="nav-foot">
       ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","nav-item")}
       <button type="button" class="nav-item" data-action="help">${icon("help",19)}使用指南</button>
-      <div class="local"><span></span><div><b>本机控制端 · ${edition(data)}</b><small>LabMoor ${data.controller_version}</small></div></div>
+      <div class="local"><span></span><div><b>本机控制端 · ${index?edition(index):"只读核对"}</b>
+        <small>LabMoor ${index?.controller_version}</small></div></div>
     </div></aside>
     <button class="scrim" data-action="menu" type="button" aria-label="收起导航" tabindex="-1"></button>`;
 }
@@ -121,6 +124,7 @@ function menu() {
 function content() {
   switch(route.page) {
     case "home":return dashboard(data);
+    case "recovery":return recovery.content(route.key);
     case "queue":return queue(data,archive,cursors.length);
     case "resources":return resources(data,resourceFilter);
     case "sync":
@@ -142,6 +146,7 @@ function render() {
   const title=titles[route.page];
   document.title=title+" · LabMoor";
   const runs=route.page==="detail";
+  const checking=route.page==="recovery";
   const composing=route.page==="new";
   const top=html`<div class="toolbar">
     <div class="inline"><button class="icon-btn mobile-menu" id="menu-open" data-action="menu"
@@ -149,7 +154,7 @@ function render() {
       <span class="crumb">${runs?link("runs","实验记录","back"):"研究工作台"}</span>
       ${icon("right",14)}<strong>${runs && detail ? short(detail.run):title}</strong></div>
     <div class="tools">
-      <span class="micro" id="as-of">台账读取于 ${stamp(data.at,true).slice(11)}</span>
+      <span class="micro" id="as-of">${checking?"仅本机记录":"台账读取于 "+stamp(data.at,true).slice(11)}</span>
       ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","subtle small")}
       ${button("zone",zone(),"","subtle small")}
       ${button("reload","读取台账","refresh","small","",false,"只重新读取本机记录，不连接远端")}
@@ -158,12 +163,14 @@ function render() {
   mount(shell,html`${menu()}<div class="workspace">${top}
     <main id="main" tabindex="-1">
       <header class="page-heading"><h1>${title}</h1>
-        ${composing ? button("help","配置说明","help","subtle") :
+        ${checking ? (route.key?link("recovery","返回预留列表","back","btn"):null) :
+          composing ? button("help","配置说明","help","subtle") :
           link("new","新建实验","plus","btn primary")}
       </header>
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   transfers.draw();
+  if (checking) recovery.showAge();
   if (detail && route.page==="detail") connectTraining(detail);
   const form=document.getElementById("experiment");
   if (form instanceof HTMLFormElement) {
@@ -226,6 +233,7 @@ function updatePreview() {
 
 async function age() {
   due=false;
+  if (route.page==="recovery") return;
   if (route.page==="agent" && messages) {
     applyIndex(await readIndex());
     await refreshMailbox(messages.page);
@@ -267,6 +275,8 @@ function currentRoute() {
   const [key,id="",panel="overview"]=location.hash.slice(1).split("/");
   const page=/** @type {Page} */ (Object.hasOwn(titles,key)?key:"home");
   const pane=/** @type {PaneName} */ (["overview","training","history","outputs","logs"].includes(panel)?panel:"overview");
+  if (page==="recovery" && location.hash!=="#recovery")
+    return {page,key:location.hash.slice("#recovery/".length)||"/",pane};
   return {page,key:id,pane};
 }
 
@@ -345,9 +355,23 @@ async function readFiles(index,next,page) {
   return null;
 }
 
-/** @param {boolean} [navigate] */
-async function load(navigate=false) {
+/** @param {boolean} [navigate] @param {string} [action] @param {string} [value] */
+async function load(navigate=false,action="",value="") {
   const next=currentRoute();
+  if (next.page==="recovery") {
+    clearTimeout(clock);
+    due=false;
+    transfers.stop();
+    pendingSources.clear();
+    await recovery.read(next.key,action,value);
+    if (currentRoute().page!=="recovery" || currentRoute().key!==next.key) return;
+    route=next;
+    render();
+    if (navigate) window.scrollTo(0,0);
+    byId("main").focus({preventScroll:true});
+    return;
+  }
+  recovery.stop();
   const previous=files;
   const picks=!navigate && next.page==="sync" ? checkedTasks() : [];
   const index=await readIndex();
@@ -398,6 +422,7 @@ function go(fragment) {
 /** @param {string} code */
 function locked(code) {
   connected=false;
+  recovery.stop();
   diagnosing=false;
   clearTimeout(clock);
   transfers.stop();
@@ -412,6 +437,7 @@ function locked(code) {
 /** @param {string} code */
 function localOnly(code) {
   connected=false;
+  recovery.stop();
   diagnosing=true;
   deferred=false;
   pendingSources.clear();
@@ -425,6 +451,7 @@ function localOnly(code) {
     <p role="alert">${explain(code)} <code>${code}</code></p>
     <p>当前页面已暂停远端操作。请先核验本机记录，不要重新初始化或重复提交。</p>
     <div class="actions">${button("diagnose","本机自检","shield","primary")}
+      ${button("recover-local","预留核对","list")}
       ${button("retry-local","重新读取总览","refresh")}</div>
     <details><summary>如何保留原实验</summary>
       <p>保留原控制端目录、台账和存档。短暂占用解除后可重新读取。
@@ -444,7 +471,12 @@ function sessionExpired(code) {
 async function readIndex(focus=plan?.id) {
   const nav=currentRoute();
   const queue=nav.page==="queue" && nav.key!=="drafts"?queueQuery:undefined;
-  try { return await call("index",{queue,focus}); }
+  try {
+    const index=await call("index",{queue,focus});
+    if (!index?.counts || !index.queue || !index.sync || !index.compatibility || !Array.isArray(index.runs))
+      throw new LocalError("LOCAL_ERROR");
+    return index;
+  }
   catch (err) {
     const code=err instanceof LocalError?err.code:"LOCAL_ERROR";
     if (sessionExpired(code)) locked(code);
@@ -453,11 +485,12 @@ async function readIndex(focus=plan?.id) {
   }
 }
 
-async function reopenIndex() {
-  history.replaceState(null,"","#home");
-  await load(true);
+/** @param {string} [page] */
+async function reopenIndex(page="home") {
+  history.replaceState(null,"","#"+page);
   diagnosing=false;
   connected=true;
+  await load(true);
 }
 
 /** @param {()=>Promise<void>} fn */
@@ -721,6 +754,19 @@ async function agentAction(action,value) {
 
 /** @param {string} action @param {string} value */
 async function press(action,value) {
+  if (route.page==="recovery" && action!=="theme" && action!=="help") {
+    const current=currentRoute();
+    if (current.page!==route.page || current.key!==route.key) return;
+    if (action==="zone") {
+      toggleZone();
+      render();
+      shell.querySelector('[data-action="zone"]')?.closest("button")?.focus();
+    } else if (action==="reload" || action.startsWith("recovery-")) {
+      if (action==="recovery-first") history.replaceState(null,"","#recovery");
+      await load(true,action,value);
+    }
+    return;
+  }
   if (action.startsWith("agent-")) return agentAction(action,value);
   if (files && (action.startsWith("task-") || action.startsWith("download")) &&
       action!=="task-clear" && (files.run!==fileRun || files.project_scope!==fileProject))
@@ -1040,6 +1086,7 @@ document.addEventListener("click",event=>{
   if (diagnosing && !busy) {
     if (action==="diagnose") void task(async()=>{ await verification(null,await call("verify",{})); });
     if (action==="retry-local") void task(reopenIndex);
+    if (action==="recover-local") void task(()=>reopenIndex("recovery"));
     return;
   }
   if (action==="stop-transfer") {
@@ -1062,6 +1109,14 @@ document.addEventListener("click",event=>{
 document.addEventListener("submit",event=>{
   event.preventDefault();
   const form=event.target;
+  if (form instanceof HTMLFormElement && form.id==="recovery-search") {
+    const field=form.querySelector("input");
+    if (field && connected && !busy && route.page==="recovery" && field.reportValidity()) {
+      if (field.value===route.key) void task(()=>load(true));
+      else go("recovery/"+field.value);
+    }
+    return;
+  }
   if (!(form instanceof HTMLFormElement) || form.id!=="experiment") return;
   void task(()=>prepare(form,false));
 });
@@ -1139,6 +1194,10 @@ document.addEventListener("input",event=>{
 
 document.addEventListener("change",event=>{
   const target=event.target;
+  if (target instanceof HTMLSelectElement && target.id==="recovery-limit") {
+    if (connected && !busy && route.page==="recovery") void task(()=>press("recovery-limit",target.value));
+    return;
+  }
   if (route.page==="agent" && target instanceof HTMLElement && target.closest("#share-options")) {
     shareOptions(data);
     return;
@@ -1242,6 +1301,7 @@ document.addEventListener("keydown",event=>{
 document.addEventListener("visibilitychange",()=>{
   if (document.visibilityState!=="visible") transfers.stop();
   if (document.visibilityState!=="visible" || busy || !connected || modal.open) return;
+  if (route.page==="recovery") { recovery.showAge(); return; }
   if (due || (data?.next_change && Date.now()>=Date.parse(data.next_change))) void task(age);
   else if (messages && route.page==="agent") void task(()=>refreshMailbox(messages?.page || 0));
   else if (["home","nodes"].includes(route.page)) void task(()=>load());

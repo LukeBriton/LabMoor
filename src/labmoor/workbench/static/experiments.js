@@ -437,7 +437,7 @@ function overview(data,d) {
       <dl class="facts">
         ${pairRow("原始放置",placement(data,d.placement))}
         ${pairRow("资源请求",d.cpu+" 核 · "+mib(d.memory_mib)+" · "+runtimeLimit(d.seconds))}
-        ${pairRow("协作预留",d.held?"保留中":"已释放")}
+        ${pairRow("协作预留",html`${d.held?"保留中":"已释放"} · ${link("recovery/"+d.run,"核对预留")}`)}
         ${pairRow("已接收",d.accepted_at?time(d.accepted_at,true):"尚无接收回执")}
         ${pairRow("运行时核验",time(d.ready_at,true))}
         ${pairRow("入口放行",time(d.started_at,true))}
