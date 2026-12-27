@@ -1,5 +1,5 @@
 import {call,LocalError,pair} from "./api.js";
-import {browserButton, manageBrowser, returnHelp} from "./browser.js";
+import {browserButton, browserPanel, copyReturnURL, manageBrowser, returnHelp} from "./browser.js";
 import {agent,mailbox,shareOptions} from "./agent.js";
 import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
@@ -169,6 +169,7 @@ function render() {
           composing ? button("help","配置说明","help","subtle") :
           link("new","新建实验","plus","btn primary")}
       </header>
+      ${(route.page==="home" || route.page==="diagnostics") && browserPanel()}
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   transfers.draw();
@@ -832,6 +833,7 @@ async function agentAction(action,value) {
 /** @param {string} action @param {string} value */
 async function press(action,value) {
   if (action==="browser-session") return manageBrowser();
+  if (action==="browser-copy") return copyReturnURL();
   if (route.page==="recovery" && action!=="theme" && action!=="help") {
     const current=currentRoute();
     if (current.page!==route.page || current.key!==route.key) return;
