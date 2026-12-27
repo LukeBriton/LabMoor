@@ -35,7 +35,7 @@ BACKGROUND = {
     "--pair": "pair",
     "--stop": "stop",
 }
-ENTRY = '''"""Local-only workbench entry. No shell interpolation of controller paths."""
+_ENTRY_HEAD = '''"""Local-only workbench entry. No shell interpolation of controller paths."""
 
 import json
 import sys
@@ -56,7 +56,20 @@ if __name__ == "__main__":
         from labmoor.private import Problem
         pin = "PIN_SHA"
         try:
-            if action:
+'''
+_RESEARCH_MANAGE = """            if action == "manage":
+                try:
+                    installation.manage(Path(__file__).parent, pin)
+                except Problem as exc:
+                    if exc.code != "MAINTENANCE_UI_UNAVAILABLE":
+                        raise
+                    raise SystemExit(
+                        "MAINTENANCE_UI_UNAVAILABLE. Use this app's Python with "
+                        "-I -B workbench.py --status. See chapter 51 for background controls."
+                    ) from None
+                raise SystemExit(0)
+"""
+_ENTRY_BODY = """            if action:
                 if not hasattr(installation, "background"):
                     raise SystemExit("This installation has no background workbench.")
                 result = installation.background(
@@ -98,8 +111,10 @@ if __name__ == "__main__":
     except Exception:
         raise SystemExit("Invalid installation or private controller.") from None
     raise SystemExit(main(["--home", str(root), "workbench", *sys.argv[1:]]))
-'''
+"""
 
+ENTRY = _ENTRY_HEAD + _ENTRY_BODY
+RESEARCH_ENTRY = _ENTRY_HEAD + _RESEARCH_MANAGE + _ENTRY_BODY
 MANAGED_ENTRY = '''"""Local CPU application, including the optional maintenance center."""
 
 import sys
@@ -120,6 +135,11 @@ import sys
 from labmoor import __version__, installation
 installation.package(Path(sys.prefix).absolute(), Path(sys.argv[1]).name, sys.argv[2])
 print(__version__)
+"""
+
+RESEARCH_CAPABILITY = """
+from labmoor import installation
+print(getattr(installation, "RESEARCH_MANAGER", "legacy"))
 """
 
 CONTROLLER = """
@@ -276,8 +296,10 @@ def bind(
     *,
     local_cpu: bool = False,
     managed: bool = False,
+    research_manager: bool = False,
 ) -> None:
     check(not managed or local_cpu, "CPU_ROOT_REQUIRED")
+    check(not research_manager or not local_cpu, "RESEARCH_ROOT_REQUIRED")
     length = 32 if local_cpu else 64
     check(
         len(controller) == length and re.fullmatch(r"[0-9a-f]+", controller), "INVALID_CONTROLLER"
@@ -285,15 +307,18 @@ def bind(
     windows = os.name == "nt"
     launcher = app / ("Open-LabMoor.cmd" if windows else "Open-LabMoor")
     body = (WINDOWS.replace("\n", "\r\n") if windows else POSIX).encode("ascii")
-    # Bind only research launchers to the new verbs. The older CPU entry keeps
-    # its own status/stop route and never forwards arguments to the research CLI.
-    template = (
-        MANAGED_ENTRY
-        if managed
-        else ENTRY.replace("BACKGROUND_ACTIONS", repr({} if local_cpu else BACKGROUND))
-    )
+    if local_cpu:
+        kind = "local-cpu-2" if managed else "local-cpu-1"
+        template = MANAGED_ENTRY if managed else ENTRY.replace("BACKGROUND_ACTIONS", "{}")
+    elif research_manager:
+        kind = "local-3"
+        actions = BACKGROUND | {"--manage": "manage"}
+        template = RESEARCH_ENTRY.replace("BACKGROUND_ACTIONS", repr(actions))
+    else:
+        kind = "local-2"
+        template = ENTRY.replace("BACKGROUND_ACTIONS", repr(BACKGROUND))
     link = dict(
-        format="local-cpu-2" if managed else ("local-cpu-1" if local_cpu else "local-2"),
+        format=kind,
         home=str(home),
         controller=controller,
         version=version,
@@ -302,7 +327,7 @@ def bind(
         launcher=hashlib.sha256(body).hexdigest(),
         entry=hashlib.sha256(template.encode("ascii")).hexdigest(),
     )
-    if managed:
+    if managed or research_manager:
         manager = app / ("Manage-LabMoor.cmd" if windows else "Manage-LabMoor")
         script = body.replace(b'workbench.py"', b'workbench.py" --manage')
         check(script.count(b" --manage") == 1, "INVALID_LAUNCHER")
@@ -366,6 +391,11 @@ def install(
     command(dev, [*target, "check"], "PACKAGE_CONFLICT")
     version = command(python, ["-c", VERIFY, str(saved), sha256.lower()], "INSTALLED_FILES_INVALID")
     check(re.fullmatch(r"[a-zA-Z0-9.]+", version), "INVALID_VERSION")
+    research_manager = False
+    if not local_cpu:
+        feature = command(python, ["-c", RESEARCH_CAPABILITY], "CAPABILITIES_UNAVAILABLE")
+        check(feature in ("legacy", "research-maintenance-1"), "CAPABILITIES_UNAVAILABLE")
+        research_manager = feature == "research-maintenance-1"
     if initialize:
         init = (
             ["controller", "--home", str(home), "init", "--json"]
@@ -384,7 +414,17 @@ def install(
         )
         features = json.loads(info)["capabilities"].get("operator_features", [])
         managed = "local-maintenance-1" in features
-    bind(app, home, controller, version, wheel.name, sha256, local_cpu=local_cpu, managed=managed)
+    bind(
+        app,
+        home,
+        controller,
+        version,
+        wheel.name,
+        sha256,
+        local_cpu=local_cpu,
+        managed=managed,
+        research_manager=research_manager,
+    )
     raw = command(python, [str(app / "workbench.py"), "--check"], "APP_CHECK_FAILED")
     report = json.loads(raw)
     check(
