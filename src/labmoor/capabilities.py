@@ -77,6 +77,8 @@ def local() -> Record:
             offline_recovery=recovery.FORMAT,
             report_library=report_library.FORMAT,
             report_series=report_series.FORMAT,
+            desktop="research-maintenance-1",
+            background="research-workbench-1",
             capabilities=list(protocol.CAPABILITIES),
             cpu_by_runner=dict(deployment.CPU_LIMITS),
             max_cpu=protocol.CPU_MAX,

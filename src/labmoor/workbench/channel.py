@@ -23,6 +23,7 @@ LIMIT = 8192
 WINDOW_NS = 10_000_000_000
 ACTIONS = ("status", "initial", "revisit", "pair", "stop")
 ERRORS = (
+    "REVIEW_REQUIRED",
     "MANAGEMENT_CHANGED",
     "BROWSER_NOT_REMEMBERED",
     "WORKBENCH_BUSY",
@@ -131,13 +132,21 @@ def endpoint(owner: Scope) -> Endpoint | None:
         raise Problem(CHANGED, 3) from None
 
 
-def publish(owner: Scope, launch: str, port: int) -> Endpoint:
+def fingerprint(address: Endpoint | None) -> str:
+    """Bind a review to the exact observed marker, without retaining its private key."""
+    if address is None:
+        return digest([API, None])
+    return digest([API, address.owner.scope, address.instance, address.launch, address.stamp])
+
+
+def publish(owner: Scope, launch: str, port: int, *, previous: str | None = None) -> Endpoint:
     """Called under the lifetime workbench lock, after verifying the original ledger."""
     path = _path(owner)
     policy.tree(path.parent)
     identity.private(path.parent, directory=True)
     require(scope(owner.home) == owner, CHANGED, 3)
     before = endpoint(owner)
+    require(previous is None or previous == fingerprint(before), "REVIEW_REQUIRED", 3)
     if before:
         retire(before)
     data = dict(
@@ -170,7 +179,7 @@ def retire(address: Endpoint) -> None:
             time.sleep(0.025)
 
 
-def request(address: Endpoint, action: str) -> Record:
+def request(address: Endpoint, action: str, *, remembered: bool | None = None) -> Record:
     require(action in ACTIONS, "INVALID_REQUEST")
     body = dict(
         scope=address.owner.scope,
@@ -179,6 +188,9 @@ def request(address: Endpoint, action: str) -> Record:
         nonce=identity.new_id(),
         issued=time.monotonic_ns(),
     )
+    if remembered is not None:
+        require(type(remembered) is bool and action in ("pair", "stop"), "INVALID_REQUEST")
+        body["remembered"] = remembered
     return dict(body=body, proof=client.sign(address.key, REQUEST, body))
 
 
@@ -226,10 +238,10 @@ def _reply(address: Endpoint, packet: Record, data: bytes) -> Record:
     return expected
 
 
-def exchange(address: Endpoint, action: str) -> Record:
+def exchange(address: Endpoint, action: str, *, remembered: bool | None = None) -> Record:
     """One request. A lost response never retries a state-changing operation."""
     address.check()
-    packet = request(address, action)
+    packet = request(address, action, remembered=remembered)
     connection = http.client.HTTPConnection("127.0.0.1", address.port, timeout=6)
     try:
         connection.request(

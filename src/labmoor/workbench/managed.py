@@ -40,13 +40,16 @@ sys.path.insert(0, sys.argv[1])
 from labmoor.private import Problem
 from labmoor.workbench.background import serve
 try:
-    serve(Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5])
+    previous = sys.argv[6] if len(sys.argv) == 7 else None
+    serve(Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], previous=previous)
 except Problem as exc:
     raise SystemExit(exc.status) from None
 """
 
 
-def _spawn(scope: channel.Scope, launch: str) -> subprocess.Popen[bytes]:
+def _spawn(
+    scope: channel.Scope, launch: str, previous: str | None = None
+) -> subprocess.Popen[bytes]:
     child = subprocess.Popen(
         [
             sys.executable,
@@ -61,6 +64,7 @@ def _spawn(scope: channel.Scope, launch: str) -> subprocess.Popen[bytes]:
             scope.controller,
             scope.build,
             launch,
+            *([previous] if previous is not None else []),
         ],
         # A Windows process retains its cwd briefly after the workbench lock is released.
         cwd=Path(sys.executable).absolute().parent,
@@ -122,14 +126,20 @@ def _page(scope: channel.Scope, reply: Record, browser: bool) -> Record:
     return dict(reply, opened=browser and _open(path.as_uri()))
 
 
-def _start(scope: channel.Scope, stale: channel.Endpoint | None, browser: bool) -> Record:
+def _start(
+    scope: channel.Scope,
+    stale: channel.Endpoint | None,
+    browser: bool,
+    *,
+    previous: str | None = None,
+) -> Record:
     # The child repeats the compatibility and identity checks under the actual authority lock.
     report = compatibility.review(scope.home)
     require(report["controller"] == scope.controller, "CONTROLLER_CHANGED", 3)
     require(channel.endpoint(scope) == stale, "MANAGEMENT_CHANGED", 3)
     launch = token_hex(16)
     try:
-        child = _spawn(scope, launch)
+        child = _spawn(scope, launch) if previous is None else _spawn(scope, launch, previous)
     except OSError:
         raise Problem("START_FAILED", 4) from None
     deadline = time.monotonic() + START_TIMEOUT
@@ -154,8 +164,13 @@ def _start(scope: channel.Scope, stale: channel.Endpoint | None, browser: bool) 
     raise Problem("START_UNCONFIRMED", 4)
 
 
-def _stop(scope: channel.Scope, marker: channel.Endpoint) -> Record:
-    channel.exchange(marker, "stop")
+def _stop(
+    scope: channel.Scope, marker: channel.Endpoint, *, remembered: bool | None = None
+) -> Record:
+    if remembered is None:
+        channel.exchange(marker, "stop")
+    else:
+        channel.exchange(marker, "stop", remembered=remembered)
     deadline = time.monotonic() + STOP_TIMEOUT
     while time.monotonic() < deadline:
         try:
@@ -201,16 +216,46 @@ def run(
     require(instance is None or marker.instance == instance, "REVIEW_REQUIRED", 3)
     if action == "stop":
         return _stop(scope, marker)
+    if action == "revisit":
+        return _return(marker, browser=browser)
     reply = channel.exchange(marker, "status" if action == "start" else action)
     if action == "start":
         return dict(reply, already=True)
     if action == "pair":
         return _page(scope, reply, browser)
-    if action == "revisit":
-        require(reply.get("remembered") is True, "INVALID_RESPONSE", 4)
-        url = f"http://127.0.0.1:{marker.port}/"
-        return dict(reply, return_url=url, opened=browser and _open(url))
     return reply
+
+
+def reviewed(owner: channel.Scope, action: str, state: Record, marker: str) -> Record:
+    """Apply a desktop review to exactly the observed service or offline marker."""
+    require(channel.scope(owner.home) == owner, "CONTROLLER_CHANGED", 3)
+    endpoint = channel.endpoint(owner)
+    require(channel.fingerprint(endpoint) == marker, "REVIEW_REQUIRED", 3)
+    if action == "start":
+        require(
+            _idle(owner, endpoint) and state == _offline(owner, endpoint is not None),
+            "REVIEW_REQUIRED",
+            3,
+        )
+        return _start(owner, endpoint, True, previous=marker)
+    if endpoint is None or _idle(owner, endpoint):
+        raise Problem("REVIEW_REQUIRED", 3)
+    remembered = state.get("remembered")
+    require(type(remembered) is bool and state == endpoint.state(remembered), "REVIEW_REQUIRED", 3)
+    if action == "stop":
+        return _stop(owner, endpoint, remembered=remembered)
+    if action == "pair":
+        reply = channel.exchange(endpoint, "pair", remembered=remembered)
+        return _page(owner, reply, True)
+    require(action in ("address", "revisit") and remembered, "REVIEW_REQUIRED", 3)
+    return _return(endpoint, browser=action == "revisit")
+
+
+def _return(marker: channel.Endpoint, *, browser: bool) -> Record:
+    reply = channel.exchange(marker, "revisit")
+    require(reply.get("remembered") is True, "INVALID_RESPONSE", 4)
+    url = f"http://127.0.0.1:{marker.port}/"
+    return dict(reply, return_url=url, opened=browser and _open(url))
 
 
 def return_to_running(home: Path, *, expected: str | None = None) -> None:

@@ -83,11 +83,16 @@ class Desktop(web.Server):
         )
         self.nonces[nonce] = now + channel.WINDOW_NS
 
-    def _operate(self, action: str) -> Record:
+    def _operate(self, action: str, expected: bool | None) -> Record:
         require(not self.stopping.is_set(), "WORKBENCH_BUSY", 3)
         self.address.check()
         if action in ("stop", "pair"):
             with self.exclusive(in_request=True):
+                require(
+                    expected is None or expected is self.session.remembered(),
+                    "REVIEW_REQUIRED",
+                    3,
+                )
                 if action == "stop":
                     self.stopping.set()
                     return self.address.state(self.session.remembered(), stopping=True)
@@ -107,7 +112,13 @@ class Desktop(web.Server):
         identity.fields(packet, "body proof")
         body = packet["body"]
         require(type(body) is dict, DENIED, 3)
-        identity.fields(body, "scope instance action nonce issued")
+        identity.fields(body, "scope instance action nonce issued", "remembered")
+        if "remembered" in body:
+            require(
+                type(body["remembered"]) is bool and body["action"] in ("pair", "stop"),
+                DENIED,
+                3,
+            )
         require(
             body["scope"] == self.address.owner.scope
             and body["instance"] == self.address.instance
@@ -120,7 +131,7 @@ class Desktop(web.Server):
         with self.gate:
             self._consume(body)
             try:
-                reply["result"] = self._operate(body["action"])
+                reply["result"] = self._operate(body["action"], body.get("remembered"))
             except Problem as exc:
                 reply["error"] = exc.code if exc.code in channel.ERRORS else channel.CHANGED
             except (OSError, RuntimeError, ValueError, sqlite3.Error):
@@ -171,7 +182,9 @@ def _bind(home: Path) -> Desktop:
 
 
 @contextmanager
-def listening(owner: channel.Scope, launch: str) -> Iterator[Desktop]:
+def listening(
+    owner: channel.Scope, launch: str, *, previous: str | None = None
+) -> Iterator[Desktop]:
     """Only the original workbench owns admission. Do not keep a writer lock while online."""
     root = owner.home
     identity.identifier(launch)
@@ -182,11 +195,12 @@ def listening(owner: channel.Scope, launch: str) -> Iterator[Desktop]:
             with offline.view(root) as db:
                 compatibility.inspect(db)
             require(channel.scope(root) == owner, channel.CHANGED, 3)
-            channel.endpoint(owner)
+            mark = channel.endpoint(owner)
+            require(previous is None or channel.fingerprint(mark) == previous, "REVIEW_REQUIRED", 3)
         server = _bind(root)
         address = None
         try:
-            address = channel.publish(owner, launch, server.server_port)
+            address = channel.publish(owner, launch, server.server_port, previous=previous)
             server.address = address
             yield server
         finally:
@@ -200,10 +214,12 @@ def listening(owner: channel.Scope, launch: str) -> Iterator[Desktop]:
                     channel.retire(address)
 
 
-def serve(home: Path, controller: str, build: str, launch: str) -> None:
+def serve(
+    home: Path, controller: str, build: str, launch: str, *, previous: str | None = None
+) -> None:
     owner = channel.scope(home, controller)
     require(owner.build == build, channel.CHANGED, 3)
-    with listening(owner, launch) as server:
+    with listening(owner, launch, previous=previous) as server:
         while not server.stopping.is_set():
             server.handle_request()
             server.service_actions()
