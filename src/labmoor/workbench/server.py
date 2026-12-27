@@ -84,6 +84,7 @@ FILES = {
             "watch",
             "measurements",
             "alignment",
+            "cohort",
         )
     },
 }

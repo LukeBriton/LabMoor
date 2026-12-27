@@ -488,7 +488,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             expires=scope.expires,
         )
         if scope.actor == OPERATOR:
-            from . import operations, plan_watch, scheduling, screening
+            from . import cohort, operations, plan_watch, scheduling, screening
 
             health["features"] = [
                 "local-alignment-1",
@@ -496,6 +496,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
                 "grid-templates-1",
                 screening.FORMAT,
                 plan_watch.FORMAT,
+                cohort.FORMAT,
             ]
             health["queue"] = scheduling.counts(db, counts, operations.MAX_QUEUE)
         elif scope.permit is not None:
