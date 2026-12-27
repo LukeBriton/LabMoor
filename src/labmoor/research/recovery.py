@@ -80,7 +80,7 @@ def _anchors(db: sqlite3.Connection, single: str | None) -> dict[str, dict[str, 
     for key, action, sealed, checksum in rows:
         if action == "research-reserve":
             claims[key] = {}
-        if sealed is not None:
+        if sealed is not None and (single is None or key == single):
             require(type(checksum) is str and len(checksum) == 64, "STATE_HISTORY", 5)
             claims[key][action] = checksum
     require(set(keys) == claims.keys(), "RESERVATION_HISTORY", 5)
