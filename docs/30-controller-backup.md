@@ -163,6 +163,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev27 候选
+
+dev26 构建提交 `ad2568e`，wheel SHA-256 为
+`c7a1ede42408897215044aa29630dab327106e0c5b1db6dc2265c01d61443cc3`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev27 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev26-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+同结构 8011 先停机备份，在新目录恢复。来源文件和测量沿用原有格式，验证选步仅使用明确的共同步数。
+
 ### dev26 候选
 
 dev25 构建提交 `4a7d254`，wheel SHA-256 为
