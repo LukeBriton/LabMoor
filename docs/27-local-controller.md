@@ -1,15 +1,17 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev17，controller/1，schema 8008。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev18，controller/1，schema 8009。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 还可以[筛选共同种子上的学习率并起草复验](36-report-screening.md)，
-或[离线转换 Trainer 历史](37-trainer-history.md)。
+[离线转换 Trainer 历史](37-trainer-history.md)，或[按计划核对目标和进度](38-plan-watch.md)。
 训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)，
 [比较两次训练并逐行核对来源](33-measurement-comparison.md)。与已有 SSH 研究模式独立。
 生产研究继续使用原安装、原控制根和原许可。
 
 ## 快速试用
+
+离线包内打开 `START-HERE.html` 可以进入 `Manual.html`。手册支持离线阅读、页内跳转、浏览器查找和打印，不加载脚本。
 
 选择只有自己可访问、空间充足的本地目录。Windows 需要 Python 3.11 或更新版本、
 venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立交付的 SHA-256 核对
@@ -24,7 +26,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev17-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev18-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -52,7 +54,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev17-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev18-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -214,7 +216,7 @@ INTERRUPTED 处理，核对已有检查点再决定是否另批续算。单项�
 `reports_bytes` 只统计库内保存的 JSON。上限不是剩余磁盘空间。
 报告是当前只读快照，不能代替完整性校验。
 `doctor` 另做全库核验，含控制器标识，结果仅留在本机。发现不一致时保留原根，
-勿改数据库或自动重试。dev7 至 dev15 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
+勿改数据库或自动重试。dev7 至 dev17 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
 
 ## 并存与移除
 
