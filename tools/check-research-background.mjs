@@ -1,5 +1,6 @@
 /** Disposable installed research App, two service lifetimes and persistent Chromium profiles.
  * LABMOOR_TEST_PYTHON=/absolute/python node tools/check-research-background.mjs --wheel FILE --sha256 SHA
+ * Append --after-eight-hours for a real interval with every test browser closed.
  * Supply an independently trusted local wheel. The only controller, App and profiles are created here.
  */
 import {strict as assert} from "node:assert";
@@ -10,15 +11,17 @@ import {basename,dirname,isAbsolute,join,resolve} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
 import {fileURLToPath,pathToFileURL} from "node:url";
 
-const [mode,file,flag,pin]=process.argv.slice(2);
+const [mode,file,flag,pin,duration]=process.argv.slice(2);
+const longTest=duration==="--after-eight-hours";
+let idleSeconds=0;
 const python=process.env.LABMOOR_TEST_PYTHON,executablePath=process.env.LABMOOR_CHROMIUM;
 const local=path=>path && isAbsolute(path) && !/^[/\\]{2}/.test(path);
-if (process.argv.length!==6 || mode!=="--wheel" || !file || !local(resolve(file)) ||
+if (process.argv.length!==(longTest?7:6) || mode!=="--wheel" || !file || !local(resolve(file)) ||
     !/^labmoor-[0-9a-z.]+-py3-none-any\.whl$/.test(basename(file)) ||
     flag!=="--sha256" || !/^[0-9a-fA-F]{64}$/.test(pin) || !local(python) || !local(tmpdir()) ||
     (executablePath && !local(executablePath)) || process.env.DEBUG || process.env.PWDEBUG ||
     process.env.NODE_DEBUG || process.env.NODE_DEBUG_NATIVE) {
-  console.error("Use --wheel FILE --sha256 SHA with LABMOOR_TEST_PYTHON, local paths and no debug logging.");
+  console.error("Use --wheel FILE --sha256 SHA [--after-eight-hours] with LABMOOR_TEST_PYTHON, local paths and no debug logging.");
   process.exit(2);
 }
 
@@ -340,6 +343,19 @@ async function exercise() {
     await visit(page,"tab");
     await remember(page);
   });
+  if (longTest) {
+    assert(!browserOpen && active && !pending());
+    stage="real idle interval";
+    const interval=8*3600+120,since=process.hrtime.bigint(),utc=Date.now();
+    console.log(JSON.stringify({version:initial.version,installed:true,browsersClosed:true,
+      idleSince:new Date(utc).toISOString(),resumeAfter:new Date(utc+interval*1000).toISOString()}));
+    await sleep(interval*1000);
+    idleSeconds=Number((process.hrtime.bigint()-since)/1000000000n);
+    assert(idleSeconds>8*3600 && Date.now()-utc>8*3600*1000);
+    ownRoot();
+    online(await appResult("--status"),true);
+    assert(!pending());
+  }
   stage="return after full browser shutdown";
   await repeat(true);
   const url=await revisit();
@@ -417,7 +433,7 @@ try {
     cleaned=true;
   }
   console.log(JSON.stringify({version:initial.version,chromium:browserVersion,installed:true,
-    instances:instances.size,pairs,idempotentStart:true,rememberedAfterExit:true,cliReturn:true,
+    instances:instances.size,pairs,idleSeconds,idempotentStart:true,rememberedAfterExit:true,cliReturn:true,
     launcherHandoff:true,separateProfileLocked:true,repaired:true,restarted:true,stopped:true,cleaned}));
 } catch {
   // No launcher names, browser URLs, session data, child output or tracebacks in operator logs.
