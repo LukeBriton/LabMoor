@@ -171,7 +171,7 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 [筛选 JSON](36-report-screening.md) 和 [Trainer 原件与转换索引](37-trainer-history.md)
 由操作员单独保管。它们不随控制根备份。
 
-### dev16 既有记录
+### dev16 候选
 
 参见[回退到旧版本](26-version-coexistence.md#回退到旧版本)。核对前向恢复后，
 脚本还会验证旧版拒绝较新控制根、旧应用重启和新实验，随后停机再切回 dev16。
