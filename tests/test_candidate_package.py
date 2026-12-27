@@ -16,12 +16,36 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 43)
+    numbers = range(27, 44)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
     assert BUILD["OFFLINE_GUIDES"] == tuple("docs/" + name for name in guides)
     return guides
+
+
+def test_candidate_requires_observer_guide_mcp_and_browser_checks():
+    support = {
+        "docs/43-race-observation.md",
+        "tools/check-race-mcp.py",
+        "tools/check-race-observer.mjs",
+        "tools/check-codex.py",
+        "tools/check-controller-series.py",
+        "tools/check-controller-mcp.py",
+        "tools/controller-releases.mjs",
+    }
+    runtime = {
+        "src/labmoor/agent/controller.py",
+        "src/labmoor/agent/race_observer.py",
+        "src/labmoor/controller/race_observer.py",
+        "src/labmoor/controller/permits.py",
+        "src/labmoor/workbench/static/racing.js",
+        "src/labmoor/workbench/static/planner.js",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in support)
+    assert support | runtime <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in support | runtime)
 
 
 def test_candidate_requires_transfer_guide_cli_and_browser_support():
@@ -67,7 +91,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
         assert examples.findall(flat) == examples.findall(doc.decode("utf-8"))
         for link in re.findall(r"\]\(([^()\s]+)\)", examples.sub("", flat)):
             assert link.partition("#")[0] in {*guides, "trainer.synthetic.json"}
-        if name in ("41-bounded-racing.md", "42-transfer-review.md"):
+        if name in ("41-bounded-racing.md", "42-transfer-review.md", "43-race-observation.md"):
             assert flat == doc.decode("utf-8")
         if name == "37-trainer-history.md":
             assert "(trainer.synthetic.json)" in flat and "docs/adr/0072-" in flat
@@ -128,6 +152,77 @@ def test_reject_ambiguous_or_unexpected_support_files_before_publication(tmp_pat
         with pytest.raises(SystemExit):
             KIT(tmp_path, "0.1.0.dev8", "1786400000", [a, b])
         assert not list(tmp_path.glob("*.zip"))
+
+
+def test_observer_guide_matches_the_operator_cli_and_codex_profile():
+    import argparse
+    import shlex
+    import tomllib
+
+    from labmoor.controller import commands
+
+    guide = (TOOLS.parent / "docs" / "43-race-observation.md").read_text("utf-8")
+    parser = argparse.ArgumentParser()
+    commands.register(parser.add_subparsers(dest="action", required=True))
+    variables = {
+        "$ProjectId": "1" * 32,
+        "$RaceId": "2" * 32,
+        "$Digest": "3" * 64,
+        "$IssueRequest": "4" * 32,
+        "$GrantId": "5" * 32,
+        "$RevokeRequest": "6" * 32,
+    }
+    calls = {}
+    for line in re.findall(r"^(?:\$\w+ = )?Invoke-LabMoorObserver (.+)$", guide, re.M):
+        tokens = [variables.get(v, v) for v in shlex.split(line)]
+        args = parser.parse_args(["controller", "--home", "合成 & CPU", *tokens, "--json"])
+        assert args.operation not in calls
+        calls[args.operation] = args
+    assert list(calls) == ["health", "projects", "races", "race", "grant", "grants", "revoke"]
+    grant = calls["grant"]
+    assert grant.role == "race" and grant.seconds == 900
+    for name in ("metric", "threshold", "plan", "report", "revision", "approved_until"):
+        assert getattr(grant, name) is None
+    assert grant.project == calls["races"].project == variables["$ProjectId"]
+    assert grant.race == calls["race"].race == variables["$RaceId"]
+    assert grant.digest == variables["$Digest"] and grant.request == variables["$IssueRequest"]
+    assert calls["revoke"].request == variables["$RevokeRequest"]
+    assert calls["revoke"].grant == variables["$GrantId"]
+
+    (snippet,) = re.findall(r"```toml\n(.*?)\n```", guide, re.S)
+    profile = tomllib.loads(snippet)["mcp_servers"]["labmoor_controller"]
+    assert profile["command"].endswith("/App/Scripts/python.exe")
+    assert profile["args"][:4] == ["-I", "-B", "-m", "labmoor"]
+    args = parser.parse_args(profile["args"][4:])
+    assert args.operation == "mcp" and args.legacy and args.grant == "GRANT_ID"
+    assert (
+        args.root.as_posix()
+        == profile["command"].removesuffix("/App/Scripts/python.exe") + "/Controller"
+    )
+
+
+def test_observer_guide_uses_only_the_three_advertised_tools_and_paginates_one_trial():
+    import json
+
+    from labmoor.agent import contracts, controller
+    from labmoor.controller import training
+
+    guide = (TOOLS.parent / "docs" / "43-race-observation.md").read_text("utf-8")
+    calls = [json.loads(x) for x in re.findall(r"```json\n(.*?)\n```", guide, re.S)]
+    tools = {item["name"]: item for item in controller.menu("race", schema=8011)}
+    assert len(tools) == 3
+    assert [call["name"] for call in calls] == [*tools, "labmoor_controller_race_curve"]
+    for call in calls:
+        assert set(call) == {"name", "arguments"}
+        tool = tools[call["name"]]
+        assert tool["annotations"]["readOnlyHint"]
+        assert contracts.matches(tool["inputSchema"], call["arguments"])
+
+    first, second = (call["arguments"] for call in calls[2:])
+    assert first == dict(index=2, seed=11, rate=350, after=0, limit=2)
+    assert second == dict(first, after=first["after"] + first["limit"])
+    points = [m for m, _ in training.train(first["seed"], first["rate"], 3)]
+    assert "、".join(f"{p['val_loss']:.6f}" for p in points) in guide
 
 
 def test_racing_commands_and_results_in_the_operator_guide():
