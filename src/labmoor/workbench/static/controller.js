@@ -1080,7 +1080,10 @@ async function act(action,value) {
     await cohort.act(action,value,save);
   } else if (action.startsWith("race-") && racePage() && racing.supported(health)) {
     const fragment=location.hash;
-    if (action==="race-checked") {
+    if (action==="race-history" && page==="races") {
+      byId("race-list").focus();
+      byId("race-list").scrollIntoView({block:"start"});
+    } else if (action==="race-checked") {
       if (await racing.acknowledge(scope) && location.hash===fragment) await load();
     } else if (action==="race-plan" && page==="race" && racing.hasPlan(raceKey,value)) {
       planKey=value;

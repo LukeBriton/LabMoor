@@ -9,6 +9,7 @@ export const errors={
   RACE_DAMAGED:"搜索记录与预算或轮次不符，请保留原控制根并核对台账。",
   RACE_REVIEW_REQUIRED:"输入、预算或轮次已变化，请刷新原记录再核对。",
   RACE_CLOSED:"这份搜索已结束，请刷新查询最终状态。",
+  RACE_EXPIRED:"授权已过期，请回到原项目重新核对搜索记录。",
   RACE_LIMIT:"本控制根最多有四份进行中的搜索，请先核对现有记录。"
 };
 /** @param {LocalHealth} info */
@@ -218,9 +219,10 @@ export async function acknowledge(project) {
   return true;
 }
 
-/** @param {ControllerMode} mode */
-function modeHint(mode) {
+/** @param {ControllerMode} mode @param {boolean} [active] */
+function modeHint(mode,active=false) {
   if (mode==="RUNNING") return null;
+  if (active && mode==="PAUSED") return note("调度已暂停。恢复调度前不会启动排队任务或追加轮次，授权时间继续计算。","warn");
   return note(mode==="PAUSED"?"调度已暂停。批准仍会将首轮入队，恢复调度前不会执行或追加轮次，授权时间继续计算。":
     mode==="DRAINING"?"调度正在排空，不接受新搜索，也不会追加轮次。":"服务正在停止，暂不启动搜索。","warn");
 }
@@ -232,7 +234,7 @@ function editor(info) {
     <header class="spread"><h2>新建学习率搜索</h2><span class="micro">本机 CPU · 内置分类器 · 合成数据</span></header>
     <p>${rules}${boundary}</p>
     ${modeHint(info.mode)}
-    <form id="race-form" autocomplete="off">
+    <form id="race-form" data-project="${draft.project}" autocomplete="off">
       <fieldset><legend>按升序填写，多个值用逗号分隔</legend>
         <div class="race-fields">
           <label>随机种子<input name="seeds" value="${draft.seeds}" required maxlength="90">
@@ -276,7 +278,8 @@ export function list(projects,project,info,page,next) {
         ${(!valid || projects.length>1) && option("","选择一个项目",valid?project:"")}
         ${projects.map(p=>option(p.id,p.name+" · "+short(p.id,8),project))}
       </select></label>
-      <span class="micro">同一本机控制根最多 4 份进行中的搜索 · 每项任务最多 120 秒</span>
+      <div class="inline"><span class="micro">本控制根最多 4 份进行中的搜索 · 每项任务最多 120 秒</span>
+        ${valid && entries.length>0 && button("race-history","最近搜索","list","small")}</div>
     </div>
     ${valid?html`${uncertain(project)}
       ${editor(info)}
@@ -329,7 +332,12 @@ function fields(form) {
 }
 
 /** @param {HTMLFormElement} form */
+const currentForm=form=>form.isConnected && form.dataset.project===draft.project &&
+  location.hash==="#races/"+draft.project;
+
+/** @param {HTMLFormElement} form */
 export function edit(form) {
+  if (!currentForm(form)) return;
   clear();
   draft=fields(form);
   byId("race-target-hint").textContent=targetHint();
@@ -362,14 +370,14 @@ function parse(values) {
 
 /** @param {number} version @param {RaceInput} input @param {HTMLFormElement} form */
 function fresh(version,input,form) {
-  if (revision!==version || !form.isConnected || unresolved.has(input.project) ||
-      location.hash!=="#races/"+input.project || draft.project!==input.project) return false;
+  if (revision!==version || !currentForm(form) || unresolved.has(input.project) || draft.project!==input.project) return false;
   const now=parse(fields(form));
   return typeof now!=="string" && same(input,now);
 }
 
 /** @param {HTMLFormElement} form @param {LocalProject[]} projects @param {string} project @param {LocalHealth} info */
 export async function preview(form,projects,project,info) {
+  if (!currentForm(form)) return;
   edit(form);
   const input=parse(draft);
   if (typeof input==="string") {
@@ -513,7 +521,7 @@ export function detail(projects,info) {
       <p>批准于 ${time(r.created,true)} · 授权截止 ${time(r.expires,true)} · <span data-zone>${zone()}</span></p>
       <p>${live?"仅运行模式可追加轮次。队满时等待，300 秒授权不可续期。":"已停止追加轮次，未入队预算不再使用。"}
         到期或关闭搜索不会取消已入队任务。</p>
-      ${live && modeHint(info.mode)}
+      ${live && modeHint(info.mode,true)}
       <details id="race-original"><summary id="race-original-title">复核原方案与预算 · ${short(r.digest)}</summary>
         ${specification(r.preview,projects)}
         <p>${rules}${boundary}每轮全员成功后，最佳组均值达到目标即停止追加。</p>

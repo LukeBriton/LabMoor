@@ -1396,9 +1396,9 @@ p + .local-client { margin-top:14px; }
 .race-spec code { display:block; user-select:all; }
 .race-spec details, .race-progress details, .race-round details { margin-top:14px; }
 .race summary { color:var(--accent-ink); }
-.race-stages { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:10px; margin:14px 0; }
+.race-stages { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); gap:10px; margin:14px 0; }
 .race-stages > * { display:grid; gap:4px; min-width:0; border-radius:8px; padding:12px 14px; background:var(--subtle); }
-.race-stages dt, .race-stages li > span:last-child { color:var(--muted); font-size:12px; }
+.race-stages dt, .race-stages li > span:last-child { color:var(--muted); font-size:12px; text-wrap:balance; }
 .race-stages dd { font-weight:600; }
 .race-stages > div:first-child, .race-total strong, .race-round p strong { color:var(--accent-ink); }
 .race-stages > div:first-child { background:var(--accent-light); }
@@ -1422,6 +1422,7 @@ p + .local-client { margin-top:14px; }
   .race-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .race-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .race-table tbody th { grid-column:1 / -1; display:flex; align-items:center; gap:10px; }
+  .race-table td:last-child:nth-child(even) { grid-column:1 / -1; }
   .race-table :is(th,td) { padding:8px 10px; font-size:13px; text-align:left; }
   .race-table :is(th,td)::before { content:attr(data-label); display:block; color:var(--muted); font-size:12px; }
 }
