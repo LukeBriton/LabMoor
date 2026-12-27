@@ -107,18 +107,25 @@ def _epoch(raw: object) -> Decimal | None:
     raise Problem("TRAINER_NUMBER")
 
 
-def _measurements(entry: Record) -> dict[str, list[str]]:
+def _measurements(entry: Record, omit_zero_lr: bool) -> tuple[dict[str, list[str]], bool]:
     result: dict[str, list[str]] = {}
+    omitted = False
     for split, mapping in _SPLITS.items():
         for field, name in mapping.items():
             token = entry.get(field)
             if token is not None:
                 require(type(token) is _Number, "TRAINER_NUMBER")
+                # Inspect the decimal significand, never a rounded float or a quoted string.
+                if omit_zero_lr and name == "lr" and _ZERO.fullmatch(token):
+                    omitted = True
+                    continue
                 result.setdefault(split, []).append(f'"{name}":{token}')
-    return result
+    return result, omitted
 
 
-def _project(history: list[Record], starts: list[int]) -> tuple[bytes, list[int], Record]:
+def _project(
+    history: list[Record], starts: list[int], omit_zero_lr: bool
+) -> tuple[bytes, list[int], Record]:
     require(
         len(starts) < series_codec.MAX_GROUPS
         and all(type(n) is int and 1 < n <= len(history) for n in starts)
@@ -126,6 +133,8 @@ def _project(history: list[Record], starts: list[int]) -> tuple[bytes, list[int]
         "TRAINER_RESTART",
     )
     ignored = dict(records=0, fields=0, fractional_epochs=0, null_values=0)
+    if omit_zero_lr:
+        ignored["zero_lr"] = 0
     segment = 0
     previous = -1
     last_epoch = Decimal(0)
@@ -139,7 +148,9 @@ def _project(history: list[Record], starts: list[int]) -> tuple[bytes, list[int]
         epoch = _epoch(entry.get("epoch"))
         fractional = epoch is not None and epoch != epoch.to_integral_value()
         ignored["fractional_epochs"] += int(fractional)
-        rows = _measurements(entry)
+        rows, omitted = _measurements(entry, omit_zero_lr)
+        if omitted:
+            ignored["zero_lr"] += 1
         if not rows:
             require(index not in starts, "TRAINER_RESTART")
             ignored["records"] += 1
@@ -182,10 +193,13 @@ def _groups(points: list[Record]) -> list[Record]:
     ]
 
 
-def convert(data: bytes, starts: list[int]) -> tuple[Record, dict[str, bytes]]:
+def convert(
+    data: bytes, starts: list[int], *, omit_zero_lr: bool = False
+) -> tuple[Record, dict[str, bytes]]:
     """Build a deterministic review and its two files entirely in memory."""
+    require(type(omit_zero_lr) is bool, "INVALID_REQUEST")
     history, other = _history(data)
-    output, records, ignored = _project(history, starts)
+    output, records, ignored = _project(history, starts, omit_zero_lr)
     # Use the actual import parser to check original decimal bounds, ordering and limits.
     points = series_codec.parse(output, "jsonl")
     preview: Record = dict(
@@ -205,6 +219,8 @@ def convert(data: bytes, starts: list[int]) -> tuple[Record, dict[str, bytes]]:
         groups=_groups(points),
         output=dict(file=OUTPUT, size=len(output), sha256=hash_bytes(output), rows=len(points)),
     )
+    if omit_zero_lr:
+        preview["mapping"]["omit_zero_lr"] = True
     lines = [
         dict(line=point["line"], record=index, sha256=point["sha256"])
         for point, index in zip(points, records, strict=True)

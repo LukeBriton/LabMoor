@@ -30,7 +30,8 @@ $Review = Convert-LabMoorHistory @Chosen
 $Review.preview | ConvertTo-Json -Depth 10
 ```
 
-按顺序检查预览。
+按顺序检查预览。需要显式省略零学习率时，先看下方的[学习率选项](#学习率降到零时)，
+选定规则后重新预检。
 
 1. `source` 给出原文件的字节数、SHA-256 和记录总数。示例为 662 B、7 条，
    原始摘要为 `6e6d6f0bb3a4b9b49a95326f794ca6338330ffe90748e6ff8af0a8fd15a9c2f7`。
@@ -43,6 +44,8 @@ $Review.preview | ConvertTo-Json -Depth 10
 4. `output` 和 `provenance` 分别列出两个文件的名称、字节数和 SHA-256。示例
    JSONL 为 467 B、6 行，摘要为
    `d9cd2b36f4940a58e07c33dce6702a195a562dd87094a8ad8555876d6f5f1398`。
+   示例按缺省规则预览，`preview.digest` 为
+   `3fbd3d1c8a8947ce3194f8546cf1774b3a777440e035da16e035b59223875d1c`。
 
 人工核对后，用同一组选项和完整 `preview.digest` 写往一个**尚不存在**的新目录。
 原文件、映射、分段或任一结果改变都需要重新预览。只改变原文件中的备注也会使
@@ -58,6 +61,48 @@ if ((Get-FileHash -LiteralPath $Source).Hash -ne $Review.preview.source.sha256) 
 if ((Get-FileHash -LiteralPath $Rows).Hash -ne $Review.preview.output.sha256) { throw 'Rows changed' }
 if ((Get-FileHash -LiteralPath $Index).Hash -ne $Review.preview.provenance.sha256) { throw 'Index changed' }
 ```
+
+## 只读核验已保存的两份文件
+
+请把已核对的 `preview.digest` 和当时的选项单独保管。再次使用已保存的结果时，
+用同一原件和原选项，将写入时的 `--out` 换为 `--verify`。本例沿用原来的
+`$Review`。如果要核对先前的结果，请提供当时保存的摘要，不要用新预览代替旧决定。
+
+```powershell
+$Digest = $Review.preview.digest
+$Check = Convert-LabMoorHistory @Chosen --verify $Out --accept $Digest
+if (-not $Check.verified) { throw 'Verification failed' }
+```
+
+核验从选定的原件重算预览、行索引和 JSONL，核对原批准摘要，再逐字节和逐文件
+核对保存结果及 SHA-256。不会创建目录、写临时文件、修复结果或连接服务。
+目标目录只能包含原名的 `measurements.jsonl` 和 `provenance.json` 两个普通文件。
+原件、回执和额外笔记请放在别处。仅在收到 `verified=true` 后才继续。
+此项核验覆盖当次读取的文件，无法阻止同一账号随后改写文件。
+
+## 学习率降到零时
+
+部分调度器在训练末尾写入 `learning_rate: 0`。学习率为零和没有记录学习率的
+含义不同。缺省情况下，转换器会拒绝任何零学习率。若研究目的允许遗漏这些学习率，
+可以明确选择下列选项。请在写入前核对省略的字段数，并在后续比较时注明。
+
+```powershell
+$Optional = @('--file', $Source, '--omit-zero-lr')
+$OptionalReview = Convert-LabMoorHistory @Optional
+$OptionalReview.preview | ConvertTo-Json -Depth 10
+```
+
+- 只省略十进制数学值恰为零的 `learning_rate`，包括 `0.0`、`-0.0`、
+  `0e-8`。不改写为微小正数。负数、下溢成零的非零值、`"0"` 和布尔值仍拒绝。
+  本来为空的学习率只计入 `null_values`。
+- 同条记录的损失和验证指标仍保留。某一拆分不再有测量值时不生成该拆分的行。
+  整条记录没有剩余测量时计入 `ignored.records`，不能用该记录作为分段点。
+  没有任何可用行时仍拒绝转换。
+- 预览和索引增加 `mapping.omit_zero_lr=true` 和 `ignored.zero_lr`。
+  后者统计省略的字段数。合成示例中此数为 0，JSONL 字节不变，
+  但摘要已绑定这项新选择。原默认摘要不能用于写入或核验这份结果。
+  如决定采用这份预览，使用 `@Optional` 和 `$OptionalReview.preview.digest`，
+  写往另一个新目录。分段、写入和核验时都应带相同选项。
 
 ## 字段和分段
 
@@ -120,10 +165,12 @@ $Origin
 | 代码 | 建议 |
 |---|---|
 | `TRAINER_FORMAT`、`TRAINER_DUPLICATE`、`TRAINER_FIELDS` | 检查文件是否为唯一 JSON 对象、数组成员是否为对象、各层有无重名键。已有 `split` 或 `segment` 的记录会被拒绝 |
-| `TRAINER_STEP`、`TRAINER_NUMBER`、`SERIES_NUMBER` | 核对数字类型、有限性、范围和单位。零学习率或百分数无法按原值导入，不会自动更改 |
+| `TRAINER_STEP`、`TRAINER_NUMBER`、`SERIES_NUMBER` | 核对数字类型、有限性、范围和单位。零学习率默认拒绝，百分数不自动换算 |
 | `TRAINER_ORDER`、`SERIES_ORDER`、`TRAINER_RESTART` | 核实步号、轮次和真实重启位置。不要自行删行或排序 |
 | `SERIES_EMPTY`、`TRAINER_LIMIT`、`SERIES_LIMIT` | 检查是否有支持的非空测量、输入结构与文件上限。不会截取前缀 |
-| `TRAINER_CHANGED`、`INPUT_CHANGED` | 选择稳定副本并重新预览 |
+| `TRAINER_CHANGED`、`INPUT_CHANGED` | 对照原件、分段、学习率选项和已保存的预览摘要。核验已保存的结果时保留原批准记录 |
+| `TRAINER_VERIFY` | 检查是否缺失、增加或改动了文件。保留原目录，不要把新的转换结果写回该目录 |
+| `INVALID_REQUEST`、`INVALID_ARGUMENTS` | `--out` 与 `--verify` 二选一，均须搭配 `--accept`。仅预览时三个选项都不填 |
 | `NONLOCAL_PATH`、`UNSAFE_PATH`、`UNSAFE_ROOT` | 检查本机盘、祖先目录、链接、权限和控制根边界 |
 | `OUTPUT_EXISTS`、`LOCAL_IO`、`TRAINER_WRITE` | 核对目录内容、磁盘和权限。中断可能留下部分结果。保留现场，重新预览后另选新目录 |
 

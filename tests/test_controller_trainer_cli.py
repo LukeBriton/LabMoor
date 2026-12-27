@@ -31,6 +31,10 @@ def publish(source, target, digest, *args):
     return convert(source, *args, "--out", target, "--accept", digest)
 
 
+def verify(source, target, digest, *args):
+    return convert(source, *args, "--verify", target, "--accept", digest)
+
+
 def import_preview(home, path):
     parser = argparse.ArgumentParser()
     series_cli.register(parser.add_subparsers(dest="operation", required=True))
@@ -52,6 +56,10 @@ def test_sample_to_legacy_import_preview_without_controller_or_network(tmp_path)
     ):
         review = convert(source)["preview"]
         assert list(tmp_path.iterdir()) == [source]
+        assert (
+            review["digest"] == "3fbd3d1c8a8947ce3194f8546cf1774b3a777440e035da16e035b59223875d1c"
+        )
+        assert "omit_zero_lr" not in review["mapping"] and "zero_lr" not in review["ignored"]
         assert review["source"] == dict(
             size=662,
             records=7,
@@ -68,6 +76,7 @@ def test_sample_to_legacy_import_preview_without_controller_or_network(tmp_path)
         assert review["ignored"]["fields"] == 3
         result = publish(source, output, review["digest"])
         assert result == dict(preview=review, written=True)
+        assert verify(source, output, review["digest"]) == dict(preview=review, verified=True)
         assert {p.name for p in output.iterdir()} == {"measurements.jsonl", "provenance.json"}
         assert source.read_bytes() == SAMPLE.read_bytes()
         for key in ("output", "provenance"):
@@ -122,9 +131,9 @@ def test_source_changed_during_conversion_blocks_publication(tmp_path):
     target = tmp_path / "fresh"
     original = trainer_history.convert
 
-    def edit(data, starts):
+    def edit(data, starts, **options):
         source.write_bytes(DATA + b" ")
-        return original(data, starts)
+        return original(data, starts, **options)
 
     with (
         patch.object(trainer_history, "convert", side_effect=edit),
@@ -229,6 +238,8 @@ def test_marker_blocks_both_input_and_output_inside_control_roots(tmp_path, mark
     digest = convert(SAMPLE)["preview"]["digest"]
     with pytest.raises(Problem, match="UNSAFE_PATH"):
         publish(SAMPLE, chosen / "out", digest)
+    with pytest.raises(Problem, match="UNSAFE_PATH"):
+        verify(SAMPLE, chosen, digest)
     assert not (chosen / "out").exists()
 
 
@@ -261,6 +272,8 @@ def test_reject_linked_parent_for_both_input_and_output(tmp_path):
     digest = convert(source)["preview"]["digest"]
     with pytest.raises(Problem, match="UNSAFE_PATH"):
         publish(source, link / "new", digest)
+    with pytest.raises(Problem, match="UNSAFE_PATH"):
+        verify(source, link, digest)
     assert not (real / "new").exists()
 
 
@@ -272,3 +285,193 @@ def test_windows_aliases_blocked_before_filesystem_checks(tmp_path):
             pytest.raises(Problem, match="UNSAFE_PATH"),
         ):
             convert(tmp_path / name)
+
+
+def test_option_bound_even_without_zero_and_verification_recomputes_from_original(tmp_path):
+    source, folder = tmp_path / "original.json", tmp_path / "converted"
+    source.write_bytes(DATA)
+    default = convert(source)["preview"]
+    enabled = convert(source, "--omit-zero-lr")["preview"]
+    assert enabled["mapping"]["omit_zero_lr"] is True
+    assert enabled["ignored"]["zero_lr"] == 0
+    assert default["digest"] != enabled["digest"]
+    assert default["provenance"] != enabled["provenance"]
+    assert default["output"] == enabled["output"]
+    with pytest.raises(Problem, match="TRAINER_CHANGED"):
+        publish(source, folder, default["digest"], "--omit-zero-lr")
+    assert not folder.exists()
+    publish(source, folder, enabled["digest"], "--omit-zero-lr")
+    assert verify(source, folder, enabled["digest"], "--omit-zero-lr")["verified"]
+    with pytest.raises(Problem, match="TRAINER_CHANGED"):
+        verify(source, folder, enabled["digest"])
+    with pytest.raises(Problem, match="TRAINER_VERIFY"):
+        verify(source, folder, default["digest"])
+    # Editing discarded text cannot be hidden by an unchanged JSONL or a fresh preview.
+    source.write_bytes(DATA.replace(b"PRIVATE", b"CHANGED"))
+    with pytest.raises(Problem, match="TRAINER_CHANGED"):
+        verify(source, folder, enabled["digest"], "--omit-zero-lr")
+    fresh = convert(source, "--omit-zero-lr")["preview"]
+    with pytest.raises(Problem, match="TRAINER_VERIFY"):
+        verify(source, folder, fresh["digest"], "--omit-zero-lr")
+
+
+def test_verify_is_read_only_without_service_or_temporary_output(tmp_path):
+    source, folder = tmp_path / "chosen file.json", tmp_path / "复核 🧪"
+    source.write_bytes(
+        encode(
+            dict(
+                log_history=[
+                    dict(step=7, loss=0.6, learning_rate=0, note="private"),
+                    dict(step=8, learning_rate=0),
+                    dict(step=0, loss=0.9, learning_rate=1e-4),
+                ]
+            )
+        )
+    )
+    options = ["--omit-zero-lr", "--restart-at", 3]
+    review = convert(source, *options)["preview"]
+    digest = review["digest"]
+    publish(source, folder, digest, *options)
+    before = {p: policy.identity(p.lstat()) for p in (source, folder, *folder.iterdir())}
+    original = Path.open
+    reads = []
+
+    def readonly(path, mode, *args, **kwargs):
+        assert mode == "rb" and path in before
+        reads.append(path)
+        return original(path, mode, *args, **kwargs)
+
+    with (
+        patch.object(Path, "open", readonly),
+        patch.object(Path, "mkdir", side_effect=AssertionError),
+        patch.object(policy, "publish", side_effect=AssertionError),
+        patch.object(policy, "durable", side_effect=AssertionError),
+        patch("tempfile.NamedTemporaryFile", side_effect=AssertionError),
+        patch.object(client, "call", side_effect=AssertionError),
+        patch("socket.socket", side_effect=AssertionError),
+        patch("subprocess.Popen", side_effect=AssertionError),
+    ):
+        checked = verify(source, folder, digest, *options)
+        assert checked == dict(preview=review, verified=True)
+        assert b"private" not in encode(checked) and b"chosen file" not in encode(checked)
+        assert set(reads) == {
+            source,
+            folder / trainer_history.OUTPUT,
+            folder / trainer_history.INDEX,
+        }
+        assert reads.count(source) >= 2
+    assert before == {p: policy.identity(p.lstat()) for p in (source, folder, *folder.iterdir())}
+    assert review["ignored"]["zero_lr"] == 2 and review["ignored"]["records"] == 1
+    with pytest.raises(Problem, match="TRAINER_ORDER"):
+        verify(source, folder, digest, "--omit-zero-lr")
+    with pytest.raises(Problem, match="SERIES_NUMBER"):
+        verify(source, folder, digest, "--restart-at", 3)
+
+
+@pytest.mark.parametrize("name", [trainer_history.INDEX, trainer_history.OUTPUT])
+@pytest.mark.parametrize("change", ["missing", "short", "oversize", "same_length", "hardlink"])
+def test_verify_rejects_each_modified_file_without_repair(tmp_path, name, change):
+    folder = tmp_path / "never-echo"
+    digest = convert(SAMPLE)["preview"]["digest"]
+    publish(SAMPLE, folder, digest)
+    chosen = folder / name
+    data = chosen.read_bytes()
+    if change == "missing":
+        chosen.unlink()
+    elif change == "short":
+        chosen.write_bytes(data[:-1])
+    elif change == "oversize":
+        chosen.write_bytes(data + b"x")
+    elif change == "same_length":
+        chosen.write_bytes(b"UNTRUSTED" + data[9:])
+    else:
+        (tmp_path / "alias").hardlink_to(chosen)
+    before = {f.name: f.read_bytes() for f in folder.iterdir()}
+    code = "UNSAFE_PATH" if change == "hardlink" else "TRAINER_VERIFY"
+    with pytest.raises(Problem, match=f"^{code}$") as caught:
+        verify(SAMPLE, folder, digest)
+    assert caught.value.__context__ is None
+    assert before == {f.name: f.read_bytes() for f in folder.iterdir()}
+
+
+def test_verify_refuses_a_link_to_even_byte_identical_provenance(tmp_path):
+    folder = tmp_path / "published"
+    digest = convert(SAMPLE)["preview"]["digest"]
+    publish(SAMPLE, folder, digest)
+    original = folder / trainer_history.INDEX
+    other = tmp_path / "elsewhere"
+    original.rename(other)
+    try:
+        original.symlink_to(other)
+    except OSError:
+        pytest.skip("file symlinks unavailable to this test account")
+    with pytest.raises(Problem, match="UNSAFE_PATH"):
+        verify(SAMPLE, folder, digest)
+    assert original.is_symlink()
+
+
+def test_verify_rejects_extras_and_does_not_open_unselected_content(tmp_path):
+    folder = tmp_path / "published"
+    digest = convert(SAMPLE)["preview"]["digest"]
+    publish(SAMPLE, folder, digest)
+    extra = folder / "private-warning.txt"
+    extra.write_bytes(b"never read")
+    original = policy.stable
+
+    def only_source(path, limit):
+        assert path == SAMPLE
+        return original(path, limit)
+
+    with (
+        patch.object(policy, "stable", side_effect=only_source),
+        pytest.raises(Problem, match="^TRAINER_VERIFY$") as caught,
+    ):
+        verify(SAMPLE, folder, digest)
+    assert caught.value.__context__ is None and extra.read_bytes() == b"never read"
+
+
+@pytest.mark.parametrize("replace_source", [False, True])
+def test_verify_rejects_drift_during_second_file_read(tmp_path, replace_source):
+    source, folder = tmp_path / "original.json", tmp_path / "published"
+    source.write_bytes(DATA)
+    digest = convert(source)["preview"]["digest"]
+    publish(source, folder, digest)
+    original = policy.stable
+    changed = source if replace_source else folder / trainer_history.INDEX
+
+    def change(path, limit):
+        if path.name == trainer_history.OUTPUT:
+            changed.write_bytes(changed.read_bytes() + b" ")
+        return original(path, limit)
+
+    code = "INPUT_CHANGED" if replace_source else "TRAINER_VERIFY"
+    with patch.object(policy, "stable", side_effect=change), pytest.raises(Problem, match=code):
+        verify(source, folder, digest)
+
+
+def test_verification_cannot_create_a_directory_or_get_implicit_approval(tmp_path):
+    missing = tmp_path / "absent"
+    digest = convert(SAMPLE)["preview"]["digest"]
+    with pytest.raises(Problem, match="INVALID_REQUEST"):
+        convert(SAMPLE, "--verify", missing)
+    with pytest.raises(Problem, match="TRAINER_CHANGED"):
+        verify(SAMPLE, missing, "not-a-digest")
+    with pytest.raises(Problem, match="LOCAL_IO") as caught:
+        verify(SAMPLE, missing, digest)
+    assert caught.value.__context__ is None and not missing.exists()
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--verify", "dir", "--out", "x"],
+        ["--out", "x", "--verify", "dir"],
+        ["--verify", "dir", "--verify", "dir"],
+        ["--omit-zero-lr", "--omit-zero-lr"],
+        ["--omit-zero-lr=false"],
+        ["--verify"],
+    ],
+)
+def test_reject_conflicting_or_unexpected_options_before_opening_files(flags):
+    with patch.object(policy, "tree", side_effect=AssertionError), pytest.raises(SystemExit):
+        convert(SAMPLE, *flags)
