@@ -489,7 +489,8 @@ type Series = {name: string; values: MetricValues[]; color: string; best?:number
 
 // controller/1 is an explicitly isolated, paired local-CPU service.
 type LocalProjectRole = "read"|"prepare"|"execute";
-type LocalRole = LocalProjectRole|"submit"|"report"|"watch";
+type LocalRole = LocalProjectRole|"submit"|"report"|"watch"|"race";
+type RaceScope = {race:string;digest:string};
 type LocalPermit = {plan:string;digest:string;approval:number;approved_until:string};
 type LocalReportScope = {report:string;sha256:string};
 type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
@@ -505,7 +506,7 @@ type LocalHealth = {
   features?:string[];
   api:string; version:string; schema?:number; build:string; controller:string; instance:string; target:string;
   mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
-  at:string; role:"operator"|Exclude<LocalRole,"report"|"watch">; project:string|null; expires:string|null;
+  at:string; role:"operator"|Exclude<LocalRole,"report"|"watch"|"race">; project:string|null; expires:string|null;
 };
 type LocalProject = {id:string;name:string;source:string;created:string};
 type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;priority:number;after?:string};
@@ -570,16 +571,18 @@ type PlanWatch = {
   trials:WatchTrial[];
 };
 type LocalGrant = {id:string;project:string;expires:string;revoked:TimeValue} & (
-  {role:LocalProjectRole;permit?:never;snapshot?:never;watch?:never} |
-  {role:"submit";permit:LocalPermit;snapshot?:never;watch?:never} |
-  {role:"report";snapshot:LocalReportScope;permit?:never;watch?:never} |
-  {role:"watch";watch:WatchScope;permit?:never;snapshot?:never}
+  {role:LocalProjectRole;permit?:never;snapshot?:never;watch?:never;search?:never} |
+  {role:"submit";permit:LocalPermit;snapshot?:never;watch?:never;search?:never} |
+  {role:"report";snapshot:LocalReportScope;permit?:never;watch?:never;search?:never} |
+  {role:"watch";watch:WatchScope;permit?:never;snapshot?:never;search?:never} |
+  {role:"race";search:RaceScope;permit?:never;snapshot?:never;watch?:never}
 );
 type LocalGrantRequest = LocalRequest & {project:string;seconds:number} & (
   {role:LocalProjectRole} |
   {role:"submit";plan:string;digest:string;approved_until:string;revision?:number} |
   {role:"report";report:string;digest:string} |
-  ({role:"watch"} & WatchScope)
+  ({role:"watch"} & WatchScope) |
+  ({role:"race"} & RaceScope)
 );
 type LocalEvent = {
   seq:number;at:string;kind:string;project:string|null;task:string|null;state:string|null;actor:string|null;
