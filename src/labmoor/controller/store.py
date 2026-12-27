@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from secrets import token_bytes
+from time import sleep
 from typing import cast
 
 from ..execution import codec, ledger
@@ -38,6 +39,46 @@ def connect(path: Path, *, readonly: bool = False) -> DB:
     return db
 
 
+def _staged_identity(stage: Path) -> tuple[tuple[int, ...], ...]:
+    """Pin the new root and its files while a Windows reader may hold a handle."""
+    policy.tree(stage.parent)
+    directories = (stage.parent, stage, stage / "credentials", stage / "execution")
+    files = (
+        stage / "controller.json",
+        stage / "credentials/operator.key",
+        stage / "execution/ledger.sqlite3",
+    )
+    return (
+        policy.identity(policy.plain(stage.parent.parent, directory=True))[:2],
+        *(policy.identity(policy.plain(path, directory=True)) for path in directories),
+        *(policy.identity(policy.plain(path)) for path in files),
+    )
+
+
+def _publish_initialized(stage: Path, home: Path) -> None:
+    """Retry only the non-replacing Windows rename, never initialization itself."""
+    require(not os.path.lexists(home), "ROOT_EXISTS", 3)
+    if os.name == "nt":
+        expected = _staged_identity(stage)
+
+        def unchanged() -> None:
+            require(not os.path.lexists(home), "ROOT_EXISTS", 3)
+            require(_staged_identity(stage) == expected, "CONTROLLER_CHANGED", 5)
+
+        for delay in (0.01, 0.02, 0.04, 0.08):
+            try:
+                stage.rename(home)
+                return
+            except OSError as exc:
+                # ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION on an open child.
+                if getattr(exc, "winerror", None) not in (5, 32):
+                    raise
+            unchanged()
+            sleep(delay)
+            unchanged()
+    stage.rename(home)
+
+
 def initialize(home: Path, capacity: int = 1) -> Root:
     """Only publish a fully initialized root. Existing directories are never adopted."""
     home = identity.location(home)
@@ -63,8 +104,7 @@ def initialize(home: Path, capacity: int = 1) -> Root:
             event(db, OPERATOR, "SERVICE", state="INITIALIZED", subject=root.id)
         policy.durable(path.parent)
         policy.durable(stage)
-        require(not os.path.lexists(home), "ROOT_EXISTS", 3)
-        stage.rename(home)
+        _publish_initialized(stage, home)
         policy.durable(home.parent)
     return root
 
