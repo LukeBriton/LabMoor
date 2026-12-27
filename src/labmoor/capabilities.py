@@ -24,6 +24,8 @@ from .research import (
     report_library,
     report_series,
     storage_budget,
+    survey,
+    workspace,
 )
 from .snapshot import policy
 
@@ -81,6 +83,8 @@ def local() -> Record:
             desktop="research-maintenance-1",
             background="research-workbench-1",
             argument_review=argument_review.FORMAT,
+            resource_directories_per_host=survey.RESOURCE_LIMIT,
+            references_per_experiment=workspace.REFERENCE_LIMIT,
             capabilities=list(protocol.CAPABILITIES),
             cpu_by_runner=dict(deployment.CPU_LIMITS),
             max_cpu=protocol.CPU_MAX,

@@ -11,7 +11,7 @@ from ..execution import codec, ledger
 from ..inventory import token
 from ..private import Record, require
 from ..snapshot import policy
-from . import access, offline, records, workspace
+from . import access, offline, records, survey, workspace
 from . import protocol as wire
 
 GROUPS = ("resources", "aliases", "catalog", "environments")
@@ -48,7 +48,7 @@ def checked_counts(data: Record | None, host: bool) -> Record | None:
         counts = data[group]
         codec.fields(counts, "added removed changed")
         for n in counts.values():
-            codec.integer(n, 0, 4 if host else 256)
+            codec.integer(n, 0, survey.capacity(group) if host else 256)
     return data
 
 

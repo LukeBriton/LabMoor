@@ -13,8 +13,19 @@ from pathlib import Path
 from ..execution import codec
 from ..inventory import Host, token
 from ..private import Problem, Record, decode, digest, encode, require
-from . import access, bindings, physical
+from . import access, bindings, physical, survey_frames
 from .bindings import path
+
+LEGACY_LIMIT = 4
+RESOURCE_LIMIT = 64
+
+
+def capacity(name: str) -> int:
+    return RESOURCE_LIMIT if name == "resources" else LEGACY_LIMIT
+
+
+def _expanded(target: Record) -> bool:
+    return len(target["resources"]) > LEGACY_LIMIT
 
 
 def fixed(program: str) -> str:
@@ -24,8 +35,11 @@ def fixed(program: str) -> str:
     return "exec /usr/bin/python3 -I -S -B -c " + shlex.quote(source)
 
 
-def command() -> str:
+def command(*, expanded: bool = False) -> str:
     source = Path(physical.__file__).read_text(encoding="utf-8")
+    if expanded:
+        framing = Path(survey_frames.__file__).read_text(encoding="utf-8")
+        return fixed(source + "\n" + framing + "\nframed_main(survey, hash_record, Refused)\n")
     return fixed(source + "\nsurvey_main()\n")
 
 
@@ -34,7 +48,12 @@ def validate(target: Record) -> str:
     root = path(target["root"])
     for name in ("resources", "catalog", "aliases", "environments"):
         group = target[name]
-        require(type(group) is dict and len(group) <= 4, "INVALID_SCOPE", 3)
+        require(type(group) is dict, "INVALID_SCOPE", 3)
+        require(
+            len(group) <= capacity(name),
+            "RESOURCE_DIRECTORY_LIMIT" if name == "resources" else "INVALID_SCOPE",
+            3,
+        )
         for key, value in group.items():
             if name == "aliases":
                 path(key)
@@ -58,6 +77,15 @@ def validate(target: Record) -> str:
                     3,
                 )
     bindings.validate(target)
+    if _expanded(target):
+        # Reserve space for the account and fresh nonce before storing an association.
+        data = encode(target)
+        require(
+            len(data) <= survey_frames.MAX_REQUEST - 1024
+            and len(zlib.compress(data)) <= survey_frames.INPUT_LIMIT - 1024,
+            "REQUEST_LIMIT",
+            3,
+        )
     return digest(target)
 
 
@@ -77,6 +105,9 @@ def verify(raw: bytes, request: Record) -> Record:
 
 
 def _verify(raw: bytes, request: Record) -> Record:
+    expanded = _expanded(request["target"])
+    if expanded:
+        raw = survey_frames.unpack(raw, survey_frames.REPLY)
     reply = decode(raw, "INVALID_OBSERVATION")
     codec.fields(reply, "request data error")
     require(
@@ -85,6 +116,8 @@ def _verify(raw: bytes, request: Record) -> Record:
         5,
     )
     if reply["error"] is not None:
+        if expanded and reply["error"] == "SURVEY_RESULT_LIMIT" and reply["data"] == {}:
+            raise Problem("SURVEY_RESULT_LIMIT", 3)
         require(reply["error"] == "ACCOUNT_MISMATCH", "INVALID_OBSERVATION", 5)
         raise Problem("ACCOUNT_MISMATCH", 3)
     data = reply["data"]
@@ -154,9 +187,17 @@ def inspect(home: Path, host: Host, grant: str, target: Record) -> Record:
     bound = access.endpoint(home, host)
     request = dict(account=host.user, target=target, nonce=codec.identifier())
     payload = encode(request)
-    require(len(payload) <= 16384, "REQUEST_LIMIT")
+    expanded = _expanded(target)
+    if expanded:
+        try:
+            payload = survey_frames.pack(payload, survey_frames.REQUEST)
+        except ValueError as exc:
+            raise Problem("REQUEST_LIMIT", 3) from exc
+    require(len(payload) <= survey_frames.INPUT_LIMIT, "REQUEST_LIMIT")
     try:
-        raw = access.exchange(home, host, grant, "survey", scope, command(), payload, timeout=35)
+        raw = access.exchange(
+            home, host, grant, "survey", scope, command(expanded=expanded), payload, timeout=35
+        )
         data = verify(raw, request)
         require(bound == access.endpoint(home, host), "IDENTITY_INVALIDATED", 3)
     except Problem as exc:

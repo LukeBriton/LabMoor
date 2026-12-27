@@ -13,6 +13,8 @@ from ..snapshot import policy, source
 from . import access, deployment, survey
 from . import protocol as wire
 
+REFERENCE_LIMIT = 8
+
 
 def directory(home: Path, kind: str) -> Path:
     require(kind in ("hosts", "projects", "snapshots", "results"), "INVALID_SCOPE")
@@ -291,7 +293,10 @@ def job(spec: Record, manifest: Record) -> Record:
                 require(key[0] != key[1], "INVALID_DEVICE")
     else:
         require(spec["gpu_uuid"] is None and not spec["min_free_mib"], "INVALID_DEVICE")
-    require(type(spec["references"]) is list and len(spec["references"]) <= 8, "INVALID_RESOURCES")
+    require(
+        type(spec["references"]) is list and len(spec["references"]) <= REFERENCE_LIMIT,
+        "INVALID_RESOURCES",
+    )
     for item in spec["references"]:
         codec.fields(item, "kind name")
         require(item["kind"] in ("dataset", "model"), "INVALID_RESOURCE")

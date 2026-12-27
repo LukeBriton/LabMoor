@@ -42,6 +42,8 @@ def test_package_catalog_needs_no_controller_or_grant(tmp_path, capsys):
     assert info["research"]["desktop"] == "research-maintenance-1"
     assert info["research"]["background"] == "research-workbench-1"
     assert info["research"]["argument_review"] == "research-arguments-1"
+    assert info["research"]["resource_directories_per_host"] == 64
+    assert info["research"]["references_per_experiment"] == 8
     assert info["research"]["cpu_by_runner"] == {
         "research-3.1": 2,
         "research-3.2": 2**20,
