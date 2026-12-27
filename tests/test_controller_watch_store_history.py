@@ -11,6 +11,7 @@ from test_controller_report_grants import frozen, issue
 from test_controller_reviews import current, grant, request_review, target
 
 from labmoor.controller import (
+    OBSERVER_SCHEMA,
     RACE_SCHEMA,
     READABLE,
     REVIEW_SCHEMA,
@@ -31,9 +32,11 @@ def previous(root, version):
     old = replace(root, schema=version)
     with closing(store.connect(root.db)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("DROP TABLE race_ends")
-        db.execute("DROP TABLE race_rounds")
-        db.execute("DROP TABLE races")
+        db.execute("DROP TABLE grant_races")
+        if version < RACE_SCHEMA:
+            db.execute("DROP TABLE race_ends")
+            db.execute("DROP TABLE race_rounds")
+            db.execute("DROP TABLE races")
         if version < WATCH_SCHEMA:
             db.execute("DROP TABLE grant_watches")
         if version == REVIEW_SCHEMA:
@@ -87,14 +90,17 @@ def active(service):
 
 
 def test_layout_extension_is_only_the_new_binding_table():
-    assert READABLE == tuple(range(8001, 8011))
+    assert READABLE == tuple(range(8001, 8012))
     assert (REVIEW_SCHEMA, TEMPLATE_SCHEMA, WATCH_SCHEMA) == (8007, 8008, 8009)
-    assert RACE_SCHEMA == SCHEMA == 8010
+    assert RACE_SCHEMA == 8010
+    assert OBSERVER_SCHEMA == SCHEMA == 8011
     current = schema.layout(WATCH_SCHEMA)
     old = schema.layout(TEMPLATE_SCHEMA)
     assert "grant_watches" not in old
     assert current == dict(old, grant_watches=current["grant_watches"])
     newest = schema.layout(RACE_SCHEMA)
+    observed = schema.layout(OBSERVER_SCHEMA)
+    assert observed == dict(newest, grant_races=observed["grant_races"])
     assert newest == dict(
         current,
         races=newest["races"],
@@ -103,7 +109,9 @@ def test_layout_extension_is_only_the_new_binding_table():
     )
 
 
-@pytest.mark.parametrize("version", [REVIEW_SCHEMA, TEMPLATE_SCHEMA, WATCH_SCHEMA, RACE_SCHEMA])
+@pytest.mark.parametrize(
+    "version", [REVIEW_SCHEMA, TEMPLATE_SCHEMA, WATCH_SCHEMA, RACE_SCHEMA, OBSERVER_SCHEMA]
+)
 def test_two_restores_keep_delegated_review_and_retire_only_open_grants(tmp_path, version):
     root = store.initialize(tmp_path / "历史")
     with store.authority(root) as service:
@@ -136,6 +144,7 @@ def test_two_restores_keep_delegated_review_and_retire_only_open_grants(tmp_path
             submit=1,
             report=1,
             watch=int(version >= WATCH_SCHEMA),
+            race=0,
             UNKNOWN=0,
         )
         original = operations.handle(service, "grants", {})["grants"]

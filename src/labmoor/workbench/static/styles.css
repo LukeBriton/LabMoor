@@ -1436,6 +1436,26 @@ p + .local-client { margin-top:14px; }
 .race .panel > :last-child { margin-bottom:0; }
 .race .actions { margin-top:14px; }
 .race-uncertain { border-color:var(--warn); }
+.race-access {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(270px,30%); gap:22px;
+  align-items:center; font-size:13px;
+}
+.race-access p { margin:7px 0; line-height:1.6; }
+.race-access dl { display:grid; gap:3px; }
+.race-access dl > div { display:grid; grid-template-columns:96px minmax(0,1fr); }
+.race-access dt { color:var(--muted); font-size:12px; }
+.race-access .local-grant-id { display:block; line-height:1.55; }
+#race-share { display:grid; grid-template-columns:minmax(0,120px) minmax(0,1fr); gap:8px; }
+#race-share .micro { grid-column:1/-1; line-height:1.6; }
+.race-grant-pending { padding:12px; border-left:3px solid var(--warn); background:var(--subtle); }
+@media (max-width:960px) {
+  .race-access { grid-template-columns:minmax(0,1fr); gap:13px; }
+  #race-share { max-width:360px; }
+}
+@media (max-width:490px) {
+  .race-access dl > div { grid-template-columns:minmax(0,1fr); }
+  .race-access dl { gap:6px; }
+}
 .race .sub, .race fieldset > .micro { font-weight:400; }
 .race-fields { display:grid; gap:14px; grid-template-columns:repeat(5,minmax(0,1fr)); margin-block:10px 16px; }
 .race-fields :is(input,select) { margin-block:5px; }

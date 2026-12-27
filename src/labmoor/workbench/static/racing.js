@@ -1,8 +1,8 @@
 // The service owns budgets, approvals, rankings and progression. This page never dispatches a round.
 import {control,LocalError} from "./api.js";
-import {button,byId,empty,hash,html,link,mount,note,option,short,time,zone} from "./common.js";
+import {button,byId,empty,hash,html,icon,link,mount,note,option,pairRow,short,stamp,time,zone} from "./common.js";
 import {open} from "./dialogs.js";
-import {projectName} from "./planner.js";
+import {input,projectName,raceDisclosure} from "./planner.js";
 
 export const errors={
   UNKNOWN_RACE:"未找到这份分轮搜索，请从原项目重新选择。",
@@ -13,8 +13,10 @@ export const errors={
   RACE_LIMIT:"本控制根最多有四份进行中的搜索，请先核对现有记录。"
 };
 /** @param {LocalHealth} info */
-export const supported=info=>info.role==="operator" && info.schema===8010 &&
+export const supported=info=>info.role==="operator" && [8010,8011].includes(info.schema ?? 0) &&
   Array.isArray(info.features) && info.features.includes("local-race-1");
+/** @param {LocalHealth} info */
+export const observing=info=>supported(info) && info.schema===8011 && !!info.features?.includes("race-observer-1");
 
 const metrics={val_loss:"验证损失",accuracy:"准确率",f1:"F1",uar:"UAR"};
 const states={ACTIVE:"进行中",CLOSED:"已手动关闭",EXPIRED:"授权已过期",RETIRED:"恢复后已停用",
@@ -35,6 +37,11 @@ let current=null;
 let reviewed=null;
 /** @type {Map<string,{race:string;request:string;digest:string}>} */
 const unresolved=new Map();
+// A lost grant response must never lock the controls for stopping this search.
+/** @type {Map<string,string>} */
+const pendingGrants=new Map();
+/** @param {string} key */
+export const grantPending=key=>pendingGrants.has(key);
 /** @param {string} project */
 const defaults=project=>({project,seeds:"7, 11",rates:"0.025, 0.1",epochs:"2, 5",metric:"val_loss",target:""});
 let draft=defaults("");
@@ -54,6 +61,13 @@ export const hasPlan=(id,plan)=>current?.id===id && current.plans.includes(plan)
 const id=s=>typeof s==="string" && /^[a-f0-9]{32}$/.test(s);
 /** @param {string} s */
 const sha=s=>typeof s==="string" && /^[a-f0-9]{64}$/.test(s);
+/** @param {LocalGrant} grant */
+export const validGrant=grant=>grant?.role==="race" && id(grant.id) && id(grant.project) &&
+  typeof grant.expires==="string" && Number.isFinite(Date.parse(grant.expires)) &&
+  (grant.revoked===null || (typeof grant.revoked==="string" && Number.isFinite(Date.parse(grant.revoked)))) &&
+  Object.keys(grant).sort().join(",")==="expires,id,project,revoked,role,search" &&
+  !!grant.search && id(grant.search.race) && sha(grant.search.digest) &&
+  Object.keys(grant.search).sort().join(",")==="digest,race";
 /** @param {number} value @param {number} lo @param {number} [hi] */
 const integer=(value,lo,hi=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(value) && lo<=value && value<=hi;
 /** @param {number[]} a @param {number[]} b */
@@ -459,6 +473,94 @@ export async function close(projects,key,once) {
   return write(r.project,request,r.digest,r,()=>control("race-close",{request,race:key,revision:r.revision}));
 }
 
+/** @param {RaceDetail} r */
+function observerPanel(r) {
+  const pending=pendingGrants.get(r.id);
+  const previous=document.getElementById("race-minutes");
+  const minutes=previous instanceof HTMLInputElement && previous.form?.dataset.race===r.id &&
+    previous.form.dataset.digest===r.digest?previous.value:"15";
+  return html`<section class="panel pad race-access" aria-labelledby="race-access-title">
+    <div>
+      <div class="spread"><h2 id="race-access-title">限时观察这次搜索</h2>
+        ${link("agents","Agent 授权","shield")}</div>
+      <p>${raceDisclosure}</p>
+      <dl>
+        <div><dt>搜索 ID</dt><dd><code class="local-grant-id">${r.id}</code></dd></div>
+        <div><dt>方案 SHA-256</dt><dd><code class="local-grant-id">${r.digest}</code></dd></div>
+      </dl>
+    </div>
+    ${pending?html`<div class="race-grant-pending" role="alert">
+      <strong>签发结果待核对</strong>
+      <p>请在「Agent 授权」核对本次搜索的授权记录，勿重复签发。</p>
+      <p>请求 ID <code class="local-grant-id">${pending}</code></p>
+      ${button("race-grant-checked","已核对授权","","small",r.id)}
+    </div>`:html`<form id="race-share" class="local-share-terms" autocomplete="off"
+      data-race="${r.id}" data-digest="${r.digest}">
+      <label>期限（分钟）
+        <input type="number" id="race-minutes" name="minutes" required min="1" max="1440" step="1"
+          value="${minutes}" aria-describedby="race-term">
+      </label>
+      <button class="btn" id="race-share-review" type="submit" ${unresolved.has(r.project)?"disabled":""}>
+        ${icon("shield")}核对观察授权</button>
+      <span class="micro" id="race-term">1–1440 分钟，重连不续期。观察期限与 300 秒晋级期限相互独立。</span>
+    </form>`}
+  </section>`;
+}
+
+/** @param {string} key */
+export async function acknowledgeGrant(key) {
+  const request=pendingGrants.get(key);
+  if (!request || key!==current?.id || location.hash!=="#race/"+key) return false;
+  if (!await open("清除签发提示",html`
+    <p>搜索 <code class="local-grant-id">${key}</code></p>
+    <p>只清除此标签页的提示，不会签发或撤销任何授权。</p>`,
+    "清除提示","primary","我已核对本次搜索的授权列表和签发结果。") ||
+    location.hash!=="#race/"+key || pendingGrants.get(key)!==request) return false;
+  pendingGrants.delete(key);
+  return true;
+}
+
+/** Bind the immutable search, never the number of rounds already started.
+ * @param {string} key @param {HTMLFormElement} form @param {LocalProject[]} projects
+ * @param {()=>string} once */
+export async function share(key,form,projects,once) {
+  const r=current,version=revision;
+  if (!r || r.id!==key || grantPending(key) || unresolved.has(r.project)) return null;
+  const term=input(form,"minutes"),minutes=Number(term);
+  if (!integer(minutes,1,1440)) throw new LocalError("INVALID_REQUEST");
+  const fresh=()=>r===current && version===revision && location.hash==="#race/"+key &&
+    form.isConnected && form.dataset.race===key && form.dataset.digest===r.digest && input(form,"minutes")===term;
+  if (!fresh()) return null;
+  const ok=await open("核对单次搜索观察授权",html`
+    <p>${raceDisclosure}同一方案再次启动的搜索不在授权范围内。</p>
+    <dl class="facts watch-scope">
+      ${pairRow("登记项目",projectName(projects,r.project))}
+      ${pairRow("登记 ID",html`<code class="local-grant-id">${r.project}</code>`)}
+      ${pairRow("限定搜索",html`<code class="local-grant-id">${r.id}</code>`)}
+      ${pairRow("批准时间",stamp(r.created,true)+" "+zone())}
+      ${pairRow("唯一指标",threshold(r.metric,r.target)+(r.target===null?" · 未设目标":""))}
+      ${pairRow("最多公开",r.preview.stages.length+" 轮 · "+r.max_trials+" 项任务")}
+      ${pairRow("观察时长",minutes+" 分钟，重连不续期")}
+    </dl>
+    <p>完整方案 SHA-256</p><pre class="code-block confirm-digest">${r.digest}</pre>
+    <p>Agent 使用独立的搜索引用。项目名称、原始标识、方案摘要、日志和其他指标不公开。
+      不能启动或停止搜索、调整任务或延长 300 秒晋级期限。搜索结束后仍可在授权期内读取。</p>
+    ${note("撤销不影响搜索。已披露的数据无法收回，同一系统账号下没有强隔离。使用外部模型前请核对数据去向。","warn")}`,
+    "签发观察授权","primary","我已核对具体搜索、已有和后续轮次的披露范围与有效期。");
+  if (!ok || !fresh()) return null;
+  const request=once();
+  try {
+    const {grant}=await control("grant",{request,role:"race",project:r.project,race:key,digest:r.digest,seconds:minutes*60});
+    if (!validGrant(grant) || grant.revoked!==null || grant.project!==r.project ||
+        grant.search?.race!==key || grant.search.digest!==r.digest) throw new LocalError("GRANT_CHANGED");
+    return grant;
+  } catch (error) {
+    if (!(error instanceof LocalError) || ["CONNECTION_LOST","LOCAL_IO","LOCAL_ERROR","GRANT_CHANGED",
+      "GRANT_ROLLBACK_UNCONFIRMED","GRANT_WRITE_INCOMPLETE"].includes(error.code)) pendingGrants.set(key,request);
+    throw error;
+  }
+}
+
 /** @param {RaceRound} round @param {ScreenMetric} metric @param {boolean} entered */
 function evidence(round,metric,entered) {
   const d=round.decision;
@@ -518,7 +620,8 @@ export function detail(projects,info) {
         <div><dt>未入队预算</dt><dd>${r.remaining_trials} 项 · ${r.remaining_work} 个 epoch</dd></div>
         <div><dt>批准的累计上限</dt><dd>${r.max_trials} 项 · ${r.max_work} 个 epoch</dd></div>
       </dl>
-      <p>批准于 ${time(r.created,true)} · 授权截止 ${time(r.expires,true)} · <span data-zone>${zone()}</span></p>
+      <p>批准于 ${time(r.created,true)} · ${observing(info)?"晋级截止":"授权截止"} ${time(r.expires,true)}
+        · <span data-zone>${zone()}</span></p>
       <p>${live?"仅运行模式可追加轮次。队满时等待，300 秒授权不可续期。":"已停止追加轮次，未入队预算不再使用。"}
         到期或关闭搜索不会取消已入队任务。</p>
       ${live && modeHint(info.mode,true)}
@@ -527,6 +630,7 @@ export function detail(projects,info) {
         <p>${rules}${boundary}每轮全员成功后，最佳组均值达到目标即停止追加。</p>
       </details>
     </section>
+    ${observing(info) && observerPanel(r)}
     <p class="micro">按最新轮次排列。仅全员成功时排名，横线表示尚无可用结果。
       本机验证集仅用于搜索示例，无法推断统计显著性、测试集表现或实际模型的最佳学习率。</p>
     ${r.rounds.slice().reverse().map(round=>evidence(round,r.metric,round.index<r.rounds.length))}

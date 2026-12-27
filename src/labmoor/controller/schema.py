@@ -8,6 +8,7 @@ from ..private import require
 from . import (
     GRANT_SCHEMA,
     PREVIOUS,
+    RACE_SCHEMA,
     READABLE,
     REPORT_SCHEMA,
     REVIEW_SCHEMA,
@@ -187,6 +188,14 @@ for name in ("races", "race_rounds", "race_ends"):
     DDL[name] = f"CREATE TABLE {name} {TABLES[name]}"
 
 
+RACE_DDL = DDL.copy()
+TABLES["grant_races"] = """(
+        grant_id TEXT PRIMARY KEY NOT NULL REFERENCES grants,
+        race TEXT NOT NULL REFERENCES races, digest TEXT NOT NULL
+    )"""
+DDL["grant_races"] = f"CREATE TABLE grant_races {TABLES['grant_races']}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
@@ -199,6 +208,7 @@ def layout(version: int) -> dict[str, str]:
         REVIEW_SCHEMA: REVIEW_DDL,
         TEMPLATE_SCHEMA: TEMPLATE_DDL,
         WATCH_SCHEMA: WATCH_DDL,
+        RACE_SCHEMA: RACE_DDL,
         SCHEMA: DDL,
     }[version]
 

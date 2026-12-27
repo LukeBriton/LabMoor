@@ -48,7 +48,7 @@ let gridKey="",gridVersion=0;
 let reportKey="", seriesKey="", archiveError="";
 let fileKey="";
 let busy=false, connected=false, deferred=false, stale=false, writing=false;
-let unresolvedWrite=false;
+let unresolvedWrite=false,issuingObserver=false;
 let comparisonError="";
 let latest=true, milestones=true;
 let followUntil=0, timer=0;
@@ -89,14 +89,14 @@ const trackable=()=>page==="tasks" || page==="task" || (page==="race" && racing.
   (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
 /** @param {LocalHealth} service */
-const hasFiles=service=>[8005,8006,8007,8008,8009,8010].includes(service.schema ?? 0);
+const hasFiles=service=>[8005,8006,8007,8008,8009,8010,8011].includes(service.schema ?? 0);
 /** @param {LocalHealth} service */
 const hasReviews=service=>Array.isArray(service.features) && service.features.includes("plan-review-1");
 /** @param {LocalHealth} service */
 const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features) &&
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
-const reportSharing=(service=health)=>[8006,8007,8008,8009,8010].includes(service.schema ?? 0);
+const reportSharing=(service=health)=>[8006,8007,8008,8009,8010,8011].includes(service.schema ?? 0);
 const title=()=>page==="race"?"搜索详情":page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
@@ -192,7 +192,7 @@ function content() {
       ${empty("还没有选择任务","在任务中心勾选同一项目下的变体，按学习率和训练轮数比较。","compare")}
       ${link("tasks","选择任务","list","btn center")}</section>`;
     case "agents":return delegation(projects,scope,grants,sinceDev10(),
-      reportSharing()?{index:cursors.length,more:next!==null}:undefined,watch.supported(health));
+      reportSharing()?{index:cursors.length,more:next!==null}:undefined,watch.supported(health),racing.observing(health));
     case "settings":return settings(health);
   }
   throw new LocalError("INVALID_PAGE");
@@ -363,6 +363,8 @@ function route() {
 
 /** @param {LocalGrant} grant @param {LocalHealth} [service] */
 function validGrant(grant,service=health) {
+  if (grant?.role==="race") return racing.observing(service) && racing.validGrant(grant);
+  if (!grant || Object.hasOwn(grant,"search")) return false;
   if (!/^[a-f0-9]{32}$/.test(grant.id) || !Number.isFinite(Date.parse(grant.expires))) return false;
   if (grant.role==="watch") return watch.supported(service) && !grant.snapshot && !grant.permit &&
     /^[a-f0-9]{32}$/.test(grant.project) && watch.valid(grant.watch);
@@ -641,7 +643,8 @@ async function showError(error) {
     locked(code);
     return;
   }
-  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED","RACE_DAMAGED"].includes(code);
+  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED",
+    "GRANT_CHANGED","GRANT_WRITE_INCOMPLETE","RACE_DAMAGED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
     "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","COHORT_CHANGED","REVIEW_DAMAGED","TEMPLATE_DAMAGED","WATCH_CHANGED",
@@ -649,14 +652,16 @@ async function showError(error) {
     (page==="watch" && ["WATCH_UNAVAILABLE","UNKNOWN_PLAN","UNKNOWN_TASK"].includes(code)) ||
     (racePage() && ["RACE_DAMAGED","UNKNOWN_RACE","RACE_REVIEW_REQUIRED","RACE_CLOSED"].includes(code)) || stale) {
     stale=true;
-    unresolvedWrite ||= unknown;
+    const pendingGrant=issuingObserver && racing.grantPending(raceKey);
+    unresolvedWrite ||= unknown || pendingGrant;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
       field.setAttribute("disabled","");
     }
     const status=page==="cohort"?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
     mount(warning,html`${note(status+(messages[code] || explain(code))+" · "+code,"bad")}
-      ${unresolvedWrite && note(racePage()?"搜索写入结果待核对，请先刷新原项目记录与事件，切勿重复提交。":"本次写入结果待核对，请勿重复提交。","warn")}
+      ${unresolvedWrite && note(pendingGrant?"观察授权签发结果待核对。请查看「Agent 授权」，切勿重复签发。":
+        racePage()?"搜索写入结果待核对，请先刷新原项目记录与事件，切勿重复提交。":"本次写入结果待核对，请勿重复提交。","warn")}
       ${button("reload","重新读取","refresh","small")}`);
     warning.scrollIntoView({block:"start"});
     return;
@@ -680,6 +685,7 @@ async function perform(work,silent=false) {
     await showError(error);
   } finally {
     writing=false;
+    issuingObserver=false;
     busy=false;
     shell.removeAttribute("aria-busy");
     document.body.classList.remove("busy");
@@ -715,7 +721,7 @@ function schedule() {
       return;
     }
     if (!busy && !modal.open && !document.body.classList.contains("menu-open") &&
-        !(document.activeElement instanceof HTMLSelectElement)) {
+        !(document.activeElement instanceof HTMLSelectElement) && !document.activeElement?.closest("#race-share")) {
       await perform(()=>load(),true);
     }
     schedule();
@@ -766,6 +772,16 @@ async function submit(form) {
     await cohort.preview(form);
   } else if (form.id==="race-form" && page==="races" && racing.supported(health)) {
     await racing.preview(form,projects,scope,health);
+  } else if (form.id==="race-share" && page==="race" && racing.observing(health)) {
+    const fragment=location.hash;
+    issuingObserver=true;
+    const grant=await racing.share(raceKey,form,projects,once);
+    if (!grant) return;
+    issuingObserver=false;
+    written("已签发单次搜索观察授权 · "+short(grant.id));
+    if (deferred || location.hash!==fragment) return;
+    await go("agents");
+    focusGrant(grant.id);
   } else if (form.id==="watch-target" && page==="watch" && watch.supported(health)) {
     watch.validate(form);
     await load();
@@ -1093,6 +1109,11 @@ async function act(action,value) {
       byId("race-list").scrollIntoView({block:"start"});
     } else if (action==="race-checked") {
       if (await racing.acknowledge(scope) && location.hash===fragment) await load();
+    } else if (action==="race-grant-checked" && page==="race" && value===raceKey && racing.observing(health)) {
+      if (await racing.acknowledgeGrant(value) && location.hash===fragment) {
+        await load();
+        document.getElementById("race-minutes")?.focus();
+      }
     } else if (action==="race-plan" && page==="race" && racing.hasPlan(raceKey,value)) {
       planKey=value;
       reviewState="";
@@ -1182,14 +1203,18 @@ async function act(action,value) {
     await go("new");
   } else if (action==="revoke" && page==="agents") {
     const g=grants.find(item=>item.id===value);
-    if (!g || !await revokeReview(g,projects)) return;
+    const fragment=location.hash;
+    if (!g || !await revokeReview(g,projects) || deferred || location.hash!==fragment) return;
     const {grant}=await control("revoke",{request:once(),grant:g.id});
     if (reportSharing() && (!validGrant(grant) || !grant.revoked || grant.id!==g.id ||
         grant.role!==g.role || grant.project!==g.project || grant.snapshot?.report!==g.snapshot?.report ||
-        grant.snapshot?.sha256!==g.snapshot?.sha256 || !watch.same(grant.watch,g.watch))) {
+        grant.snapshot?.sha256!==g.snapshot?.sha256 || !watch.same(grant.watch,g.watch) ||
+        grant.search?.race!==g.search?.race || grant.search?.digest!==g.search?.digest ||
+        (g.role==="race" && grant.expires!==g.expires))) {
       throw new LocalError("GRANT_CHANGED");
     }
     written("该授权已撤销");
+    if (deferred || location.hash!==fragment) return;
     await load();
     if (reportSharing()) focusGrant(g.id);
   } else if (action==="diagnostics" && page==="settings" && archival()) {
@@ -1198,6 +1223,7 @@ async function act(action,value) {
     if (d.format!=="local-diagnostics-1" || d.build!==health.build ||
         (reportSharing() && (!Number.isSafeInteger(d.active_grants?.report) || d.active_grants.report<0)) ||
         (watch.supported(health) && (!Number.isSafeInteger(d.active_grants?.watch) || d.active_grants.watch<0)) ||
+        (racing.observing(health) && (!Number.isSafeInteger(d.active_grants?.race) || d.active_grants.race<0)) ||
         (grids.supported(health) && !grids.validCounts(d.storage)) ||
         d.schema!==health.schema || d.version!==health.version || !/^[a-f0-9]{64}$/.test(receipt.sha256)) {
       throw new LocalError("DIAGNOSTICS_CHANGED");

@@ -10,6 +10,7 @@ from ..private import Record, decode, digest, encode, require
 from ..snapshot import policy
 from . import (
     GRANT_SCHEMA,
+    OBSERVER_SCHEMA,
     RACE_SCHEMA,
     REPORT_SCHEMA,
     REVIEW_SCHEMA,
@@ -106,7 +107,7 @@ def _grants(db: DB, version: int, watches: permits.WatchCache) -> set[str]:
         _hash(data.pop("fingerprint"))
         if version >= GRANT_SCHEMA:
             data = permits.issued(db, data, version=version, watch_cache=watches)
-            if "watch" in data:
+            if "watch" in data or "search" in data:
                 watch_requests.add(permits.watch_request(db, data))
         key = identifier(data["id"])
         codec.timestamp(data["expires"])
@@ -130,6 +131,14 @@ def _grants(db: DB, version: int, watches: permits.WatchCache) -> set[str]:
         require(
             not db.execute(
                 "SELECT 1 FROM events e JOIN grant_watches w ON w.grant_id=e.actor LIMIT 1"
+            ).fetchone(),
+            "GRANT_DENIED",
+            5,
+        )
+    if version >= OBSERVER_SCHEMA:
+        require(
+            not db.execute(
+                "SELECT 1 FROM events e JOIN grant_races r ON r.grant_id=e.actor LIMIT 1"
             ).fetchone(),
             "GRANT_DENIED",
             5,
@@ -196,12 +205,20 @@ def _requests(
                     "REQUEST_CHANGED",
                     5,
                 )
+                if version >= OBSERVER_SCHEMA:
+                    require(
+                        not db.execute(
+                            "SELECT 1 FROM grant_races WHERE grant_id=?", (actor,)
+                        ).fetchone(),
+                        "REQUEST_CHANGED",
+                        5,
+                    )
             if row["args_digest"] in watch_requests:
                 # A different, genuine receipt cannot replace a watch issuance.
                 require(
                     row["action"] == "grant"
                     and type(response["grant"]) is dict
-                    and response["grant"].get("role") == "watch",
+                    and response["grant"].get("role") in ("watch", "race"),
                     "REQUEST_CHANGED",
                     5,
                 )

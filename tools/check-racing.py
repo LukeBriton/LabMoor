@@ -64,7 +64,7 @@ def serving(case: Case) -> Iterator[Record]:
         health = case.call("start")
         assert health["service"] == "ONLINE" and not health["already"]
         assert FORMAT in health["features"] and health["target"] == "local-cpu"
-        assert health["schema"] == 8010 and health["capacity"] == 1
+        assert health["schema"] == 8011 and health["capacity"] == 1
         yield health
     finally:
         previous = case.stage

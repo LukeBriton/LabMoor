@@ -1,4 +1,4 @@
-"""Grant-bound stdio for a synthetic project, report or one grid. No ledger access."""
+"""Grant-bound stdio for a synthetic project, report, grid or search. No ledger access."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any, BinaryIO
 
 from ..controller import REVIEW_SCHEMA, SCHEMA, SHARE_SCHEMA
 from ..private import Problem, Record, encode, local_file, require
-from . import stdio, tools, watch
+from . import race_observer, stdio, tools, watch
 from .contracts import FLAG, NUMBER, TIME, array, choices, fields, integer, matches, maybe, tool
 
 INFO_NAME = "labmoor-controller"
@@ -22,7 +22,8 @@ ERRORS = frozenset(
         "DRAFT_LIMIT DEPENDENCY_MISMATCH SERVICE_STOPPING RATE_LIMIT METRICS_GAP "
         "METRICS_CHANGED CHECKPOINT_CHANGED REPORT_CHANGED "
         "PAIRED_GROUP_MISSING PAIRED_RUNTIME_MISMATCH REVIEW_CHANGED REVIEW_CLOSED "
-        "REVIEW_CONFLICT REVIEW_REQUIRED REVIEW_DAMAGED WATCH_CHANGED WATCH_UNAVAILABLE"
+        "REVIEW_CONFLICT REVIEW_REQUIRED REVIEW_DAMAGED WATCH_CHANGED WATCH_UNAVAILABLE "
+        "RACE_DAMAGED"
     ).split()
 )
 PREFIX = "labmoor_controller_"
@@ -263,6 +264,8 @@ def _shared_menu(schema: int) -> list[Record]:
 def menu(role: str, *, schema: int = SCHEMA) -> list[Record]:
     """Return this adapter's public static contract, independent of any installed grant."""
     require(matches(integer(SHARE_SCHEMA, SCHEMA), schema), "INCOMPATIBLE", 3)
+    if role == "race":
+        return race_observer.menu(schema)
     if role == "watch":
         return watch.menu(schema)
     if role == "report":
@@ -386,6 +389,9 @@ def _call(home: Path, key: str, action: str, args: Record) -> Record:
 
 def _scope(home: Path, key: str) -> Record:
     health = _call(home, key, "health", {})
+    if health.get("role") == "race" or {"search_ref", "search", "goal"}.intersection(health):
+        race_observer.validate_scope(health)
+        return dict(health)
     if health.get("role") == "watch" or "plan_digest" in health:
         watch.validate_scope(health)
         return dict(health)
@@ -509,10 +515,11 @@ def _check_review(action: str, args: Record, data: Record) -> None:
 def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) -> Record:
     action = item["name"].removeprefix(PREFIX)
     project = scope.get("project")
-    if scope["role"] == "watch":
+    if scope["role"] in ("watch", "race"):
         raw = scope if action == "health" else _call(home, key, action.replace("_", "-"), args)
         if action != "health":
-            watch.validate(action, args, raw, scope)
+            validate = race_observer.validate if scope["role"] == "race" else watch.validate
+            validate(action, args, raw, scope)
     elif scope["role"] == "report":
         if action == "shared_paired":
             require(args["baseline"] != args["candidate"], "INVALID_ARGUMENTS", 3)
@@ -547,8 +554,15 @@ def _execute(home: Path, key: str, item: Record, args: Record, scope: Record) ->
     data: Record = _project(item["outputSchema"], values, project)
     require(matches(item["outputSchema"], data), "INCOMPATIBLE", 3)
     if action == "events":
-        # Never turn private template activity into a visible UNKNOWN event.
-        require(all(row["kind"] != "TEMPLATE_SAVED" for row in raw["items"]), "NOT_SHARED", 3)
+        # Never turn private template or search activity into a visible UNKNOWN event.
+        require(
+            all(
+                row["kind"] != "TEMPLATE_SAVED" and not row["kind"].startswith("RACE_")
+                for row in raw["items"]
+            ),
+            "NOT_SHARED",
+            3,
+        )
     if scope["role"] == "report" and action != "health":
         _check_shared(action, args, data)
     if scope["schema"] >= REVIEW_SCHEMA and action in ("request_review", "plans"):
@@ -576,6 +590,7 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
         binding = {
             "report": ("report_sha256",),
             "watch": ("plan_digest", "metric", "threshold"),
+            "race": ("search_ref", "metric", "goal"),
         }.get(scope["role"], ("project",))
         for field in (
             "role",
@@ -590,7 +605,8 @@ def invoke(home: Path, key: str, name: str, args: Record, typed: bool) -> Record
             require(current[field] == scope[field], "GRANT_DENIED", 3)
         return result
     except Problem as exc:
-        return tools.failure(exc.code if exc.code in ERRORS else "LOCAL_UNAVAILABLE")
+        code = exc.code
+        return tools.failure(code if type(code) is str and code in ERRORS else "LOCAL_UNAVAILABLE")
     except Exception:
         return tools.failure("LOCAL_UNAVAILABLE")
 

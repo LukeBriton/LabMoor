@@ -89,7 +89,7 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
     plans, requested = _plan_counts(db)
     # Resolve logical roles against their receipts. A missing binding is never a read grant.
     grants = dict.fromkeys(
-        ("read", "prepare", "execute", "submit", "report", "watch", "UNKNOWN"), 0
+        ("read", "prepare", "execute", "submit", "report", "watch", "race", "UNKNOWN"), 0
     )
     permits.check_index(db)
     watches: permits.WatchCache = {}

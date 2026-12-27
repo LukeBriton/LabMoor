@@ -1,4 +1,4 @@
-"""Effective authority for signed project, report and plan-watch grants."""
+"""Effective authority for signed project, report, plan and search grants."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ from datetime import datetime
 
 from ..execution import codec
 from ..private import Problem, Record, digest, encode, require
-from . import GRANT_SCHEMA, READABLE, SCHEMA, SHARE_SCHEMA, WATCH_SCHEMA
+from . import GRANT_SCHEMA, OBSERVER_SCHEMA, READABLE, SCHEMA, SHARE_SCHEMA, WATCH_SCHEMA
 from .identity import OPERATOR
 from .store import DB
 
 CURSOR_END = 2**53 - 1
 MAX_GRANTS = 512
-# (project, plan, digest) -> last queued event in one transaction's snapshot.
+# (project namespace, plan/search, digest) -> origin sequence in one snapshot.
 WatchCache = dict[tuple[str, str, str], int]
 
 
@@ -93,21 +93,37 @@ def describe(db: DB, raw: Record, *, version: int = SCHEMA) -> Record:
         snapshot = db.execute(
             "SELECT report,sha256 FROM grant_reports WHERE grant_id=?", (data["id"],)
         ).fetchone()
+    watch = None
     if version >= WATCH_SCHEMA:
         watch = db.execute(
             "SELECT plan,digest,metric,threshold FROM grant_watches WHERE grant_id=?",
             (data["id"],),
         ).fetchone()
-        if watch:
+    if version >= OBSERVER_SCHEMA:
+        search = db.execute(
+            "SELECT race,digest FROM grant_races WHERE grant_id=?", (data["id"],)
+        ).fetchone()
+        if search:
             require(
                 not row
                 and not snapshot
+                and not watch
                 and data["role"] == "read"
-                and all(type(value) in (str, int) for value in watch),
+                and all(type(value) is str for value in search),
                 "GRANT_DENIED",
                 3,
             )
-            return dict(data, role="watch", watch=dict(watch))
+            return dict(data, role="race", search=dict(search))
+    if watch:
+        require(
+            not row
+            and not snapshot
+            and data["role"] == "read"
+            and all(type(value) in (str, int) for value in watch),
+            "GRANT_DENIED",
+            3,
+        )
+        return dict(data, role="watch", watch=dict(watch))
     if snapshot:
         require(
             not row
@@ -177,7 +193,7 @@ def _watch_seconds(db: DB, data: Record) -> int:
         raise Problem("GRANT_DENIED", 3) from exc
     duration = datetime.fromisoformat(data["expires"]) - datetime.fromisoformat(at)
     seconds = int(duration.total_seconds())
-    require(60 <= seconds <= 86400, "GRANT_DENIED", 3)
+    require(not duration.microseconds and 60 <= seconds <= 86400, "GRANT_DENIED", 3)
     return seconds
 
 
@@ -185,6 +201,14 @@ def issued(
     db: DB, raw: Record, *, version: int | None = None, watch_cache: WatchCache | None = None
 ) -> Record:
     """Verify the effective role including its limits, never just the backing read row."""
+    return resolve(db, raw, version=version, watch_cache=watch_cache)[0]
+
+
+def resolve(
+    db: DB, raw: Record, *, version: int | None = None, watch_cache: WatchCache | None = None
+) -> tuple[Record, Record | None]:
+    """Return a verified grant and its search replay for use in this transaction only."""
+    observed = None
     # Offline review history also resolves its original authors in 8007 and 8008.
     if version is None:
         version = int(db.execute("PRAGMA user_version").fetchone()[0])
@@ -197,13 +221,19 @@ def issued(
         source = data["snapshot"]
         origin = _proof(db, "REPORT", source["report"], data["project"], source["sha256"])
         require(origin < sequence, "GRANT_DENIED", 3)
+    if "search" in data:
+        from . import race_observer
+
+        origin, observed = race_observer.origin(db, data["project"], data["search"], watch_cache)
+        require(origin < sequence, "GRANT_DENIED", 3)
+        _watch_seconds(db, data)
     if "watch" in data:
         origin = _watch_origin(db, data["project"], data["watch"], watch_cache)
         require(origin < sequence, "GRANT_DENIED", 3)
         _watch_seconds(db, data)
     if data["revoked"] is not None:
         # Older roles recorded the row and its event with separate clock reads.
-        at = data["revoked"] if "watch" in data else None
+        at = data["revoked"] if "watch" in data or "search" in data else None
         revoked = _proof(db, "REVOKED", data["id"], data["project"], digest(data), at=at)
         require(sequence < revoked, "GRANT_DENIED", 3)
     else:
@@ -214,16 +244,16 @@ def issued(
             "GRANT_DENIED",
             3,
         )
-    return data
+    return data, observed
 
 
 def watch_request(db: DB, data: Record) -> str:
-    """Recover the exact watch request digest from an issued logical grant."""
+    """Recover the exact observer request digest from an issued logical grant."""
     args = dict(
         project=data["project"],
-        role="watch",
+        role=data["role"],
         seconds=_watch_seconds(db, data),
-        **data["watch"],
+        **data["search" if data["role"] == "race" else "watch"],
     )
     return digest(["grant", args])
 
@@ -246,7 +276,7 @@ def verify_receipt(
     data = issued(db, dict(raw), watch_cache=watch_cache)
     if action == "grant":
         data["revoked"] = None
-        if "watch" in data:
+        if "watch" in data or "search" in data:
             require(stamp == watch_request(db, data), changed, 5)
     else:
         require(
