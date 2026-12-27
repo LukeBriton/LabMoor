@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -28,6 +29,49 @@ MARKERS = (
     b"-----BEGIN " + b"RSA PRIVATE KEY-----",
     b"-----BEGIN " + b"EC PRIVATE KEY-----",
 )
+REQUIRED_SDIST = {
+    "tools/install-local.py",
+    "src/labmoor/controller/worker.py",
+    "tools/check-controller-mcp.py",
+    "tools/check-report-mcp.py",
+    "tools/check-report-share.mjs",
+    "src/labmoor/controller/shared_report.py",
+    "src/labmoor/controller/grant_file.py",
+    "tools/controller-browser.mjs",
+    "tools/check-controller-upgrade.py",
+    "tools/check-controller-mixed.mjs",
+    "src/labmoor/controller/backup.py",
+    "src/labmoor/controller/reports.py",
+    "src/labmoor/controller/series_store.py",
+    "src/labmoor/controller/maintenance.py",
+    "src/labmoor/controller/desktop.py",
+    "src/labmoor/controller/launcher.py",
+    "tools/check-controller-desktop.py",
+    "tools/check-stale-holds.mjs",
+    "tools/check-controller-series.py",
+    "tools/measurements-browser.mjs",
+    "tools/check-plan-review.mjs",
+    "tools/check-review-mcp.py",
+    "tools/check-grid-templates.mjs",
+    "tools/check-template-mcp.py",
+    "src/labmoor/controller/grid_history.py",
+    "src/labmoor/controller/grid_templates.py",
+    "src/labmoor/workbench/static/grids.js",
+    "src/labmoor/controller/review_history.py",
+    "src/labmoor/controller/reviews.py",
+    "tools/check-alignment.py",
+    "tools/check-alignment.mjs",
+    "src/labmoor/controller/alignment.py",
+    "src/labmoor/controller/alignment_view.py",
+    "src/labmoor/controller/alignment_export.py",
+    "src/labmoor/workbench/static/alignment.js",
+    "docs/32-local-measurements.md",
+    "docs/33-measurement-comparison.md",
+    "docs/34-plan-review.md",
+    "docs/35-grid-templates.md",
+    "examples/metrics.synthetic.csv",
+    "examples/metrics.candidate.synthetic.csv",
+}
 WINDOWS = r"""@echo off
 setlocal DisableDelayedExpansion
 cd /d "%~dp0"
@@ -155,71 +199,69 @@ def inspect_wheel(source, wheel, version):
         )
 
 
-def inspect_sdist(source, package, version):
-    files = set()
-    with tarfile.open(package, "r:gz") as archive:
-        for member in archive:
-            verify(member.isdir() or member.isfile(), "sdist special file")
-            if member.isdir():
-                continue
-            verify(member.name.startswith(f"labmoor-{version}/"), "sdist root")
+def sdist_inventory(
+    source: Path, archive: tarfile.TarFile, version: str
+) -> dict[str, tuple[bytes, int, str]]:
+    """Check payloads before rewriting, including the backend's generated files."""
+    root = f"labmoor-{version}"
+    seen = set()
+    inventory = {}
+    for member in archive:
+        verify(
+            member.type in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE)
+            and member.sparse is None,
+            "sdist special file",
+        )
+        verify(
+            (member.isdir() and member.name == root) or member.name.startswith(root + "/"),
+            "sdist root",
+        )
+        key = member.name.casefold()
+        verify(
+            key not in seen and 0 <= member.size <= (0 if member.isdir() else 8 * 1024**2),
+            "sdist inventory",
+        )
+        seen.add(key)
+        data = b"" if member.isdir() else archive.extractfile(member).read()
+        safe(member.name, data)
+        inventory[member.name] = (member.type, member.mode, sha(data))
+        if member.isfile():
             name = member.name.split("/", 1)[1]
-            verify(name.casefold() not in files and member.size <= 8 * 1024**2, "sdist inventory")
-            files.add(name.casefold())
-            data = archive.extractfile(member).read()
-            safe(name, data)
             path = source / name
             generated = name in {"PKG-INFO", "setup.cfg"} or name.startswith(
                 "src/labmoor.egg-info/"
             )
             verify(generated or (path.is_file() and path.read_bytes() == data), "sdist parity")
-    verify(
-        {
-            "tools/install-local.py",
-            "src/labmoor/controller/worker.py",
-            "tools/check-controller-mcp.py",
-            "tools/check-report-mcp.py",
-            "tools/check-report-share.mjs",
-            "src/labmoor/controller/shared_report.py",
-            "src/labmoor/controller/grant_file.py",
-            "tools/controller-browser.mjs",
-            "tools/check-controller-upgrade.py",
-            "tools/check-controller-mixed.mjs",
-            "src/labmoor/controller/backup.py",
-            "src/labmoor/controller/reports.py",
-            "src/labmoor/controller/series_store.py",
-            "src/labmoor/controller/maintenance.py",
-            "src/labmoor/controller/desktop.py",
-            "src/labmoor/controller/launcher.py",
-            "tools/check-controller-desktop.py",
-            "tools/check-stale-holds.mjs",
-            "tools/check-controller-series.py",
-            "tools/measurements-browser.mjs",
-            "tools/check-plan-review.mjs",
-            "tools/check-review-mcp.py",
-            "tools/check-grid-templates.mjs",
-            "tools/check-template-mcp.py",
-            "src/labmoor/controller/grid_history.py",
-            "src/labmoor/controller/grid_templates.py",
-            "src/labmoor/workbench/static/grids.js",
-            "src/labmoor/controller/review_history.py",
-            "src/labmoor/controller/reviews.py",
-            "tools/check-alignment.py",
-            "tools/check-alignment.mjs",
-            "src/labmoor/controller/alignment.py",
-            "src/labmoor/controller/alignment_view.py",
-            "src/labmoor/controller/alignment_export.py",
-            "src/labmoor/workbench/static/alignment.js",
-            "docs/32-local-measurements.md",
-            "docs/33-measurement-comparison.md",
-            "docs/34-plan-review.md",
-            "docs/35-grid-templates.md",
-            "examples/metrics.synthetic.csv",
-            "examples/metrics.candidate.synthetic.csv",
+    return inventory
+
+
+def reproducible_sdist(
+    source: Path, original: Path, package: Path, version: str, timestamp: int
+) -> int:
+    """Remove backend clock and owner data without extracting the archive to disk."""
+    with tarfile.open(original, "r:gz") as archive:
+        expected = sdist_inventory(source, archive, version)
+        files = {
+            name.split("/", 1)[1].casefold()
+            for name, (kind, _, _) in expected.items()
+            if kind != tarfile.DIRTYPE
         }
-        <= files,
-        "sdist incomplete",
-    )
+        verify(REQUIRED_SDIST <= files, "sdist incomplete")
+        with (
+            package.open("xb") as stream,
+            gzip.GzipFile(
+                filename="", mode="wb", fileobj=stream, mtime=timestamp, compresslevel=9
+            ) as compressed,
+            tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as target,
+        ):
+            for item in sorted(archive.getmembers(), key=lambda m: PurePosixPath(m.name).parts):
+                # Rebuild headers so PAX overrides (including fractional mtime) cannot leak.
+                info = tarfile.TarInfo(item.name)
+                info.type, info.mode, info.size = item.type, item.mode, item.size
+                info.mtime = timestamp
+                target.addfile(info, archive.extractfile(item) if item.isfile() else None)
+    with tarfile.open(package, "r:gz") as archive:
+        verify(sdist_inventory(source, archive, version) == expected, "sdist rewrite")
     return len(files)
 
 
@@ -316,16 +358,20 @@ def build(commit, dest):
         )
         verify(result.returncode == 0, "offline build (requires build, setuptools and wheel)")
         wheel = output / f"labmoor-{version}-py3-none-any.whl"
-        package = output / f"labmoor-{version}.tar.gz"
+        package = Path(temporary) / f"labmoor-{version}.tar.gz"
         files = [wheel, package]
+        components = inspect_wheel(src, wheel, version)
+        sdist_files = reproducible_sdist(
+            src, output / package.name, package, version, int(timestamp)
+        )
         report = dict(
             format="labmoor-build-1",
             commit=commit,
             version=version,
             python=sys.version.split()[0],
             tools={n: metadata.version(n) for n in ("build", "setuptools", "wheel")},
-            components=inspect_wheel(src, wheel, version),
-            sdist_files=inspect_sdist(src, package, version),
+            components=components,
+            sdist_files=sdist_files,
             wheel_sha256=sha(wheel.read_bytes()),
             sdist_sha256=sha(package.read_bytes()),
         )
