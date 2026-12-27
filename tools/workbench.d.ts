@@ -407,6 +407,29 @@ type ReportReview = {
   directory?:string;
   experiments:{run:string; execution:string; source:string|null; limited:boolean; warnings:string[]}[];
 };
+type SavedSchema = "labmoor-research-report-v1"|"labmoor-research-report-v2"|"labmoor-research-report-v3";
+type SavedRun = {run:string;execution:string;finished_at:string};
+type SavedIndex = {
+  format:"research-report-library-1";total:number;skipped:number;next:string|null;
+  items:{sha256:string;state:"FILES_ONLY"|"UNAVAILABLE";schema:SavedSchema|null;rows:MaybeNumber;experiments:SavedRun[]}[];
+};
+type SavedExperiment = SavedRun & {
+  index:number;attempt:string;exit_code:MaybeNumber;approved_at:string;started_at:TimeValue;
+  plan:string;origin:string;snapshot:string;environment_sha256:string|null;runner_version:string;runner_sha256:string;
+  metrics:null|(Pick<MetricReport,"format"|"origin"|"sha256"|"limited"|"warnings"|"values"> &
+    {history_rows:number;file_index:number;fields:string[]});
+};
+type SavedIdentity = {format:"research-report-library-1";sha256:string;verified:true};
+type SavedReport = SavedIdentity & {
+  schema:SavedSchema;legacy:boolean;csv:{bytes:number;rows:number;sha256:string};
+  experiments:SavedExperiment[];comparison:Comparison["comparison"]|null;
+};
+type SavedSlice = SavedIdentity & {experiment:number;csv_sha256:string;total:number};
+type SavedRows = SavedSlice & {
+  next:number|null;items:{section:"history"|"summary";row:number;line:number;offset:number;length:number;
+    sha256:string;values:MetricValues}[];
+};
+type SavedCurve = SavedSlice & {field:string;limited:boolean;n:number;values:MaybeNumber[]};
 type EventExport = {
   files:number; bytes:number; index_sha256:string; report_sha256:string;
   saved:boolean; directory?:string; confirm:string;
@@ -472,6 +495,10 @@ type ApiMap = {
   working: [{project:string;key:string;files:string[];against?:string},WorkingReview];
   compare: [{items:{run:string;metric:string|null}[]},Comparison];
   report: [{items:{run:string;metric:string|null}[]; confirm:string|null},ReportReview];
+  "report-list":[{after?:string;limit?:number},SavedIndex];
+  "report-show":[{report:string},SavedReport];
+  "report-rows":[{report:string;experiment:number;after?:number;limit?:number},SavedRows];
+  "report-curve":[{report:string;experiment:number;field:string},SavedCurve];
   tensorboard: [{report:string;confirm:string|null},EventExport];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   "log-window": [{run:string;stream:"stdout"|"stderr";before:number;anchor:string},{pages:HistoryPage[]}];
@@ -495,7 +522,8 @@ type ApiMap = {
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type PaneName = "overview" | "training" | "logs" | "outputs" | "history";
 type Page = "home" | "new" | "runs" | "detail" | "nodes" | "projects" | "compare" |
-  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics" | "recovery" | "matrix";
+  "queue" | "resources" | "sync" | "results" | "agent" | "diagnostics" | "recovery" | "matrix" |
+  "saved-reports" | "saved-report";
 type NavState = {page: Page; key: string; pane: PaneName};
 type Filters = {query:string;status:string;group:string;host:string;project:string;
   environment:string;tag:string;after:string;before:string;archive:string};

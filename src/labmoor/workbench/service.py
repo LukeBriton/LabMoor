@@ -26,6 +26,7 @@ from ..research import (
     records,
     recovery,
     registration,
+    report_library,
     reporting,
     resource_book,
     results,
@@ -144,6 +145,8 @@ class Service:
             if action == "compare":
                 codec.fields(args, "items")
                 return comparison.select(self.home, args["items"])
+            if action in report_library.RESPONSES:
+                return report_library.inspect(self.home, action, args)
             if action == "report":
                 codec.fields(args, "items confirm")
                 return reporting.prepare(self.home, args["items"], args["confirm"])

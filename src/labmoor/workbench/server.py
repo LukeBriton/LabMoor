@@ -76,6 +76,7 @@ FILES = {
             "logbook",
             "metrics",
             "compare",
+            "reportlibrary",
             "library",
             "training",
             "transfer",

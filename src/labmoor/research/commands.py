@@ -41,6 +41,7 @@ from . import (
     recovery,
     refusals,
     registration,
+    report_library,
     reporting,
     results,
     route_recovery,
@@ -63,7 +64,7 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 
 class _Once(argparse.Action):
-    """Do not let a later argument replace a matrix selection or approval."""
+    """Do not let a later argument replace an explicit selection or approval."""
 
     def __call__(
         self,
@@ -139,6 +140,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "working",
         "compare",
         "report",
+        *report_library.RESPONSES,
         "tensorboard",
         "log-page",
         "cancel",
@@ -465,6 +467,28 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name == "report":
             sub.add_argument("--run", action="append", required=True, help="1 to 4 terminal Runs")
             sub.add_argument("--confirm", help="save the exact reviewed private report")
+        if name == "report-list":
+            sub.add_argument(
+                "--after", action=_Once, help="last report SHA-256 on the previous page"
+            )
+            sub.add_argument("--limit", action=_Once, type=int, help="1-12 local entries")
+        if name in ("report-show", "report-rows", "report-curve"):
+            sub.add_argument(
+                "--report", action=_Once, required=True, help="exact SHA-256 of a saved report"
+            )
+        if name in ("report-rows", "report-curve"):
+            sub.add_argument(
+                "--experiment", action=_Once, type=int, required=True, help="1-based index"
+            )
+        if name == "report-rows":
+            sub.add_argument("--after", action=_Once, type=int, help="number of rows already read")
+            sub.add_argument(
+                "--limit", action=_Once, type=int, help="1-32 rows from the verified original CSV"
+            )
+        if name == "report-curve":
+            sub.add_argument(
+                "--field", action=_Once, required=True, help="one numeric history column"
+            )
         if name == "tensorboard":
             sub.add_argument("--report", required=True, help="SHA-256 of a verified local report")
             sub.add_argument("--confirm", help="save the exact reviewed scalar export")
@@ -835,6 +859,13 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         return dict(registration=route_registry.retire(home, args.route, args.confirm))
     if op == "routes":
         return dict(routes=route_recovery.inspect(home, args.run))
+    if op in report_library.RESPONSES:
+        query = {
+            name: value
+            for name in ("after", "limit", "report", "experiment", "field")
+            if (value := getattr(args, name, None)) is not None
+        }
+        return {report_library.RESPONSES[op]: report_library.inspect(home, op, query)}
     if op == "report":
         items = [dict(run=key, metric=args.metric) for key in args.run]
         return dict(report=reporting.prepare(home, items, args.confirm))

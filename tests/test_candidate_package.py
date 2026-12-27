@@ -16,7 +16,7 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 48)
+    numbers = range(27, 49)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
@@ -92,6 +92,26 @@ def test_selection_guide_uses_validation_only_and_readable_exact_rows():
     assert [g["mean"] for g in result["groups"]] == [0.625, 0.875]
     assert result["groups"][1]["delta_mean"] == 0.25
     assert math.isclose(result["groups"][1]["delta_stdev"], 0.17678, abs_tol=0.000005)
+
+
+def test_candidate_requires_research_report_library_checks_and_guide():
+    required = {
+        "docs/48-research-report-library.md",
+        "tools/check-report-library.py",
+        "tools/check-report-library.mjs",
+        "tests/report_library_fixture.py",
+        "src/labmoor/workbench/static/reportlibrary.js",
+        "src/labmoor/research/report_library.py",
+        "src/labmoor/research/report_projection.py",
+        "tests/test_research_report_projection.py",
+        "tests/test_research_report_library.py",
+        "tools/check-transfer-review.py",
+        "tests/transfer_view_fixture.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
 
 
 def test_candidate_requires_tensorboard_guide_writer_checks_and_preview():
@@ -406,6 +426,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "45-research-matrix.md",
             "46-tensorboard-scalars.md",
             "47-validation-selection.md",
+            "48-research-report-library.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":

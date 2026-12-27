@@ -20,6 +20,7 @@ from .research import (
     records,
     recovery,
     refusals,
+    report_library,
     storage_budget,
 )
 from .snapshot import policy
@@ -73,6 +74,7 @@ def local() -> Record:
         research=dict(
             protocol=3,
             offline_recovery=recovery.FORMAT,
+            report_library=report_library.FORMAT,
             capabilities=list(protocol.CAPABILITIES),
             cpu_by_runner=dict(deployment.CPU_LIMITS),
             max_cpu=protocol.CPU_MAX,
