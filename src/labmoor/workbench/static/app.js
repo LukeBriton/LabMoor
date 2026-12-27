@@ -22,16 +22,17 @@ import {experiment,experiments,filtered,filters,logText,queue} from "./experimen
 import {comparison,tray} from "./compare.js";
 import * as recovery from "./recovery.js";
 import * as matrix from "./matrix.js";
+import * as saved from "./reportlibrary.js";
 
 /** @type {Record<Page,string>} */
-const titles={home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",matrix:"参数矩阵",
+const titles={"saved-reports":"已保存报告","saved-report":"历史报告复核",home:"工作台总览",new:"新建实验",runs:"实验记录",detail:"实验详情",matrix:"参数矩阵",
   nodes:"节点与环境",projects:"项目",compare:"结果对比",queue:"实验队列",resources:"环境与资源",
   sync:"同步中心",results:"结果与检查点",agent:"Agent 与 MCP",diagnostics:"诊断与设置",recovery:"预留核对"};
 /** @type {[Page,string,string][]} */
 const routes=[
   ["home","home","总览"],["new","plus","新建实验"],["queue","list","实验队列"],
   ["runs","flask","实验记录"],["compare","compare","结果对比"],
-  ["results","box","结果与检查点"],["sync","down","同步中心"],
+  ["results","box","结果与检查点"],["sync","down","同步中心"],["saved-reports","chart","已保存报告"],
   ["nodes","nodes","计算节点"],["resources","chip","环境与资源"],["projects","source","项目与源码"],
   ["recovery","shield","预留核对"],["agent","log","Agent 与 MCP"],["diagnostics","settings","诊断与设置"]
 ];
@@ -102,14 +103,17 @@ const transfers=new Transfers({
   reload:refreshTransfer
 });
 
+/** @param {Page} page */
+const savedPage=page=>page==="saved-report" || page==="saved-reports";
+
 function menu() {
-  const current=route.page==="detail"?"runs":route.page==="matrix"?"queue":route.page;
-  const index=current==="recovery"?null:data;
+  const current=savedPage(route.page)?"saved-reports":route.page==="detail"?"runs":route.page==="matrix"?"queue":route.page;
+  const index=current==="recovery" || savedPage(current)?null:data;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
       <span>LabMoor</span></a>
     <nav aria-label="主导航">${routes.map(([key,glyph,name],i)=>html`
-      ${(i===0 || i===5 || i===7 || i===10) && html`<p>${i===0?"实验":i===5?"文件":i===7?"资源":"工具"}</p>`}
+      ${(i===0 || i===5 || i===8 || i===11) && html`<p>${i===0?"实验":i===5?"文件":i===8?"资源":"工具"}</p>`}
       <a href="#${key}" class="nav-item" aria-current="${key===current?"page":"false"}">
         ${icon(glyph,19)}${name}
         ${index && key==="runs" && index.counts.running>0 && html`<span class="nav-count">${index.counts.running}</span>`}
@@ -120,7 +124,7 @@ function menu() {
       ${browserButton()}
       ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","nav-item")}
       <button type="button" class="nav-item" data-action="help">${icon("help",19)}使用指南</button>
-      <div class="local"><span></span><div><b>本机控制端 · ${index?edition(index):"只读核对"}</b>
+      <div class="local"><span></span><div><b>本机控制端 · ${index?edition(index):savedPage(current)?"报告回查":"只读核对"}</b>
         <small>LabMoor ${index?.controller_version}</small></div></div>
     </div></aside>
     <button class="scrim" data-action="menu" type="button" aria-label="收起导航" tabindex="-1"></button>`;
@@ -129,6 +133,8 @@ function menu() {
 function content() {
   switch(route.page) {
     case "home":return dashboard(data);
+    case "saved-reports":return saved.content(null);
+    case "saved-report":return saved.content(route.key);
     case "recovery":return recovery.content(route.key);
     case "matrix":return matrix.content(route.key);
     case "queue":return queue(data,archive,cursors.length);
@@ -162,7 +168,7 @@ function render() {
       <span class="crumb">${runs?link("runs","实验记录","back"):"研究工作台"}</span>
       ${icon("right",14)}<strong>${runs && detail ? short(detail.run):title}</strong></div>
     <div class="tools">
-      <span class="micro" id="as-of">${checking?"仅本机记录":"台账读取于 "+stamp(data.at,true).slice(11)}</span>
+      <span class="micro" id="as-of">${checking || savedPage(route.page)?"仅本机记录":"台账读取于 "+stamp(data.at,true).slice(11)}</span>
       ${button("theme",document.documentElement.dataset.theme==="dark"?"浅色":"深色","","subtle small")}
       ${button("zone",zone(),"","subtle small")}
       ${button("reload","读取台账","refresh","small","",false,"只重新读取本机记录，不连接远端")}
@@ -171,7 +177,8 @@ function render() {
   mount(shell,html`${menu()}<div class="workspace">${top}
     <main id="main" tabindex="-1">
       <header class="page-heading"><h1>${title}</h1>
-        ${checking ? (route.key?link("recovery","返回预留列表","back","btn"):null) :
+        ${savedPage(route.page)?(route.page==="saved-report"?link("saved-reports","返回报告目录","back","btn"):null):
+          checking ? (route.key?link("recovery","返回预留列表","back","btn"):null) :
           route.page==="matrix"?link("queue","返回实验队列","back","btn"):
           composing ? button("help","配置说明","help","subtle") :
           link("new","新建实验","plus","btn primary")}
@@ -244,7 +251,7 @@ function updatePreview() {
 
 async function age() {
   due=false;
-  if (route.page==="recovery" || route.page==="matrix") return;
+  if (savedPage(route.page) || route.page==="recovery" || route.page==="matrix") return;
   if (route.page==="agent" && messages) {
     applyIndex(await readIndex());
     await refreshMailbox(messages.page);
@@ -286,7 +293,7 @@ function currentRoute() {
   const [key,id="",panel="overview"]=location.hash.slice(1).split("/");
   const page=/** @type {Page} */ (Object.hasOwn(titles,key)?key:"home");
   const pane=/** @type {PaneName} */ (["overview","training","history","outputs","logs"].includes(panel)?panel:"overview");
-  if ((page==="recovery" || page==="matrix") && location.hash!=="#"+page)
+  if ((page==="recovery" || page==="matrix" || page==="saved-report") && location.hash!=="#"+page)
     return {page,key:location.hash.slice(page.length+2)||"/",pane};
   return {page,key:id,pane};
 }
@@ -370,6 +377,20 @@ async function readFiles(index,next,page) {
 /** @param {boolean} [navigate] @param {string} [action] @param {string} [value] */
 async function load(navigate=false,action="",value="") {
   const next=currentRoute();
+  if (savedPage(next.page)) {
+    clearTimeout(clock);
+    due=false;
+    recovery.stop();
+    transfers.stop();
+    pendingSources.clear();
+    const current=()=>connected && !deferred && currentRoute().page===next.page && currentRoute().key===next.key;
+    await saved.read(next.page==="saved-report"?next.key:null,action,value,current);
+    if (!current()) return;
+    route=next;
+    render();
+    saved.focus(action);
+    return;
+  }
   if (next.page==="recovery") {
     clearTimeout(clock);
     due=false;
@@ -444,6 +465,7 @@ function go(fragment) {
 /** @param {string} code */
 function locked(code) {
   connected=false;
+  saved.leave();
   recovery.stop();
   diagnosing=false;
   clearTimeout(clock);
@@ -463,6 +485,7 @@ function locked(code) {
 /** @param {string} code */
 function localOnly(code) {
   connected=false;
+  saved.leave();
   recovery.stop();
   diagnosing=true;
   deferred=false;
@@ -478,6 +501,7 @@ function localOnly(code) {
     <p>当前页面已暂停远端操作。请先核验本机记录，不要重新初始化或重复提交。</p>
     <div class="actions">${button("diagnose","本机自检","shield","primary")}
       ${button("recover-local","预留核对","list")}
+      ${button("reports-local","已保存报告","chart")}
       ${button("retry-local","重新读取总览","refresh")}</div>
     <details><summary>如何保留原实验</summary>
       <p>保留原控制端目录、台账和存档。短暂占用解除后可重新读取。
@@ -881,6 +905,18 @@ async function press(action,value) {
   }
   if (action==="browser-session") return manageBrowser();
   if (action==="browser-copy") return copyReturnURL();
+  if (savedPage(route.page) && action!=="theme" && action!=="help") {
+    const current=currentRoute();
+    if (deferred || current.page!==route.page || current.key!==route.key) return;
+    if (action==="zone") {
+      toggleZone();
+      for (const el of shell.querySelectorAll("time")) el.textContent=stamp(el.dateTime,true);
+      for (const el of shell.querySelectorAll('[data-saved-zone],[data-action="zone"]')) el.textContent=zone();
+    } else if (action==="saved-back") {
+      byId("saved-graph").focus();
+    } else if (action==="reload" || action.startsWith("saved-")) await load(false,action,value);
+    return;
+  }
   if (route.page==="recovery" && action!=="theme" && action!=="help") {
     const current=currentRoute();
     if (current.page!==route.page || current.key!==route.key) return;
@@ -1214,6 +1250,13 @@ function toggleMenu() {
 
 document.addEventListener("click",event=>{
   if (!(event.target instanceof Element)) return;
+  if (!busy && connected && route.page==="saved-report") {
+    const ordinal=saved.inspect(event);
+    if (ordinal!==null) {
+      void task(()=>press("saved-point",String(ordinal)));
+      return;
+    }
+  }
   const point=event.target.closest("[data-sample]");
   if (point && detail && route.page==="detail" && !busy) {
     inspectSample(detail,Number(point.getAttribute("data-sample")));
@@ -1230,6 +1273,7 @@ document.addEventListener("click",event=>{
     if (action==="diagnose") void task(async()=>{ await verification(null,await call("verify",{})); });
     if (action==="retry-local") void task(reopenIndex);
     if (action==="recover-local") void task(()=>reopenIndex("recovery"));
+    if (action==="reports-local") void task(()=>reopenIndex("saved-reports"));
     return;
   }
   if (action==="stop-transfer") {
@@ -1252,6 +1296,18 @@ document.addEventListener("click",event=>{
 document.addEventListener("submit",event=>{
   event.preventDefault();
   const form=event.target;
+  if (form instanceof HTMLFormElement && savedPage(route.page) && connected && !busy && !deferred) {
+    if (!form.reportValidity()) return;
+    const fields=new FormData(form);
+    if (form.id==="saved-search") {
+      const key=String(fields.get("report"));
+      if (!/^[0-9a-f]{64}$/.test(key)) return;
+      if (route.key===key && route.page==="saved-report") void task(()=>load(true));
+      else go("saved-report/"+key);
+    } else if (form.id==="saved-column") void task(()=>press("saved-curve",String(fields.get("field"))));
+    else if (form.id==="saved-jump") void task(()=>press("saved-point",String(fields.get("row"))));
+    return;
+  }
   if (form instanceof HTMLFormElement && viewingMatrix() && !busy) {
     if (form.id==="matrix-form") void task(()=>matrix.preview(form,viewingMatrix));
     if (form.id==="matrix-search") {
@@ -1349,6 +1405,13 @@ document.addEventListener("input",event=>{
 
 document.addEventListener("change",event=>{
   const target=event.target;
+  if (target instanceof HTMLSelectElement && target.form?.id==="saved-column") {
+    if (connected && !busy && route.page==="saved-report" && saved.choose(target.value)) {
+      render();
+      shell.querySelector("#saved-column select")?.closest("select")?.focus({preventScroll:true});
+    }
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.id==="recovery-limit") {
     if (connected && !busy && route.page==="recovery") void task(()=>press("recovery-limit",target.value));
     return;
@@ -1418,9 +1481,10 @@ document.addEventListener("change",event=>{
 });
 
 window.addEventListener("hashchange",()=>{
-  if (busy && modal.open && (files || route.page==="matrix" || route.page==="detail" && route.pane==="outputs")) modal.close("close");
+  if (savedPage(route.page)) saved.leave();
+  if (busy && modal.open && (savedPage(route.page) || savedPage(currentRoute().page) || files || route.page==="matrix" || route.page==="detail" && route.pane==="outputs")) modal.close("close");
   if (transfers.current && !transfers.present(transfers.current)) transfers.stop();
-  if (diagnosing && !busy && currentRoute().page==="recovery") {
+  if (diagnosing && !busy && (currentRoute().page==="recovery" || savedPage(currentRoute().page))) {
     diagnosing=false;
     connected=true;
   }
@@ -1440,6 +1504,11 @@ document.addEventListener("keydown",event=>{
     event.preventDefault();
     inspectSample(detail,Number(event.target.getAttribute("data-sample")));
     return;
+  }
+  if (connected && !busy && !modal.open && route.page==="saved-report" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    const ordinal=saved.inspect(event);
+    if (ordinal!==null) void task(()=>press("saved-point",String(ordinal)));
+    if (event.defaultPrevented) return;
   }
   if (event.key==="Escape" && document.body.classList.contains("menu-open")) toggleMenu();
   if (busy || !connected || modal.open || event.metaKey || event.altKey || event.ctrlKey || event.isComposing ||
@@ -1461,6 +1530,7 @@ document.addEventListener("keydown",event=>{
 document.addEventListener("visibilitychange",()=>{
   if (document.visibilityState!=="visible") transfers.stop();
   if (document.visibilityState!=="visible" || busy || !connected || modal.open) return;
+  if (savedPage(route.page)) return;
   if (route.page==="recovery") { recovery.showAge(); return; }
   if (due || (data?.next_change && Date.now()>=Date.parse(data.next_change))) void task(age);
   else if (messages && route.page==="agent") void task(()=>refreshMailbox(messages?.page || 0));
