@@ -7,12 +7,13 @@ import sys
 import time
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from labmoor import state
 from labmoor.execution import codec
-from labmoor.private import Problem, digest
+from labmoor.private import Problem, decode, digest
 from labmoor.research import deployment, evidence, physical, survey
 from labmoor.research import protocol as wire
 from labmoor.snapshot import policy
@@ -171,6 +172,34 @@ def read_item(name):
     return dict(name=name, offset=0, identity=None, prior=policy.hash_bytes(b""))
 
 
+def _multicore_result(worker, sub, source):
+    """Synchronize this short fixture with publication, then require a single real status."""
+    path = worker.root / worker.target["folder"] / sub["attempt"] / "receipt.json"
+    with patch.object(worker, "rpc", wraps=worker.rpc) as calls:
+        accepted = worker.submit(sub, source)
+        prior = evidence.reconcile(sub, worker.node, None, accepted)
+        assert prior["phase"] == "ACCEPTED"
+        # Only the final RPC supplies terminal evidence. Reading here orders the test after
+        # the supervisor's last atomic replacement without suppressing status errors.
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            with path.open("rb") as stream:
+                raw = stream.read(262145)
+            assert len(raw) <= 262144
+            kind = decode(raw)["events"][-1]["kind"]
+            if kind == "exited":
+                break
+            if kind == "rejected":
+                pytest.fail("multicore fixture rejected before exit")
+            time.sleep(0.01)
+        else:
+            pytest.fail("timed out waiting for multicore exit receipt")
+        final = worker.rpc("status", dict(ref=wire.reference(sub)))
+    assert [call.args[0] for call in calls.call_args_list] == ["submit", "status"]
+    assert final["events"][:1] == accepted["events"] and final["events"][-1]["kind"] == "exited"
+    return evidence.reconcile(sub, worker.node, prior, final)
+
+
 @linux
 @pytest.mark.parametrize(
     "version", ["research-3.1", "research-3.2", "research-3.3", "research-3.4"]
@@ -200,8 +229,8 @@ def test_multicore_worker_contract(tmp_path, version):
         return
     result = worker.rpc("preflight", dict(contract=sub["contract"]))
     evidence.admission(sub["contract"], result["observed"])
-    worker.submit(sub, source)
-    assert worker.until(sub, evidence.TERMINAL)["execution"] == "SUCCEEDED"
+    terminal = _multicore_result(worker, sub, source)
+    assert terminal["execution"] == "SUCCEEDED" and terminal["code"] == 0
 
 
 @linux

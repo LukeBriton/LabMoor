@@ -48,6 +48,9 @@ include docs/35-grid-templates.md
 include docs/36-report-screening.md
 include docs/37-trainer-history.md
 include docs/38-plan-watch.md
+include docs/39-research-recovery.md
+include tools/check-recovery.mjs
+include tools/check-recovery-scale.py
 include tools/check-watch-mcp.py
 include tools/check-plan-watch.mjs
 include examples/trainer.synthetic.json
