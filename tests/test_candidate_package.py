@@ -16,9 +16,26 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    assert set(links) == {f"Manual.html#chapter-{i}" for i in range(27, 41)}
-    assert len(links) == 14
-    return [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in range(27, 41)]
+    numbers = range(27, 42)
+    assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
+    assert len(links) == len(numbers)
+    guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
+    assert BUILD["OFFLINE_GUIDES"] == tuple("docs/" + name for name in guides)
+    return guides
+
+
+def test_candidate_requires_racing_guide_checks_and_runtime():
+    support = {"docs/41-bounded-racing.md", "tools/check-racing.py", "tools/check-racing.mjs"}
+    runtime = {
+        "src/labmoor/controller/race_rules.py",
+        "src/labmoor/controller/race_history.py",
+        "src/labmoor/controller/racing.py",
+        "src/labmoor/workbench/static/racing.js",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in support)
+    assert support | runtime <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in support | runtime)
 
 
 def test_offline_links_preserve_examples_and_never_point_outside_kit():
@@ -32,6 +49,8 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
         assert examples.findall(flat) == examples.findall(doc.decode("utf-8"))
         for link in re.findall(r"\]\(([^()\s]+)\)", examples.sub("", flat)):
             assert link.partition("#")[0] in {*guides, "trainer.synthetic.json"}
+        if name == "41-bounded-racing.md":
+            assert flat == doc.decode("utf-8")
         if name == "37-trainer-history.md":
             assert "(trainer.synthetic.json)" in flat and "docs/adr/0072-" in flat
 
@@ -91,6 +110,81 @@ def test_reject_ambiguous_or_unexpected_support_files_before_publication(tmp_pat
         with pytest.raises(SystemExit):
             KIT(tmp_path, "0.1.0.dev8", "1786400000", [a, b])
         assert not list(tmp_path.glob("*.zip"))
+
+
+def test_racing_commands_and_results_in_the_operator_guide():
+    import argparse
+    import shlex
+
+    from labmoor.controller import commands, race_rules, training
+
+    guide = (TOOLS.parent / "docs" / "41-bounded-racing.md").read_text("utf-8")
+    parser = argparse.ArgumentParser()
+    commands.register(parser.add_subparsers(dest="action", required=True))
+    variables = {
+        "$ProjectId": "1" * 32,
+        "$Digest": "2" * 64,
+        "$StartRequest": "3" * 32,
+        "$RaceId": "4" * 32,
+        "$Revision": "17",
+        "$After": "16",
+        "$CloseRequest": "5" * 32,
+    }
+    calls = {}
+    for line in re.findall(r"^(?:\$\w+ = )?Invoke-LabMoorRace (.+)$", guide, re.M):
+        tokens = [variables.get(v, v) for v in shlex.split(line)]
+        args = parser.parse_args(["controller", "--home", "合成 & CPU", *tokens, "--json"])
+        calls[args.operation] = vars(args)
+    assert {"health", "projects", "races", "race", "events"} <= calls.keys()
+    assert calls["race"]["race"] == calls["race-close"]["race"] == variables["$RaceId"]
+    assert calls["events"]["after"] == calls["race-close"]["revision"] - 1 == 16
+    assert calls["events"]["milestones"] and calls["events"]["limit"] == 1
+    assert calls["race-close"]["request"] == variables["$CloseRequest"]
+    assert calls["race-start"] == dict(
+        calls["race-preview"],
+        operation="race-start",
+        reviewed=variables["$Digest"],
+        request=variables["$StartRequest"],
+    )
+
+    fields = "project seeds rates epochs metric target".split()
+    spec = {k: calls["race-preview"][k] for k in fields}
+    origin = dict(controller="a" * 32, source=training.source(), runtime="b" * 64)
+    preview = race_rules.preview(spec, **origin)
+    with_target = race_rules.preview(dict(spec, target=440), **origin)
+    assert (preview["max_trials"], preview["max_work"]) == (14, 30)
+    assert spec["metric"] == "val_loss" and spec["target"] is None
+    assert spec["seeds"] == [11, 23] and spec["epochs"] == [1, 3, 5]
+    rates = spec["rates"]
+    for stage, selected, early in zip(
+        preview["stages"], [[180, 350], [350], []], ["PROMOTE", "TARGET_MET", None], strict=True
+    ):
+        rows = []
+        for seed in spec["seeds"]:
+            for rate in rates:
+                metrics, _ = list(training.train(seed, rate, stage["epochs"]))[-1]
+                rows.append(
+                    dict(
+                        id=f"{len(rows) + 1:032x}",
+                        seed=seed,
+                        rate=rate,
+                        epoch=metrics["epoch"],
+                        state="SUCCEEDED",
+                        value=metrics["val_loss"],
+                    )
+                )
+        index = stage["index"]
+        result = race_rules.decide(preview, index, rates, rows)
+        assert result["selected"] == selected
+        assert result["outcome"] == ("PROMOTE" if selected else "COMPLETE")
+        if early:
+            assert race_rules.decide(with_target, index, rates, rows)["outcome"] == early
+        for group in result["groups"]:
+            assert (
+                f"| {index} | {group['rate'] / 1000:.3f} | {group['mean']:.6f} "
+                f"| {group['stdev']:.6f} | {group['rank']} |"
+            ) in guide
+        rates = selected
 
 
 def test_installed_walkthrough_inputs_and_missing_f1():

@@ -50,6 +50,9 @@ include docs/37-trainer-history.md
 include docs/38-plan-watch.md
 include docs/39-research-recovery.md
 include docs/40-measurement-cohorts.md
+include docs/41-bounded-racing.md
+include tools/check-racing.py
+include tools/check-racing.mjs
 include tools/check-cohort.py
 include tools/check-cohort.mjs
 include tools/check-recovery.mjs
