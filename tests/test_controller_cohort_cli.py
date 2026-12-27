@@ -60,6 +60,32 @@ def test_roundtrip_review_and_reassignment_in_real_service(online):
     assert result == client.call(home, "series-cohort", dict(design=plan, reviewed=proof))["result"]
     expected = dict(preview=preview, result={k: v for k, v in result.items() if k != "evidence"})
     assert digest(expected) == result["evidence"]
+    evidence = home.parent / "private-source 回放 & 5.json"
+    verify = ["series-cohort", "--verify", str(evidence)]
+    gui = dict(preview=preview, result=result)
+    for download in (gui, reply):
+        data = encode(download) + b"\n"
+        evidence.write_bytes(data)
+        assert command(home, *verify) == dict(
+            ok=True, verified=True, digest=proof, evidence=result["evidence"], sources=6, common=2
+        )
+        assert evidence.read_bytes() == data
+    # Even an internally consistent alternative ranking or JSON type must fail replay.
+    for field, replacement in [("rank", 2), ("rank", 1.0), ("rank", True), ("mean", 0.0)]:
+        other = json.loads(encode(gui))
+        del other["result"]["evidence"]
+        other["result"]["groups"][0][field] = replacement
+        other["result"]["evidence"] = digest(other)
+        evidence.write_bytes(encode(other))
+        with patch.object(client, "call", wraps=client.call) as replay:
+            with pytest.raises(Problem, match="COHORT_CHANGED"):
+                local(home, *verify)
+            replay.assert_called_once_with(home, "series-cohort", dict(design=plan, reviewed=proof))
+    assert (
+        command(home, *verify, "--reviewed", proof, status=2)["error"]["code"] == "INVALID_REQUEST"
+    )
+    both = command(home, *verify, "--design", str(chosen), status=2)
+    assert both["error"]["code"] == "INVALID_ARGUMENTS"
     # A valid design is still a different question when the user swaps two fold assignments.
     a, b, _ = plan["groups"][1]["members"]
     a["unit"], b["unit"] = b["unit"], a["unit"]
@@ -120,3 +146,28 @@ def test_strict_design_and_reviewed_digest_before_transport(tmp_path):
         local(home, *args)
         call.assert_called_once_with(home, "series-cohort", dict(design=plan))
     assert out.read_bytes() == data.ljust(series_cli.MAX_DESIGN)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"preview":{},"result":{}}',
+        b'{"preview":{},"result":[],"ok":true}',
+        b'{"ok":false,"error":{"code":"not-for-service"}}',
+        b'{"preview":{},"preview":{},"result":{}}',
+        b'{"preview":{"design":[]},"result":{},"ok":1}',
+        b'{"preview":{},"result":{"value":NaN}}',
+        b'{"preview":{},"result":{},"file":"private-source"}',
+        b" " * (series_cli.MAX_COMPARISON + 1),
+        b"\xff",
+        b"[" * 1500 + b"]" * 1500,
+        encode(design()),
+    ],
+)
+def test_invalid_download_never_sent_to_controller(tmp_path, raw):
+    path = tmp_path / "private-source.json"
+    path.write_bytes(raw)
+    with patch.object(client, "call", side_effect=AssertionError):
+        with pytest.raises(Problem, match="COHORT_CHANGED|FILE_LIMIT"):
+            local(tmp_path / "home", "series-cohort", "--verify", str(path))
+    assert path.read_bytes() == raw
