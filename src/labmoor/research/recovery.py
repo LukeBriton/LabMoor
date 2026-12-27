@@ -10,7 +10,16 @@ from pathlib import Path
 from .. import state
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, digest, encode, require
-from . import deployment, evidence, offline, records, refusals, requalification, verification
+from . import (
+    deployment,
+    evidence,
+    fences,
+    offline,
+    records,
+    refusals,
+    requalification,
+    verification,
+)
 from . import protocol as wire
 from .exposure import ref
 
@@ -59,9 +68,9 @@ def _arguments(args: Record) -> None:
         raise Problem("INVALID_REQUEST") from None
 
 
-def _anchors(db: sqlite3.Connection) -> dict[str, dict[str, str]]:
+def _anchors(db: sqlite3.Connection, single: str | None) -> dict[str, dict[str, str]]:
     """Read the original order and any adjacent state seals in one pass, also on old roots."""
-    keys = records.keys(db)  # Cross-check the complete reservation index before filtering.
+    keys = fences.reservations(db, focus=single)
     claims: dict[str, dict[str, str]] = {}
     rows = db.execute(
         "SELECT a.subject,a.operation,s.rowid,s.outcome FROM audit a LEFT JOIN audit s "
@@ -326,7 +335,7 @@ def _row(
 def _read(home: Path, db: sqlite3.Connection, args: Record) -> Record:
     as_of = state.now()
     single, before, limit = args.get("run"), args.get("before"), args.get("limit", 10)
-    claims = _anchors(db)
+    claims = _anchors(db, single)
     if single or before:
         require((single or before) in claims, "UNKNOWN_RESEARCH_RUN", 3)
     if single:
