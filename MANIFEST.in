@@ -56,6 +56,8 @@ include docs/43-race-observation.md
 include docs/44-file-preview.md
 include examples/lightning.synthetic.csv
 include tools/check-lightning.py
+include tools/check-lightning-training.py
+include tools/check-file-preview.mjs
 include tools/check-race-mcp.py
 include tools/check-race-observer.mjs
 include tools/check-transfer-review.py

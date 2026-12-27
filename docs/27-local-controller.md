@@ -1,6 +1,6 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev23，controller/1，schema 8011。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev24，controller/1，schema 8011。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 还可以[筛选共同种子上的学习率并起草复验](36-report-screening.md)，
@@ -8,7 +8,8 @@
 还可[在总预算内逐轮筛选学习率](41-bounded-racing.md)，或[授权观察一次搜索](43-race-observation.md)。dev22 及更早合成根需要先
 停机并[从备份恢复到新根](30-controller-backup.md)。训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)，
 [比较两次训练并逐行核对来源](33-measurement-comparison.md)，
-或[按共同种子或折号比较多组训练](40-measurement-cohorts.md)。与已有 SSH 研究模式独立。
+或[按共同种子或折号比较多组训练](40-measurement-cohorts.md)。也可以[先预检再导入](44-file-preview.md)，包括 Lightning 稀疏宽表和 Trainer 日志。
+与已有 SSH 研究模式独立。
 生产研究继续使用原安装、原控制根和原许可。[离线预留核对](39-research-recovery.md)与[同步核对](42-transfer-review.md)仅适用已有的研究工作台。
 
 ## 快速试用
@@ -28,7 +29,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev23-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev24-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -56,7 +57,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev23-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev24-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
