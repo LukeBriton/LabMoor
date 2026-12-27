@@ -1639,6 +1639,9 @@ p + .local-client { margin-top:14px; }
 #preview-options .check { margin-top:12px; }
 #preview-columns { margin-bottom:12px; }
 #preview-columns textarea { font-family:var(--mono); }
+#preview-columns details { margin-top:7px; font-weight:400; }
+#preview-columns summary { font-size:13px; color:var(--accent-ink); }
+#preview-options p { font-weight:400; }
 .preview-input .measure-budget + p { margin:12px 4px; }
 .preview-input .text-link { display:inline; }
 #preview-progress { position:sticky; top:6px; z-index:3; scroll-margin-top:14px; }
