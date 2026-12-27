@@ -23,10 +23,12 @@ can open the original running session. Keep the foreground terminal open and use
 On a separately installed research workbench, [check a downloaded copy](docs/42-transfer-review.md)
 against its ledger and review the analysis cursor before asking for another transfer.
 Selecting a suggested batch does not start a connection.
+[Convert verified history](docs/50-report-series.md) into numeric JSONL with a separate row index.
+Check both files against the original report before approving a numeric import in the CPU app.
 [Prepare an experiment matrix](docs/45-research-matrix.md) from a frozen draft. Review one
 parameter across seeds or folds. Each resulting draft needs its own placement and approval.
 
-The [dev29 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev30 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. On your own computer, opt in to remember your browser.
 Use `controller --home ROOT revisit` for the same running service. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
@@ -64,7 +66,7 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev29。用[分轮搜索](docs/41-bounded-racing.md)
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev30。用[分轮搜索](docs/41-bounded-racing.md)
 预先核对总预算，再让控制器逐轮选出候选。可授权助手[只观察这一次搜索](docs/43-race-observation.md)的判据和曲线。
 从 8010 或更早版本升级至 8011 需要停机备份和全新恢复目录。
 在受信的个人电脑上选「记住此浏览器」，关窗后可用启动器或 `controller --home ROOT revisit` 返回运行中的服务。
@@ -170,6 +172,8 @@ python -I -B -m labmoor --home $Store workbench
 工作台启动和读取台账不会发起 SSH。真实刷新、部署、启动、同步与取消各自需要批准。
 已结束的实验可生成本机报告，使用原始步数导出 [TensorBoard 曲线](docs/23-research-workbench.md#在本机查看-tensorboard-曲线)。
 在「已保存报告」中[复核旧报告](docs/48-research-report-library.md#复核旧报告)，可从曲线回查当时的 CSV 原行。
+需要做多种子比较时，可将[历史行转换为数值和来源索引](docs/50-report-series.md)。在原研究根复核后，
+只把获准导入的数值文件交给独立的 CPU 应用预检。
 单独的 v3 候选保留既有 v1/v2 的入口与身份。当前范围和未验证项见
 [项目台账](docs/status.md)及 [ADR-0020](docs/adr/0020-research-pilot.md)。
 

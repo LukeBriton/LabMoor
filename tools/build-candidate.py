@@ -54,6 +54,7 @@ OFFLINE_GUIDES = (
     "docs/47-validation-selection.md",
     "docs/48-research-report-library.md",
     "docs/49-workbench-return.md",
+    "docs/50-report-series.md",
 )
 OFFLINE_SAMPLES = (
     "examples/trainer.synthetic.json",
@@ -99,6 +100,15 @@ REQUIRED_SDIST = {
     "src/labmoor/workbench/static/alignment.js",
     *OFFLINE_GUIDES,
     *OFFLINE_SAMPLES,
+    "tools/check-report-series.py",
+    "tools/check-report-series.mjs",
+    "tests/report_series_fixture.py",
+    "src/labmoor/workbench/static/reportseries.js",
+    "src/labmoor/research/report_series.py",
+    "src/labmoor/research/report_export.py",
+    "src/labmoor/controller/series_files.py",
+    "tests/test_research_report_series.py",
+    "tests/test_research_report_export.py",
     "tools/check-research-return.mjs",
     "src/labmoor/workbench/revisit.py",
     "tests/test_workbench_revisit.py",
