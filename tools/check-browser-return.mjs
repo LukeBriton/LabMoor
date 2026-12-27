@@ -1,10 +1,11 @@
 /** Test actual Chromium profile restarts against both disposable loopback workbenches.
  * LABMOOR_TEST_PYTHON=/absolute/python node tools/check-browser-return.mjs --source
  * Use --require-wheel to check an existing candidate installation. No pytest required.
+ * Optional LABMOOR_TEST_SHOTS points to a new empty local directory for synthetic UI views.
  */
 import {strict as assert} from "node:assert";
 import {spawn} from "node:child_process";
-import {existsSync,lstatSync,mkdtempSync,readdirSync,realpathSync,rmSync} from "node:fs";
+import {existsSync,lstatSync,mkdtempSync,readdirSync,realpathSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename,dirname,isAbsolute,join} from "node:path";
 import {createInterface} from "node:readline";
@@ -12,6 +13,13 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 
 const repo=fileURLToPath(new URL("../",import.meta.url));
 const mode=process.argv[2];
+const shots=process.env.LABMOOR_TEST_SHOTS;
+const desktop={width:1440,height:960},narrow={width:390,height:844};
+if (shots && (!isAbsolute(shots) || /^[/\\]{2}/.test(shots) || !existsSync(shots) ||
+    !lstatSync(shots).isDirectory())) {
+  console.error("Use an existing local directory for LABMOOR_TEST_SHOTS.");
+  process.exit(2);
+}
 const source=mode==="--source";
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   join(repo,".venv/p00q-dev",process.platform==="win32"?"Scripts/python.exe":"bin/python"):"");
@@ -88,7 +96,7 @@ async function serve(role,exercise) {
 async function profile(service,name,run) {
   const context=await chromium.launchPersistentContext(join(base,service.role+" "+name),{
     headless:true,chromiumSandbox:true,executablePath:process.env.LABMOOR_CHROMIUM,
-    env,timeout:30000,locale:"zh-CN",viewport:{width:1440,height:960},
+    env,timeout:30000,locale:"zh-CN",viewport:desktop,
     acceptDownloads:false,serviceWorkers:"block",args:[
       "--disable-background-networking","--disable-component-update","--disable-sync",
       "--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -152,15 +160,29 @@ async function ready(page,service,state) {
   checkURL(page,service);
 }
 
-async function denied(page,service) {
+async function denied(page,service,revoked=false) {
   await page.locator("#shell:not([aria-busy]) .welcome code").waitFor();
+  const explanation="记住此浏览器的授权已失效。请从原启动入口重新配对。";
   if (service.role==="controller") {
-    assert.equal(await page.locator(".local-lock .welcome code").textContent(),"SESSION_REQUIRED");
+    const code=await page.locator(".local-lock .welcome code").textContent();
+    assert.equal(code,revoked?"BROWSER_CHANGED":"SESSION_REQUIRED");
+    if (revoked) assert((await page.locator(".welcome").innerText()).includes(explanation));
   } else {
-    assert.match(await page.locator('.welcome [role="alert"]').innerText(),/当前页签没有有效会话/);
+    const message=await page.locator('.welcome [role="alert"]').innerText();
+    assert.equal(message,revoked?explanation:"当前页签没有有效会话。");
   }
-  assert.equal(await page.locator(select+",.workspace").count(),0);
+  assert.equal(await page.locator("#shell [data-action],#shell form,.workspace").count(),0);
   checkURL(page,service);
+}
+
+async function deniedReload(page,service,revoked) {
+  let actions=0;
+  const count=request=>{ if (request.url()===service.origin+"/v1/action") actions++; };
+  page.on("request",count);
+  await page.reload();
+  await denied(page,service,revoked);
+  page.off("request",count);
+  assert.equal(actions,0);
 }
 
 async function open(context,service,expected,{pair=false,clock=false}={}) {
@@ -168,22 +190,52 @@ async function open(context,service,expected,{pair=false,clock=false}={}) {
   if (clock) await page.clock.install();
   page.on("pageerror",()=>errors++);
   page.on("dialog",async dialog=>{ errors++; await dialog.dismiss().catch(()=>{}); });
-  let actions=0,pairs=0;
+  let actions=0,requests=0,pairs=0;
+  page.on("request",request=>{
+    if (request.url()===service.origin+"/v1/action") requests++;
+  });
   page.on("response",response=>{
     if (!response.ok()) return;
     if (response.url()===service.origin+"/v1/action") actions++;
     if (response.url()===service.origin+"/v1/pair") pairs++;
   });
   await page.goto(pair?service.launcher():service.origin+"/",{waitUntil:"commit"});
-  if (expected==="denied") await denied(page,service);
-  else await ready(page,service,expected);
-  assert.equal(actions>0,expected!=="denied");
+  if (expected==="denied" || expected==="revoked") {
+    await denied(page,service,expected==="revoked");
+    assert.equal(requests,0);
+  } else {
+    await ready(page,service,expected);
+    assert(actions>0 && actions===requests);
+  }
   assert.equal(pairs,Number(pair));
   return page;
 }
 
-async function choose(page,service,state,{cancel=false}={}) {
-  await page.locator(select+'[data-return-mode="'+state+'"]').click();
+async function capture(page,service,name) {
+  checkURL(page,service);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+    [...document.querySelectorAll("#sidebar,#dialog[open],#dialog[open] .dialog-body")]
+      .every(element=>element.scrollWidth<=element.clientWidth+1)));
+  if (!shots) return;
+  // Empty synthetic dashboards only. Omit even the short disposable controller identifier.
+  assert(await page.evaluate(()=>!/(?:#pair=|bearer |file:|127\.0\.0\.1|[a-f0-9]{32})/i
+    .test(document.body.innerText)));
+  const mask=service.role==="controller"?[page.locator(".nav-foot .local small:last-child")]:[];
+  const png=await page.screenshot({animations:"disabled",mask,maskColor:"#152f3a"});
+  writeFileSync(join(shots,"browser-return-"+service.role+"-"+name+".png"),png,
+    {flag:"wx",mode:0o600});
+}
+
+async function choose(page,service,state,{cancel=false,screen=""}={}) {
+  const mobile=screen==="mobile";
+  if (mobile) {
+    await page.setViewportSize(narrow);
+    await page.locator("#menu-open").click();
+  }
+  const button=page.locator(select+'[data-return-mode="'+state+'"]');
+  await button.scrollIntoViewIfNeeded();
+  if (screen && state==="remembered") await capture(page,service,"remembered-"+screen);
+  await button.click();
   const dialog=page.locator("#dialog[open]");
   const accept=dialog.locator(".primary");
   await accept.waitFor();
@@ -191,8 +243,13 @@ async function choose(page,service,state,{cancel=false}={}) {
   const explanation=await dialog.innerText();
   assert(explanation.includes("共享设备") && explanation.includes("8 小时"));
   assert(explanation.includes("操作仍需独立批准"));
+  if (screen && state==="tab") await capture(page,service,"remember-"+screen);
   await dialog.locator(cancel?"#dialog-close":".primary").click();
   await dialog.waitFor({state:"hidden"});
+  if (mobile) {
+    await page.keyboard.press("Escape");
+    await page.setViewportSize(desktop);
+  }
   await ready(page,service,cancel?state:(state==="tab"?"remembered":"tab"));
 }
 
@@ -202,7 +259,7 @@ async function exercise(service) {
   await profile(service,"personal",async context=>{
     const original=await open(context,service,"tab",{pair:true});
     step("cancel and reload");
-    await choose(original,service,"tab",{cancel:true});
+    await choose(original,service,"tab",{cancel:true,screen:"desktop"});
     await original.reload();
     await ready(original,service,"tab");
     await original.close();
@@ -213,7 +270,7 @@ async function exercise(service) {
     step("remember");
     await service.signal("reopen");
     const paired=await open(context,service,"tab",{pair:true});
-    await choose(paired,service,"tab");
+    await choose(paired,service,"tab",{screen:"mobile"});
     await paired.close();
     step("new tab");
     await open(context,service,"remembered");
@@ -242,10 +299,11 @@ async function exercise(service) {
 
     step("forget");
     const sibling=await open(context,service,"remembered");
-    await choose(page,service,"remembered");
+    await choose(page,service,"remembered",{screen:"desktop",cancel:true});
+    await choose(page,service,"remembered",{screen:"mobile"});
     step("revoked sibling");
-    await sibling.reload();
-    await denied(sibling,service);
+    await deniedReload(sibling,service,true);
+    step("kept current tab");
     await page.reload();
     await ready(page,service,"tab");
     await page.close();
@@ -263,16 +321,14 @@ async function exercise(service) {
     await choose(old,service,"tab");
     step("manual re-pairing");
     await service.signal("reopen");
-    await old.reload();
-    await denied(old,service);
+    await deniedReload(old,service,true);
     await old.close();
-    const stale=await open(context,service,"denied");
+    const stale=await open(context,service,"revoked");
     await stale.close();
     const replacement=await open(context,service,"tab",{pair:true});
     step("default expiry");
     await service.signal("advance");
-    await replacement.reload();
-    await denied(replacement,service);
+    await deniedReload(replacement,service,false);
   });
 }
 
