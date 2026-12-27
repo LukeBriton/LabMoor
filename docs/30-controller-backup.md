@@ -163,6 +163,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev26 候选
+
+dev25 构建提交 `4a7d254`，wheel SHA-256 为
+`a4d1604978e69a85d2c0039dda04e61effb8cde67fb42742d7c726ec89af24eb`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev26 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev25-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+dev25 和 dev26 的本机合成根均为 8011。先停机备份。dev25 可读已接收的标准 JSONL 和普通历史，回退前请另存 [TensorBoard 转换](46-tensorboard-scalars.md)的原事件文件、映射与索引，保留原研究根。
+
 ### dev25 候选
 
 dev24 构建提交 `3a639d8`，wheel SHA-256 为
