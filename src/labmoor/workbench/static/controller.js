@@ -1,6 +1,6 @@
 // Entry point served only by the paired controller/1 service.
 import {control, LocalError, pair} from "./api.js";
-import {browserButton, manageBrowser, returnHelp} from "./browser.js";
+import {browserButton, browserPanel, copyReturnURL, manageBrowser} from "./browser.js";
 import {
   button, byId, empty, explain, html, icon, link, mount, note, short, stamp, toggleZone, zone
 } from "./common.js";
@@ -21,7 +21,7 @@ import {
 import {
   archiveDetail, archiveList, archiveSeries, basket, cancellation, continuationReasons, detail,
   diagnosticReview, events, exportReceipt, exportReview, hasArchive, mode, overview, queueStats, results,
-  sample, saveReview, scheduleReview, serviceReview, settings, stateFilter, taskRows
+  reopenHelp, sample, saveReview, scheduleReview, serviceReview, settings, stateFilter, taskRows
 } from "./monitor.js";
 
 const routes={
@@ -260,6 +260,7 @@ function render(navigate) {
     <main id="main" tabindex="-1">
       <div id="local-warning" role="alert"></div>
       <header class="page-heading"><h1>${title()}</h1>${headline()}</header>
+      ${(page==="home" || page==="settings") && browserPanel()}
       ${trackable() && tracking() && html`<p class="local-tracking micro">
         ${filePage()?"每 2 秒读取本机核验状态，最多跟踪 2 分钟。离开页面不会取消核验。":
           "每 2 秒读取本机进度 · 离开页面或切到后台即停止跟踪，不影响任务。"}
@@ -622,10 +623,8 @@ function locked(code) {
       <p>${code==="STOPPING"?"等待当前任务结束。请用 status 核对服务是否已停止。":
         (messages[code] || explain(code))}</p>
       <code>${code}</code>
-      ${code!=="STOPPING" && returnHelp()}
-      <p>更换浏览器或清除站点数据后，可在原维护窗口选择「重新配对」。也可在受信终端把 ROOT 替换为原合成根，核对服务状态后重新配对。</p>
-      <pre class="code-block">labmoor controller --home ROOT status
-labmoor controller --home ROOT open</pre>
+      ${code==="STOPPING"?html`<pre class="code-block">labmoor controller --home ROOT status</pre>`:
+        reopenHelp(health)}
       ${(writing || unresolvedWrite) &&
         note("本次写入结果待核对。请在原控制器核对记录，不要重复提交。","warn")}
     </section>
@@ -1046,6 +1045,7 @@ async function gridAction(action,value) {
 async function act(action,value) {
   if (!connected) return;
   if (action==="browser-session") return manageBrowser();
+  if (action==="browser-copy") return copyReturnURL();
   if (action==="reload") {
     await load();
     return;
