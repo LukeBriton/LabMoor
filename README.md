@@ -7,7 +7,7 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Returning to the workbench · 返回工作台
 
-In dev20 both workbenches offer **记住此浏览器** on private devices. Return in the same
+Starting with dev20 both workbenches offer **记住此浏览器** on private devices. Return in the same
 browser profile while the original service is running. Individual sessions last up to
 eight hours. Explicit re-pairing and service restarts revoke the remembered browser.
 
@@ -17,7 +17,7 @@ eight hours. Explicit re-pairing and service restarts revoke the remembered brow
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev20 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev21 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
@@ -29,6 +29,9 @@ draft with fresh seeds. [Convert Trainer history](docs/37-trainer-history.md) of
 trace imported measurements back to their original records.
 [Track a single grid](docs/38-plan-watch.md) against a target and optionally share
 one metric with a short-lived, read-only observer.
+[Search learning rates](docs/41-bounded-racing.md) with a fixed trial and training budget.
+Only the operator can approve progression. Moving from schema 8009 to 8010 needs
+a stopped backup and a fresh, paused root.
 Operators can hold or reprioritize individual queued jobs. Each
 claimed job runs in a separate Python process. Give an agent project read access with
 permission to enqueue a single reviewed plan. To share only a frozen report, issue
@@ -47,7 +50,9 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev20。工作台、CLI 和 MCP
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev21。用[分轮搜索](docs/41-bounded-racing.md)
+预先核对总预算，再让控制器逐轮选出候选。升级至 8010 需要停机备份和全新恢复目录。
+工作台、CLI 和 MCP
 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
 拒绝草稿或撤回尚未消费的批准。还可以[保存参数模板](docs/35-grid-templates.md)，
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
