@@ -475,7 +475,7 @@ def open_page(server: Server) -> None:
 
 
 def run(home: Path, port: int, auto_open: bool) -> bool:
-    """Return True only if another foreground process accepted a browser return."""
+    """Return True only if an existing workbench accepted a browser return."""
     eligible = auto_open and port == 0
     with ExitStack() as stack:
         try:
@@ -483,7 +483,9 @@ def run(home: Path, port: int, auto_open: bool) -> bool:
         except Problem as exc:
             if not eligible or exc.code != "CONTROLLER_BUSY":
                 raise
-            revisit.revisit(home)
+            from . import managed
+
+            managed.return_to_running(home)
             return True
         server.terminal = Reopen()
         server.auto_open = auto_open
