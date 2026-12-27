@@ -9,6 +9,7 @@ import {pairAction, pairFilter} from "./paired.js";
 import * as screening from "./screening.js";
 import * as watch from "./watch.js";
 import * as files from "./measurements.js";
+import * as preflight from "./filepreview.js";
 import * as align from "./alignment.js";
 import * as cohort from "./cohort.js";
 import * as racing from "./racing.js";
@@ -83,7 +84,7 @@ let records={items:[],next:0,more:false};
 let seed=null;
 
 const tracking=()=>followUntil>performance.now();
-const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment" || page==="cohort";
+const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment" || page==="cohort" || page==="filepreview";
 const racePage=()=>page==="races" || page==="race";
 const trackable=()=>page==="tasks" || page==="task" || (page==="race" && racing.active()) ||
   (page==="measurement" && files.awaiting());
@@ -97,7 +98,7 @@ const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features)
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
 const reportSharing=(service=health)=>[8006,8007,8008,8009,8010,8011].includes(service.schema ?? 0);
-const title=()=>page==="race"?"搜索详情":page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
+const title=()=>page==="filepreview"?"预检与转换":page==="race"?"搜索详情":page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
@@ -174,7 +175,8 @@ function content() {
     case "reports":
     case "events":return paginated();
     case "measurements":
-    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health),cohort.supported(health));
+    case "measurement":return files.content(fileKey,health.mode,cursors.length,next,hasAlignment(health),cohort.supported(health),preflight.supported(health));
+    case "filepreview":return preflight.content(health.mode);
     case "alignment":return align.content();
     case "cohort":return cohort.content();
     case "report":
@@ -210,7 +212,7 @@ function headline() {
     return html`<div class="actions">${link("races","分轮搜索","search","btn small")}
       ${link("new","新建实验","plus","btn primary small")}</div>`;
   if (page==="measurements" && cohort.supported(health)) return link("cohort","按种子或折号比较","compare","btn primary small");
-  if (page==="measurement" || page==="cohort") return link("measurements","指标文件","back","btn small");
+  if (page==="measurement" || page==="cohort" || page==="filepreview") return link("measurements","指标文件","back","btn small");
   if (page==="watch") return html`<div class="actions">
     ${button("watch-source","原计划","back","small",watchKey)}
     ${link("agents","Agent 授权","shield","btn small")}
@@ -339,7 +341,7 @@ function route() {
   const alignment=/^alignment\/([a-f0-9]{32})$/.exec(raw);
   const template=/^grid\/([a-f0-9]{32})\/([1-9]|[12][0-9]|3[0-2])$/.exec(raw);
   const nextPage=match?"task":observation?"watch":saved?"report":file?"measurement":alignment?"alignment":template?"grid":
-    race?"race":raceProject?"races":raw==="cohort"?"cohort":Object.hasOwn(routes,raw)?raw:"home";
+    race?"race":raceProject?"races":raw==="cohort" || raw==="filepreview"?raw:Object.hasOwn(routes,raw)?raw:"home";
   raceKey=race?.[1] ?? "";
   if (nextPage==="races") {
     const selected=page==="new"?shell.querySelector('#local-grid select[name="project"]'):null;
@@ -399,6 +401,7 @@ function checkedPlans(list,service,filtered=false) {
 
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
+  if (page==="filepreview") preflight.clear();
   if (page==="cohort") cohort.clear();
   if (racePage()) racing.clear();
   if (navigate) route();
@@ -412,6 +415,7 @@ async function load(navigate=false) {
   if (!hasFiles(info) && filePage()) page="home";
   if (page==="alignment" && !hasAlignment(info)) page="measurement";
   if (page==="cohort" && !cohort.supported(info)) page="measurements";
+  if (page==="filepreview" && !preflight.supported(info)) page="measurements";
   if ((page==="grids" || page==="grid") && !grids.supported(info)) page="home";
   if (page==="watch" && !watch.supported(info)) page="home";
   if (racePage() && !racing.supported(info)) page="home";
@@ -453,6 +457,9 @@ async function load(navigate=false) {
       break;
     case "cohort":
       await cohort.read();
+      break;
+    case "filepreview":
+      await preflight.read();
       break;
     case "measurements":
     case "measurement":
@@ -615,6 +622,7 @@ const messages={
 
 /** @param {string} code */
 function locked(code) {
+  preflight.clear();
   connected=false;
   stopFollow();
   document.body.classList.remove("menu-open");
@@ -635,6 +643,7 @@ function locked(code) {
 
 /** @param {unknown} error */
 async function showError(error) {
+  if (page==="filepreview") preflight.clear();
   const code=error instanceof LocalError?error.code:"LOCAL_ERROR";
   if (page==="cohort") cohort.clear();
   if (racePage()) racing.clear();
@@ -750,7 +759,7 @@ const fileUI={
   once,ack:()=>{writing=false;},save,
   /** @param {string} id @param {boolean} [follow] */
   async show(id,follow=false) {
-    if (id!==fileKey) return go(id?"measurement/"+id:"measurements",follow);
+    if (id!==fileKey || page==="filepreview") return go(id?"measurement/"+id:"measurements",follow);
     if (follow) followUntil=performance.now()+120000;
     await load();
     schedule();
@@ -793,6 +802,8 @@ async function submit(form) {
     written("已签发单计划观察授权 · "+short(grant.id));
     await go("agents");
     focusGrant(grant.id);
+  } else if (page==="filepreview" && preflight.supported(health)) {
+    await preflight.submit(form,fileUI);
   } else if (form.id==="series-import" && filePage() && hasFiles(health)) {
     await files.receive(form,fileKey,fileUI);
   } else if (form.id==="screen-form" && page==="report" && archive && !seriesKey && screening.supported(health)) {
@@ -1127,6 +1138,8 @@ async function act(action,value) {
         else await load();
       }
     }
+  } else if (action.startsWith("preview-") && page==="filepreview" && preflight.supported(health)) {
+    await preflight.act(action,fileUI);
   } else if (action.startsWith("series-") && filePage() && hasFiles(health)) {
     await files.act(action,value,fileUI);
   } else if (action==="previous" || action==="next") {
@@ -1304,7 +1317,7 @@ function download(name,object) {
 function save(filename,contents) {
   const url=URL.createObjectURL(contents);
   const anchor=document.createElement("a");
-  anchor.download="labmoor-"+filename;
+  anchor.download=filename==="measurements.jsonl" || filename==="provenance.json"?filename:"labmoor-"+filename;
   anchor.href=url;
   anchor.click();
   window.setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -1362,6 +1375,7 @@ document.addEventListener("click",event=>{
   if (!(target instanceof HTMLButtonElement)) return;
   const {action="",value=""}=target.dataset;
   if (action==="series-halt" && busy && page==="measurement") {files.halt(false);return;}
+  if (action==="preview-close" && busy && page==="filepreview") {preflight.close();return;}
   if (action==="copy") {void copy(value);return;}
   if (action==="menu") {menuOpen(!document.body.classList.contains("menu-open"));return;}
   if (action==="theme") {
@@ -1396,6 +1410,7 @@ shell.addEventListener("submit",event=>{
 
 shell.addEventListener("input",event=>{
   const field=event.target;
+  if (page==="filepreview" && !stale) preflight.edit(field);
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return;
   if (field.form?.id==="local-grid") {
     if (page==="grid") grids.update(field.form);
@@ -1412,6 +1427,10 @@ shell.addEventListener("input",event=>{
 
 shell.addEventListener("change",event=>{
   const field=event.target;
+  if (page==="filepreview") {
+    if (!stale) preflight.edit(field);
+    return;
+  }
   if (page==="races" && field instanceof HTMLSelectElement && field.id==="race-project") {
     if (stale || writing) { field.value=scope;return; }
     racing.clear();
@@ -1469,6 +1488,7 @@ shell.addEventListener("change",event=>{
 
 window.addEventListener("hashchange",()=>{
   if (!connected) return;
+  if (page==="filepreview") preflight.clear();
   if (page==="cohort") cohort.clear();
   if (racePage()) racing.clear();
   files.halt(true);
@@ -1506,8 +1526,9 @@ document.addEventListener("keydown",event=>{
   if (event.key==="n" && page!=="new") void perform(()=>go("new"));
 });
 
-window.addEventListener("pagehide",()=>{stopFollow();files.halt(true);});
+window.addEventListener("pagehide",()=>{stopFollow();files.halt(true);preflight.clear();});
 document.addEventListener("visibilitychange",()=>{
+  if (page==="filepreview" && document.hidden) preflight.interrupt();
   if (document.visibilityState!=="visible") files.halt(true);
   if (!connected || !trackable()) return;
   if (document.visibilityState!=="visible") stopFollow();
