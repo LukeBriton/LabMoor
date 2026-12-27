@@ -591,7 +591,7 @@ async function showError(error) {
   const code=error instanceof LocalError?error.code:"LOCAL_ERROR";
   if (page==="cohort") cohort.clear();
   stopFollow();
-  if (!health || ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","CONTROLLER_CHANGED"].includes(code)) {
+  if (!health || ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","CONTROLLER_CHANGED","BROWSER_CHANGED","BROWSER_STORAGE"].includes(code)) {
     locked(code);
     return;
   }
