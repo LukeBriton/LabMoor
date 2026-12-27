@@ -138,4 +138,15 @@ def inspect(
 
 
 def view(db: sqlite3.Connection, key: str, cat: Catalog) -> Record:
-    return inspect(db, key, fences.closures(db), set(fences.reservations(db)), cat)
+    try:
+        return inspect(db, key, fences.closures(db), set(fences.reservations(db)), cat)
+    except (
+        KeyError,
+        IndexError,
+        AttributeError,
+        TypeError,
+        ValueError,
+        OverflowError,
+        RecursionError,
+    ) as exc:
+        raise Problem("MATRIX_HISTORY", 5) from exc
