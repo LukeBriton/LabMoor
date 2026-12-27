@@ -624,7 +624,9 @@ async function test() {
   assert.equal(initial.count,0);
   const files=fixtures();
   await library();
-  assert((await find(".preview-entry").innerText()).includes("TensorBoard"));
+  const previewEntry=find('.preview-entry:has(a[href="#filepreview"])');
+  assert.equal(await previewEntry.count(),1);
+  assert((await previewEntry.innerText()).includes("TensorBoard"));
   await enter();
   await capabilities(initial);
   await catalogs(files,initial);

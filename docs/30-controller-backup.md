@@ -163,6 +163,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev29 候选
+
+dev28 构建提交 `373a4ee`，wheel SHA-256 为
+`0a944fc6d35bc5ce1984f9b8b22ee6d03ee30d4c10e9ffc544aad03b9fb591a0`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev29 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev28-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+保留旧应用，分别复核旧根停机状态和恢复后的新根。研究应用新增的前台回访入口不参与 CPU 状态迁移。
+
 ### dev28 候选
 
 dev27 构建提交 `8d45e0e`，wheel SHA-256 为

@@ -29,8 +29,8 @@
 | [dev24 3a639d8](evidence/P09/dev24.md) | 只启动 8011，可[预检与转换训练日志](44-file-preview.md) | dev23 同结构，核对和备份后停机切换。未登记的预检随进程结束丢弃 |
 | [dev25 4a7d254](evidence/P09/dev25.md) | 沿用 8011，原研究工作台新增[参数矩阵](45-research-matrix.md) | 合成根先停机再切换。研究 v1 保留原草稿和审计，旧版按单项查看 |
 | [dev26 ad2568e](evidence/P09/dev26.md) | 沿用 8011，合成工作台可[复核 TensorBoard 标量](46-tensorboard-scalars.md) | 已转换指标继续按原格式独立导入，预览内容不进入备份 |
-| dev27 `8d45e0e` | 沿用 8011，新增[验证集选步](47-validation-selection.md) | 原始导入保持可读，设计和证据单独下载。操作员在原根或已核实的恢复根复算 |
-| dev28 | 沿用 8011，研究 v1 可[复核已保存报告](48-research-report-library.md) | 复核不升级原件。报告和原行仍归原研究根，合成根不能打开 |
+| [dev27 8d45e0e](evidence/P09/dev27.md) | 沿用 8011，新增[验证集选步](47-validation-selection.md) | 原始导入保持可读，设计和证据单独下载。操作员在原根或已核实的恢复根复算 |
+| dev28 `373a4ee` | 沿用 8011，研究 v1 可[复核已保存报告](48-research-report-library.md) | 复核不升级原件。报告和原行仍归原研究根，合成根不能打开 |
 | dev29 | 沿用 8011，研究 v1 支持[从原启动器返回](49-workbench-return.md) | 原进程仍在且已记住时才可回访。手动启动、检查和备份按原规则 |
 | dev30 | 沿用 8011，在原研究根[从历史行转换](50-report-series.md) | 数值和来源文件分别导出。在 CPU 根另行批准导入，原台账和报告不迁移 |
 | dev31 | 沿用 8011，研究 v1 可选[后台运行](51-workbench-service.md) | 原研究根原构建方可查询、回访、重配或停止。默认前台和 CPU 版启动不变 |
