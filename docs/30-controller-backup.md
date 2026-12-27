@@ -161,6 +161,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev22 候选
+
+dev21 的构建提交是 `4ba411c`，wheel SHA-256 为
+`62415d2444381fa679697d9ebbd9378d949308a8e4ce0d8714eaa8b8d603006a`。用带 pip 的
+隔离解释器 `$TestPython`，传入此文件 `$PreviousWheel` 和独立核对的 dev22
+wheel 与摘要。两版可在原服务停机后复用 8010。切换不延长现存搜索期限，
+若恢复到新根则未完成搜索退役，排队任务仍需重审。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev21-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
 ### dev21 候选
 
 dev20 的构建提交是 `19f3335`，wheel SHA-256 为
