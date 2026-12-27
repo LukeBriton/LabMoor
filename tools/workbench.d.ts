@@ -430,6 +430,28 @@ type SavedRows = SavedSlice & {
     sha256:string;values:MetricValues}[];
 };
 type SavedCurve = SavedSlice & {field:string;limited:boolean;n:number;values:MaybeNumber[]};
+type ReportAxis = "step"|"epoch"|"iteration";
+type ReportSplit = SeriesSplit|"recorded";
+type ReportSeriesQuery = {report:string;experiment:number};
+type ReportSeriesField = {field:string;metric:SeriesMetric;splits:ReportSplit[];n:number};
+type ReportSeriesCatalog = ReportSeriesQuery & {
+  format:"research-report-series-1";limited:boolean;warnings:string[];rows:number;
+  axes:ReportAxis[];fields:ReportSeriesField[];
+};
+type ReportSeriesColumn = {field:string;split:ReportSplit};
+type ReportSeriesInput = ReportSeriesQuery & {
+  axis:ReportAxis;columns:ReportSeriesColumn[];allow_limited:boolean;
+};
+type ReportSeriesFile = {file:string;bytes:number;sha256:string};
+type ReportSeriesPreview = Omit<ReportSeriesCatalog,"axes"|"fields"|"rows"> & {
+  axis:ReportAxis;columns:(ReportSeriesColumn & {metric:SeriesMetric})[];
+  source_rows:number;used_rows:number;skipped_rows:number;summary:SeriesSummary;
+  output:ReportSeriesFile;index:ReportSeriesFile;digest:string;
+};
+type ReportSeriesPart = {digest:string;part:"output"|"index";offset:number};
+type ReportSeriesRead = ReportSeriesPart & {
+  format:"research-report-series-1";bytes:number;sha256:string;data:string;next:number|null;
+};
 type EventExport = {
   files:number; bytes:number; index_sha256:string; report_sha256:string;
   saved:boolean; directory?:string; confirm:string;
@@ -499,6 +521,9 @@ type ApiMap = {
   "report-show":[{report:string},SavedReport];
   "report-rows":[{report:string;experiment:number;after?:number;limit?:number},SavedRows];
   "report-curve":[{report:string;experiment:number;field:string},SavedCurve];
+  "report-series":[ReportSeriesQuery,ReportSeriesCatalog];
+  "report-series-preview":[ReportSeriesInput,ReportSeriesPreview];
+  "report-series-read":[ReportSeriesInput & ReportSeriesPart,ReportSeriesRead];
   tensorboard: [{report:string;confirm:string|null},EventExport];
   "log-page": [{run: string; stream: "stdout"|"stderr"; before: number; anchor: string},LogView];
   "log-window": [{run:string;stream:"stdout"|"stderr";before:number;anchor:string},{pages:HistoryPage[]}];

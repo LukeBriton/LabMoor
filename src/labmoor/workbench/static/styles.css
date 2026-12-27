@@ -251,10 +251,22 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .saved-focus { border-left:3px solid var(--accent); background:var(--accent-light); }
 .saved-comparison .table-wrap { border:1px solid var(--line); border-radius:8px; margin:12px 0; }
 .saved-comparison td { font-variant-numeric:tabular-nums; }
+#report-series-form > .actions, #report-series-review details { margin-top:13px; }
+#report-series-review { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+#report-series-review .saved-measure { font-variant-numeric:tabular-nums; }
+#report-series-review .saved-measure .spread + .spread { margin-top:5px; }
+.report-series-axis, .report-series-fields label {
+  display:grid; grid-template-columns:minmax(170px,0.7fr) minmax(0,1fr); align-items:center; gap:8px 16px;
+}
+.report-series-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:8px 16px; }
+.report-series-fields label { background:var(--subtle); border-radius:8px; padding:8px 12px; }
+.report-series-fields code { font:550 13px/1.6 var(--mono); }
+#report-series-form select { width:100%; }
 @media (max-width:1060px) {
   .saved-cards { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:680px) {
+  .report-series-axis, .report-series-fields label { grid-template-columns:minmax(0,1fr); gap:2px; }
   #saved-library { gap:12px; }
   #saved-search { display:grid; grid-template-columns:minmax(0,1fr); }
   .saved-identity, .saved-origin dl > div, .saved-row { grid-template-columns:minmax(0,1fr); }

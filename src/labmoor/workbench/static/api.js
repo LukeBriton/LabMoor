@@ -145,7 +145,9 @@ async function post(route, body, cohort=false, authorize=true) {
     // The paired service emits a single, canonical result envelope. Never save the envelope.
     const text=await response.text().catch(()=>{ throw new LocalError("CONNECTION_LOST"); });
     const prefix='{"result":';
-    const changed="action" in body && body.action==="series-select"?"SELECTION_CHANGED":"COHORT_CHANGED";
+    const action="action" in body?body.action:null;
+    const changed=action==="report-series-preview"?"REPORT_SERIES_CHANGED":
+      action==="series-select"?"SELECTION_CHANGED":"COHORT_CHANGED";
     if (!text.startsWith(prefix) || !text.endsWith("}")) throw new LocalError(changed);
     const raw=text.slice(prefix.length,-1);
     try { return {value:JSON.parse(raw),raw}; }
@@ -211,6 +213,12 @@ export async function call(action, args) {
  */
 export async function control(action, args) {
   return /** @type {ControllerMap[K][1]} */ (await post("/v1/action", {action,args}));
+}
+
+/** @param {ReportSeriesInput} args */
+export async function reportSeriesPreview(args) {
+  const body={action:"report-series-preview",args};
+  return /** @type {{value:ReportSeriesPreview;raw:string}} */ (await post("/v1/action",body,true));
 }
 
 /** @param {SelectionDesign} design */
