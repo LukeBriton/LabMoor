@@ -215,7 +215,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
 
 def capabilities() -> Record:
     from ..agent import controller
-    from . import training
+    from . import cohort, training
 
     return dict(
         api=API,
@@ -244,6 +244,7 @@ def capabilities() -> Record:
             screening.FORMAT,
             "trainer-history-1",
             plan_watch.FORMAT,
+            cohort.FORMAT,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
