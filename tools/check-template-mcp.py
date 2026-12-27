@@ -274,7 +274,7 @@ def current(case, mcp, entry):
     with running(case) as stack:
         health = case.call("health")
         assert health["build"] == identity.build() and health["version"] == labmoor.__version__
-        assert health["schema"] == 8010 and "grid-templates-1" in health["features"]
+        assert health["schema"] == 8011 and "grid-templates-1" in health["features"]
         assert "plan-watch-1" in health["features"]
         project, other = [
             case.call("register", "--name", name)["project"]["id"] for name in mcp["NAMES"]
@@ -287,7 +287,7 @@ def current(case, mcp, entry):
         def issue(role, *binding):
             token = grant(case, project, role, *binding)
             private.append(token)
-            peer = connect(mcp, entry, case, stack, token, role, 8010, private)
+            peer = connect(mcp, entry, case, stack, token, role, 8011, private)
             assert peer.call("plans", plan=foreign["id"])["items"] == []
             return peer, token
 
@@ -336,7 +336,7 @@ def current(case, mcp, entry):
             stack,
             project,
             ids,
-            8010,
+            8011,
             [*private, *older, draft["id"], draft["digest"]],
         )
         assert len({p.process.pid for p in (author, executor, peer, reader)}) == 4
@@ -392,7 +392,7 @@ def main():
             dict(
                 edition="wheel" if args.require_wheel else "source",
                 previous=tested,
-                schema=8010,
+                schema=8011,
                 stdio_processes=4 + 2 * len(tested),
                 versions=2,
                 consumed=1,

@@ -13,7 +13,7 @@ import {chromium} from "playwright-core";
 
 import {browserOptions} from "./controller-releases.mjs";
 const {source}=browserOptions(21);
-const schema=8010;
+const schema=8011;
 const root=resolve("src");
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");

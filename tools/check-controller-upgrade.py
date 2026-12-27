@@ -69,6 +69,8 @@ SCHEMAS = {
     19: 8009,
     20: 8009,
     21: 8010,
+    22: 8010,
+    23: 8011,
 }
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
@@ -1159,7 +1161,9 @@ def check(base, args, release, wheel, successor):
         assert "grid-templates-1" in after["operator_features"]
         if old_version >= 8007:
             previous_menu = {
-                k: v for k, v in after["mcp"].items() if k != "watch" or old_version >= 8009
+                k: v
+                for k, v in after["mcp"].items()
+                if (k != "watch" or old_version >= 8009) and (k != "race" or old_version >= 8011)
             }
             assert before["mcp"] == previous_menu
     if successor >= 17:
@@ -1168,6 +1172,14 @@ def check(base, args, release, wheel, successor):
     if successor >= 20:
         assert "local-cohort-1" in after["operator_features"]
         assert ("local-cohort-1" in before.get("operator_features", [])) == (release >= 20)
+    if version >= 8011:
+        assert "race-observer-1" in after["operator_features"]
+        assert ("race" in before["mcp"]) == (old_version >= 8011)
+        assert after["mcp"]["race"] == [
+            "labmoor_controller_health",
+            "labmoor_controller_race_status",
+            "labmoor_controller_race_curve",
+        ]
     if version >= 8010:
         assert "local-race-1" in after["operator_features"]
         assert ("local-race-1" in before.get("operator_features", [])) == (old_version >= 8010)
@@ -1566,7 +1578,7 @@ def main():
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 21)
+    successor = pinned.get(args.candidate_sha256, 23)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

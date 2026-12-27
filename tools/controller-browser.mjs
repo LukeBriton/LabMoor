@@ -2,7 +2,7 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7 through --dev21 to run against the corresponding older release.
+ * Add --dev7 through --dev22 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
  * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
@@ -12,7 +12,7 @@
  * LABMOOR_TEST_DEV13_PYTHON=/absolute/dev13/python ... --source --restore-dev13
  * LABMOOR_TEST_DEV14_PYTHON=/absolute/dev14/python ... --source --restore-dev14
  * LABMOOR_TEST_DEV15_PYTHON=/absolute/dev15/python ... --source --restore-dev15
- * LABMOOR_TEST_DEV21_PYTHON=/absolute/dev21/python ... --source --restore-dev21
+ * LABMOOR_TEST_DEV22_PYTHON=/absolute/dev22/python ... --source --restore-dev22
  * LABMOOR_TEST_DEV19_PYTHON=/absolute/dev19/python ... --source --restore-dev19
  * LABMOOR_TEST_DEV18_PYTHON=/absolute/dev18/python ... --source --restore-dev18
  * LABMOOR_TEST_DEV17_PYTHON=/absolute/dev17/python ... --source --restore-dev17
@@ -1168,7 +1168,7 @@ async function run() {
     assert.equal(snapshot.diagnostics.schema,schema);
     assert.deepEqual(snapshot.diagnostics.active_grants,{
       read:0,prepare:0,execute:0,...(schema>=8004?{submit:0}:{}),...(schema>=8006?{report:0}:{}),
-      ...(schema>=8009?{watch:0}:{}),UNKNOWN:0
+      ...(schema>=8009?{watch:0}:{}),...(schema>=8011?{race:0}:{}),UNKNOWN:0
     });
     assert(snapshot.diagnostics.storage.ledger_bytes>0);
     assert.equal(snapshot.diagnostics.queue.states.QUEUED,15);

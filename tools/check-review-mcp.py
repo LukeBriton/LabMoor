@@ -111,7 +111,9 @@ def exercise(case):
     problem = mcp["problem"]
     health = case.call("health")
     assert health["build"] == identity.build() and health["version"] == labmoor.__version__
-    assert health["schema"] in (8007, 8008, 8009, 8010) and "plan-review-1" in health["features"]
+    assert (
+        health["schema"] in (8007, 8008, 8009, 8010, 8011) and "plan-review-1" in health["features"]
+    )
     assert case.call("pause")["mode"] == "PAUSED"
     main, other = [case.call("register", "--name", name)["project"]["id"] for name in mcp["NAMES"]]
     hidden = case.call("draft", "--project", other, "--seeds", 4, "--rates", 30, "--epochs", 1)[
