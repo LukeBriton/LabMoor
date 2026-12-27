@@ -72,7 +72,7 @@ async function launch({uri,origin}) {
     if (url===origin+"/v1/action") {
       const {action,args}=req.postDataJSON();
       if (!["index","detail","drafts","snapshot","review","approve","replan","withdraw",
-        "matrix-preview","matrix-view","matrix-save"].includes(action)) { errors++; return route.abort(); }
+        "argument-review","matrix-preview","matrix-view","matrix-save"].includes(action)) { errors++; return route.abort(); }
       calls.push({action,args});
       if (intercept && intercept.action===action) {
         const fault=intercept;
@@ -111,13 +111,28 @@ async function screen(key,focus) {
     await page.screenshot({path:join(folder,"research-matrix-"+key+".png"),animations:"disabled"});
   }
   const overflow=await page.evaluate(()=>[document.documentElement,
-    ...document.querySelectorAll(".research-matrix,.matrix-line,.matrix-row,.matrix-base,.dialog-body,.page-heading")]
+    ...document.querySelectorAll(".research-matrix,.argument-row,.argument-panel,.matrix-line,.matrix-row,.matrix-base,.dialog-body,.page-heading")]
       .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1)
       .map(el=>[el.tagName,el.clientWidth,el.scrollWidth]));
   if (overflow.length) console.error("Overflow at %s · %j",key,overflow);
   assert.equal(overflow.length,0);
 }
 
+const choose=async index=>{
+  await find('#argument-result [data-action=argument-apply][data-value="'+index+'"]').press("Enter");
+  await idle();
+};
+async function inspectArguments(parent,confirm,key) {
+  await button("argument-review").press("Enter");
+  await ready("#argument-result [data-action=argument-apply]");
+  assert.deepEqual(last("argument-review"),{plan:parent,confirm});
+  assert.equal(await find(".argument-row").count(),4);
+  assert((await find(".argument-row").first().textContent()).includes("第 3 行"));
+  assert(!(await find("#argument-result").textContent()).includes("fixture never runs"));
+  await screen(key,find("#argument-result"));
+  await choose(1);
+  assert.equal(await input("position").inputValue(),"2");
+}
 const input=name=>find("#matrix-form [name="+name+"]");
 const rows=()=>find(".matrix-row");
 const row=n=>rows().nth(n-1);
@@ -183,8 +198,21 @@ async function seedReview({parent,snapshot,confirm,argv}) {
   await find("#dialog[open]").waitFor();
   assert.deepEqual(last("snapshot"),{plan:parent});
   await close();
-  await input("position").selectOption("2");
-  await input("unit_position").selectOption("4");
+  step("reject stale argument evidence, then select two positions from the original snapshot");
+  assert.equal(count("argument-review"),0);
+  intercept={action:"argument-review",send:async route=>{
+    const response=await route.fetch();
+    const packet=await response.json();
+    packet.result.rows[0].line=33;
+    await route.fulfill({response,json:packet});
+  }};
+  await button("argument-review").click();
+  await ready("#argument-result [role=alert]");
+  assert.equal(await find("[data-action=argument-apply]").count(),0);
+  await inspectArguments(parent,confirm,"arguments");
+  await choose(3);
+  assert.equal(await input("axis").inputValue(),"seed");
+  assert.equal(await input("unit_position").inputValue(),"4");
   await input("units").fill("0\n17");
   await input("values").fill("1e-3\n3e-4");
   await screen("editor");
@@ -232,6 +260,16 @@ async function seedReview({parent,snapshot,confirm,argv}) {
   assert.equal(await find('[data-action="matrix-save"]').count(),0);
   await preview();
   digest=await checkPreview(parent,confirm,argv,spec);
+  await choose(5);
+  assert.equal(await input("axis").inputValue(),"fold");
+  assert.equal(await input("unit_position").inputValue(),"6");
+  assert.equal(await input("values").inputValue(),spec.values.join("\n")+"\n");
+  assert.equal(await input("units").inputValue(),spec.units.join("\n"));
+  assert.equal(await rows().count(),0);
+  assert.equal(await find("[data-action=matrix-save]").count(),0);
+  await choose(3);
+  await preview();
+  assert.equal(await checkPreview(parent,confirm,argv,spec),digest);
   await row(1).locator("summary").press("Enter");
   await screen("review",row(1));
   await button("matrix-save").press("Enter");
@@ -345,10 +383,11 @@ async function foldRecovery({parent,confirm,argv}) {
   await ready("#matrix-form");
   const spec={values:["A","a","Adam_2","2E+1"],axis:"fold",
     units:["999999","17","9","0"],position:2,unit_position:6};
-  await input("position").selectOption("2");
-  await input("unit_position").selectOption("6");
+  await inspectArguments(parent,confirm,"phone-arguments");
+  await choose(5);
+  assert.equal(await input("axis").inputValue(),"fold");
+  assert.equal(await input("unit_position").inputValue(),"6");
   await input("values").fill(spec.values.join("\n"));
-  await input("axis").selectOption("fold");
   await input("units").fill(spec.units.join("\n"));
   await screen("phone-editor",input("values"));
   await preview();

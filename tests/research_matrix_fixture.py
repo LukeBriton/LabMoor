@@ -17,11 +17,24 @@ def exercise(folder: Path) -> None:
     from labmoor import transport
     from labmoor.research import drafts, matrix, records
 
+    sample = (
+        b"import argparse\np = argparse.ArgumentParser()\n"
+        b"p.add_argument('--lr', type=float, required=True)\n"
+        b"p.add_argument('--seed', type=int)\n"
+        b"p.add_argument('--fold', type=int)\n"
+        b"p.add_argument('--epochs', type=int)\n"
+        b"raise RuntimeError('fixture never runs')\n"
+    )
+    # The peer checks that a later approved submit uses these exact frozen bytes.
     peer = Local(folder)
-    with patch.object(transport, "_run", side_effect=peer.receive):
+    with (
+        patch("test_research_control.SAMPLE", sample),
+        patch.object(transport, "_run", side_effect=peer.receive),
+    ):
         peer.setup()
         initial = list(peer.commands)
         argv = ["--lr", "1e-3", "--seed", "0", "--fold", "2", "--epochs", "100", "中文 <b>"]
+        (folder / "项目" / "run.py").write_bytes(sample)
         parent = freeze(peer, argv=argv)
         (folder / "项目" / "run.py").write_bytes(b"print('changed')\n")
 

@@ -898,6 +898,8 @@ async function agentAction(action,value) {
 
 /** @param {string} action @param {string} value */
 async function press(action,value) {
+  if (action==="argument-review") return matrix.inspect(viewingMatrix);
+  if (action==="argument-apply" && viewingMatrix()) return matrix.apply(value);
   if (action==="matrix-save") return saveMatrix(value);
   if (route.page==="matrix" && action==="zone") {
     toggleZone();

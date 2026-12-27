@@ -138,6 +138,19 @@ type Plan = {
   environment: string | null; cooperative: boolean; cost: MaybeNumber;
   references: (Reference & {identity: string})[];
 };
+type ArgumentHint = {
+  index:number;value:number|null;line:number|null;
+  kind:"integer"|"real"|"text"|"flag"|"custom"|"unknown";
+  role:"rate"|"batch"|"seed"|"fold"|"other";
+  use:"parameter"|"seed"|"fold"|null;
+  code:"MATCH"|"UNDECLARED"|"REPEATED"|"INLINE"|"CUSTOM"|"SWITCH"|"MISSING_VALUE"|
+    "CHECK_INTEGER"|"CHECK_REAL"|"CHECK_TYPE"|"CHECK_UNIT"|"OUTSIDE_MATRIX";
+};
+type TrainingArgs = {
+  format:"research-arguments-1";plan:string;confirm:string;snapshot:string;entry:string;digest:string;
+  status:"LEXICAL"|"PARTIAL"|"UNSUPPORTED"|"SOURCE_LIMIT"|"MULTIPLE_PARSERS"|"DUPLICATE_DECLARATION";
+  declarations:number;missing:number[];rows:ArgumentHint[];unmapped:number;
+};
 type TrainingSample = {
   step?:number; steps?:number; epoch?:number; epochs?:number; iteration?:number; iterations?:number;
   batch?:number; batches?:number; round?:number; rounds?:number; samples?:number;
@@ -486,6 +499,7 @@ type RecoveryPage = {
   items:RecoveryRow[];next:string|null;evidence:string;
 };
 type ApiMap = {
+  "argument-review":[{plan:string;confirm:string},TrainingArgs];
   "matrix-preview":[MatrixSpec,ResearchMatrix];
   "matrix-save":[MatrixSpec & {review:string},ResearchMatrix];
   "matrix-view":[{matrix:string},ResearchMatrix];

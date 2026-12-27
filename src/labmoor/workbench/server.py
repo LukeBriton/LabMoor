@@ -71,6 +71,7 @@ FILES = {
             "compose",
             "experiments",
             "matrix",
+            "arguments",
             "charts",
             "dialogs",
             "templates",

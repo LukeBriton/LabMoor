@@ -204,6 +204,19 @@ a, button, input, select, textarea { transition: background-color .14s, color .1
 .research-matrix .note { margin-bottom: 5px; }
 .research-matrix .panel { min-width: 0; }
 .research-matrix .panel > .actions, .research-matrix header .micro { margin-top: 12px; }
+.argument-panel .micro { margin: 4px 0 0; }
+.argument-panel ul { list-style: none; padding: 0; margin: 8px 0; }
+.argument-head { margin-top: 18px; }
+.argument-row { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(150px,auto); gap: 8px 16px; padding: 10px 0; align-items: center; border-top: 1px solid var(--line); }
+.argument-row .inline { min-width: 0; }
+.argument-row code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.argument-row .btn { justify-self: end; }
+#argument-feedback { font-weight: 600; margin: 8px 0 0; }
+#argument-feedback:empty { display: none; }
+@media (max-width: 760px) {
+  .argument-row { grid-template-columns: minmax(0,1fr) auto; }
+  .argument-row .inline { grid-column: 1 / -1; }
+}
 .research-matrix .matrix-base { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
 .matrix-base > .inline { font-size: 13px; color: var(--muted); gap: 6px 18px; }
 .matrix-base > .inline strong { color: var(--ink); }

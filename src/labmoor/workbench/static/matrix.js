@@ -1,6 +1,7 @@
 import {call,LocalError} from "./api.js";
 import {button,byId,bytes,explain,hash,html,link,mib,mount,note,option,pairRow,runtimeLimit,short,status} from "./common.js";
 import {open} from "./dialogs.js";
+import * as hints from "./arguments.js";
 
 const sha=/^[a-f0-9]{64}$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -235,6 +236,7 @@ export function content(key) {
     </section>`}
     ${form && source?.settings?html`
       ${baseline(source.settings,source.id,source.snapshot)}
+      ${hints.panel()}
       ${editor(source.settings)}`:
       batch?.saved?html`${baseline(batch.settings,batch.parent,batch.snapshot)}${rows(batch)}`:
       !issue && html`<section class="panel pad">
@@ -255,6 +257,29 @@ function specification(form,base) {
   return {plan:base.id,confirm:base.confirm,position:Number(fields.get("position")),values:lines("values"),
     axis:/** @type {"seed"|"fold"} */ (fields.get("axis")),
     unit_position:Number(fields.get("unit_position")),units:lines("units")};
+}
+
+/** @param {()=>boolean} viewing */
+export async function inspect(viewing) {
+  if (!source?.settings || !viewing()) return;
+  const base=source,box=byId("argument-result");
+  const active=()=>source===base && box.isConnected && viewing();
+  try {
+    const content=await hints.review(base,box);
+    if (!active()) return;
+    mount(box,content);
+  } catch (error) {
+    const code=errorCode(error);
+    if (!active()) return;
+    mount(box,problem(code));
+  }
+  box.focus({preventScroll:true});
+  box.scrollIntoView({block:"nearest"});
+}
+
+/** @param {string} key */
+export function apply(key) {
+  if (source) hints.apply(source,key);
 }
 
 let revision=0;
