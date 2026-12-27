@@ -1,5 +1,6 @@
 /** Real installed CPU launcher, operator CLI, and disposable Chromium profiles.
  * LABMOOR_TEST_PYTHON=/absolute/python node tools/check-installed-return.mjs --wheel FILE --sha256 SHA
+ * Append --after-eight-hours to leave the real service idle with all browsers closed.
  * Use an independently trusted local wheel. No existing application or controller is an input.
  */
 import {strict as assert} from "node:assert";
@@ -10,16 +11,18 @@ import {basename,dirname,isAbsolute,join,resolve} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
 import {fileURLToPath,pathToFileURL} from "node:url";
 
-const [fileFlag,file,pinFlag,pin]=process.argv.slice(2);
+const [fileFlag,file,pinFlag,pin,duration]=process.argv.slice(2);
+const longTest=duration==="--after-eight-hours";
+let idleSeconds=0;
 const python=process.env.LABMOOR_TEST_PYTHON;
 const executablePath=process.env.LABMOOR_CHROMIUM;
 const local=path=>path && isAbsolute(path) && !/^[/\\]{2}/.test(path);
-if (process.argv.length!==6 || fileFlag!=="--wheel" || pinFlag!=="--sha256" ||
+if (process.argv.length!==(longTest?7:6) || fileFlag!=="--wheel" || pinFlag!=="--sha256" ||
     !file || !local(resolve(file)) || !/^labmoor-[0-9a-z.]+-py3-none-any\.whl$/.test(basename(file)) ||
     !/^[0-9a-fA-F]{64}$/.test(pin) || !local(python) || !local(tmpdir()) ||
     (executablePath && !local(executablePath)) || process.env.PWDEBUG || process.env.DEBUG ||
     process.env.NODE_DEBUG || process.env.NODE_DEBUG_NATIVE) {
-  console.error("Use --wheel FILE --sha256 SHA with LABMOOR_TEST_PYTHON, local paths and no debug logging.");
+  console.error("Use --wheel FILE --sha256 SHA [--after-eight-hours] with LABMOOR_TEST_PYTHON, local paths and no debug logging.");
   process.exit(2);
 }
 
@@ -267,6 +270,18 @@ async function exercise() {
     await remember(page);
   });
 
+  if (longTest) {
+    stage="idle across the eight-hour bearer lifetime";
+    const interval=8*3600+120;
+    const since=process.hrtime.bigint(),utc=Date.now();
+    console.log(JSON.stringify({stage,version:report.version,from:new Date(utc).toISOString(),
+      earliestRevisit:new Date(utc+interval*1000).toISOString()}));
+    await sleep(interval*1000);
+    idleSeconds=Number((process.hrtime.bigint()-since)/1000000000n);
+    assert(idleSeconds>8*3600 && Date.now()-utc>8*3600*1000);
+    await online();
+    assert(!pending() && active.instance===original.instance);
+  }
   stage="revisit after browser exit";
   const url=await revisit();
   await profile("separate",async context=>{
@@ -344,7 +359,7 @@ try {
     cleanup();
   }
   console.log(JSON.stringify({
-    version:report.version,chromium:browserVersion,installedLocalCPU:true,
+    version:report.version,chromium:browserVersion,installedLocalCPU:true,idleSeconds,
     failedRevisitPreservedTab:true,rememberedAfterExit:true,sameService:true,
     separateProfileDenied:true,simulatedDesktopHandoff:true,explicitPairingRevoked:true,
     stoppedRevisitRefused:true,restartRequiredPairing:true,cleaned:true
