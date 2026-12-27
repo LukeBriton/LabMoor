@@ -1,6 +1,6 @@
 # 本机指标文件
 
-适用 controller/1。dev11 和 dev12 使用 8005，dev13 和 dev14 使用 8006，dev15 使用 8007，dev16 和 dev17 使用 8008，dev18 至 dev20 使用 8009，dev21 和 dev22 使用 8010，dev23 至 dev27 使用 8011。已有 CSV 或 JSONL 的研究者可以在
+适用 controller/1。dev11 和 dev12 使用 8005，dev13 和 dev14 使用 8006，dev15 使用 8007，dev16 和 dev17 使用 8008，dev18 至 dev20 使用 8009，dev21 和 dev22 使用 8010，dev23 至 dev28 使用 8011。已有 CSV 或 JSONL 的研究者可以在
 本机按拆分和计数片段核对曲线，查到原始行，再导出逐字节相同的文件。
 手工导入的资料单独存放，不归入训练任务、Run、Attempt、审批或检查点。
 从 dev24 起可在[预检与转换](44-file-preview.md)中检查完整原件，确认后单独导入。

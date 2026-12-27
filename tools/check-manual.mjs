@@ -151,6 +151,12 @@ async function navigate() {
   await anchor("chapter-45-回查矩阵和处理缺项");
   await page.locator('#chapter-45 a[href="#chapter-39-如何阅读"]').click();
   await anchor("chapter-39-如何阅读");
+  await page.locator('#contents a[href="#chapter-48"]').click();
+  await anchor("chapter-48");
+  await page.locator('#chapter-48 .topics a[href="#chapter-48-复核旧报告"]').click();
+  await anchor("chapter-48-复核旧报告");
+  await page.locator('#chapter-48 a[href="#chapter-42"]').click();
+  await anchor("chapter-42");
   await page.locator('#contents a[href="#chapter-47"]').click();
   await anchor("chapter-47");
   await page.locator('#chapter-47 .topics a[href="#chapter-47-处理缺项"]').click();
@@ -209,6 +215,9 @@ async function layouts() {
   stage="return to local installation guide";
   await page.locator('a[href="START-HERE.html"]').click();
   await page.waitForURL(url("START-HERE.html"));
+  await page.locator('a[href="Manual.html#chapter-48"]').click();
+  await anchor("chapter-48");
+  await page.locator('a[href="START-HERE.html"]').click();
   await page.locator('a[href="Manual.html#chapter-47"]').click();
   await anchor("chapter-47");
   await page.locator('a[href="START-HERE.html"]').click();
