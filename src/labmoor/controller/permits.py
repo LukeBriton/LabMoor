@@ -28,7 +28,9 @@ def check_index(db: DB, *, adding: bool = False) -> None:
         require(count < MAX_GRANTS, "GRANT_LIMIT")
 
 
-def _proof(db: DB, kind: str, key: str, project: str, evidence: str) -> int:
+def _proof(
+    db: DB, kind: str, key: str, project: str, evidence: str, *, at: str | None = None
+) -> int:
     events = db.execute(
         "SELECT * FROM events WHERE kind=? AND subject=? LIMIT 2", (kind, key)
     ).fetchall()
@@ -39,6 +41,7 @@ def _proof(db: DB, kind: str, key: str, project: str, evidence: str) -> int:
         prior
         and type(prior[0]) is str
         and type(event["at"]) is str
+        and (at is None or event["at"] == at)
         and event["actor"] == OPERATOR
         and event["project"] == project
         and event["task"] is None
@@ -168,6 +171,8 @@ def _watch_seconds(db: DB, data: Record) -> int:
     try:
         codec.timestamp(at)
         codec.timestamp(data["expires"])
+        if data["revoked"] is not None:
+            codec.timestamp(data["revoked"])
     except Problem as exc:
         raise Problem("GRANT_DENIED", 3) from exc
     duration = datetime.fromisoformat(data["expires"]) - datetime.fromisoformat(at)
@@ -197,7 +202,9 @@ def issued(
         require(origin < sequence, "GRANT_DENIED", 3)
         _watch_seconds(db, data)
     if data["revoked"] is not None:
-        revoked = _proof(db, "REVOKED", data["id"], data["project"], digest(data))
+        # Older roles recorded the row and its event with separate clock reads.
+        at = data["revoked"] if "watch" in data else None
+        revoked = _proof(db, "REVOKED", data["id"], data["project"], digest(data), at=at)
         require(sequence < revoked, "GRANT_DENIED", 3)
     else:
         require(
