@@ -96,7 +96,11 @@ def test_private_fields_never_forwarded_and_schema_change_withholds_results(endp
     assert "GRANT_DENIED" in str(invoke(endpoint, "plans"))
 
 
-def test_signed_and_stdio_delegates_cannot_access_templates_or_replay_operator_receipts(service):
+# Each role has a fresh signed endpoint so this access test stays below its burst ceiling.
+@pytest.mark.parametrize("role", ROLES)
+def test_signed_and_stdio_delegates_cannot_access_templates_or_replay_operator_receipts(
+    service, role
+):
     home = service
     operator(home, "pause")
     project = operator(home, "register", name="本机试验")["project"]["id"]
@@ -137,9 +141,15 @@ def test_signed_and_stdio_delegates_cannot_access_templates_or_replay_operator_r
     assert len(queued) == 1 and queued[0]["seed"] == 19
     operator(home, "cancel", task=queued[0]["id"])
     report = operator(home, "report-save", tasks=[queued[0]["id"]])["report"]
-    reader = issue("report", report=report["id"], digest=report["sha256"])
+    if role == "report":
+        peer = issue("report", report=report["id"], digest=report["sha256"])
+    elif role == "prepare":
+        peer = author
+    elif role == "submit":
+        peer = submit
+    else:
+        peer = issue(role)
     outsider = issue("read", other)
-    peers = [issue("read"), author, issue("execute"), submit, reader]
     assert not receive(outsider, "plans", plan=ref["plan"])["structuredContent"]["items"]
     with pytest.raises(Problem, match="PERMISSION_DENIED"):
         client.call(home, "plans", dict(project=project), grant=outsider.key)
@@ -147,39 +157,38 @@ def test_signed_and_stdio_delegates_cannot_access_templates_or_replay_operator_r
     private = (LABEL, "template", "TEMPLATE_SAVED", template["id"], template["digest"])
     before = client.call(home, "events", dict(limit=50))
     assert sum(row["kind"] == "TEMPLATE_SAVED" for row in before["items"]) == 1
-    for role, peer in zip(ROLES, peers, strict=True):
-        assert client.call(home, "health", {}, grant=peer.key)["role"] == role
-        for action, args in (
-            ("templates", dict(template=template["id"])),
-            ("template-save", save),
-            ("template-apply", apply),
-        ):
-            with pytest.raises(Problem, match="PERMISSION_DENIED"):
-                client.call(home, action, args, grant=peer.key)
-            assert "NOT_SHARED" in str(receive(peer, action.replace("-", "_"), **args))
+    assert client.call(home, "health", {}, grant=peer.key)["role"] == role
+    for action, args in (
+        ("templates", dict(template=template["id"])),
+        ("template-save", save),
+        ("template-apply", apply),
+    ):
+        with pytest.raises(Problem, match="PERMISSION_DENIED"):
+            client.call(home, action, args, grant=peer.key)
+        assert "NOT_SHARED" in str(receive(peer, action.replace("-", "_"), **args))
 
-        for action, args in (
-            [("health", {}), ("shared-summary", {})]
-            if role == "report"
-            else [
-                ("health", {}),
-                ("plans", dict(plan=ref["plan"])),
-                ("events", dict(limit=50)),
-                ("tasks", {}),
-                ("task", dict(task=queued[0]["id"])),
-            ]
-        ):
-            signed = client.call(home, action, args, grant=peer.key)
-            reply = receive(peer, action.replace("-", "_"), **args)
-            data = reply["structuredContent"]
-            assert data == json.loads(reply["content"][0]["text"])
-            hidden = (*private, original["id"], original["digest"])
-            assert all(token not in str((signed, data)) for token in hidden)
-            if action == "plans":
-                for payload in (signed, data):
-                    (plan_row,) = payload["items"]
-                    assert plan_row["review"]["status"] == "CONSUMED"
-                    assert plan_row["digest"] == ref["digest"] and plan_row["seeds"] == [19]
+    for action, args in (
+        [("health", {}), ("shared-summary", {})]
+        if role == "report"
+        else [
+            ("health", {}),
+            ("plans", dict(plan=ref["plan"])),
+            ("events", dict(limit=50)),
+            ("tasks", {}),
+            ("task", dict(task=queued[0]["id"])),
+        ]
+    ):
+        signed = client.call(home, action, args, grant=peer.key)
+        reply = receive(peer, action.replace("-", "_"), **args)
+        data = reply["structuredContent"]
+        assert data == json.loads(reply["content"][0]["text"])
+        hidden = (*private, original["id"], original["digest"])
+        assert all(token not in str((signed, data)) for token in hidden)
+        if action == "plans":
+            for payload in (signed, data):
+                (plan_row,) = payload["items"]
+                assert plan_row["review"]["status"] == "CONSUMED"
+                assert plan_row["digest"] == ref["digest"] and plan_row["seeds"] == [19]
     assert client.call(home, "events", dict(limit=50)) == before
     assert client.call(home, "templates", {})["items"] == [template]
     assert client.call(home, "template-apply", apply)["plan"] == derived

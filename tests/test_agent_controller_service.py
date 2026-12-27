@@ -14,6 +14,17 @@ from labmoor.execution import codec
 from labmoor.private import Problem, encode
 
 
+def stop_test_service(home):
+    """Only a signed rate refusal is safe to repeat after the one-second window."""
+    try:
+        lifecycle.stop(home)
+    except Problem as exc:
+        if exc.code != "RATE_LIMIT":
+            raise
+        time.sleep(1.05)
+        lifecycle.stop(home)
+
+
 @pytest.fixture
 def service(tmp_path):
     home = tmp_path / "研究 & stdio"
@@ -37,7 +48,7 @@ def service(tmp_path):
             pytest.fail("Isolated controller failed to start")
         finally:
             if not running.done():
-                lifecycle.stop(home)
+                stop_test_service(home)
             running.result(timeout=10)
 
 
@@ -229,3 +240,47 @@ def test_review_ownership_expiry_and_withdrawn_submission(service, monkeypatch):
     operator(service, "revoke", grant=author.key)
     assert "GRANT_REVOKED" in str(invoke(author, "request_review", **query))
     assert items(viewer, "WITHDRAWN")[0]["review"] == closed
+
+
+def test_teardown_recovers_after_one_signed_limit_refusal(tmp_path, monkeypatch):
+    from labmoor.controller import server
+
+    home = tmp_path / "限流"
+    store.initialize(home)
+    original = server.Local.capacity
+    refused = []
+
+    def throttle_once(self):
+        if not refused:
+            refused.append(True)
+            raise Problem("RATE_LIMIT", 4)
+        original(self)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(lifecycle.serve, home)
+        try:
+            deadline = time.monotonic() + 10
+            while lifecycle.status(home)["service"] != "ONLINE":
+                assert not running.done() and time.monotonic() < deadline
+                time.sleep(0.05)
+            with monkeypatch.context() as scope:
+                scope.setattr(server.Local, "capacity", throttle_once)
+                stop_test_service(home)
+            running.result(timeout=10)
+            assert refused == [True] and lifecycle.status(home)["service"] == "STOPPED"
+        finally:
+            if not running.done():
+                lifecycle.stop(home)
+
+
+def test_teardown_will_not_repeat_an_ambiguous_stop(tmp_path, monkeypatch):
+    calls = []
+
+    def unconfirmed(home):
+        calls.append(home)
+        raise Problem("STOP_UNCONFIRMED", 4)
+
+    monkeypatch.setattr(lifecycle, "stop", unconfirmed)
+    with pytest.raises(Problem, match="STOP_UNCONFIRMED"):
+        stop_test_service(tmp_path)
+    assert calls == [tmp_path]
