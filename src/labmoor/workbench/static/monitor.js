@@ -48,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>[8002,8003,8004,8005,8006,8007,8008].includes(health.schema ?? 0);
+export const hasArchive=health=>[8002,8003,8004,8005,8006,8007,8008,8009].includes(health.schema ?? 0);
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -134,11 +134,12 @@ export function diagnosticReview(receipt) {
       ${pairRow("平台与组件",d.platform+" · Python "+d.python+" · SQLite "+d.sqlite)}
       ${pairRow("待处理 / 上限",d.queue.pending+" / "+d.queue.limit)}
       ${pairRow("运行中",d.queue.running)}
-      ${(d.schema===8007 || d.schema===8008) && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
-      ${(d.schema===8007 || d.schema===8008) && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
-      ${[8006,8007,8008].includes(d.schema) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
-      ${d.schema===8008 && d.storage.templates!==undefined && pairRow("参数模板",d.storage.templates+" / "+d.storage.template_limit)}
-      ${d.schema===8008 && d.storage.template_versions!==undefined &&
+      ${[8007,8008,8009].includes(d.schema) && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
+      ${[8007,8008,8009].includes(d.schema) && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
+      ${[8006,8007,8008,8009].includes(d.schema) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
+      ${d.schema===8009 && d.active_grants.watch!==undefined && pairRow("单计划观察授权",d.active_grants.watch+" 份有效")}
+      ${[8008,8009].includes(d.schema) && d.storage.templates!==undefined && pairRow("参数模板",d.storage.templates+" / "+d.storage.template_limit)}
+      ${[8008,8009].includes(d.schema) && d.storage.template_versions!==undefined &&
         pairRow("模板版本",d.storage.template_versions+" / "+d.storage.template_versions_limit)}
       ${pairRow("台账页总量",bytes(d.storage.ledger_bytes))}
       ${pairRow("报告正文",d.storage.reports+" 份 · "+bytes(d.storage.reports_bytes))}
@@ -266,8 +267,8 @@ export async function scheduleReview(task,projects) {
   return {task:task.id,revision:d.revision,priority,held};
 }
 
-/** @param {LocalTask} task */
-function taskStatus(task) {
+/** @param {Pick<LocalTask,"state">} task */
+export function taskStatus(task) {
   switch (task.state) {
     case "QUEUED":return status("WAITING","排队中");
     case "INTERRUPTED":return status("UNCERTAIN","已中断");
@@ -334,7 +335,7 @@ export function taskRows(projects,tasks,selected) {
 
 /** @param {LocalHealth} h @param {LocalProject[]} projects @param {LocalTask[]} tasks
  * @param {LocalPlan[]} plans */
-export function overview(h,projects,tasks,plans) {
+export function overview(h,projects,tasks,plans,watching=false) {
   /** @type {[LocalTaskState,string,string][]} */
   const counters=[["RUNNING","运行中","blue"],["QUEUED","排队",""],
     ["BLOCKED","阻塞","warn"],["SUCCEEDED","已完成","good"],
@@ -368,7 +369,11 @@ export function overview(h,projects,tasks,plans) {
           <div class="spread"><span class="inline"><strong>${projectName(projects,p.project)}</strong>
             ${p.review && planState(p)}</span>${hash(p.id)}</div>
           <div class="spread"><span class="micro">${p.seeds.length*p.rates.length} 项 · ${p.epochs} 轮 · ${time(p.created)}</span>
-            ${button("inspect-plan",planVerb(p),"right","small",p.id)}
+            <div class="actions">
+              ${watching && p.state==="CONSUMED" && !p.continuation &&
+                button("watch-plan","观察进度","pulse","small",p.id)}
+              ${button("inspect-plan",planVerb(p),"right","small",p.id)}
+            </div>
           </div>
         </li>`)}</ul>`:empty("还没有计划","新建实验并保存草稿，执行前可以逐项核对。","flask")}
       </article>
@@ -465,7 +470,7 @@ export function sample(point) {
 }
 
 /** @param {LocalProject[]} projects @param {LocalTrace} trace @param {boolean} archival */
-export function detail(projects,trace,archival) {
+export function detail(projects,trace,archival,watching=false) {
   const t=trace.task;
   const cause=trace.continuation_reason;
   const reason=cause?(continuationReasons[cause] || cause):"目前无法核对续训条件。";
@@ -476,6 +481,7 @@ export function detail(projects,trace,archival) {
         <p class="micro">种子 ${t.seed} · 学习率 ${rate(t.rate)} · ${order(t)}</p>
       </div>
       <div class="actions">
+        ${watching && !t.continuation && button("watch-plan","观察整个计划","pulse","small",t.plan)}
         ${scheduleButton(t)}
         ${button("clone-task","复制参数","copy","small","",false,"复制参数，从第 1 轮开始训练")}
         ${button("depend","设为前置任务","plus","small")}
