@@ -48,7 +48,7 @@ const decisions={
 };
 
 /** @param {LocalHealth} health */
-export const hasArchive=health=>[8002,8003,8004,8005,8006,8007,8008,8009].includes(health.schema ?? 0);
+export const hasArchive=health=>[8002,8003,8004,8005,8006,8007,8008,8009,8010].includes(health.schema ?? 0);
 
 /** @param {LocalHealth} health */
 export function mode(health) {
@@ -134,12 +134,12 @@ export function diagnosticReview(receipt) {
       ${pairRow("平台与组件",d.platform+" · Python "+d.python+" · SQLite "+d.sqlite)}
       ${pairRow("待处理 / 上限",d.queue.pending+" / "+d.queue.limit)}
       ${pairRow("运行中",d.queue.running)}
-      ${[8007,8008,8009].includes(d.schema) && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
-      ${[8007,8008,8009].includes(d.schema) && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
-      ${[8006,8007,8008,8009].includes(d.schema) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
-      ${d.schema===8009 && d.active_grants.watch!==undefined && pairRow("单计划观察授权",d.active_grants.watch+" 份有效")}
-      ${[8008,8009].includes(d.schema) && d.storage.templates!==undefined && pairRow("参数模板",d.storage.templates+" / "+d.storage.template_limit)}
-      ${[8008,8009].includes(d.schema) && d.storage.template_versions!==undefined &&
+      ${[8007,8008,8009,8010].includes(d.schema) && pairRow("待审 / 批准过期",d.queue.requested_reviews+" / "+d.queue.expired_approvals)}
+      ${[8007,8008,8009,8010].includes(d.schema) && pairRow("已拒绝 / 已撤回批准",d.queue.plans.DECLINED+" / "+d.queue.plans.WITHDRAWN)}
+      ${[8006,8007,8008,8009,8010].includes(d.schema) && pairRow("单份报告授权",d.active_grants.report+" 份有效")}
+      ${[8009,8010].includes(d.schema) && d.active_grants.watch!==undefined && pairRow("单计划观察授权",d.active_grants.watch+" 份有效")}
+      ${[8008,8009,8010].includes(d.schema) && d.storage.templates!==undefined && pairRow("参数模板",d.storage.templates+" / "+d.storage.template_limit)}
+      ${[8008,8009,8010].includes(d.schema) && d.storage.template_versions!==undefined &&
         pairRow("模板版本",d.storage.template_versions+" / "+d.storage.template_versions_limit)}
       ${pairRow("台账页总量",bytes(d.storage.ledger_bytes))}
       ${pairRow("报告正文",d.storage.reports+" 份 · "+bytes(d.storage.reports_bytes))}
