@@ -29,7 +29,7 @@
 | [dev24 3a639d8](evidence/P09/dev24.md) | 只启动 8011，可[预检与转换训练日志](44-file-preview.md) | dev23 同结构，核对和备份后停机切换。未登记的预检随进程结束丢弃 |
 | [dev25 4a7d254](evidence/P09/dev25.md) | 沿用 8011，原研究工作台新增[参数矩阵](45-research-matrix.md) | 合成根先停机再切换。研究 v1 保留原草稿和审计，旧版按单项查看 |
 | [dev26 ad2568e](evidence/P09/dev26.md) | 沿用 8011，合成工作台可[复核 TensorBoard 标量](46-tensorboard-scalars.md) | 已转换指标继续按原格式独立导入，预览内容不进入备份 |
-| dev27 `8d45e0e` | 沿用 8011，新增[验证集选步](47-validation-selection.md) | 原始导入保持可读，设计和证据单独下载。操作员在原根或已核实的恢复根复算 |
+| [dev27 8d45e0e](evidence/P09/dev27.md) | 沿用 8011，新增[验证集选步](47-validation-selection.md) | 原始导入保持可读，设计和证据单独下载。操作员在原根或已核实的恢复根复算 |
 | dev28 | 沿用 8011，研究 v1 可[复核已保存报告](48-research-report-library.md) | 复核不升级原件。报告和原行仍归原研究根，合成根不能打开 |
 | research v1 研究模式 | 原工作台和既有 3.1 至 3.4 合同 | 不经此流程导入。新多实验比较报告使用 v3，旧应用可能无法读回。v1/v2 保留历史口径 |
 

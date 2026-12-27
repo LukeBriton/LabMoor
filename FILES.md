@@ -61,6 +61,7 @@ Project files, relative to the repository root.
 - `docs/45-research-matrix.md`
 - `docs/46-tensorboard-scalars.md`
 - `docs/47-validation-selection.md`
+- `docs/48-research-report-library.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -147,6 +148,7 @@ Project files, relative to the repository root.
 - `docs/adr/0084-research-matrix.md`
 - `docs/adr/0085-tensorboard-scalars.md`
 - `docs/adr/0086-validation-selection.md`
+- `docs/adr/0087-research-report-library.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -597,6 +599,8 @@ Project files, relative to the repository root.
 - `src/labmoor/research/recovery.py`
 - `src/labmoor/research/refusals.py`
 - `src/labmoor/research/registration.py`
+- `src/labmoor/research/report_library.py`
+- `src/labmoor/research/report_projection.py`
 - `src/labmoor/research/reporting.py`
 - `src/labmoor/research/requalification.py`
 - `src/labmoor/research/resource_book.py`
@@ -681,6 +685,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/planner.js`
 - `src/labmoor/workbench/static/racing.js`
 - `src/labmoor/workbench/static/recovery.js`
+- `src/labmoor/workbench/static/reportlibrary.js`
 - `src/labmoor/workbench/static/returnkey.js`
 - `src/labmoor/workbench/static/screening.js`
 - `src/labmoor/workbench/static/selection.js`
@@ -692,6 +697,7 @@ Project files, relative to the repository root.
 - `tests/browser_fixture.py`
 - `tests/browser_return_fixture.py`
 - `tests/installed_peer.py`
+- `tests/report_library_fixture.py`
 - `tests/research_matrix_fixture.py`
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_controller.py`
@@ -860,6 +866,8 @@ Project files, relative to the repository root.
 - `tests/test_research_registration.py`
 - `tests/test_research_registration_compare.py`
 - `tests/test_research_registration_report.py`
+- `tests/test_research_report_library.py`
+- `tests/test_research_report_projection.py`
 - `tests/test_research_reporting.py`
 - `tests/test_research_requalification.py`
 - `tests/test_research_reservation_view.py`
@@ -933,6 +941,8 @@ Project files, relative to the repository root.
 - `tools/check-racing.py`
 - `tools/check-recovery-scale.py`
 - `tools/check-recovery.mjs`
+- `tools/check-report-library.mjs`
+- `tools/check-report-library.py`
 - `tools/check-report-mcp.py`
 - `tools/check-report-share.mjs`
 - `tools/check-research-matrix.mjs`

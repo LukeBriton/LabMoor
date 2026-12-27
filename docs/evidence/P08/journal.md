@@ -873,3 +873,11 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
   全量的两个项目边界失败，改用仓库外临时目录后，定向与完整复验通过。
   两处初始日志保留，详见[首次失败与补测](../P09/dev27.md#首次失败与补测)。
 - 15:05 UTC 用户追加每台登记模型上限反馈，纳入本轮末版 dev33。未扩大现场范围。
+
+## 53 · 2026-12-27 UTC · dev28 复核已保存的研究报告
+
+- 从 `candidate/dev27` 的 `7afb2ad` 合入 `slice/archive28` 的 `73568df`。ADR 0087，
+  [第 48 章](../../48-research-report-library.md)。`report-list`、`report-show`、`report-rows` 与 `report-curve` 限于原研究根的已保存报告。
+  复核旧指标来源、缺件与损坏，禁止重新生成旧报告或隐式补读。
+- 仍采用 SQLite 8011、controller/1、research v1 和既有 Runner。仅做隔离本机验证，
+  沿用第 50 节收尾范围。
