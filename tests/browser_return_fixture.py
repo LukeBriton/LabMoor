@@ -83,6 +83,10 @@ def main() -> None:
                     break
                 if command == "advance":
                     shift += 8 * 3600 + 90
+                elif command == "near-end":
+                    shift += 8 * 3600 - 50
+                elif command == "one-minute":
+                    shift += 60
                 elif command == "reopen":
                     if isinstance(app, controller.Local):
                         app.open_page({})

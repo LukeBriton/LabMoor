@@ -99,7 +99,8 @@ async function release(id) {
 
 export async function forgetBrowser() {
   if (!bearer || !binding) throw new LocalError("BROWSER_CHANGED");
-  await ensure();
+  // Don't renew an unexpired tab just because it is in the overlap period.
+  if (browserSession().seconds===0) await ensure();
   await exclusive(()=>release(binding));
 }
 

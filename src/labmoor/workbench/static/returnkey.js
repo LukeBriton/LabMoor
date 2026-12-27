@@ -9,8 +9,8 @@ export function supported() {
   catch { return false; }
 }
 
-/** @returns {Promise<IDBDatabase>} */
-function open() {
+/** @param {boolean} create @returns {Promise<IDBDatabase>} */
+function open(create) {
   return new Promise((resolve,reject)=>{
     const request=indexedDB.open(DATABASE,1);
     const fail=()=>reject(new Error("BROWSER_STORAGE"));
@@ -19,7 +19,7 @@ function open() {
     request.onblocked=()=>{blocked=true; window.clearTimeout(timeout); fail();};
     request.onerror=()=>{window.clearTimeout(timeout); fail();};
     request.onupgradeneeded=()=>{
-      if (!blocked) request.result.createObjectStore(STORE);
+      if (create && !blocked) request.result.createObjectStore(STORE);
       else request.transaction?.abort();
     };
     request.onsuccess=()=>{
@@ -39,7 +39,7 @@ function open() {
  * @returns {Promise<ReturnKey|undefined>}
  */
 async function transact(change) {
-  const db=await open();
+  const db=await open(typeof change==="object");
   try {
     return await new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,change?"readwrite":"readonly");

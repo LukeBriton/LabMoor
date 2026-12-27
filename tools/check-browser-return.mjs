@@ -277,7 +277,10 @@ async function exercise(service) {
   });
 
   step("independent profile");
-  await profile(service,"fresh",context=>open(context,service,"denied"));
+  await profile(service,"fresh",async context=>{
+    const locked=await open(context,service,"denied");
+    assert(await locked.evaluate(async()=>!(await indexedDB.databases()).some(db=>db.name==="labmoor-browser-1")));
+  });
 
   step("restarted browser");
   await profile(service,"personal",async context=>{
@@ -300,12 +303,18 @@ async function exercise(service) {
     step("forget");
     const sibling=await open(context,service,"remembered");
     await choose(page,service,"remembered",{screen:"desktop",cancel:true});
+    step("forget during final minute");
+    await service.signal("near-end");
+    await page.clock.fastForward((8*3600-50)*1000);
     await choose(page,service,"remembered",{screen:"mobile"});
     step("revoked sibling");
     await deniedReload(sibling,service,true);
     step("kept current tab");
     await page.reload();
     await ready(page,service,"tab");
+    step("forget kept original deadline");
+    await service.signal("one-minute");
+    await deniedReload(page,service,false);
     await page.close();
     await sibling.close();
     step("forgotten profile");
@@ -354,7 +363,7 @@ try {
     edition:source?"source":"wheel",version,chromium:browserVersion,workbenches:["research","controller"],
     defaultTab:true,rememberedRestart:true,freshProfileDenied:true,
     simulatedJumpSeconds:delay/1000,activeTabResumed:true,expiredTabReloaded:true,
-    forgottenProfileDenied:true,siblingRevoked:true,manualPairingRevoked:true
+    noImplicitStorage:true,forgetPreservedDeadline:true,forgottenProfileDenied:true,siblingRevoked:true,manualPairingRevoked:true
   }));
 } catch {
   // Browser and subprocess failures may include a private URL. Report no raw diagnostics.

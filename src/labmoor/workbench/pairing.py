@@ -130,10 +130,14 @@ class Session:
                     self._renew(now)
                 return dict(bearer=self._bearer, seconds=int(self.deadline - now))
 
-            require(self._active(header, now, current=op != "info"), "SESSION_REQUIRED", 3)
+            require(
+                self._active(header, now, current=op not in ("info", "forget")),
+                "SESSION_REQUIRED",
+                3,
+            )
+            end = self.deadline if self._matches(self._bearer, header) else self._previous_until
             if op == "info":
                 require(body.keys() == {"op"}, "INVALID_REQUEST")
-                end = self.deadline if self._matches(self._bearer, header) else self._previous_until
                 return dict(
                     remembered=bool(self._binding), binding=self._binding, seconds=int(end - now)
                 )
@@ -146,6 +150,7 @@ class Session:
             require(op == "forget" and body.keys() == {"op", "binding"}, "INVALID_REQUEST")
             self._binding_matches(body["binding"])
             self._clear_return()
+            self.deadline = end
             self._bearer = token_hex(32)
             return dict(bearer=self._bearer, seconds=int(self.deadline - now))
 

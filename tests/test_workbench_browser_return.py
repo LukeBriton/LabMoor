@@ -88,6 +88,19 @@ def test_overlap_preserves_only_original_deadline_and_forget_preserves_remaining
         assert not active(app, kept["bearer"])
 
 
+def test_forget_in_another_tab_uses_that_tabs_original_deadline(peer, clock):
+    with live(peer.home) as app:
+        current = auth(app)
+        entry = operation(app, "remember", current)
+        clock.now += pairing.SESSION_SECONDS - 30
+        sibling = operation(app, **response(app, entry))["bearer"]
+        kept = operation(app, "forget", current, binding=entry["binding"])
+        assert kept["seconds"] == 30 and active(app, kept["bearer"])
+        assert not active(app, current) and not active(app, sibling)
+        clock.now += 30
+        assert not active(app, kept["bearer"])
+
+
 def test_parallel_browser_returns_share_one_term_and_challenges_are_single_use(peer, clock):
     with live(peer.home) as app:
         token = auth(app)
