@@ -489,6 +489,19 @@ def evaluate(
     return planner.ranked(request, rows), details
 
 
+def input_identity(settings: Record, inputs: Record) -> str:
+    """Bind a validated job to its requested environment, references and device count."""
+    return wire.h(
+        "input",
+        dict(
+            inputs=inputs,
+            environment=settings["environment"],
+            references=settings["references"],
+            gpu_count=settings["gpu_count"],
+        ),
+    )
+
+
 def build(
     home: Path,
     db: sqlite3.Connection,
@@ -509,15 +522,7 @@ def build(
     require(not offline or choice["selected"] is None, "LOCAL_DRAFT", 3)
     selected = choice["selected"]
     ready = bool(selected and choice["candidates"][0]["status"] == "ELIGIBLE")
-    identity = wire.h(
-        "input",
-        dict(
-            inputs=inputs,
-            environment=settings["environment"],
-            references=settings["references"],
-            gpu_count=settings["gpu_count"],
-        ),
-    )
+    identity = input_identity(settings, inputs)
     body = dict(
         **ids,
         settings=settings,

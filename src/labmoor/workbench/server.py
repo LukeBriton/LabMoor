@@ -69,6 +69,7 @@ FILES = {
             "recovery",
             "compose",
             "experiments",
+            "matrix",
             "charts",
             "dialogs",
             "templates",
