@@ -6,7 +6,7 @@ import re
 import sqlite3
 
 from ..execution import ledger
-from ..private import Record, decode, digest, encode, require
+from ..private import Problem, Record, decode, digest, encode, require
 from . import audit_rows
 
 _TRANSPORT = {"research-submit", "research-status", "research-read", "research-cancel"}
@@ -89,10 +89,11 @@ def _submissions(
         position, expected = submits.pop(key)
         intent = decode(raw, code)
         attempt = intent.get("attempt")
+        if not isinstance(attempt, str):
+            raise Problem(code, 5)
         require(
             intent.get("operation") == "submit"
             and intent.get("id") == key
-            and isinstance(attempt, str)
             and attempt in attempts
             and encode(intent) == raw
             and digest(intent) == expected,
