@@ -10,7 +10,23 @@ from pathlib import Path
 import pytest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-KIT = runpy.run_path(str(TOOLS / "build-candidate.py"))["offline_kit"]
+BUILD = runpy.run_path(str(TOOLS / "build-candidate.py"))
+KIT = BUILD["offline_kit"]
+
+
+def test_offline_links_preserve_examples_and_never_point_outside_kit():
+    template = (TOOLS / "candidate-start.html").read_text("utf-8")
+    guides = re.findall('href="([^"]+)"', template)
+    paths = (*("docs/" + name for name in guides), "examples/trainer.synthetic.json")
+    examples = re.compile(r"```.*?```", re.S)
+    for name in guides:
+        doc = (TOOLS.parent / "docs" / name).read_bytes()
+        flat = BUILD["offline_links"](doc, paths).decode("utf-8")
+        assert examples.findall(flat) == examples.findall(doc.decode("utf-8"))
+        for link in re.findall(r"\]\(([^()\s]+)\)", examples.sub("", flat)):
+            assert link.partition("#")[0] in {*guides, "trainer.synthetic.json"}
+        if name == "37-trainer-history.md":
+            assert "(trainer.synthetic.json)" in flat and "docs/adr/0072-" in flat
 
 
 def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):

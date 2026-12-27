@@ -294,6 +294,30 @@ def export(commit, folder):
                 stream.write(archive.read(info))
 
 
+def offline_links(data: bytes, paths: tuple[str, ...]) -> bytes:
+    """Adapt this project's relative Markdown links to the flat offline kit."""
+
+    def local(match: re.Match[str]) -> str:
+        title, reference = match.groups()
+        filename, fragment, anchor = reference.partition("#")
+        origin = filename[3:] if filename.startswith("../") else "docs/" + filename
+        if origin in paths:
+            return f"[{title}]({PurePosixPath(origin).name}{fragment}{anchor})"
+        # Preserve the source location without suggesting the file is installed.
+        return f"{title}（源码仓库 `{origin}`）"
+
+    result = []
+    fenced = False
+    for line in data.decode("utf-8").splitlines(keepends=True):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            line = re.sub(r"\[([^\[\]\n]+)\]\(([^()\s]+)\)", local, line)
+        result.append(line)
+    verify(not fenced, "unclosed guide example")
+    return "".join(result).encode("utf-8")
+
+
 def offline_kit(output, version, timestamp, items):
     """Package flat files with source-controlled times and independently check each byte."""
     kit = output / f"LabMoor-{version}-offline.zip"
@@ -405,7 +429,7 @@ def build(commit, dest):
             template = template.replace(key, value)
         guide.write_bytes(template.encode("utf-8"))
         support = [manifest, cmd, guide]
-        for path in (
+        paths = (
             "tools/install-local.py",
             "docs/27-local-controller.md",
             "docs/28-controller-mcp.md",
@@ -421,9 +445,12 @@ def build(commit, dest):
             "examples/trainer.synthetic.json",
             "examples/metrics.synthetic.csv",
             "examples/metrics.candidate.synthetic.csv",
-        ):
+        )
+        for path in paths:
             data = (src / path).read_bytes()
             safe(path, data)
+            if path.endswith(".md"):
+                data = offline_links(data, paths)
             target = output / Path(path).name
             target.write_bytes(data)
             support.append(target)

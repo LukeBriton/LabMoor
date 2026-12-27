@@ -49,6 +49,8 @@ Project files, relative to the repository root.
 - `docs/33-measurement-comparison.md`
 - `docs/34-plan-review.md`
 - `docs/35-grid-templates.md`
+- `docs/36-report-screening.md`
+- `docs/37-trainer-history.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -120,6 +122,8 @@ Project files, relative to the repository root.
 - `docs/adr/0069-plan-review.md`
 - `docs/adr/0070-grid-templates.md`
 - `docs/adr/0071-report-screening.md`
+- `docs/adr/0072-trainer-history.md`
+- `docs/adr/0073-reproducible-builds.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -357,6 +361,7 @@ Project files, relative to the repository root.
 - `examples/snapshot-project/message.txt`
 - `examples/snapshot.toml`
 - `examples/ssh.synthetic.conf`
+- `examples/trainer.synthetic.json`
 - `package-lock.json`
 - `package.json`
 - `pyproject.toml`
@@ -429,6 +434,8 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/server.py`
 - `src/labmoor/controller/shared_report.py`
 - `src/labmoor/controller/store.py`
+- `src/labmoor/controller/trainer_cli.py`
+- `src/labmoor/controller/trainer_history.py`
 - `src/labmoor/controller/training.py`
 - `src/labmoor/controller/worker.py`
 - `src/labmoor/easytier.py`
@@ -610,6 +617,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/monitor.js`
 - `src/labmoor/workbench/static/paired.js`
 - `src/labmoor/workbench/static/planner.js`
+- `src/labmoor/workbench/static/screening.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
 - `src/labmoor/workbench/static/training.js`
@@ -630,6 +638,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_study.py`
 - `tests/test_agent_template_projection.py`
 - `tests/test_candidate_package.py`
+- `tests/test_candidate_reproducibility.py`
 - `tests/test_capabilities.py`
 - `tests/test_cleanup.py`
 - `tests/test_cli.py`
@@ -651,6 +660,7 @@ Project files, relative to the repository root.
 - `tests/test_controller_maintenance.py`
 - `tests/test_controller_paired.py`
 - `tests/test_controller_permits.py`
+- `tests/test_controller_publication.py`
 - `tests/test_controller_report_grants.py`
 - `tests/test_controller_reports.py`
 - `tests/test_controller_reviews.py`
@@ -660,6 +670,8 @@ Project files, relative to the repository root.
 - `tests/test_controller_series_cli.py`
 - `tests/test_controller_series_codec.py`
 - `tests/test_controller_shared_report.py`
+- `tests/test_controller_trainer_cli.py`
+- `tests/test_controller_trainer_history.py`
 - `tests/test_controller_training.py`
 - `tests/test_controller_upgrade_history.py`
 - `tests/test_dispatch.py`
@@ -801,10 +813,12 @@ Project files, relative to the repository root.
 - `tools/check-report-share.mjs`
 - `tools/check-review-mcp.py`
 - `tools/check-routes.py`
+- `tools/check-screening.mjs`
 - `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`
 - `tools/check-template-mcp.py`
 - `tools/check-tensorboard.py`
+- `tools/check-trainer-history.py`
 - `tools/check-ui.mjs`
 - `tools/controller-browser.mjs`
 - `tools/install-local.py`

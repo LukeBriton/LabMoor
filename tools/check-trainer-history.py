@@ -37,6 +37,21 @@ def exercise(case):
     proof = (out / "provenance.json").read_bytes()
     rows = out / "measurements.jsonl"
     raw = rows.read_bytes()
+    check = [*chosen, "--verify", out, "--accept", preview["digest"]]
+    assert case.call(*check)["verified"]
+    altered = raw.replace(b"0.70", b"0.80")
+    assert altered != raw and len(altered) == len(raw)
+    rows.write_bytes(altered)
+    case.call(*check, error="TRAINER_VERIFY")
+    assert rows.read_bytes() == altered
+    rows.write_bytes(raw)
+    assert case.call(*check)["verified"]
+    source.write_bytes(data.replace(b"1e-5", b"-0.0"))
+    case.call(*chosen, error="SERIES_NUMBER")
+    zero = case.call(*chosen, "--omit-zero-lr")["preview"]
+    assert zero["ignored"]["zero_lr"] == 1 and zero["digest"] != preview["digest"]
+    assert zero["output"]["rows"] == 6 and not case.home.exists()
+    source.write_bytes(data)
     assert sha(raw) == preview["output"]["sha256"]
     assert sha(proof) == preview["provenance"]["sha256"]
     assert json.loads(proof)["source"] == preview["source"]
