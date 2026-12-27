@@ -59,6 +59,7 @@ Project files, relative to the repository root.
 - `docs/43-race-observation.md`
 - `docs/44-file-preview.md`
 - `docs/45-research-matrix.md`
+- `docs/46-tensorboard-scalars.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -143,6 +144,7 @@ Project files, relative to the repository root.
 - `docs/adr/0082-lightning-csv.md`
 - `docs/adr/0083-file-preview.md`
 - `docs/adr/0084-research-matrix.md`
+- `docs/adr/0085-tensorboard-scalars.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -476,6 +478,8 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/server.py`
 - `src/labmoor/controller/shared_report.py`
 - `src/labmoor/controller/store.py`
+- `src/labmoor/controller/tensorboard_events.py`
+- `src/labmoor/controller/tensorboard_wire.py`
 - `src/labmoor/controller/trainer_cli.py`
 - `src/labmoor/controller/trainer_history.py`
 - `src/labmoor/controller/training.py`
@@ -656,6 +660,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/controller.js`
 - `src/labmoor/workbench/static/dashboard.js`
 - `src/labmoor/workbench/static/dialogs.js`
+- `src/labmoor/workbench/static/eventpreview.js`
 - `src/labmoor/workbench/static/experiments.js`
 - `src/labmoor/workbench/static/filepreview.js`
 - `src/labmoor/workbench/static/grids.js`
@@ -743,6 +748,9 @@ Project files, relative to the repository root.
 - `tests/test_controller_series_cli.py`
 - `tests/test_controller_series_codec.py`
 - `tests/test_controller_shared_report.py`
+- `tests/test_controller_tensorboard_cli.py`
+- `tests/test_controller_tensorboard_events.py`
+- `tests/test_controller_tensorboard_wire.py`
 - `tests/test_controller_trainer_cli.py`
 - `tests/test_controller_trainer_history.py`
 - `tests/test_controller_training.py`
@@ -899,6 +907,7 @@ Project files, relative to the repository root.
 - `tools/check-controller-mixed.mjs`
 - `tools/check-controller-series.py`
 - `tools/check-controller-upgrade.py`
+- `tools/check-event-import.py`
 - `tools/check-file-preview.mjs`
 - `tools/check-grid-templates.mjs`
 - `tools/check-installed-return.mjs`
@@ -908,6 +917,7 @@ Project files, relative to the repository root.
 - `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
 - `tools/check-plan-watch.mjs`
+- `tools/check-pytorch-events.py`
 - `tools/check-race-mcp.py`
 - `tools/check-race-observer.mjs`
 - `tools/check-race-switch.py`
@@ -925,6 +935,7 @@ Project files, relative to the repository root.
 - `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`
 - `tools/check-template-mcp.py`
+- `tools/check-tensorboard.mjs`
 - `tools/check-tensorboard.py`
 - `tools/check-trainer-history.py`
 - `tools/check-transfer-review.mjs`
