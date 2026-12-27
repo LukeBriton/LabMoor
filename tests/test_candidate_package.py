@@ -22,7 +22,7 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
         assert template.count(name) == 1
     assert "<script" not in template and "http://" not in template and "https://" not in template
     names = re.findall('href="([^"]+)"', template)
-    assert len(names) == len(set(names)) == 8 and all(Path(name).name == name for name in names)
+    assert len(names) == len(set(names)) == 9 and all(Path(name).name == name for name in names)
     inputs = [TOOLS.parent / "docs" / name for name in names]
     samples = ["metrics.synthetic.csv", "metrics.candidate.synthetic.csv"]
     for name in samples:

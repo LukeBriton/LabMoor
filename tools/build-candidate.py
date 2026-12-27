@@ -197,6 +197,11 @@ def inspect_sdist(source, package, version):
             "tools/measurements-browser.mjs",
             "tools/check-plan-review.mjs",
             "tools/check-review-mcp.py",
+            "tools/check-grid-templates.mjs",
+            "tools/check-template-mcp.py",
+            "src/labmoor/controller/grid_history.py",
+            "src/labmoor/controller/grid_templates.py",
+            "src/labmoor/workbench/static/grids.js",
             "src/labmoor/controller/review_history.py",
             "src/labmoor/controller/reviews.py",
             "tools/check-alignment.py",
@@ -208,6 +213,7 @@ def inspect_sdist(source, package, version):
             "docs/32-local-measurements.md",
             "docs/33-measurement-comparison.md",
             "docs/34-plan-review.md",
+            "docs/35-grid-templates.md",
             "examples/metrics.synthetic.csv",
             "examples/metrics.candidate.synthetic.csv",
         }
@@ -354,6 +360,7 @@ def build(commit, dest):
             "docs/32-local-measurements.md",
             "docs/33-measurement-comparison.md",
             "docs/34-plan-review.md",
+            "docs/35-grid-templates.md",
             "examples/metrics.synthetic.csv",
             "examples/metrics.candidate.synthetic.csv",
         ):

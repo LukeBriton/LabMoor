@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev14 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev15 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -31,6 +31,7 @@ DEV11_PIN = "950c99dc76302f79d0849072b82094a8b7022d516b445598ae5d8e1282ce20d4"
 DEV12_PIN = "8b34dbfe17c89590910bf90604988a527ac457ba8d0c77bd7e28005746d65983"
 DEV13_PIN = "7b2398603c508daebdc4bf6ada2772b9b832a167a218fed457aeefdcaaf6f8f0"
 DEV14_PIN = "3752d006446a3331b9222d558770b6de6ff7a44d927393aeb8f25c79a01a0b03"
+DEV15_PIN = "c9ea660577efdbc8ae76c0f47cb9c78c5971641db6d7bfb4737ea51b409f2cbb"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -40,8 +41,20 @@ PINS = {
     12: DEV12_PIN,
     13: DEV13_PIN,
     14: DEV14_PIN,
+    15: DEV15_PIN,
 }
-SCHEMAS = {7: 8001, 8: 8002, 9: 8003, 10: 8004, 11: 8005, 12: 8005, 13: 8006, 14: 8006, 15: 8007}
+SCHEMAS = {
+    7: 8001,
+    8: 8002,
+    9: 8003,
+    10: 8004,
+    11: 8005,
+    12: 8005,
+    13: 8006,
+    14: 8006,
+    15: 8007,
+    16: 8008,
+}
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
 )
@@ -278,6 +291,7 @@ def verify_rows(old, target, before, after, fixtures):
             (8004, "SELECT * FROM grant_plans ORDER BY grant_id"),
             (8006, "SELECT * FROM grant_reports ORDER BY grant_id"),
             (8007, "SELECT * FROM review_actions ORDER BY seq"),
+            (8008, "SELECT * FROM grid_templates ORDER BY seq"),
             (
                 8005,
                 "SELECT id,label,format,size,sha256,received,created,rows,receipt,overview "
@@ -364,6 +378,10 @@ def migrate(
     assert summary["counts"]["shared"] == retired + report_shares
     assert summary["counts"]["reports"] == int(before >= 8002)
     measurement_counts(summary["counts"], before, fixtures, restoring=False)
+    if before >= 8008:
+        assert summary["counts"]["templates"] == 1 and summary["counts"]["template_versions"] == 2
+    else:
+        assert "templates" not in summary["counts"] and "template_versions" not in summary["counts"]
     with archive.open("rb") as stream:
         pin = hashlib.file_digest(stream, "sha256").hexdigest()
     assert pin == summary["sha256"]
@@ -385,6 +403,9 @@ def migrate(
         assert result["reset_approvals"] == retired
         assert result["revoked"] == retired + report_shares
         measurement_counts(result["counts"], after, fixtures, restoring=True)
+        if after >= 8008:
+            for key in ("templates", "template_versions"):
+                assert result["counts"][key] == summary["counts"].get(key, 0)
     assert all(restored["counts"][k] == 0 for k in ("queued", "approved", "shared"))
     for key in ("points", "tasks", "projects", "plans", "reports", "consumed", "grants"):
         assert restored["counts"][key] == summary["counts"][key]
@@ -847,6 +868,137 @@ def restored_reviews(program, home, expected):
         cli(program, home, "approve", *key, "--digest", proof["digest"], refused={error})
 
 
+def grid_items(program, home, reviews):
+    """Use an old parameter version while pinning the latest history observed."""
+
+    def keep(view, *args, refused=None):
+        result = cli(
+            program,
+            home,
+            "template-save",
+            "--plan",
+            view["plan"],
+            "--digest",
+            view["digest"],
+            "--revision",
+            view["revision"],
+            *args,
+            refused=refused,
+        )
+        return result.get("template")
+
+    assert keep(reviews[0], "--name", "基准 & 变体", refused={"INVALID_NAME"}) is None
+    first = keep(reviews[0], "--name", "基准 变体")
+    key = ["--template", first["id"]]
+    latest = keep(reviews[1], *key, "--head", first["digest"])
+    assert latest["previous"] == first["digest"]
+    history = cli(program, home, "templates", *key)["items"]
+    assert history == [latest, dict(first, head=latest["digest"], head_version=2)]
+    args = ["template-apply", *key, "--version", 1, "--digest", first["digest"], "--head"]
+    cli(program, home, *args, first["digest"], refused={"TEMPLATE_CHANGED"})
+    plan = cli(program, home, *args, latest["digest"], "--rates", 45, "--epochs", 5)["plan"]
+    assert plan["seeds"] == first["seeds"] and plan["rates"] == [45] and plan["epochs"] == 5
+    assert plan["template"] == dict(
+        id=first["id"],
+        version=1,
+        digest=first["digest"],
+        head=latest["digest"],
+        changed=["rates", "epochs"],
+    )
+    assert plan["state"] == "DRAFT" and plan["after"] is None and plan["expires"] is None
+    return history, plan
+
+
+def restored_grids(program, home, history, plan):
+    assert cli(program, home, "templates")["items"] == history[:1]
+    assert cli(program, home, "templates", "--template", history[0]["id"])["items"] == history
+    query = ["--plan", plan["id"]]
+    (item,) = cli(program, home, "plans", *query)["items"]
+    assert item["template"] == plan["template"] and item["digest"] == plan["digest"]
+    assert item["review"]["status"] == "DRAFT"
+    cli(program, home, "enqueue", *query, "--digest", plan["digest"], refused={"APPROVAL_REQUIRED"})
+
+
+def checked_archive(path):
+    with path.open("rb") as stream:
+        return ["--file", path, "--sha256", hashlib.file_digest(stream, "sha256").hexdigest()]
+
+
+def rollback(
+    previous, current, old, target, copy, archive, version, prior, pending, reviews, grids
+):
+    """Switch stopped installations in both directions on disposable data only."""
+    print("Checking rollback to isolated original schema", version, flush=True)
+    base = old.parent
+    original = fingerprints(old)
+    published = fingerprints(target)
+    other = fingerprints(copy)
+    future = checked_archive(base / "第二份.lmb")
+    sources = checked_archive(archive)
+    for folder in (target, copy):
+        assert cli(current, folder, "status")["service"] == "STOPPED"
+        cli(previous, folder, "start", refused={"INCOMPATIBLE"})
+    if version >= 8002:
+        # An old reader must refuse a fully valid newer archive, even in a dry run.
+        rejected = base / "不得创建"
+        siblings = set(base.iterdir())
+        for op in (["verify-backup"], ["restore", "--dry-run"], ["restore"]):
+            cli(previous, rejected, *op, *future, refused={"INCOMPATIBLE"})
+            assert not rejected.exists() and set(base.iterdir()) == siblings
+        assert checked_archive(future[1]) == future
+        assert cli(previous, old, "verify-backup", *sources)["schema"] == version
+    else:
+        print("dev7 has no archive commands, only the retained installation can switch back")
+    assert fingerprints(old) == original and fingerprints(target) == published
+    assert fingerprints(copy) == other
+    if version == 8007:
+        # Also test the backup-only rollback path when the retained installation is unavailable.
+        recovery = base / "原版恢复"
+        preview = cli(previous, recovery, "restore", *sources, "--dry-run")
+        assert not recovery.exists() and preview["schema"] == version
+        restored = cli(previous, recovery, "restore", *sources)
+        assert restored["counts"] == preview["counts"] and restored["blocked"] == 1
+        assert restored["revoked"] == 3 and restored["reset_approvals"] == 2
+        with online(previous, recovery):
+            assert cli(previous, recovery, "health")["mode"] == "PAUSED"
+            unchanged(previous, recovery, prior, version)
+            restored_reviews(previous, recovery, reviews)
+            blocked(previous, recovery, pending)
+        assert fingerprints(old) == original
+    # The original still has pending work. In this fixture explicitly retire it before resuming.
+    with online(previous, old):
+        state = cli(previous, old, "health")
+        assert state["mode"] == "PAUSED" and state["counts"]["QUEUED"] == 1
+        unchanged(previous, old, prior, version)
+        restored_reviews(previous, old, reviews)
+        (earlier,) = cli(previous, old, "projects")["projects"]
+        assert earlier["id"] == pending["project"]
+        saved = cli(previous, old, "task", "--task", pending["id"])["task"]
+        assert saved["state"] == "QUEUED" and saved["id"] == pending["id"]
+        assert cli(previous, old, "cancel", "--task", pending["id"])["task"]["state"] == "CANCELLED"
+        assert cli(previous, old, "task", "--task", pending["id"])["task"]["state"] == "CANCELLED"
+        project = cli(previous, old, "register", "--name", "回退后独立验证")["project"]["id"]
+        approved = plan(previous, old, project, 61)
+        (job,) = cli(previous, old, "enqueue", *approved)["tasks"]
+        assert cli(previous, old, "resume")["mode"] == "RUNNING"
+        finished = task(previous, old, job["id"])
+        assert cli(previous, old, "pause")["mode"] == "PAUSED"
+        assert cli(previous, old, "health")["counts"]["SUCCEEDED"] == len(prior) + 1
+        unchanged(previous, old, [*prior, finished], version)
+    assert cli(previous, old, "status")["service"] == "STOPPED"
+    assert fingerprints(target) == published and fingerprints(copy) == other
+    retained = fingerprints(old)
+    with online(current, target):
+        assert cli(current, target, "health")["mode"] == "PAUSED"
+        assert project not in {item["id"] for item in cli(current, target, "projects")["projects"]}
+        restored_grids(current, target, *grids)
+        blocked(current, target, pending)
+    assert cli(current, target, "status")["service"] == "STOPPED"
+    assert fingerprints(old) == retained and fingerprints(copy) == other
+    assert checked_archive(archive) == sources and checked_archive(future[1]) == future
+    print("Rollback verified: separate histories, one fresh old-version run, both services stopped")
+
+
 def check(base, args, release, wheel, successor):
     old, target = base / "原控制器", base / "恢复 & 数据"
     archive = base / "离线归档.lmb"
@@ -895,10 +1047,15 @@ def check(base, args, release, wheel, successor):
         assert "plan-review-1" in after["operator_features"]
         for role, menu in after["mcp"].items():
             assert ("labmoor_controller_request_review" in menu) == (role in ("prepare", "execute"))
+    if version >= 8008:
+        assert "grid-templates-1" in after["operator_features"]
+        if old_version >= 8007:
+            assert before["mcp"] == after["mcp"]
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
     evidence = None
+    prior_reviews = []
     prior_choices = []
     fixtures = []
     predecessor_prefix = None
@@ -937,6 +1094,8 @@ def check(base, args, release, wheel, successor):
             original_grants.append(limited_grant(previous, old, key))
         if old_version >= 8006:
             original_grants.append(share_frozen(previous, old, evidence["summary"]))
+        if old_version >= 8007:
+            prior_reviews = review_items(previous, old, key)
         if compatible:
             live = cli(previous, old, "health")
             assert live["build"] == before["build"]
@@ -955,6 +1114,7 @@ def check(base, args, release, wheel, successor):
             old_replay,
             pending,
         )
+    prior_history = history.copy()
     original = fingerprints(old)
     print("Checking offline migration and reviewed new run on", after["version"], flush=True)
     restored = migrate(
@@ -982,6 +1142,7 @@ def check(base, args, release, wheel, successor):
     with online(current, target):
         assert cli(current, target, "health")["mode"] == "PAUSED"
         unchanged(current, target, history, version)
+        restored_reviews(current, target, prior_reviews)
         if predecessor_prefix:
             prior = predecessor_prefix["item"]
             item = cli(current, target, "series-info", "--series", prior["id"])["series"]
@@ -1065,6 +1226,9 @@ def check(base, args, release, wheel, successor):
             grants.append(share_frozen(current, target, evidence["summary"]))
         if version >= 8007:
             pending_reviews = review_items(current, target, fresh)
+        if version >= 8008:
+            assert cli(current, target, "templates")["items"] == []
+            grids = grid_items(current, target, pending_reviews)
     if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
@@ -1112,7 +1276,9 @@ def check(base, args, release, wheel, successor):
             if version >= 8004:
                 retired_grants(current, copy, grants)
             if version >= 8007:
-                restored_reviews(current, copy, pending_reviews)
+                restored_reviews(current, copy, [*prior_reviews, *pending_reviews])
+            if version >= 8008:
+                restored_grids(current, copy, *grids)
             if version >= 8005:
                 restored_measurements(current, copy, fixtures)
             assert cli(current, copy, "resume")["mode"] == "RUNNING"
@@ -1126,6 +1292,20 @@ def check(base, args, release, wheel, successor):
         assert fingerprints(target) == published
     assert fingerprints(old) == original and cli(previous, old, "status")["service"] == "STOPPED"
     assert fingerprints(old) == original
+    if version >= 8008 and not compatible:
+        rollback(
+            previous,
+            current,
+            old,
+            target,
+            copy,
+            archive,
+            old_version,
+            prior_history,
+            pending,
+            prior_reviews,
+            grids,
+        )
     print(
         "Installed",
         before["version"],
@@ -1160,6 +1340,8 @@ def check(base, args, release, wheel, successor):
         print("Frozen report binding and receipt preserved without access on the new root")
     if version >= 8007:
         print("Review requests, declined drafts and withdrawn approvals preserved with no dispatch")
+    if version >= 8008:
+        print("Verified both template versions and a pinned, unapproved variant after recovery")
     if successor >= 14:
         print("Compared two recovered sources at exact steps and exported all 512 union rows")
     if predecessor_prefix:
@@ -1178,13 +1360,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev14-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev15-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 15)
+    successor = pinned.get(args.candidate_sha256, 16)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

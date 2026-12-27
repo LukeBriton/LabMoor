@@ -41,6 +41,9 @@ include docs/31-controller-reports.md
 include docs/32-local-measurements.md
 include docs/33-measurement-comparison.md
 include docs/34-plan-review.md
+include docs/35-grid-templates.md
+include tools/check-grid-templates.mjs
+include tools/check-template-mcp.py
 include tools/check-plan-review.mjs
 include tools/check-review-mcp.py
 include examples/metrics.synthetic.csv

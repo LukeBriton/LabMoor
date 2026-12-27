@@ -48,6 +48,7 @@ Project files, relative to the repository root.
 - `docs/32-local-measurements.md`
 - `docs/33-measurement-comparison.md`
 - `docs/34-plan-review.md`
+- `docs/35-grid-templates.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`

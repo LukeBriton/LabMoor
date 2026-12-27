@@ -1,6 +1,6 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev15，controller/1，schema 8007。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev16，controller/1，schema 8008。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)，
@@ -22,7 +22,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev15-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev16-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -50,7 +50,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev15-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev16-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
@@ -80,6 +80,7 @@ Windows 双击 `App\Manage-LabMoor.cmd`。Linux 可运行 `App/Manage-LabMoor`�
    保存草稿后检查全部 6 个组合、优先级和依赖。需要先观察队列时，在总览暂停调度。
 3. 在「草稿与审批」单独批准这个摘要，再入队。批准 300 秒内可消费一次。
    工作台、CLI 与该项目的 execute 授权可能竞争消费同一批准。
+   需要复用参数时，可以[保存版本化模板，另起变体草稿](35-grid-templates.md)。
    多人协作可先[送审、按状态筛选、拒绝或撤回未消费的批准](34-plan-review.md)。
 4. 恢复调度。任务中心显示独立 Run 与 Attempt。点击详情，核对逐轮记录和检查点摘要。
    在结果对比中按种子与学习率核对样本数、缺失、均值和样本标准差。可导出私有文件。
@@ -211,7 +212,7 @@ INTERRUPTED 处理，核对已有检查点再决定是否另批续算。单项�
 `reports_bytes` 只统计库内保存的 JSON。上限不是剩余磁盘空间。
 报告是当前只读快照，不能代替完整性校验。
 `doctor` 另做全库核验，含控制器标识，结果仅留在本机。发现不一致时保留原根，
-勿改数据库或自动重试。dev7 至 dev12 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
+勿改数据库或自动重试。dev7 至 dev15 根会显示 OFFLINE_ONLY，服务状态由原版本确认。
 
 ## 并存与移除
 
