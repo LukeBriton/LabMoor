@@ -95,12 +95,13 @@ function command(role,args=[],cli=false) {
   return [...flags,"-c",entry,role,edition,home,installed?launcher:src,...args];
 }
 
-async function run(program,args) {
+async function run(program,args,cwd=base) {
   return new Promise((resolve,reject)=>{
-    execFile(program,args,{...options,timeout:60000,maxBuffer:131072,encoding:"utf8"},(err,out,stderr)=>{
+    const child=execFile(program,args,{...options,cwd,timeout:60000,maxBuffer:131072,encoding:"utf8"},(err,out,stderr)=>{
       if (err && (!Number.isInteger(err.code) || err.signal || err.killed)) reject(new Error("child"));
       else resolve({code:err?.code??0,out:out.trim(),err:stderr.trim()});
     });
+    child.stdin?.end();
   });
 }
 
@@ -285,10 +286,15 @@ async function refuse(expected,args=[],cli=false) {
   assert(before===pending() && count===returns && !errors);
 }
 
-async function revisit(cli=false) {
+async function revisit(cli=false,shortcut=false) {
   assert(!pending());
   const count=returns;
-  const reply=await run(interpreter,command("secondary",[],cli));
+  // The installed shortcut is the normal second launch. Keep the command
+  // literal and pass the Unicode directory via cwd, never a shell argument.
+  const reply=!shortcut?await run(interpreter,command("secondary",[],cli)):
+    process.platform==="win32"?
+      await run(join(env.SystemRoot,"System32","cmd.exe"),["/d","/c","Open-LabMoor.cmd"],app):
+      await run(join(app,"Open-LabMoor"),[],app);
   assert(reply.code===0 && reply.out==="revisited true" && !reply.err);
   await waitFor(()=>returns>count || errors);
   assert(returns===count+1 && !pending() && !errors);
@@ -318,7 +324,7 @@ async function exercise() {
     await toggle(page,true);
   });
   stage="duplicate after Chromium exit";
-  await revisit();
+  await revisit(false,installed);
   stage="remembered profile";
   await profile("personal",async page=>{
     const proofs=sessionCalls,reads=actions;
@@ -396,7 +402,7 @@ try {
   } finally {
     cleanup();
   }
-  console.log(JSON.stringify({version,chromium:browserVersion,installed,rememberedAfterExit:true,
+  console.log(JSON.stringify({version,chromium:browserVersion,installed,shortcut:installed,rememberedAfterExit:true,
     emptyProfileLocked:true,forgottenLocked:true,returns,failed,pairs,ownerControls:true,cleaned:true}));
 } catch {
   // Suppress all subprocess and browser details, including private launcher names.

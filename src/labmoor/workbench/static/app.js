@@ -475,6 +475,7 @@ function locked(code) {
     <img src="/mark.svg" width="40" height="40" alt="">
     <h1>LabMoor</h1><p role="alert">${code==="SESSION_REQUIRED"?"当前页签没有有效会话。":explain(code)}</p>
     ${returnHelp()}
+    <p>如果使用默认启动方式并已记住浏览器，保留原终端，再次双击原启动器即可请求打开原网址。</p>
     <p>原终端有提示时，输入 <kbd>O</kbd> 并回车返回已记住的浏览器。要重新配对，等当前操作结束后输入 <kbd>R</kbd> 并回车。
       若服务已关闭，请把 PRIVATE_CONTROLLER 替换为原控制端根，重新启动工作台。</p>
     <code>labmoor --home PRIVATE_CONTROLLER workbench</code>

@@ -123,7 +123,7 @@ class Inbox:
         """The accept loop owns delivery. Invalid or partial data must not interrupt it."""
         with suppress(*ERRORS):
             if self.reply and (
-                not self.slot.exists() or time.monotonic_ns() - self.last >= WINDOW_NS
+                not os.path.lexists(self.slot) or time.monotonic_ns() - self.last >= WINDOW_NS
             ):
                 self.reply.remove()
                 self.reply = None
