@@ -53,7 +53,8 @@ def check(issues: list[str], code: str, test: Callable[[], object]) -> None:
         issues.append(code)
 
 
-def approval(db: sqlite3.Connection, home: Path, entry: Record, item: Record) -> None:
+def approval(db: sqlite3.Connection, home: Path, entry: Record, item: Record) -> str:
+    """Verify the original decision and return its witnessed expiry for this read only."""
     stamp = entry["approval"]
     codec.fields(stamp, "plan grant operator at action authority id")
     codec.uuid(stamp["id"])
@@ -94,6 +95,7 @@ def approval(db: sqlite3.Connection, home: Path, entry: Record, item: Record) ->
         and stamp["action"] == "v3-launch",
         "APPROVAL_MISMATCH",
     )
+    return str(grant["expires"])
 
 
 def archived_refusal(home: Path, db: sqlite3.Connection, plan: Record, entry: Record) -> None:

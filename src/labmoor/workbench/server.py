@@ -64,6 +64,7 @@ FILES = {
             "api",
             "common",
             "dashboard",
+            "recovery",
             "compose",
             "experiments",
             "charts",

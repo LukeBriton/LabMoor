@@ -38,6 +38,7 @@ from . import (
     reading,
     readmission,
     records,
+    recovery,
     refusals,
     registration,
     reporting,
@@ -76,6 +77,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "select",
         "prepare-head",
         "verify",
+        "recovery",
         "brief",
         "revoke-brief",
         "share",
@@ -207,6 +209,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             )
         if name == "verify":
             sub.add_argument("--run", help="check only this Run and its original deployment")
+        if name == "recovery":
+            target = sub.add_mutually_exclusive_group()
+            target.add_argument("--run", help="review one original Run, including terminal history")
+            target.add_argument("--before", help="exclusive Run cursor from a preceding page")
+            sub.add_argument("--limit", type=int, help="page of held research Runs, 1 to 25")
         if name == "study":
             sub.add_argument("--file", type=Path, required=True, help="local run declaration")
             sub.add_argument(
@@ -760,6 +767,11 @@ def route(home: Path, args: argparse.Namespace) -> Record:
         )
     if op == "verify":
         return dict(verification=verification.verify(home, args.run))
+    if op == "recovery":
+        filters = {
+            k: vars(args)[k] for k in ("run", "before", "limit") if vars(args)[k] is not None
+        }
+        return dict(recovery=recovery.inspect(home, filters))
     if op == "connections":
         return dict(connections=connections.inspect(home))
     if op == "register-route":

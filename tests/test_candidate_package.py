@@ -16,9 +16,9 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    assert set(links) == {f"Manual.html#chapter-{i}" for i in range(27, 39)}
-    assert len(links) == 12
-    return [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in range(27, 39)]
+    assert set(links) == {f"Manual.html#chapter-{i}" for i in range(27, 40)}
+    assert len(links) == 13
+    return [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in range(27, 40)]
 
 
 def test_offline_links_preserve_examples_and_never_point_outside_kit():

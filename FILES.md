@@ -52,6 +52,7 @@ Project files, relative to the repository root.
 - `docs/36-report-screening.md`
 - `docs/37-trainer-history.md`
 - `docs/38-plan-watch.md`
+- `docs/39-research-recovery.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -126,6 +127,7 @@ Project files, relative to the repository root.
 - `docs/adr/0072-trainer-history.md`
 - `docs/adr/0073-reproducible-builds.md`
 - `docs/adr/0074-plan-watch.md`
+- `docs/adr/0075-research-recovery.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -310,6 +312,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P08/mixed-clients.md`
 - `docs/evidence/P08/paired-browser.md`
 - `docs/evidence/P08/paired.md`
+- `docs/evidence/P08/receipt-race.md`
 - `docs/evidence/P08/report-share-mcp.md`
 - `docs/evidence/P08/report-share-ui.md`
 - `docs/evidence/P08/report-share-values.md`
@@ -332,6 +335,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P09/dev15.md`
 - `docs/evidence/P09/dev16.md`
 - `docs/evidence/P09/dev17.md`
+- `docs/evidence/P09/dev18.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
 - `docs/evidence/P09/dev9.md`
@@ -544,6 +548,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/readmission.py`
 - `src/labmoor/research/receipts.py`
 - `src/labmoor/research/records.py`
+- `src/labmoor/research/recovery.py`
 - `src/labmoor/research/refusals.py`
 - `src/labmoor/research/registration.py`
 - `src/labmoor/research/reporting.py`
@@ -622,6 +627,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/monitor.js`
 - `src/labmoor/workbench/static/paired.js`
 - `src/labmoor/workbench/static/planner.js`
+- `src/labmoor/workbench/static/recovery.js`
 - `src/labmoor/workbench/static/screening.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
@@ -703,6 +709,7 @@ Project files, relative to the repository root.
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
 - `tests/test_offline_manual.py`
+- `tests/test_operator_identity_queries.py`
 - `tests/test_placement.py`
 - `tests/test_process_context.py`
 - `tests/test_production.py`
@@ -756,6 +763,7 @@ Project files, relative to the repository root.
 - `tests/test_research_object_wire.py`
 - `tests/test_research_offline_history.py`
 - `tests/test_research_onboarding.py`
+- `tests/test_research_operator_review.py`
 - `tests/test_research_organization.py`
 - `tests/test_research_plan_replay.py`
 - `tests/test_research_project_scope.py`
@@ -765,7 +773,11 @@ Project files, relative to the repository root.
 - `tests/test_research_reading.py`
 - `tests/test_research_readmission.py`
 - `tests/test_research_readmission_cli.py`
+- `tests/test_research_receipt_race.py`
 - `tests/test_research_recovery.py`
+- `tests/test_research_recovery_compat.py`
+- `tests/test_research_recovery_evidence.py`
+- `tests/test_research_recovery_review.py`
 - `tests/test_research_refusals.py`
 - `tests/test_research_registration.py`
 - `tests/test_research_registration_compare.py`
@@ -824,6 +836,8 @@ Project files, relative to the repository root.
 - `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
 - `tools/check-plan-watch.mjs`
+- `tools/check-recovery-scale.py`
+- `tools/check-recovery.mjs`
 - `tools/check-report-mcp.py`
 - `tools/check-report-share.mjs`
 - `tools/check-review-mcp.py`

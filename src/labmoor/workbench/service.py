@@ -23,6 +23,7 @@ from ..research import (
     organization,
     reading,
     records,
+    recovery,
     registration,
     reporting,
     resource_book,
@@ -118,6 +119,8 @@ class Service:
                 if "run" in args:
                     codec.uuid(args["run"])
                 return verification.verify(self.home, args.get("run"))
+            if action == "recovery":
+                return recovery.inspect(self.home, args)
             if action == "routes":
                 codec.fields(args, "run")
                 return route_recovery.inspect(self.home, args["run"])
