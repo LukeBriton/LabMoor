@@ -38,7 +38,8 @@ def _checking() -> Iterator[None]:
         raise Problem(_CHANGED, 5) from None
 
 
-def _selection(binding: Record) -> str:
+def selection(binding: Record) -> str:
+    """Check every binding, even when several grants share one verified grid."""
     require(type(binding) is dict, "INVALID_REQUEST")
     fields(binding, "plan digest metric threshold")
     stamp, metric = binding["digest"], binding["metric"]
@@ -199,7 +200,7 @@ def _trial(db: DB, key: str, plan: Record, used: sqlite3.Row) -> _Task:
 
 
 def _bound(db: DB, project: str | None, binding: Record) -> tuple[Record, list[_Task]]:
-    key = _selection(binding)
+    key = selection(binding)
     with _checking():
         plan = records.plan_info(db, records.Scope(), key)
         if project is not None:
