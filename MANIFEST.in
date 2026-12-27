@@ -57,6 +57,15 @@ include docs/44-file-preview.md
 include docs/45-research-matrix.md
 include docs/46-tensorboard-scalars.md
 include docs/47-validation-selection.md
+include docs/48-research-report-library.md
+include tools/check-report-library.py
+include tools/check-report-library.mjs
+include tests/report_library_fixture.py
+include src/labmoor/workbench/static/reportlibrary.js
+include src/labmoor/research/report_library.py
+include src/labmoor/research/report_projection.py
+include tests/test_research_report_projection.py
+include tests/test_research_report_library.py
 include tools/check-selection.py
 include tools/check-selection.mjs
 include src/labmoor/workbench/static/selection.js
