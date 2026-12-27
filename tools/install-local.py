@@ -40,9 +40,18 @@ if __name__ == "__main__":
     try:
         from labmoor import installation
         from labmoor.private import Problem
+        pin = "PIN_SHA"
         try:
-            root, report = installation.check(Path(__file__).parent, "PIN_SHA")
+            root, report = installation.check(Path(__file__).parent, pin)
         except Problem as exc:
+            if exc.code == "CONTROLLER_BUSY" and not sys.argv[1:]:
+                try:
+                    installation.revisit(Path(__file__).parent, pin)
+                except Problem as refused:
+                    print("Cannot return to workbench.", refused.code, file=sys.stderr)
+                    raise SystemExit(refused.status) from None
+                print("revisited true")
+                raise SystemExit(0)
             raise SystemExit("Invalid installation or controller. " + exc.code) from None
         if sys.argv[1:] == ["--check"]:
             print(json.dumps(report, sort_keys=True))

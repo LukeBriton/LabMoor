@@ -169,6 +169,19 @@ def audit(app: Path, pin: str) -> tuple[Path, Record, Record, Record | None]:
     return home, report, link, None
 
 
+def revisit(app: Path, pin: str) -> None:
+    """Return to a busy research installation without authorizing any new startup."""
+    from .workbench import revisit as foreground
+
+    app = local_file(app).absolute()
+    link = binding(app, pin)
+    require(link["format"] == "local-2", "CONTROLLER_BUSY", 3)
+    package(app, link["wheel"], link["sha256"])
+    home = Path(link["home"])
+    require(compatibility.identity(home) == link["controller"], "CONTROLLER_CHANGED", 3)
+    foreground.revisit(home, expected=link["controller"])
+
+
 def check(app: Path, pin: str) -> tuple[Path, Record]:
     home, report, _, _ = audit(app, pin)
     return home, report

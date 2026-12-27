@@ -12,7 +12,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from ..private import Problem, Record, decode, encode, local_file, require
 from ..research import access
 from ..research.exposure import code
 from ..snapshot import policy
+from . import revisit
 from .console import ConsoleRequest, Reopen
 from .pairing import Session
 from .service import Authorizer, Service
@@ -154,6 +155,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, home: Path, port: int, authorize: Authorizer | None):
         self.slots = threading.BoundedSemaphore(CONNECTIONS)
         self.terminal: Reopen | None = None
+        self.inbox: revisit.Inbox | None = None
         self.auto_open = False
         super().__init__(("127.0.0.1", port), self.handler())
         self.host = f"127.0.0.1:{self.server_port}"
@@ -194,7 +196,9 @@ class Server(ThreadingHTTPServer):
         self.session.expire()
         self.app.reader.expire()
         request = self.terminal.requested() if self.terminal is not None else ConsoleRequest.NONE
-        if request == ConsoleRequest.OPEN:
+        if request == ConsoleRequest.NONE and self.inbox is not None:
+            self.inbox.poll(lambda: open_return(self))
+        elif request == ConsoleRequest.OPEN:
             open_return(self)
         elif request == ConsoleRequest.REPAIR:
             try:
@@ -429,18 +433,19 @@ def serving(home: Path, port: int = 0, *, authorize: Authorizer | None = None) -
             server.app.reader.close()
 
 
-def open_return(server: Server) -> None:
+def open_return(server: Server) -> str:
     """Return through the original browser without issuing a new pairing file."""
     if server.app.authorize is not None or not server.session.remembered():
         print("No remembered browser. Use R + Enter to pair again.", file=sys.stderr, flush=True)
-        return
+        return revisit.MISSING
     url = server.origin + "/"
     try:
         if server.auto_open and webbrowser.open(url, new=2, autoraise=True):
-            return
+            return revisit.OPENED
     except (OSError, webbrowser.Error):
         pass
     print("Open in the remembered browser:", url, file=sys.stderr, flush=True)
+    return revisit.FAILED
 
 
 def open_page(server: Server) -> None:
@@ -458,10 +463,20 @@ def open_page(server: Server) -> None:
         )
 
 
-def run(home: Path, port: int, auto_open: bool) -> None:
-    with serving(home, port) as server:
+def run(home: Path, port: int, auto_open: bool) -> bool:
+    """Return True only if another foreground process accepted a browser return."""
+    eligible = auto_open and port == 0
+    with ExitStack() as stack:
+        try:
+            server = stack.enter_context(serving(home, port))
+        except Problem as exc:
+            if not eligible or exc.code != "CONTROLLER_BUSY":
+                raise
+            revisit.revisit(home)
+            return True
         server.terminal = Reopen()
         server.auto_open = auto_open
+        server.inbox = stack.enter_context(revisit.listening(server.app.home, eligible))
         print("LabMoor", server.origin, "· Ctrl+C to close", file=sys.stderr, flush=True)
         if server.terminal.enabled:
             print(
@@ -475,3 +490,4 @@ def run(home: Path, port: int, auto_open: bool) -> None:
             server.serve_forever(poll_interval=0.4)
         except KeyboardInterrupt:
             pass
+    return False
