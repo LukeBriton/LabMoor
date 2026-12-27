@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev16 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev17 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -33,6 +33,7 @@ DEV13_PIN = "7b2398603c508daebdc4bf6ada2772b9b832a167a218fed457aeefdcaaf6f8f0"
 DEV14_PIN = "3752d006446a3331b9222d558770b6de6ff7a44d927393aeb8f25c79a01a0b03"
 DEV15_PIN = "c9ea660577efdbc8ae76c0f47cb9c78c5971641db6d7bfb4737ea51b409f2cbb"
 DEV16_PIN = "5d62c329a1a9346471815c4837ba08c3616aec93d7d89ac229a3d2aac5e4fcc8"
+DEV17_PIN = "f9a871362585dc9dbfcfa6f248639a023d9cab47a48233240555a24e5e08272e"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -44,6 +45,7 @@ PINS = {
     14: DEV14_PIN,
     15: DEV15_PIN,
     16: DEV16_PIN,
+    17: DEV17_PIN,
 }
 SCHEMAS = {
     7: 8001,
@@ -57,6 +59,7 @@ SCHEMAS = {
     15: 8007,
     16: 8008,
     17: 8008,
+    18: 8009,
 }
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
@@ -295,6 +298,7 @@ def verify_rows(old, target, before, after, fixtures):
             (8006, "SELECT * FROM grant_reports ORDER BY grant_id"),
             (8007, "SELECT * FROM review_actions ORDER BY seq"),
             (8008, "SELECT * FROM grid_templates ORDER BY seq"),
+            (8009, "SELECT * FROM grant_watches ORDER BY grant_id"),
             (
                 8005,
                 "SELECT id,label,format,size,sha256,received,created,rows,receipt,overview "
@@ -363,6 +367,7 @@ def migrate(
     compatible,
     fixtures=(),
     report_shares=0,
+    watches=0,
     templates=0,
 ):
     """Check independent verification and both refusal directions without editing either root."""
@@ -379,7 +384,7 @@ def migrate(
     assert summary["schema"] == before and summary["counts"]["queued"] == 1
     assert summary["counts"]["consumed"] == decisions
     assert summary["counts"]["approved"] == retired
-    assert summary["counts"]["shared"] == retired + report_shares
+    assert summary["counts"]["shared"] == retired + report_shares + watches
     assert summary["counts"]["reports"] == int(before >= 8002)
     measurement_counts(summary["counts"], before, fixtures, restoring=False)
     if before >= 8008:
@@ -406,7 +411,7 @@ def migrate(
     for result in (rehearsal, restored):
         assert result["blocked"] == 1
         assert result["reset_approvals"] == retired
-        assert result["revoked"] == retired + report_shares
+        assert result["revoked"] == retired + report_shares + watches
         measurement_counts(result["counts"], after, fixtures, restoring=True)
         if after >= 8008:
             for key in ("templates", "template_versions"):
@@ -1030,7 +1035,7 @@ def rollback(
         print("dev7 has no archive commands, only the retained installation can switch back")
     assert fingerprints(old) == original and fingerprints(target) == published
     assert fingerprints(copy) == other
-    if version == 8007:
+    if version in (8007, 8008):
         # Also test the backup-only rollback path when the retained installation is unavailable.
         recovery = base / "原版恢复"
         preview = cli(previous, recovery, "restore", *sources, "--dry-run")
@@ -1042,6 +1047,8 @@ def rollback(
             assert cli(previous, recovery, "health")["mode"] == "PAUSED"
             unchanged(previous, recovery, prior, version)
             restored_reviews(previous, recovery, reviews)
+            if version == 8008:
+                restored_grids(previous, recovery, grids[:1])
             blocked(previous, recovery, pending)
         assert fingerprints(old) == original
     # The original still has pending work. In this fixture explicitly retire it before resuming.
@@ -1129,10 +1136,18 @@ def check(base, args, release, wheel, successor):
     if version >= 8008:
         assert "grid-templates-1" in after["operator_features"]
         if old_version >= 8007:
-            assert before["mcp"] == after["mcp"]
+            previous_menu = {k: v for k, v in after["mcp"].items() if k != "watch"}
+            assert before["mcp"] == previous_menu
     if successor >= 17:
         assert "report-screening-1" in after["operator_features"]
-        assert "report-screening-1" not in before.get("operator_features", [])
+        assert ("report-screening-1" in before.get("operator_features", [])) == (release >= 17)
+    if version >= 8009:
+        assert "plan-watch-1" in after["operator_features"] and "watch" not in before["mcp"]
+        assert after["mcp"]["watch"] == [
+            "labmoor_controller_health",
+            "labmoor_controller_watch_status",
+            "labmoor_controller_watch_curve",
+        ]
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
@@ -1325,6 +1340,24 @@ def check(base, args, release, wheel, successor):
         if version >= 8008:
             restored_grids(current, target, grids)
             grids.append(grid_items(current, target, pending_reviews, "恢复后参数模板"))
+        if version >= 8009:
+            selector = [*review, "--metric", "f1", "--threshold", 700]
+            watched = cli(current, target, "plan-watch", *selector)["watch"]
+            assert watched["held"] == 1 and watched["next_step"] == "REVIEW_HOLDS"
+            grant = cli(
+                current,
+                target,
+                "grant",
+                "--role",
+                "watch",
+                "--seconds",
+                600,
+                "--project",
+                fresh,
+                *selector,
+            )["grant"]
+            assert grant["watch"]["plan"] == waiting["plan"] and grant["role"] == "watch"
+            grants.append(grant)
     if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
@@ -1339,6 +1372,7 @@ def check(base, args, release, wheel, successor):
             len(history) + 2,
             retired=int(version >= 8004),
             report_shares=int(version >= 8006),
+            watches=int(version >= 8009),
             compatible=compatible,
             fixtures=fixtures,
             templates=len(grids),
@@ -1382,6 +1416,12 @@ def check(base, args, release, wheel, successor):
                 restored_reviews(current, copy, [*prior_reviews, *pending_reviews])
             if version >= 8008:
                 restored_grids(current, copy, grids)
+            if version >= 8009:
+                ended = cli(current, copy, "plan-watch", *selector)["watch"]
+                assert ended["plan_digest"] == watched["plan_digest"]
+                assert ended["verdict"] == "INCOMPLETE" and ended["finished"] == 1
+                assert ended["trials"][0]["state"] == "BLOCKED" and ended["held"] == 0
+                assert not (copy / "credentials" / (grant["id"] + ".key")).exists()
             if version >= 8005:
                 restored_measurements(current, copy, fixtures)
             assert cli(current, copy, "resume")["mode"] == "RUNNING"
@@ -1465,13 +1505,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev16-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev17-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 17)
+    successor = pinned.get(args.candidate_sha256, 18)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

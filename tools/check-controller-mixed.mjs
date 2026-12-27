@@ -1,7 +1,7 @@
 /** One disposable controller, browser operator and independent stdio clients.
  * node tools/check-controller-mixed.mjs --source [--expiry]
  * LABMOOR_TEST_PYTHON=/installed/python node tools/check-controller-mixed.mjs --require-wheel
- * Add --dev9 through --dev15 for older releases.
+ * Add --dev9 through --dev17 for older releases.
  */
 import {strict as assert} from "node:assert";
 import {spawn,spawnSync} from "node:child_process";
@@ -14,17 +14,9 @@ import {setTimeout as pause} from "node:timers/promises";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
-const options=process.argv.slice(2);
-const older=options.filter(x=>["--dev9","--dev10","--dev11","--dev12","--dev13","--dev14","--dev15"].includes(x));
-assert(older.length<=1);
-const dev9=older[0]==="--dev9";
-const schema=dev9?8003:older[0]==="--dev10"?8004:older[0]==="--dev11" || older[0]==="--dev12"?8005:older[0]==="--dev15"?8007:older.length?8006:8008;
-const source=options.includes("--source"),expiry=options.includes("--expiry");
-const wheel=options.includes("--require-wheel");
-if (source===wheel || options.some(x=>!["--source","--require-wheel","--expiry",...older].includes(x))) {
-  console.error("Choose --source or --require-wheel and optionally --expiry");
-  process.exit(2);
-}
+import {browserOptions} from "./controller-releases.mjs";
+const {source,schema,older,expiry}=browserOptions(9,{allowExpiry:true});
+const wheel=!source,dev9=older[0]==="--dev9";
 const checkout=fileURLToPath(new URL("../src/",import.meta.url));
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");

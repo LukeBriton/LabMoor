@@ -1,7 +1,7 @@
 """Check template privacy with private controller/1 roots and independent stdio processes.
 
 Use python -I -B tools/check-template-mcp.py --source or --require-wheel. For old services
-also pass --archives DIR containing dev14.zip and dev15.zip as in the evidence document.
+also pass --archives DIR containing dev14.zip, dev15.zip and dev17.zip.
 Only the pinned src/labmoor trees are accepted. No installed controller roots are opened.
 """
 
@@ -14,7 +14,6 @@ import runpy
 import secrets
 import subprocess
 import sys
-import tempfile
 import zipfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -30,6 +29,11 @@ PINNED = {
         "dev15",
         "2ba4617eab7ddd93fffa70addac11d154b715912",
         "ab45ad53563e37716c6274db23239eddb29ee6f21229ae3065709aef1a4e1589",
+    ),
+    8008: (
+        "dev17",
+        "008321380be9faa5f02878855bf2a02e5fd82403",
+        "0efa0ccb79fa53ed8de8f94d81930f65fb0f7d5f6e62ec69d310003f7568309e",
     ),
 }
 COUNTS = dict(read=7, prepare=9, execute=10, submit=8, report=4)
@@ -270,7 +274,8 @@ def current(case, mcp, entry):
     with running(case) as stack:
         health = case.call("health")
         assert health["build"] == identity.build() and health["version"] == labmoor.__version__
-        assert health["schema"] == 8008 and "grid-templates-1" in health["features"]
+        assert health["schema"] == 8009 and "grid-templates-1" in health["features"]
+        assert "plan-watch-1" in health["features"]
         project, other = [
             case.call("register", "--name", name)["project"]["id"] for name in mcp["NAMES"]
         ]
@@ -282,7 +287,7 @@ def current(case, mcp, entry):
         def issue(role, *binding):
             token = grant(case, project, role, *binding)
             private.append(token)
-            peer = connect(mcp, entry, case, stack, token, role, 8008, private)
+            peer = connect(mcp, entry, case, stack, token, role, 8009, private)
             assert peer.call("plans", plan=foreign["id"])["items"] == []
             return peer, token
 
@@ -331,7 +336,7 @@ def current(case, mcp, entry):
             stack,
             project,
             ids,
-            8008,
+            8009,
             [*private, *older, draft["id"], draft["digest"]],
         )
         assert len({p.process.pid for p in (author, executor, peer, reader)}) == 4
@@ -351,7 +356,7 @@ def main():
         "--require-wheel", action="store_true", help="Use the current environment's wheel"
     )
     parser.add_argument(
-        "--archives", type=Path, help="Directory with pinned dev14.zip and dev15.zip"
+        "--archives", type=Path, help="Directory with pinned dev14.zip, dev15.zip and dev17.zip"
     )
     args = parser.parse_args()
     case = None
@@ -362,24 +367,32 @@ def main():
         if args.archives:
             for schema in PINNED:
                 case = None
-                with tempfile.TemporaryDirectory(prefix="lm-original-") as folder:
-                    root = Path(folder).resolve()
+                with HELPERS["disposable"]("lm-original-") as root:
                     source = unpack(args.archives.absolute(), schema, root)
                     case = HELPERS["Check"](["-c", HELPERS["ENTRY"], str(source)], root)
                     previous(case, mcp, entry, schema, source)
                 tested.append(schema)
-        with tempfile.TemporaryDirectory(prefix="lm-grids-") as folder:
-            case = HELPERS["Check"](entry, Path(folder).resolve())
+        with HELPERS["disposable"]("lm-grids-") as folder:
+            case = HELPERS["Check"](entry, folder)
             current(case, mcp, entry)
-    except Exception:
+    except Exception as error:
+        import traceback
+
         stage = case.stage if case else "installation or archive"
-        raise SystemExit(f"Template MCP check failed during {stage}") from None
+        lines = [
+            frame.lineno
+            for frame in traceback.extract_tb(error.__traceback__)
+            if Path(frame.filename).name == Path(__file__).name
+        ]
+        raise SystemExit(
+            f"Template MCP check failed during {stage}, {type(error).__name__} {lines}"
+        ) from None
     print(
         json.dumps(
             dict(
                 edition="wheel" if args.require_wheel else "source",
                 previous=tested,
-                schema=8008,
+                schema=8009,
                 stdio_processes=4 + 2 * len(tested),
                 versions=2,
                 consumed=1,

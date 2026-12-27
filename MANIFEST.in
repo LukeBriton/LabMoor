@@ -33,6 +33,9 @@ include tools/measure-controller.py
 include tools/measure-series.py
 include tools/build-candidate.py
 include tools/candidate-start.html
+include tools/offline-manual.py
+include tools/check-manual.mjs
+include tools/controller-releases.mjs
 include docs/27-local-controller.md
 include docs/28-controller-mcp.md
 include docs/29-local-experiment.md
@@ -44,6 +47,9 @@ include docs/34-plan-review.md
 include docs/35-grid-templates.md
 include docs/36-report-screening.md
 include docs/37-trainer-history.md
+include docs/38-plan-watch.md
+include tools/check-watch-mcp.py
+include tools/check-plan-watch.mjs
 include examples/trainer.synthetic.json
 include tools/check-screening.mjs
 include tools/check-trainer-history.py

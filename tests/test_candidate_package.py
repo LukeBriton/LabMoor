@@ -14,9 +14,16 @@ BUILD = runpy.run_path(str(TOOLS / "build-candidate.py"))
 KIT = BUILD["offline_kit"]
 
 
+def chapters(template):
+    links = re.findall('href="([^"]+)"', template)
+    assert set(links) == {f"Manual.html#chapter-{i}" for i in range(27, 39)}
+    assert len(links) == 12
+    return [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in range(27, 39)]
+
+
 def test_offline_links_preserve_examples_and_never_point_outside_kit():
     template = (TOOLS / "candidate-start.html").read_text("utf-8")
-    guides = re.findall('href="([^"]+)"', template)
+    guides = chapters(template)
     paths = (*("docs/" + name for name in guides), "examples/trainer.synthetic.json")
     examples = re.compile(r"```.*?```", re.S)
     for name in guides:
@@ -37,13 +44,16 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
     for name in ("COMMIT_TEXT", "VERSION_TEXT", "BUILD_TEXT", "WHEEL_TEXT"):
         assert template.count(name) == 1
     assert "<script" not in template and "http://" not in template and "https://" not in template
-    names = re.findall('href="([^"]+)"', template)
-    assert len(names) == len(set(names)) == 11 and all(Path(name).name == name for name in names)
+    names = chapters(template)
     inputs = [TOOLS.parent / "docs" / name for name in names]
     samples = ["metrics.synthetic.csv", "metrics.candidate.synthetic.csv", "trainer.synthetic.json"]
     for name in samples:
         assert name in template
         inputs.append(TOOLS.parent / "examples" / name)
+    manual = tmp_path / "Manual.html"
+    render = runpy.run_path(str(TOOLS / "offline-manual.py"))["render"]
+    manual.write_bytes(render(inputs[: len(names)], inputs[len(names) :]))
+    inputs.append(manual)
     stub = tmp_path / "START-HERE.html"
     stub.write_text(template, encoding="utf-8")
     inputs.append(stub)
@@ -52,7 +62,13 @@ def test_deterministic_unpacked_install_guide_and_internal_hashes(tmp_path):
     repeated = KIT(second, "0.1.0.dev8", "1786400000", inputs)
     assert original.read_bytes() == repeated.read_bytes()
     with zipfile.ZipFile(original) as archive:
-        assert set(archive.namelist()) == {*names, *samples, "START-HERE.html", "SHA256SUMS"}
+        assert set(archive.namelist()) == {
+            *names,
+            *samples,
+            "START-HERE.html",
+            "Manual.html",
+            "SHA256SUMS",
+        }
         hashes = dict(
             line.split("  ")[::-1] for line in archive.read("SHA256SUMS").decode().splitlines()
         )

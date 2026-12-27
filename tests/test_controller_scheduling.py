@@ -302,6 +302,28 @@ def test_held_filter_before_cursor_and_project_scope(service):
             read(service, "tasks", **args)
 
 
+def test_operator_grid_filter_intersects_project_state_and_held_before_paging(service):
+    a, b = project(service), project(service, "另一项目")
+    tasks = queue(service, a, seeds=list(range(5)))
+    plan = tasks[0]["plan"]
+    other = queue(service, a)[0]
+    for task in (tasks[0], tasks[2], tasks[4], other, queue(service, b)[0]):
+        choose(service, task)
+    write(service, "cancel", task=tasks[3]["id"])
+    filters = dict(plan=plan, held=True, state="QUEUED", project=a, limit=2)
+    first = read(service, "tasks", **filters)
+    assert [x["id"] for x in first["items"]] == [tasks[4]["id"], tasks[2]["id"]]
+    choose(service, queue(service, a)[0])
+    second = read(service, "tasks", **filters, before=first["next"])
+    assert second == dict(items=[view(service, tasks[0])], next=None)
+    assert read(service, "tasks", plan=plan, project=b) == dict(items=[], next=None)
+    failed = read(service, "tasks", plan=plan, state="CANCELLED")
+    assert failed == dict(items=[view(service, tasks[3])], next=None)
+    for invalid in (None, True, [], 1, "x", "a" * 33, plan + " "):
+        with pytest.raises(Problem, match="INVALID_REQUEST"):
+            read(service, "tasks", plan=invalid)
+
+
 @pytest.mark.parametrize("role", ["read", "prepare", "execute"])
 def test_role_has_no_operator_scheduling_data_even_on_retry(service, role):
     key = project(service)
@@ -311,7 +333,7 @@ def test_role_has_no_operator_scheduling_data_even_on_retry(service, role):
     choose(service, task, request=request)
     with pytest.raises(Problem, match="PERMISSION_DENIED"):
         choose(service, task, actor=actor, request=request)
-    for params in (dict(state="QUEUED"), dict(held=True)):
+    for params in (dict(state="QUEUED"), dict(held=True), dict(plan=task["plan"])):
         with pytest.raises(Problem, match="INVALID_REQUEST"):
             operations.handle(service, "tasks", params, actor)
     assert "queue" not in operations.handle(service, "health", {}, actor)

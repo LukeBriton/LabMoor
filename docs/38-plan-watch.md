@@ -51,3 +51,31 @@
 > 连接中断不代表任务失败。请先核对[原服务状态](27-local-controller.md)，再重新配对。
 > 签发或撤销后未收到确认，先回到同一根的「Agent 授权」核对记录，不要重复签发。
 > 计划或证据无法核对时，请保留原台账，停止对照旧页面操作。
+
+## 通过 CLI 复核并按需共享
+
+以下命令在已配对的本机根执行。使用候选解释器 `$Python` 和控制根 `$Root` 的绝对路径，
+填入原项目 ID、已入队直接训练的计划 ID 和完整摘要。只看进度时执行第一段即可。
+CLI 使用整数千分数，目标 0.825 填 825，学习率 0.05 填 50。
+
+```powershell
+& $Python -I -B -m labmoor controller --home $Root plan-watch --plan PLAN_ID --digest PLAN_SHA256 --metric accuracy --threshold 825
+& $Python -I -B -m labmoor controller --home $Root tasks --project PROJECT_ID --plan PLAN_ID --held
+```
+
+确认愿意分享进度和准确率后，另行签发十分钟授权。请求键只对应这次决定。
+
+```powershell
+$Issue = [guid]::NewGuid().ToString("N")
+& $Python -I -B -m labmoor controller --home $Root grant --project PROJECT_ID --role watch --seconds 600 --plan PLAN_ID --digest PLAN_SHA256 --metric accuracy --threshold 825 --request $Issue
+```
+
+核对返回的 `grant.watch` 后，按[MCP 配置](28-controller-mcp.md)把 `grant.id`
+填入一个私有客户端。首次调用 `labmoor_controller_watch_status` 的参数是 `{}`。
+要查看种子 17、学习率 0.05 的曲线，可向 `labmoor_controller_watch_curve` 传
+`{"seed":17,"rate":50,"limit":20}`，有非空 `next` 时将它作为下一页的 `after`。
+每次只读一项。撤销命令使用刚才签发的引用。
+
+```powershell
+& $Python -I -B -m labmoor controller --home $Root revoke --grant GRANT_ID
+```
