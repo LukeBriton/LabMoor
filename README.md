@@ -23,7 +23,8 @@ Selecting a suggested batch does not start a connection.
 
 The [dev22 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
-inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
+inspect its metrics after reconnecting. On your own computer, opt in to remember your browser.
+Use `controller --home ROOT revisit` for the same running service. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
 Operators can decline drafts or withdraw unconsumed approvals before jobs enter the queue.
 Operators can save [versioned parameter templates](docs/35-grid-templates.md) and start
@@ -56,8 +57,8 @@ root, [review held attempts offline](docs/39-research-recovery.md) before taking
 
 在独立目录按[启动指南](docs/27-local-controller.md)试用 dev22。用[分轮搜索](docs/41-bounded-racing.md)
 预先核对总预算，再让控制器逐轮选出候选。升级至 8010 需要停机备份和全新恢复目录。
-工作台、CLI 和 MCP
-共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
+在受信的个人电脑上选「记住此浏览器」，关窗后可用启动器或 `controller --home ROOT revisit` 返回运行中的服务。
+工作台、CLI 和 MCP 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
 拒绝草稿或撤回尚未消费的批准。还可以[保存参数模板](docs/35-grid-templates.md)，
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可从封存网格中[按共同种子筛选学习率](docs/36-report-screening.md)并用新种子起草复验。
