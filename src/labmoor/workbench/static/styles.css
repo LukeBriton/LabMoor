@@ -1197,7 +1197,7 @@ select:has(option[data-missing]:checked) { border-color: var(--red); color: var(
 .local-workspace :is(h2,strong,p,.sub,.note) { overflow-wrap:anywhere; }
 .local-workspace .toolbar .inline { flex-wrap:nowrap; }
 .local-workspace :is(.panel,.form-block) .actions { margin-top:12px; }
-.local-workspace :is(.local-list,.local-tasks) .actions { margin-top:0; }
+.local-workspace :is(.local-list,.local-tasks,.browser-panel) .actions { margin-top:0; }
 .local-workspace .form-actions { gap:12px; flex-wrap:wrap; }
 .local-workspace .form-block > label { margin-top:16px; }
 .local-workspace .form-block > label .sub, .local-workspace label .sub { font-weight:400; }

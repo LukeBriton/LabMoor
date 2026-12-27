@@ -4,14 +4,26 @@ import {supported,readKey,removeKey,installKey,answer} from "./returnkey.js";
 const SLOT = "labmoor.controller";
 const DEVICE = "labmoor.remembered";
 let bearer = "", binding = "";
-let available = supported();
+let available = supported(), missingKey = false;
 let expires = 0, monotonicEnd = 0, recheck = false;
 /** @type {Promise<void>|null} */
 let changing = null;
 
 export function browserSession() {
   const ms=Math.min(expires-Date.now(),monotonicEnd-performance.now());
-  return {remembered:Boolean(binding),available,seconds:Math.max(0,Math.floor(ms/1000))};
+  return {remembered:Boolean(binding) && !missingKey,missingKey,available,seconds:Math.max(0,Math.floor(ms/1000))};
+}
+
+// The service can still have a binding after a lost enrollment reply or cleared site data.
+// Keep the existing short session and allow deliberate revocation, without renewing it.
+export async function checkReturnStorage() {
+  if (!bearer || !binding || changing) return;
+  const expected=binding;
+  const record=available?await readKey().catch(()=>undefined):undefined;
+  const missing=record?.binding!==expected;
+  if (changing || expected!==binding || missingKey===missing) return;
+  missingKey=missing;
+  document.dispatchEvent(new Event("labmoor-return-storage"));
 }
 
 /** @param {string} token @param {number} seconds @param {string} id */
@@ -20,6 +32,7 @@ function session(token,seconds,id) {
   expires=Date.now()+1000*seconds;
   monotonicEnd=performance.now()+1000*seconds;
   binding=id;
+  missingKey=false;
   recheck=false;
   try {
     if (token) sessionStorage.setItem(SLOT,token);
@@ -64,7 +77,7 @@ async function exclusive(action) {
 
 async function ensure() {
   if (changing) await changing;
-  if (binding && (recheck || browserSession().seconds<=60)) {
+  if (binding && !missingKey && (recheck || browserSession().seconds<=60)) {
     await exclusive(()=>resume(binding));
   }
   if (!bearer) throw new LocalError("SESSION_REQUIRED");
@@ -93,8 +106,10 @@ export async function rememberBrowser() {
 /** @param {string} id */
 async function release(id) {
   const reply=/** @type {{bearer:string,seconds:number}} */ (await post("/v1/session",{op:"forget",binding:id}));
+  const missing=missingKey;
   session(reply.bearer,reply.seconds,"");
-  await removeKey(id).catch(()=>{available=false;});
+  // Cleanup still checks the binding. A missing database does not rule out a fresh opt-in.
+  await removeKey(id).catch(()=>{if (!missing) available=false;});
 }
 
 export async function forgetBrowser() {
@@ -165,6 +180,7 @@ export async function pair() {
       await post("/v1/session",{op:"info"})
     );
     session(bearer,state.seconds,state.binding || "");
+    await checkReturnStorage();
   } catch (error) {
     if (expected && error instanceof LocalError && error.code==="SESSION_REQUIRED") {
       await resume(expected);

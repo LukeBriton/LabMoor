@@ -1,15 +1,19 @@
 // Shared by both workbenches. The session API owns pairing and storage.
-import {browserSession, forgetBrowser, LocalError, rememberBrowser} from "./api.js";
+import {browserSession, checkReturnStorage, forgetBrowser, LocalError, rememberBrowser} from "./api.js";
 import {button, html, icon, mount, note, pairRow} from "./common.js";
 import {notice, open} from "./dialogs.js";
 
 let uncertain=false;
-const mode=()=>uncertain?"unknown":browserSession().remembered?"remembered":"tab";
+function mode() {
+  const {remembered,missingKey}=browserSession();
+  return uncertain?"unknown":missingKey?"missing":remembered?"remembered":"tab";
+}
 
 /** @param {boolean} inline */
 function label(inline) {
-  const {remembered,available}=browserSession();
-  const text=uncertain?"核对回访设置":remembered?(inline?"取消记住":"已记住浏览器"):
+  const {remembered,available,missingKey}=browserSession();
+  const text=uncertain?"核对回访设置":missingKey?(inline?"取消记住":"回访资料不可用"):
+    remembered?(inline?"取消记住":"已记住浏览器"):
     available?"记住此浏览器":"回访受限";
   return html`${!inline && icon(remembered && !uncertain?"check":"clock",19)}${text}`;
 }
@@ -22,11 +26,12 @@ export function browserButton(inline=false) {
 }
 
 function summary() {
-  const {remembered,available}=browserSession();
-  const heading=uncertain?"回访设置待核对":remembered?"已记住浏览器":"仅当前标签";
+  const {remembered,available,missingKey}=browserSession();
+  const heading=uncertain?"回访设置待核对":missingKey?"回访资料不可用":remembered?"已记住浏览器":"仅当前标签";
   const hint=uncertain?"请先核对原服务和浏览器状态，勿重复操作。":
-    remembered?"同一浏览器配置可返回。取消记住、重新配对或停机后失效。":
-    available?"在个人电脑上可记住此浏览器，关页后也能回来。共享设备请保持默认。":
+    missingKey?"本机缺少匹配资料。短会话有效时可取消旧设置。":
+    remembered?"同一配置可返回。取消记住、重配或停机后失效。":
+    available?"记住后可关页再回来。共享设备请保持默认。":
     "无法保存站点数据。关页或刷新后可能需要重新配对。";
   return html`<div class="inline"><strong>${icon(remembered && !uncertain?"check":"clock",16)}
     ${heading}</strong><span>短会话${duration()}${remembered && !uncertain?" · 可续期":""}</span></div>
@@ -55,6 +60,12 @@ function updateControls() {
 }
 
 export async function copyReturnURL() {
+  await checkReturnStorage();
+  if (mode()==="missing") {
+    document.getElementById("browser-manage")?.focus({preventScroll:true});
+    notice("本机缺少匹配的回访资料，未复制网址。");
+    return;
+  }
   if (mode()!=="remembered") return;
   // Never copy a route, query, pairing fragment or the private launcher.
   const url=location.origin+"/";
@@ -89,7 +100,11 @@ function updateTime() {
   for (const node of labels) node.textContent=remaining(seconds);
   if (seconds>0) timer=window.setTimeout(updateTime,(seconds%60+1)*1000);
 }
-document.addEventListener("visibilitychange",updateTime);
+document.addEventListener("labmoor-return-storage",updateControls);
+document.addEventListener("visibilitychange",()=>{
+  updateTime();
+  if (!document.hidden) void checkReturnStorage();
+});
 
 function duration() {
   clearTimeout(timer);
@@ -107,28 +122,32 @@ export async function manageBrowser() {
       <p>未确认的操作请先核对记录，勿重复提交。如需撤销全部旧页，请从原入口重新配对。</p>`);
     return;
   }
-  const {remembered,available}=browserSession();
+  await checkReturnStorage();
+  const {remembered,available,missingKey}=browserSession();
+  const revoke=remembered || missingKey;
   const details=html`<dl class="facts">
     ${pairRow("本段短会话",html`最长 8 小时 · ${duration()}`)}
-    ${(remembered || available) && pairRow("记住期限","直到取消记住、重新配对或本机服务停止")}
+    ${(revoke || available) && pairRow("记住期限","直到取消记住、重新配对或本机服务停止")}
   </dl>`;
-  if (!remembered && !available) {
+  if (!revoke && !available) {
     await open("当前仅限短会话",html`${note(storageHint,"warn")}
       <p>如需记住此浏览器，请在个人电脑上允许本机工作台保存站点数据。</p>${details}`);
     return;
   }
-  const confirmed=await open(remembered?"已记住浏览器":"记住此浏览器",html`
+  const confirmed=await open(missingKey?"回访资料不可用":remembered?"已记住浏览器":"记住此浏览器",html`
     ${note("仅限受信任的个人电脑。能使用此浏览器配置文件的人都能以你的身份查看记录和批准操作。请勿在共享设备上启用。","warn")}
-    <p>${rememberHint} 请勿收藏或分享一次性配对页。</p>
+    ${missingKey?html`<p>服务曾签发回访授权，但此浏览器缺少匹配资料，无法用原网址返回。
+      可在短会话有效时取消旧设置，再自行选择是否记住。</p>`:
+      html`<p>${rememberHint} 请勿收藏或分享一次性配对页。</p>`}
     ${details}
-    ${remembered?note(forgetHint):html`<p>默认仅当前标签页有效。记住期间可自动更新短会话。清除站点数据或重启服务后，需重新配对。</p>`}
+    ${revoke?note(forgetHint):html`<p>默认仅当前标签页有效。记住期间可自动更新短会话。清除站点数据或重启服务后，需重新配对。</p>`}
     <p class="micro">操作仍需独立批准。返回工作台不会延长操作授权，也不会重发请求。</p>`,
-    remembered?"取消记住":"记住此浏览器");
+    revoke?"取消记住":"记住此浏览器");
   if (!confirmed) return;
   try {
-    if (remembered) await forgetBrowser();
+    if (revoke) await forgetBrowser();
     else await rememberBrowser();
-    notice(remembered?"已取消记住，其他页面已失效。当前页保留本段短会话。":
+    notice(revoke?"已取消记住，其他页面已失效。当前页保留本段短会话。":
       "已记住浏览器。可在总览复制回访网址。");
   } catch (error) {
     if (!(error instanceof LocalError) ||
