@@ -76,3 +76,31 @@ keep 为 0。预算 used 指已入队的最坏开销，未执行的已入队项�
 初版仅操作员能预览、批准和关闭搜索。已有项目角色依照原范围读取本项目的普通
 计划和任务，无自动推进权限。单计划和单报告角色绑定不扩展。专项测试须覆盖
 重复请求、过期、并发、重启、原队列容量、终止、证据损坏、恢复和实际安装交互。
+
+## 实现约定
+
+`races.id` 为新 32 位十六进制搜索标识。`races.seq` 指向 `RACE_STARTED`，操作者
+`operator`，state 为 ACTIVE，时间即 created。expires 为创建后 300 秒。
+evidence 为 `digest([id,preview,expires])`。首轮事先完成校验并在同一事务内产生，
+与所有后续轮次一样，依次追加 DRAFT、APPROVED、CONSUMED、每项 TASK QUEUED，
+最后追加 `RACE_ROUND`。首轮的 RACE_ROUND 归 operator，后续归 worker，state 为
+ACTIVE。`race_rounds.seq` 指向此事件，`prior` 首轮为预览摘要，其余为前一个完整
+Round 的 digest。evidence 为 `digest([id,stage,plan,plan_digest,prior])`。
+各轮普通计划归 operator，无依赖、模板或续算。新一轮在授权期限内提交。
+输出 trials 以 seed 再 rate 升序，只有成功项含数值。已入队总数不可超过 28。
+
+结束只追加一次 `RACE_ENDED`，state 与 `race_ends.reason` 一致，CLOSED、
+RETIRED 归 operator，其余归 worker。evidence 为
+`digest([id,last_round_seq,state,proof])`。对于 TARGET_MET、TIED、COMPLETE、
+INCOMPLETE，proof 为最后一轮完整 Round 的 digest，要求所有任务已经终结。
+其他结束原因的 proof 为 null，不冻结在途任务的状态。三种搜索事件均使用
+对应 project、subject=id、task=null。revision 为最新一条轮次或结束事件的 seq。
+回执中 plans 按轮次排列，digest 始终是 preview.digest。关闭时须提供此前
+轮次的 revision。对起始 request 的重放只复原首轮的原始回执。
+
+搜索列表按原 started 事件 seq 倒序，下一页用末条的 started seq 作 before。
+读服务错误包括 UNKNOWN_RACE、RACE_DAMAGED。开始或关闭可返回
+RACE_REVIEW_REQUIRED、RACE_CLOSED、RACE_LIMIT 以及原有队列和请求拒绝原因。
+CLI 形状为 `race-preview --project ID --seeds 1 2 --rates 25 100 --epochs 2 5 --metric val_loss [--target 440]`，
+`race-start` 追加 `--reviewed SHA --request ID`，`race --race ID`，
+`races --project ID [--before N] [--limit N]`，`race-close --race ID --revision N --request ID`。

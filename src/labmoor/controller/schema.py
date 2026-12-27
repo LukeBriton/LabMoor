@@ -16,6 +16,7 @@ from . import (
     SERIES_SCHEMA,
     SHARE_SCHEMA,
     TEMPLATE_SCHEMA,
+    WATCH_SCHEMA,
 )
 
 TABLES = {
@@ -167,6 +168,25 @@ TABLES["grant_watches"] = """(
 DDL["grant_watches"] = f"CREATE TABLE grant_watches {TABLES['grant_watches']}"
 
 
+WATCH_DDL = DDL.copy()
+TABLES["races"] = """(
+        id TEXT PRIMARY KEY NOT NULL, project TEXT NOT NULL REFERENCES projects,
+        seq INTEGER NOT NULL UNIQUE REFERENCES events, preview BLOB NOT NULL,
+        expires TEXT NOT NULL
+    )"""
+TABLES["race_rounds"] = """(
+        race TEXT NOT NULL REFERENCES races, stage INTEGER NOT NULL,
+        plan TEXT NOT NULL UNIQUE REFERENCES plans, seq INTEGER NOT NULL UNIQUE REFERENCES events,
+        prior TEXT NOT NULL, PRIMARY KEY(race,stage)
+    )"""
+TABLES["race_ends"] = """(
+        race TEXT PRIMARY KEY NOT NULL REFERENCES races,
+        seq INTEGER NOT NULL UNIQUE REFERENCES events, reason TEXT NOT NULL
+    )"""
+for name in ("races", "race_rounds", "race_ends"):
+    DDL[name] = f"CREATE TABLE {name} {TABLES[name]}"
+
+
 def layout(version: int) -> dict[str, str]:
     require(version in READABLE, "INCOMPATIBLE", 3)
     return {
@@ -178,6 +198,7 @@ def layout(version: int) -> dict[str, str]:
         SHARE_SCHEMA: SHARE_DDL,
         REVIEW_SCHEMA: REVIEW_DDL,
         TEMPLATE_SCHEMA: TEMPLATE_DDL,
+        WATCH_SCHEMA: WATCH_DDL,
         SCHEMA: DDL,
     }[version]
 
