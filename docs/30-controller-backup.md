@@ -163,6 +163,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev25 候选
+
+dev24 构建提交 `3a639d8`，wheel SHA-256 为
+`cf592dbcf045003c39b2d7df1d0fe1cba3fbdc816e47e010d0945cf15205c65a`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev25 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev24-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+dev24 与 dev25 的本机合成根均为 8011。先停机备份，确认恢复结果后再切换。此命令验证合成控制器。研究 v1 的[参数矩阵](45-research-matrix.md)由原单项草稿组成，回退后需逐份核对。
+
 ### dev24 候选
 
 dev23 构建提交 `c483e27`，wheel SHA-256 为
