@@ -57,6 +57,7 @@ Project files, relative to the repository root.
 - `docs/41-bounded-racing.md`
 - `docs/42-transfer-review.md`
 - `docs/43-race-observation.md`
+- `docs/44-file-preview.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -138,6 +139,8 @@ Project files, relative to the repository root.
 - `docs/adr/0079-browser-return.md`
 - `docs/adr/0080-race-observer.md`
 - `docs/adr/0081-revisit.md`
+- `docs/adr/0082-lightning-csv.md`
+- `docs/adr/0083-file-preview.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -350,6 +353,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P09/dev20.md`
 - `docs/evidence/P09/dev21.md`
 - `docs/evidence/P09/dev22.md`
+- `docs/evidence/P09/dev23.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
 - `docs/evidence/P09/dev9.md`
@@ -364,6 +368,7 @@ Project files, relative to the repository root.
 - `examples/experiment.target.toml.example`
 - `examples/experiment.toml`
 - `examples/hosts.toml.example`
+- `examples/lightning.synthetic.csv`
 - `examples/metrics.candidate.synthetic.csv`
 - `examples/metrics.synthetic.csv`
 - `examples/queue.synthetic.json`
@@ -434,12 +439,14 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/desktop.py`
 - `src/labmoor/controller/diagnostics.py`
 - `src/labmoor/controller/executor.py`
+- `src/labmoor/controller/file_preview.py`
 - `src/labmoor/controller/grant_file.py`
 - `src/labmoor/controller/grid_history.py`
 - `src/labmoor/controller/grid_templates.py`
 - `src/labmoor/controller/identity.py`
 - `src/labmoor/controller/launcher.py`
 - `src/labmoor/controller/lifecycle.py`
+- `src/labmoor/controller/lightning_csv.py`
 - `src/labmoor/controller/maintenance.py`
 - `src/labmoor/controller/operations.py`
 - `src/labmoor/controller/paired.py`
@@ -642,6 +649,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/dashboard.js`
 - `src/labmoor/workbench/static/dialogs.js`
 - `src/labmoor/workbench/static/experiments.js`
+- `src/labmoor/workbench/static/filepreview.js`
 - `src/labmoor/workbench/static/grids.js`
 - `src/labmoor/workbench/static/index.html`
 - `src/labmoor/workbench/static/library.js`
@@ -700,8 +708,11 @@ Project files, relative to the repository root.
 - `tests/test_controller_diagnostics.py`
 - `tests/test_controller_disposable.py`
 - `tests/test_controller_executor.py`
+- `tests/test_controller_file_preview.py`
 - `tests/test_controller_grid_templates.py`
 - `tests/test_controller_lifecycle.py`
+- `tests/test_controller_lightning_cli.py`
+- `tests/test_controller_lightning_csv.py`
 - `tests/test_controller_maintenance.py`
 - `tests/test_controller_paired.py`
 - `tests/test_controller_permits.py`
@@ -876,7 +887,10 @@ Project files, relative to the repository root.
 - `tools/check-controller-mixed.mjs`
 - `tools/check-controller-series.py`
 - `tools/check-controller-upgrade.py`
+- `tools/check-file-preview.mjs`
 - `tools/check-grid-templates.mjs`
+- `tools/check-lightning-training.py`
+- `tools/check-lightning.py`
 - `tools/check-local-transfer.py`
 - `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
