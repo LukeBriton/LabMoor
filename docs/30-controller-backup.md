@@ -163,6 +163,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev24 候选
+
+dev23 构建提交 `c483e27`，wheel SHA-256 为
+`449b90899fed321afe5dc7fd7e48b4acbbd04c07cee408d245bf7a9d708b5998`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev24 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev23-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+同为 8011。工作台文件预检只保留在当前进程。切换应用前保存两份转换文件和必要的核对摘要，停机后重新预检。已批准导入的记录按原台账恢复。
+
 ### dev23 候选
 
 dev22 构建提交 `c7417c1`，wheel SHA-256 为
