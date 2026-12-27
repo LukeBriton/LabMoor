@@ -761,3 +761,25 @@ Windows 2307 项、非 root WSL 2412 项通过。旧式研究模式发现两个�
 - `w24-restart-before` 复现 2 项失败，Lightning 表头后第 1 行和过界的 Trainer 位置会被
   预检会话接收，收齐才拒绝。`1abd030` 提前执行格式边界检查。`w24-restart-fixed`
   266 项通过，严格 mypy 通过。记录在 `.venv/p08-dev21`。没有新增现场或生产操作。
+
+## 46 · 2026-12-27 UTC · dev24 安装确认与后继研究入口
+
+- 13:07 UTC 完成远端查询。`candidate/dev24` 的 `3a639d8` 相对远端 dev16 `118a1cc`
+  领先 240，main `75906a4` 领先 283，均无落后。仓库仍是 public，保持纯本机发行。
+  [安装、身份与实测](../P09/dev24.md)含两端各 5 个升级来源、18 组浏览器测试、
+  隔离 Lightning 训练和跨版本研究根复核。原 dev23 真实 8 小时回访测试仍在运行。
+- `slice/archive28` 的 `702e8b1` 含已保存报告查阅、原行导航和手册。
+  `w28-pack1` Windows 230 项通过、1 跳过，非 root WSL 229 项通过、2 跳过。
+  旧 dev7 → dev8 实装亦用 `slice/selection27` 的回归工具验证，`w27-early-before` 退出 0。
+- 研究 v1 的第二次启动实测在 `bdc12fc` 复现 CONTROLLER_BUSY。原配置手动访问仍可用。
+  `slice/revisit29` 的 `e4752a5` 修复回访入口和绑定启动器。超长通知测试 `w29-revisit1`
+  从辅助写入函数提前被拒绝，调整合成坏文件注入位置后 `w29-revisit2` 55 通过、1 跳过，
+  WSL 56 通过。`w29-package1` Windows 107 通过、1 跳过。
+- `b1e3d51` 临时 Windows wheel 的实际批处理回访测试先因 TEMP 的 8.3 别名断言失败。
+  `w29-shortcut1-browser`、`w29-shortcut-repeat` 和两次定位日志保留，独立安装通过。
+  `253548b` 在测试根派生前展开短路径，不改变产品身份检查。`w29-shortcut-native1`
+  同轮安装、启动、配对一次、完整退出 Chromium，运行 `Open-LabMoor.cmd` 回到原根，
+  共 3 次回访、1 次预期的浏览器打开失败、空配置和撤销后拒绝，清理通过。
+- `slice/reportseries30` 的 `964a6eb` 集成研究报告转换和独立根预检。纯转换新测 90 项，
+  浏览器 6 份下载经 CLI 核验。独立源树实测 66 次研究 CLI，8 份文件 168 行，
+  CPU 根另行批准接收、重启后复算选步。待候选安装复验。此批零新增现场和生产操作。
