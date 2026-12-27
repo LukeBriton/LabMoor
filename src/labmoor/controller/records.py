@@ -372,7 +372,10 @@ def _grants(db: DB, args: Record) -> Record:
         "ORDER BY rowid DESC LIMIT ?",
         (before, limit + 1),
     ).fetchall()
-    page: Record = dict(grants=[permits.issued(db, dict(row)) for row in rows[:limit]])
+    cache: permits.WatchCache = {}
+    page: Record = dict(
+        grants=[permits.issued(db, dict(row), watch_cache=cache) for row in rows[:limit]]
+    )
     if args:
         page["next"] = rows[limit - 1]["rowid"] if len(rows) > limit else None
     else:
