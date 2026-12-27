@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from ..execution import ledger
@@ -352,12 +353,12 @@ def storage_charge(preview: Record, entry: Record) -> tuple[int, int]:
 STATUS_AGE = 60
 
 
-def describe(preview: Record, entry: Record) -> Record:
+def describe(preview: Record, entry: Record, *, as_of: datetime | None = None) -> Record:
     status = entry["status"]
     from .. import state
 
     observed = status["observed_at"] if status else None
-    age = (state.now() - spec.timestamp(observed)).total_seconds() if observed else None
+    age = ((as_of or state.now()) - spec.timestamp(observed)).total_seconds() if observed else None
     fresh = age is not None and 0 <= age < STATUS_AGE and not entry["error"]
     return dict(
         run=preview["run"],

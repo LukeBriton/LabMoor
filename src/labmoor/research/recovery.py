@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
+from .. import state
 from ..execution import codec, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from . import deployment, evidence, offline, records, refusals, requalification, verification
@@ -156,12 +158,9 @@ def _verify(
         5,
     )
     deployment.association(plan, item)
-    verification.approval(db, home, entry, item)
+    grant_expires = verification.approval(db, home, entry, item)
     stamp = entry["approval"]
-    authority = db.execute(
-        "SELECT body FROM research_grants WHERE id=?", (stamp["grant"],)
-    ).fetchone()
-    expires = min(plan["expires"], decode(authority[0])["expires"])
+    expires = min(plan["expires"], grant_expires)
     require(
         plan["created"] <= stamp["at"] < expires == entry["submission"]["expires"],
         "APPROVAL_MISMATCH",
@@ -291,8 +290,9 @@ def _row(
     resources: Record,
     storage: int,
     review: tuple[list[str], list[str]],
+    as_of: datetime,
 ) -> Record:
-    view = records.describe(plan, entry)
+    view = records.describe(plan, entry, as_of=as_of)
     status = entry["status"]
     times = {event["kind"]: event["at"] for event in status["events"]} if status else {}
     fence, proof = _proof(entry)
@@ -323,6 +323,7 @@ def _row(
 
 
 def _read(home: Path, db: sqlite3.Connection, args: Record) -> Record:
+    as_of = state.now()
     single, before, limit = args.get("run"), args.get("before"), args.get("limit", 10)
     claims = _anchors(db)
     if single or before:
@@ -332,7 +333,7 @@ def _read(home: Path, db: sqlite3.Connection, args: Record) -> Record:
     items: list[Record] = []
     result: Record = dict(
         format=FORMAT,
-        at=codec.now(),
+        at=as_of.isoformat(),
         network=False,
         scope="ONE" if single else "HELD",
         total=len(claims),
@@ -376,7 +377,7 @@ def _read(home: Path, db: sqlite3.Connection, args: Record) -> Record:
         identity = (target, plan["capacity_group"])
         if identity not in reviews:
             reviews[identity] = _review(home, db, item, plan["capacity_group"])
-        items.append(_row(plan, entry, resources, storage, reviews[identity]))
+        items.append(_row(plan, entry, resources, storage, reviews[identity], as_of))
     return dict(result, evidence=digest(result))
 
 
