@@ -63,6 +63,9 @@ include docs/50-report-series.md
 include docs/51-workbench-service.md
 include docs/52-research-manager.md
 include docs/53-training-arguments.md
+include docs/54-resource-directories.md
+include src/labmoor/research/survey_frames.py
+include tests/test_research_directory_capacity.py
 include src/labmoor/research/argument_review.py
 include src/labmoor/research/argument_tokens.py
 include src/labmoor/workbench/static/arguments.js

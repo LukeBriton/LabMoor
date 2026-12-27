@@ -58,6 +58,7 @@ OFFLINE_GUIDES = (
     "docs/51-workbench-service.md",
     "docs/52-research-manager.md",
     "docs/53-training-arguments.md",
+    "docs/54-resource-directories.md",
 )
 OFFLINE_SAMPLES = (
     "examples/trainer.synthetic.json",
@@ -103,6 +104,8 @@ REQUIRED_SDIST = {
     "src/labmoor/workbench/static/alignment.js",
     *OFFLINE_GUIDES,
     *OFFLINE_SAMPLES,
+    "src/labmoor/research/survey_frames.py",
+    "tests/test_research_directory_capacity.py",
     "src/labmoor/research/argument_review.py",
     "src/labmoor/research/argument_tokens.py",
     "src/labmoor/workbench/static/arguments.js",

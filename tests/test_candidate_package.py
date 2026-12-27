@@ -16,7 +16,7 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 54)
+    numbers = range(27, 55)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
@@ -190,6 +190,21 @@ def test_candidate_requires_training_arguments_checks_and_guide():
         "src/labmoor/research/argument_tokens.py",
         "src/labmoor/workbench/static/arguments.js",
         "tests/test_research_argument_review.py",
+        "tools/check-research-matrix.mjs",
+        "tests/research_matrix_fixture.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_candidate_requires_resource_directories_checks_and_guide():
+    required = {
+        "docs/54-resource-directories.md",
+        "src/labmoor/research/survey_frames.py",
+        "tests/test_research_directory_capacity.py",
+        "tools/check-research-matrix.py",
         "tools/check-research-matrix.mjs",
         "tests/research_matrix_fixture.py",
     }
@@ -517,6 +532,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "51-workbench-service.md",
             "52-research-manager.md",
             "53-training-arguments.md",
+            "54-resource-directories.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":

@@ -199,7 +199,7 @@ Invoke-LabMoor hosts import-ssh --file $InputFile --alias worker --id worker --m
 |---|---|
 | `root` | 已批准、可写、已存在的 Linux 节点本地物理根，不能用符号链接根 |
 | `environments.training` | `training` 是可换的中性别名。`prefix` 指已有前缀，`python` 如 `python3.11`，默认 `cooperative=false` |
-| `resources` | 数据或模型目录必须在核准根内。每个别名绑定一个既有目录，不递归下载 |
+| `resources` | 数据或模型目录必须在核准根内。每个别名绑定一个既有目录，不递归下载。dev33 每台可[登记 64 个目录](54-resource-directories.md)，每次实验合计最多引用 8 项 |
 | `aliases` | 仅在核实后，逐项填写实际需要的绝对符号链接与物理目标。路径不得逃出既定范围 |
 | `catalog` | 可选的有限元数据检查。没有明确需要则留空 |
 

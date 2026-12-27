@@ -30,6 +30,8 @@ against its ledger and review the analysis cursor before asking for another tran
 Selecting a suggested batch does not start a connection.
 [Convert verified history](docs/50-report-series.md) into numeric JSONL with a separate row index.
 Check both files against the original report before approving a numeric import in the CPU app.
+[Register up to 64 dataset and model directories per node](docs/54-resource-directories.md).
+Each experiment can reference up to eight of them.
 [Check argument positions](docs/53-training-arguments.md) against the frozen Python entry point.
 [Prepare an experiment matrix](docs/45-research-matrix.md) from a frozen draft. Review one
 parameter across seeds or folds. Each resulting draft needs its own placement and approval.
@@ -81,6 +83,7 @@ root, [review held attempts offline](docs/39-research-recovery.md) before taking
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可从封存网格中[按共同种子筛选学习率](docs/36-report-screening.md)并用新种子起草复验。
 从已入队计划[核对目标与各档进度](docs/38-plan-watch.md)，按需只共享一个指标的曲线和结果。
+研究节点可[登记 64 个数据集与模型目录](docs/54-resource-directories.md)，每次实验共可引用 8 项。
 已有研究台账可从冻结草稿[核对训练参数](docs/53-training-arguments.md)，
 再[按种子或折号生成参数矩阵](docs/45-research-matrix.md)，逐项评估与批准。
 还可以[单独核对原始副本、分析进度和下一批](docs/42-transfer-review.md)。
