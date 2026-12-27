@@ -114,6 +114,11 @@ def _summary(data: Record) -> str:
         f"    已消费审批 {counts['consumed']}"
         f"    未撤销授权 {counts['shared']} / {counts['grants']}",
     ]
+    if "races" in counts:
+        lines.append(
+            f"分轮搜索 {counts['races']}    其中未结束 {counts['active_races']}"
+            f"    已入队轮次 {counts['race_rounds']}"
+        )
     if "series" in counts:
         lines.append(
             f"指标文件 {counts['series']}    就绪 {counts['series_ready']}"
@@ -129,6 +134,7 @@ def _impact(data: Record) -> str:
     return (
         f"阻断排队任务 {data['blocked']} 项    退回审批 {data['reset_approvals']} 项"
         f"    撤销授权 {data['revoked']} 项"
+        f"    停止后续晋级 {data.get('retired_races', 0)} 项"
     )
 
 

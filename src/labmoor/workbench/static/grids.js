@@ -28,7 +28,7 @@ let edits=null;
 let updated=false;
 
 /** @param {LocalHealth} service */
-export const supported=service=>[8008,8009].includes(service.schema ?? 0) && Array.isArray(service.features) &&
+export const supported=service=>[8008,8009,8010].includes(service.schema ?? 0) && Array.isArray(service.features) &&
   service.features.includes("grid-templates-1");
 
 /** @param {unknown} valid */

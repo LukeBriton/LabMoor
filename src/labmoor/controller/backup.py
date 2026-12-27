@@ -19,6 +19,7 @@ from ..research import access
 from ..snapshot import policy
 from . import (
     API,
+    RACE_SCHEMA,
     READABLE,
     REPORT_SCHEMA,
     SCHEMA,
@@ -163,6 +164,10 @@ def _statistics(db: store.DB) -> Record:
         )
     if db.execute("PRAGMA user_version").fetchone()[0] >= TEMPLATE_SCHEMA:
         counts.update(grid_history.counts(db))
+    if db.execute("PRAGMA user_version").fetchone()[0] >= RACE_SCHEMA:
+        from . import race_history
+
+        counts.update(race_history.counts(db))
     return counts
 
 
@@ -438,7 +443,7 @@ def export(home: Path, output: Path, *, expected: str | None = None) -> Record:
 
 def _retire(db: store.DB, source: Record, sha256: str) -> None:
     """Preserve decisions as history. Old approvals, delegates and queued work cannot run."""
-    from . import permits, series_store
+    from . import permits, racing, series_store
 
     now = codec.now()
     approvals = db.execute("SELECT id,project,digest FROM plans WHERE state='APPROVED'")
@@ -478,6 +483,7 @@ def _retire(db: store.DB, source: Record, sha256: str) -> None:
             db, OPERATOR, "TASK", task=key, project=project, state="BLOCKED", evidence=reason
         )
     series_store.retire(db)
+    racing.retire(db)
     store.event(
         db, OPERATOR, "SERVICE", state="RESTORED", subject=source["controller"], evidence=sha256
     )
@@ -544,5 +550,6 @@ def restore(home: Path, file: Path, sha256: str, *, dry_run: bool) -> Record:
                 blocked=manifest["counts"]["queued"],
                 reset_approvals=manifest["counts"]["approved"],
                 revoked=manifest["counts"]["shared"],
+                retired_races=manifest["counts"].get("active_races", 0),
                 exclusions=list(EXCLUSIONS),
             )

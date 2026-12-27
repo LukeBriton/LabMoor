@@ -88,6 +88,7 @@ FILES = {
             "measurements",
             "alignment",
             "cohort",
+            "racing",
         )
     },
 }

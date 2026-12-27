@@ -80,4 +80,5 @@
 | [0074](0074-plan-watch.md) | proposed | 已入队网格的目标核对与单指标限时观察，合成根 8009 |
 | [0075](0075-research-recovery.md) | proposed | 在原研究根离线重放发送记录、预留、观测与核销依据 |
 | [0076](0076-measurement-cohorts.md) | proposed | 操作员按共同种子或折号核对本机测量资料、排除项和配对差异 |
+| [0077](0077-bounded-racing.md) | proposed | 本机合成分类器按统一种子逐轮筛选学习率、在审定预算内自动入队、恢复退役，8010 |
 | [0079](0079-browser-return.md) | proposed | 可选记住个人浏览器、短会话更新、主动重新配对与本机入口 |

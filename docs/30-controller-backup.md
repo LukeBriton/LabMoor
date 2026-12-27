@@ -1,28 +1,29 @@
 # 本机 CPU 控制器的停机备份和异地恢复
 
-适用 dev20 的[离线维护](adr/0059-offline-maintenance.md)、
+适用 dev21 的[离线维护](adr/0059-offline-maintenance.md)、
 [排程历史](adr/0062-controller-scheduling.md)、
 [单计划授权](adr/0064-approved-plan-grant.md)、[单份报告授权](adr/0067-frozen-report-access.md)和
-[送审记录](34-plan-review.md)、[参数模板](35-grid-templates.md)及[计划观察](38-plan-watch.md)。仅处理
+[送审记录](34-plan-review.md)、[参数模板](35-grid-templates.md)、[计划观察](38-plan-watch.md)及[分轮搜索](41-bounded-racing.md)。仅处理
 `controller/1`、`local-cpu` 根。SSH 研究台账、远端 Runner、原工作台和其他
 项目仍按[共存指南](26-version-coexistence.md)管理。备份是含项目名称、合成训练
 源码、指标、检查点和历史标识的私有明文文件。不要上传、提交或放进共享目录。
 
-| 原根 | 直接启动 | dev20 停机导出 | dev20 恢复 |
+| 原根 | 直接启动 | dev21 停机导出 | dev21 恢复 |
 |---|---|---|---|
-| dev7，8001 | 仅 dev7 | 支持 | 新建 8009，保留历史，旧检查点缺少运行环境凭证 |
-| dev8，8002 | 兼容的 dev8 | 支持 | 新建 8009，保留续算来源、检查点和报告 |
-| dev9，8003 | 兼容的 dev9 | 支持 | 新建 8009，另保留逐项排程的历史 |
-| dev10，8004 | 兼容的 dev10 | 支持 | 新建 8009，另保留单计划授权记录，旧授权全部失效 |
-| dev11 和 dev12，8005 | 两个兼容版本 | 支持 | 新建 8009，保留导入资料及原始片段，未完成的接收暂停 |
-| dev13 和 dev14，8006 | 两个兼容版本 | 支持 | 新建 8009，保留报告绑定和历史签发证据，授权关闭 |
-| dev15，8007 | 仅 dev15 | 支持 | 新建 8009，保留送审与关闭决定，未消费批准须重审 |
-| dev16 和 dev17，8008 | 两个兼容版本 | 支持 | 新建 8009，保留模板名称、版本和计划引用，重新核对审批 |
-| dev18 至 dev20，8009 | 三个兼容版本 | 支持 | 新建 8009，保留观察授权历史，撤销原授权 |
+| dev7，8001 | 仅 dev7 | 支持 | 新建 8010，保留历史，旧检查点缺少运行环境凭证 |
+| dev8，8002 | 兼容的 dev8 | 支持 | 新建 8010，保留续算来源、检查点和报告 |
+| dev9，8003 | 兼容的 dev9 | 支持 | 新建 8010，另保留逐项排程的历史 |
+| dev10，8004 | 兼容的 dev10 | 支持 | 新建 8010，另保留单计划授权记录，旧授权全部失效 |
+| dev11 和 dev12，8005 | 两个兼容版本 | 支持 | 新建 8010，保留导入资料及原始片段，未完成的接收暂停 |
+| dev13 和 dev14，8006 | 两个兼容版本 | 支持 | 新建 8010，保留报告绑定和历史签发证据，授权关闭 |
+| dev15，8007 | 仅 dev15 | 支持 | 新建 8010，保留送审与关闭决定，未消费批准须重审 |
+| dev16 和 dev17，8008 | 两个兼容版本 | 支持 | 新建 8010，保留模板名称、版本和计划引用，重新核对审批 |
+| dev18 至 dev20，8009 | 三个兼容版本 | 支持 | 新建 8010，保留观察授权历史，撤销原授权 |
+| dev21，8010 | dev21 | 支持 | 新建 8010，保留逐轮记录，未结束的搜索转为 RETIRED |
 | 其他模式或未知 schema | 本流程拒绝 | 拒绝 | 拒绝 |
 
 **同一根切换仅适用于有明确兼容证据的构建**，例如 dev11 与 dev12 同为 8005，
-dev13 与 dev14 同为 8006，dev16 与 dev17 同为 8008，dev18 至 dev20 同为 8009。由 8001 至 8008 升级到 8009 请走新根恢复。
+dev13 与 dev14 同为 8006，dev16 与 dev17 同为 8008，dev18 至 dev20 同为 8009。由 8001 至 8009 升级到 8010 请走新根恢复。
 以下同根绑定方法仅用于兼容版本之间切换。先用原应用确认停机，保存备份，
 再在新目录安装应用，传 `--local-cpu --home $Root --expect-controller $Tag`，
 其中 `$Tag` 是原根已独立核对的 16 位标识。不要传 `--initialize`。
@@ -36,8 +37,8 @@ dev13 与 dev14 同为 8006，dev16 与 dev17 同为 8008，dev18 至 dev20 同�
 2. 准备操作者独享的本地目录。Windows 须按继承的 ACL 核对访问权，Unix 父目录须由
    当前用户拥有且不向组或其他用户开放。不要使用符号链接、联接点、硬链接、UNC
    或其他控制器和应用内部的路径。归档文件和恢复目标必须原先不存在。
-3. 使用已核对的 dev20 运行维护命令。可先按[隔离安装步骤](27-local-controller.md)
-   将 dev20 安装到全新应用并初始化空的练习根。维护命令逐次指定真实操作目标，
+3. 使用已核对的 dev21 运行维护命令。可先按[隔离安装步骤](27-local-controller.md)
+   将 dev21 安装到全新应用并初始化空的练习根。维护命令逐次指定真实操作目标，
    不会改写应用绑定。以下 PowerShell 示例中的相对路径须替换为本次批准的隔离路径。
 
 ```powershell
@@ -55,8 +56,8 @@ $Target = ".\Private\RecoveredController"
 ```
 
 旧根的 `doctor` 输出中，`status.service` 为 `OFFLINE_ONLY` 表示只能离线检查和导出。
-核对 `ledger.schema` 与 `ledger.service`，后者须为 `STOPPED`。dev20 不能启动
-8001 至 8008 的根，dev7 至 dev17 也不能启动已恢复的 8009 根。此流程不在原目录升级。
+核对 `ledger.schema` 与 `ledger.service`，后者须为 `STOPPED`。dev21 不能启动
+8001 至 8009 的根，dev7 至 dev20 也不能启动已恢复的 8010 根。此流程不在原目录升级。
 
 单独保管成功结果中的 `sha256`、`schema`、`controller_tag` 和 `counts`。
 核对约定来源后再输入完整的 64 位小写摘要。仅根据待恢复文件重新计算的摘要
@@ -87,7 +88,7 @@ $Pin = Read-Host "Reviewed archive SHA-256"
 & $New -I -B -m labmoor controller --home $Target stop
 ```
 
-要把启动器绑定到恢复结果，使用已独立核对的 dev20 wheel 和全新应用目录，
+要把启动器绑定到恢复结果，使用已独立核对的 dev21 wheel 和全新应用目录，
 传入恢复成功结果的 **新** 16 位 `controller_tag`。沿用[安装检查](27-local-controller.md)
 的 `--local-cpu --expect-controller`，不要使用 `--initialize` 或编辑原绑定。
 恢复、启动和恢复派发分别需要显式操作。先复核研究内容和权限再决定是否 `resume`。
@@ -100,25 +101,28 @@ $Pin = Read-Host "Reviewed archive SHA-256"
 - 保留原计划、Run、Attempt、已消费审批、任务进度、事件和已保存报告。
   记录 `RESTORED` 事件及原控制器 ID、完整备份摘要。已核验的报告可重新导出
   JSON 和 CSV。此前的导出目录不会随包复制。
-- 8009 的 `watch` 保留原目标、计划和撤销记录。原凭据不可用，必要时重新核对并单独签发。
-- 8008 和 8009 的模板和版本数应与备份相同。变体引用创建时选中的版本和当时的最新版，恢复后仍须单独批准。
-- 8007 至 8009 的 `REQUESTED` 保持已送审，`DECLINED` 与 `WITHDRAWN` 保持关闭。送审目的和
+- 8010 保留每项搜索对应的计划、预算、晋级依据和结束原因。导出前核对 `races`、
+  `active_races`、`race_rounds`。预演和恢复时 `retired_races` 应与原备份的
+  `active_races` 相同。旧版备份没有这些搜索，退役数为 0。新根不会继续自动晋级。
+- 8009 和 8010 的 `watch` 保留原目标、计划和撤销记录。原凭据不可用，必要时重新核对并单独签发。
+- 8008 至 8010 的模板和版本数应与备份相同。变体引用创建时选中的版本和当时的最新版，恢复后仍须单独批准。
+- 8007 至 8010 的 `REQUESTED` 保持已送审，`DECLINED` 与 `WITHDRAWN` 保持关闭。送审目的和
   关闭原因保留在事件与决定记录中。请求重试缓存和受托方访问权不转移。
 - 未消费的批准退回 `DRAFT`，待领取任务变为 `BLOCKED / RESTORED_REVIEW_REQUIRED`。
   已消费的计划不能再次消费。需要运行的工作须用当前受信程序和环境重新审查、批准。
 - [按步比较](33-measurement-comparison.md)导出的 JSON、CSV 不随备份转移。
   需要时在新根选择恢复的两份原件，核对后重新导出。
-- 从 8005 至 8009 恢复时，[指标文件](32-local-measurements.md)的所有已接收字节、
+- 从 8005 至 8010 恢复时，[指标文件](32-local-measurements.md)的所有已接收字节、
   标签、分段记录及 READY 摘要均在明文备份内，含取消时已经接收的前缀。
   清单 counts 中 series 为项数，series_bytes 与 series_reserved 分别是已收和
   尚需接收的字节数。series_paused 在恢复后包括原先正在接收的记录，
   需要人工重选完整文件。series_queued 等待全局恢复调度后核验。
   series_ready 可直接核对。前四代原根的清单没有这些字段。
-- 从 8004 至 8009 恢复时，`grants` 中原 `submit` 角色的 `revoked` 须有时间戳。
+- 从 8004 至 8010 恢复时，`grants` 中原 `submit` 角色的 `revoked` 须有时间戳。
   `permit` 保留原计划 ID、摘要、审批到期时间和审批事件号，供核对授权范围。
   新批准不会激活旧授权。如需委托入队，核对新审批和项目内其他共享后再单独授权。
   从 8001 至 8003 恢复不会为历史计划补发 `submit`。
-- 从 8006 至 8009 恢复时，`report` 角色的 `snapshot` 保留报告 ID 和摘要。原凭据不转移。
+- 从 8006 至 8010 恢复时，`report` 角色的 `snapshot` 保留报告 ID 和摘要。原凭据不转移。
   新根用 `grants --limit 20` 分页核对撤销记录。重新核对原报告范围后才能另行签发。
 - 旧排队项包括逐项暂缓和等待依赖的任务。恢复后 `health.queue.pending` 为零。
   对原暂缓任务查看 `task --task TASK_ID`，原始 `priority` 仍来自审批，
@@ -145,7 +149,7 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 |---|---|
 | `CONTROLLER_BUSY` | 核对原服务、运行记录和正常停机结果。残留实例、未结束任务或 SQLite 辅助文件需要原版本先处理。不要手动删锁或辅助文件 |
 | `BACKUP_DIGEST`、`BACKUP_FORMAT`、`BACKUP_INVALID` 或审计错误 | 保留原件，从已核对的来源重新取得完整包和独立摘要 |
-| `INCOMPATIBLE` | 核对应用和 schema，使用兼容的旧版停机，再用 dev20 离线导出 |
+| `INCOMPATIBLE` | 核对应用和 schema，使用兼容的旧版停机，再用 dev21 离线导出 |
 | `BACKUP_OVERLAP`、`ROOT_EXISTS`、`BACKUP_EXISTS` | 选择不重叠的新路径，保留已有内容 |
 | `BACKUP_LIMIT`、`BACKUP_IO` | 核对大小、权限及空间，保留原库，确认后用新路径重试 |
 
@@ -156,6 +160,19 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 进程或管理员干预，离线摘要也不能证明备份之后没有发生新决策。
 
 ## 本地回归
+
+### dev21 候选
+
+dev20 的构建提交是 `19f3335`，wheel SHA-256 为
+`98839dc45ea43165154732cf1d326c4674d17bfd9b02bd8983e34c5c6d33ee41`。
+用带 pip 的隔离解释器 `$TestPython` 和已核对的 dev20 文件 `$PreviousWheel`，
+配合 dev21 wheel 和独立核对的摘要，检查停机备份、异地恢复和原应用回退。
+在单独的临时根上验证新搜索及带未结束搜索的恢复，使用已安装候选的 `$Python`。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev20-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+& $Python -I -B tools/check-racing.py --require-wheel
+```
 
 ### dev20 候选
 

@@ -60,6 +60,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         "report-paired",
         "report-screen",
         "plan-watch",
+        "race-preview",
+        "race-start",
+        "race-close",
+        "races",
+        "race",
         "open",
         "pause",
         "resume",
@@ -94,7 +99,30 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
         if name == "trainer-convert":
             trainer_cli.setup(op)
         if name in operations.WRITES and name != "stop":
-            op.add_argument("--request", help="stable 32-hex request ID for this decision")
+            op.add_argument(
+                "--request",
+                required=name in ("race-start", "race-close"),
+                help="stable 32-hex request ID for this decision",
+            )
+        if name in ("race-preview", "race-start", "races"):
+            op.add_argument("--project", required=True)
+        if name in ("race-preview", "race-start"):
+            op.add_argument("--seeds", type=int, nargs="+", required=True)
+            op.add_argument("--rates", type=int, nargs="+", required=True, help="thousandths")
+            op.add_argument("--epochs", type=int, nargs="+", required=True, help="per-round limits")
+            op.add_argument("--metric", required=True, choices=screening.METRICS)
+            op.add_argument(
+                "--target", type=int, help="stop after a round meets this target, in thousandths"
+            )
+        if name == "race-start":
+            op.add_argument("--reviewed", required=True)
+        if name in ("race-close", "race"):
+            op.add_argument("--race", required=True)
+        if name == "race-close":
+            op.add_argument("--revision", type=int, required=True)
+        if name == "races":
+            op.add_argument("--before", type=int)
+            op.add_argument("--limit", type=int)
         if name == "backup":
             op.add_argument("--output", type=Path, required=True)
         if name in ("restore", "verify-backup"):
@@ -215,7 +243,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
 
 def capabilities() -> Record:
     from ..agent import controller
-    from . import cohort, training
+    from . import cohort, race_rules, training
 
     return dict(
         api=API,
@@ -245,6 +273,7 @@ def capabilities() -> Record:
             "trainer-history-1",
             plan_watch.FORMAT,
             cohort.FORMAT,
+            race_rules.FORMAT,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
@@ -304,6 +333,8 @@ def execute(args: argparse.Namespace) -> Record:
         for k, v in vars(args).items()
         if k not in {"action", "home", "root", "operation", "json"} and v is not None
     }
+    if name in ("race-preview", "race-start"):
+        params["target"] = args.target
     if name in operations.WRITES:
         params.setdefault("request", identity.new_id())
         args.request = params["request"]

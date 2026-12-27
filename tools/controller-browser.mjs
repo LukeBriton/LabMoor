@@ -2,7 +2,7 @@
  * LABMOOR_TEST_PYTHON=/absolute/installed/python node tools/controller-browser.mjs
  * node tools/controller-browser.mjs --source   # explicit checkout mode
  * node tools/controller-browser.mjs <launcher-file>   # prepared empty test root
- * Add --dev7 through --dev19 to run against the corresponding older release.
+ * Add --dev7 through --dev20 to run against the corresponding older release.
  * LABMOOR_TEST_DEV7_PYTHON=/absolute/dev7/python ... --source --restore-dev7
  * LABMOOR_TEST_DEV8_PYTHON=/absolute/dev8/python ... --source --restore-dev8
  * LABMOOR_TEST_DEV9_PYTHON=/absolute/dev9/python ... --source --restore-dev9
@@ -12,6 +12,7 @@
  * LABMOOR_TEST_DEV13_PYTHON=/absolute/dev13/python ... --source --restore-dev13
  * LABMOOR_TEST_DEV14_PYTHON=/absolute/dev14/python ... --source --restore-dev14
  * LABMOOR_TEST_DEV15_PYTHON=/absolute/dev15/python ... --source --restore-dev15
+ * LABMOOR_TEST_DEV20_PYTHON=/absolute/dev20/python ... --source --restore-dev20
  * LABMOOR_TEST_DEV19_PYTHON=/absolute/dev19/python ... --source --restore-dev19
  * LABMOOR_TEST_DEV18_PYTHON=/absolute/dev18/python ... --source --restore-dev18
  * LABMOOR_TEST_DEV17_PYTHON=/absolute/dev17/python ... --source --restore-dev17
@@ -36,7 +37,7 @@ const upgrade=restores.length===1;
 const oldSchema=builds[restores[0]];
 const verifiable=oldSchema>=8002;
 const previous=upgrade?process.env["LABMOOR_TEST_"+restores[0].toUpperCase()+"_PYTHON"]:null;
-const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[0123456789])$/.test(arg));
+const entryArg=process.argv.slice(2).find(arg=>!/^--(?:restore-)?dev(?:[789]|1[0123456789]|20)$/.test(arg));
 const source=entryArg==="--source";
 const external=!!entryArg && !source;
 const managed=!external;
