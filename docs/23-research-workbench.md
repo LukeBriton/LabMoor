@@ -783,6 +783,9 @@ Invoke-LabMoor research report --run RUN_ID --metric metrics.json --confirm REVI
 - 核对 JSON 中的 CSV 摘要与行数。保留冲突提示。完整传输无法保证研究结论正确。
   报告不含原始日志、参数、真实节点和私有路径，仍须按私有研究结果保管。
 
+进入「已保存报告」，在目录中按 Run 找到对应项，或输入完整报告摘要[复核旧报告](48-research-report-library.md#复核旧报告)。
+点曲线上的位置可核对 CSV 原行。要看后续变化，选择「切换到当前 Run」。
+
 保留原控制根和报告摘要。补同步日志或指标后，旧报告仍只使用当时核验过的来源。
 重开时会复核当前全部证据，并按原状态重新生成 JSON 和 CSV，要求逐字节一致。
 出现 `REPORT_HISTORY_UNAVAILABLE` 时，现有记录不足以在限额内确认原状态。
