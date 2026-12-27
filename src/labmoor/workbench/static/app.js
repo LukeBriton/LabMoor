@@ -470,7 +470,7 @@ function localOnly(code) {
 
 /** @param {string} code */
 function sessionExpired(code) {
-  return ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(code);
+  return ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","BROWSER_CHANGED","BROWSER_STORAGE"].includes(code);
 }
 
 /** @param {string|undefined} [focus] */
