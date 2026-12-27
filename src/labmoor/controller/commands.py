@@ -260,6 +260,7 @@ def capabilities() -> Record:
         lightning_csv,
         race_observer,
         race_rules,
+        selection,
         tensorboard_events,
         training,
     )
@@ -293,6 +294,7 @@ def capabilities() -> Record:
             "trainer-history-1",
             plan_watch.FORMAT,
             cohort.FORMAT,
+            selection.FORMAT,
             race_rules.FORMAT,
             race_observer.FORMAT,
             lightning_csv.FORMAT,

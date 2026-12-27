@@ -91,6 +91,7 @@ FILES = {
             "eventpreview",
             "alignment",
             "cohort",
+            "selection",
             "racing",
         )
     },
