@@ -5,11 +5,12 @@ import {notice,open} from "./dialogs.js";
 
 /** @typedef {{once:()=>string,ack:()=>void,show:(id:string,follow?:boolean)=>Promise<void>,
  * save:(filename:string,contents:Blob)=>void}} FileUI */
-const CHUNK=49152,MAX_SIZE=1048576,PAUSE_LIMIT=100;
-const names={loss:"损失",accuracy:"准确率",f1:"F1",uar:"UAR",lr:"学习率",
+export const CHUNK=49152,MAX_SIZE=1048576;
+const PAUSE_LIMIT=100;
+export const names={loss:"损失",accuracy:"准确率",f1:"F1",uar:"UAR",lr:"学习率",
   epoch:"轮次",samples:"样本数",elapsed_s:"耗时（秒）"};
 const metrics=/** @type {SeriesMetric[]} */(Object.keys(names));
-const splits={train:"训练",val:"验证",test:"测试"};
+export const splits={train:"训练",val:"验证",test:"测试"};
 const states={RECEIVING:"等待接收",PAUSED:"接收暂停",QUEUED:"等待核验",READY:"已就绪",CANCELLED:"已取消"};
 export const errors={
   UNKNOWN_SERIES:"找不到此指标文件，请返回本机列表核对。",
@@ -142,7 +143,7 @@ function progress(item) {
 }
 
 /** @param {SeriesBudget} room */
-function budget(room) {
+export function budget(room) {
   return html`<section class="panel pad measure-budget">
     <div class="spread"><h2>本机接收额度</h2><span class="micro">${room.count} / ${room.max_count} 份</span></div>
     <dl class="facts">
@@ -154,7 +155,7 @@ function budget(room) {
   </section>`;
 }
 
-function guidance() {
+export function guidance() {
   return html`<details class="measure-format"><summary>查看格式要求与示例</summary>
     <p>UTF-8，无 BOM。每份不超过 1 MiB、8192 条数据行。每行含行尾最多 1024 B，使用 LF 或 CRLF。
       CSV 必须有列名，不加引号。JSONL 每行一个对象，不重复字段。不要留空行。</p>
@@ -206,14 +207,18 @@ function pager(page,next) {
 }
 
 /** @param {SeriesListing} result @param {ControllerMode} mode @param {number} page
- * @param {number|null} next @param {boolean} align @param {boolean} cohort */
-function library(result,mode,page,next,align,cohort) {
+ * @param {number|null} next @param {boolean} align @param {boolean} cohort @param {boolean} preflight */
+function library(result,mode,page,next,align,cohort,preflight) {
   const room=result.budget;
   const full=room.count>=room.max_count || room.available<=0;
   return html`<div class="measure-intro">
     <section class="panel pad">
       <h2>导入本机指标</h2>
+      ${preflight && html`<div class="preview-entry spread">
+        <p>可先检查标准文件，或转换 Trainer JSON 和 Lightning CSV。预检不占接收额度。</p>
+        ${link("filepreview","预检与转换","search","btn small")}</div>`}
       <p>只读取你选择的数值文件。与项目、训练任务和 Agent 授权分开保存，不会创建实验。</p>
+      ${preflight && html`<p class="micro">下方直接接收标准 CSV（含 step、split）或 JSONL。登记后逐段检查，格式出错也保留登记和已收内容。</p>`}
       ${cohort && html`<p class="micro">多次训练已分开记录时，可从已就绪的文件中分组，按共同种子或交叉验证折号核对同一步的指标。</p>`}
       ${mode==="DRAINING" && note("正在排空，暂不接收新文件或新数据。","warn")}
       ${full && note("本机接收额度已满，请先核对已接收与预留记录。","warn")}
@@ -344,8 +349,8 @@ function transferPanel(item,mode) {
 
 /** @param {string} id @param {ControllerMode} mode @param {number} page
  * @param {number|null} next @param {boolean} align @param {boolean} cohort */
-export function content(id,mode,page,next,align,cohort) {
-  if (!id && listing) return library(listing,mode,page,next,align,cohort);
+export function content(id,mode,page,next,align,cohort,preflight=false) {
+  if (!id && listing) return library(listing,mode,page,next,align,cohort,preflight);
   if (!info || info.series.id!==id) return html`<section class="panel pad">
     ${note(errors.UNKNOWN_SERIES,"bad")}${link("measurements","返回指标文件","back")}</section>`;
   const {series:item,summary}=info;
@@ -376,13 +381,13 @@ export function content(id,mode,page,next,align,cohort) {
 }
 
 /** @param {Uint8Array} data */
-async function digest(data) {
+export async function digest(data) {
   const hash=await crypto.subtle.digest("SHA-256",Uint8Array.from(data));
   return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
 }
 
 /** @param {Uint8Array} data */
-function encode(data) {
+export function encode(data) {
   let binary="";
   for (let i=0;i<data.length;i+=8192) binary+=String.fromCharCode(...data.subarray(i,i+8192));
   return btoa(binary);
@@ -573,14 +578,22 @@ async function preview(form,old) {
   /** @type {SeriesFile} */
   const file={format,label,size:data.length,sha256:await digest(data)};
   if (old && !matches(old,file)) throw new LocalError("FILE_MISMATCH");
+  return approve(form,file,data,old);
+}
+
+/** @param {HTMLFormElement} form @param {SeriesFile} file @param {Uint8Array} data
+ * @param {SeriesItem|null} old @param {string} [expires] @param {boolean} [converted] */
+export async function approve(form,file,data,old,expires="",converted=false) {
   if (!form.isConnected || document.visibilityState!=="visible") return null;
   const first=!old && data.length>CHUNK;
   const accepted=await open(old?"核对继续接收":"核对指标文件",html`${identity(file)}
+    ${expires && html`<p data-preview-review>本次将为以上 ${file.size} B 预留接收额度。
+      ${converted?"只接收转换后的 JSONL，不保存原日志和来源索引。续传需要同一份完整 JSONL。":"续传需要同一份完整原文件。"}</p>`}
     ${old && html`<p>完整摘要一致。将从已确认的 ${old.received} B 处继续，当前版本 ${old.revision}。</p>`}
     <p>只发送上述标签、格式和文件内容。控制器将逐段检查格式与顺序，收齐后核验。仅导入有权留存的数值数据，勿含个人信息或凭据。</p>
     ${note("标签、已收字节与记录将保留在本机和备份中。取消或后续格式出错也不会删除已收内容。","warn")}
     ${first && html`<label class="check"><input type="checkbox" id="series-first">接收第一段后暂停</label>`}`,
-    old?"继续接收":"开始接收","primary","我已核对内容和摘要，允许在本机及备份中保留");
+    old?"继续接收":"开始接收","primary","我已核对内容和摘要，允许在本机及备份中保留",expires);
   if (!accepted || !form.isConnected || document.visibilityState!=="visible") return null;
   const toggle=document.getElementById("series-first");
   return {file,data,pause:first && toggle instanceof HTMLInputElement && toggle.checked};
@@ -617,6 +630,13 @@ export async function receive(form,id,ui) {
   if (id && (!old || !["RECEIVING","PAUSED"].includes(old.state))) throw new LocalError("SERIES_CONFLICT");
   const review=await preview(form,old);
   if (!review) return;
+  return send(review,ui,old);
+}
+
+/** @param {{file:SeriesFile;data:Uint8Array;pause:boolean}} review @param {FileUI} ui
+ * @param {SeriesItem|null} [old] */
+export async function send(review,ui,old=null) {
+  const id=old?.id || "";
   const {file,data,pause}=review;
   const session={id,pause,left:false};
   transfer=session;
@@ -664,7 +684,7 @@ export async function receive(form,id,ui) {
   } finally {
     transfer=null;
   }
-  if (session.left && location.hash==="#measurements" && document.visibilityState!=="visible") {
+  if (session.left && ["#measurements","#filepreview"].includes(location.hash) && document.visibilityState!=="visible") {
     await ui.show("");
   } else if (!session.left || location.hash==="#measurement/"+item.id) {
     await ui.show(item.id,!session.left && item.state==="QUEUED");

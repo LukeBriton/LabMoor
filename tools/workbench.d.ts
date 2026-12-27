@@ -712,6 +712,36 @@ type SeriesInfo = {series:SeriesItem;summary:SeriesSummary|null};
 type SeriesUpdate = LocalRequest & {series:string;revision:number};
 type SeriesAck = {series:SeriesItem};
 type SeriesPart = {offset:number;data:string;next:number|null;sha256:string};
+type PreviewKind = "csv"|"jsonl"|"trainer"|"lightning";
+type PreviewPart = "output"|"provenance";
+type PreviewBytes = {size:number;sha256:string};
+type PreviewInput = PreviewBytes & {
+  kind:PreviewKind;restart_at:number[];mappings:string[]|null;omit_zero_lr:boolean;
+};
+type PreviewSummary = {
+  groups:(SeriesKey & {rows:number;counts:Partial<Record<SeriesMetric,number>>})[];
+  digest:string;
+};
+type ConvertedPreview = PreviewSummary & {
+  restart_at:number[];
+  output:PreviewBytes & {file:"measurements.jsonl";rows:number};
+  provenance:PreviewBytes & {file:"provenance.json"};
+};
+type TrainerPreview = ConvertedPreview & {
+  format:"trainer-history-1";source:PreviewBytes & {records:number};
+  mapping:{step:"integer";epoch:"integral_only";train:Record<string,string>;
+    val:Record<string,string>;units:Record<string,string>;omit_zero_lr?:true};
+  ignored:{records:number;fields:number;top_level_fields:number;fractional_epochs:number;null_values:number;zero_lr?:number};
+};
+type LightningPreview = ConvertedPreview & {
+  format:"lightning-csv-1";source:PreviewBytes & {records:number;columns:number};
+  mapping:{step:number;epoch:number|null;omit_zero_lr:boolean;
+    columns:{column:number;split:SeriesSplit;metric:Exclude<SeriesMetric,"epoch">}[]};
+  ignored:{records:number;columns:number;cells:number;zero_lr:number};merged:number;duplicates:number;
+};
+type FilePreview = TrainerPreview|LightningPreview|(PreviewSummary & {
+  format:"series-input-1";source:PreviewBytes & {type:"csv"|"jsonl";records:number};
+});
 type CohortMember = {id:string;segment:number;unit:number};
 type CohortDesign = {
   axis:"seed"|"fold";split:"val"|"test";metric:"accuracy"|"uar"|"f1"|"loss";step:number;
@@ -800,6 +830,11 @@ type ControllerMap = {
   "report-screen":[ScreenQuery,{screen:Screening}];
   "report-export":[{report:string},LocalReportExport];
   "series-list":[{before?:number;limit?:number},SeriesListing];
+  "file-preview-start":[PreviewInput,{id:string;chunk:number;seconds:number}];
+  "file-preview-append":[{id:string;offset:number;data:string},{received:number;preview:FilePreview|null}];
+  "file-preview-read":[{id:string;digest:string;part:PreviewPart;offset:number},
+    {part:PreviewPart;offset:number;data:string;next:number|null}];
+  "file-preview-drop":[{id:string},{closed:true}];
   "series-info":[{series:string},SeriesInfo];
   "series-data":[{series:string;after?:number;limit?:number},LocalPage<SeriesPoint>];
   "series-curve":[SeriesFilter & {series:string},{curve:SeriesCurve}];
