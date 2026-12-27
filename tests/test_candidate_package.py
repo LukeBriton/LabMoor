@@ -16,12 +16,139 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 46)
+    numbers = range(27, 47)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
     assert BUILD["OFFLINE_GUIDES"] == tuple("docs/" + name for name in guides)
     return guides
+
+
+def test_candidate_requires_tensorboard_guide_writer_checks_and_preview():
+    required = {
+        "docs/46-tensorboard-scalars.md",
+        "tools/check-event-import.py",
+        "tools/check-pytorch-events.py",
+        "tools/check-tensorboard.mjs",
+        "src/labmoor/workbench/static/eventpreview.js",
+        "src/labmoor/controller/tensorboard_events.py",
+        "src/labmoor/controller/tensorboard_wire.py",
+        "src/labmoor/research/scalars.py",
+        "tests/test_controller_tensorboard_events.py",
+        "tests/test_controller_tensorboard_wire.py",
+        "tests/test_controller_tensorboard_cli.py",
+        "tests/test_controller_file_preview.py",
+        "tests/test_controller_lifecycle.py",
+        "tools/check-controller-series.py",
+        "tools/controller-releases.mjs",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_tensorboard_guide_replays_catalog_mapping_and_event_frame(tmp_path, capsys):
+    import base64
+    import json
+    import shlex
+
+    from labmoor import cli
+    from labmoor.controller import file_preview, series_codec
+    from labmoor.research import scalars
+
+    guide = (TOOLS.parent / "docs" / "46-tensorboard-scalars.md").read_text("utf-8")
+    # Read only the synthetic data and arguments, never execute a manual's script.
+    ((rows, clock),) = re.findall(
+        r"^rows = (\[.*?\])\n_, data = scalars.file\(rows, ([0-9.]+)\)$", guide, re.M | re.S
+    )
+    _, data = scalars.file(json.loads(rows), float(clock))
+    assert len(data) == 282 and hashlib.sha256(data).hexdigest() in guide
+    source, output = tmp_path / "events.out.tfevents.demo", tmp_path / "converted-events"
+    source.write_bytes(data)
+    (prefix,) = re.findall(
+        r"^    \$Reply = & \$Python -I -B -m labmoor (.+) @args --json$", guide, re.M
+    )
+    assert prefix == "controller tensorboard-convert --file $Source"
+    (options,) = re.findall(r"^\$Options = @\((.+)\)$", guide, re.M)
+    args = shlex.split(options.replace(",", " "))
+    assert args == ["--map", "1:train:loss", "--map", "2:val:accuracy"]
+    calls = re.findall(r"^\$\w+ = Invoke-LabMoorEventReview (.+)$", guide, re.M)
+    assert calls == [
+        "--catalog",
+        "@Options",
+        "@Options --out $Out --accept $Digest",
+        "@Options --verify $Out --accept $Digest",
+    ]
+    variables = {"$Source": str(source), "$Out": str(output)}
+
+    def invoke(arguments):
+        line = prefix + " " + arguments.replace("@Options", shlex.join(args))
+        argv = [variables.get(token, token) for token in shlex.split(line)]
+        assert cli.main([*argv, "--json"]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result.pop("ok")
+        return result
+
+    catalog = invoke(calls[0])["catalog"]
+    assert catalog["source"]["records"] == 5
+    first, hidden = catalog["tags"]
+    assert first["name"] == "step/split_train/loss" and hidden["name"] is None
+    assert hidden["sha256"] == hashlib.sha256(b"step/split_eval/accuracy").hexdigest()
+    assert hidden["sha256"] in guide
+    assert invoke("")["preview"]["output"]["rows"] == 2
+    preview = invoke(calls[1])["preview"]
+    assert not output.exists()
+    assert preview["digest"] in guide and preview["output"]["sha256"] in guide
+    assert preview["output"]["size"] == 211 and preview["output"]["rows"] == 4
+    assert [(g["split"], g["rows"]) for g in preview["groups"]] == [("train", 2), ("val", 2)]
+    variables["$Digest"] = preview["digest"]
+    assert invoke(calls[2]) == dict(preview=preview, written=True)
+    assert invoke(calls[3]) == dict(preview=preview, verified=True)
+    points = series_codec.parse((output / "measurements.jsonl").read_bytes(), "jsonl")
+    curve = series_codec.curve(points, 0, "val", "accuracy")
+    assert [(p["line"], p["step"], p["value"]) for p in curve["samples"]] == [
+        (2, 1, 0.625),
+        (4, 3, 0.875),
+    ]
+    proof = json.loads((output / "provenance.json").read_bytes())
+    line = proof["lines"][1]
+    assert line["line"] == 2 and line["sha256"] == points[1]["sha256"]
+    assert line["fields"]["accuracy"] == [dict(frame=3, index=1, tag=2, encoding="simple32")]
+    assert proof["source_frames"][1] == dict(
+        frame=3, offset=99, length=62, sha256=hashlib.sha256(data[99:161]).hexdigest()
+    )
+
+    session = file_preview.Previews()
+    for kind, mapping, expected in (
+        ("event-catalog", None, catalog),
+        ("tensorboard", args[1::2], preview),
+    ):
+        chosen = dict(
+            kind=kind,
+            size=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            restart_at=[],
+            mappings=mapping,
+            omit_zero_lr=False,
+        )
+        item = session.handle("file-preview-start", chosen)
+        assert item["seconds"] == 180 and item["chunk"] > len(data)
+        body = dict(id=item["id"], offset=0, data=base64.b64encode(data).decode())
+        assert session.handle("file-preview-append", body) == dict(
+            received=len(data), preview=expected
+        )
+        if kind == "event-catalog":
+            continue
+        for part in ("output", "provenance"):
+            request = dict(id=item["id"], offset=0, part=part, digest=preview["digest"])
+            block = session.handle("file-preview-read", request)
+            assert block["next"] is None
+            assert (
+                base64.b64decode(block["data"], validate=True)
+                == (output / preview[part]["file"]).read_bytes()
+            )
+        assert session.handle("file-preview-drop", {"id": item["id"]}) == dict(closed=True)
 
 
 def test_candidate_requires_matrix_guide_checks_fixture_and_runtime():
@@ -207,6 +334,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "42-transfer-review.md",
             "43-race-observation.md",
             "45-research-matrix.md",
+            "46-tensorboard-scalars.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":

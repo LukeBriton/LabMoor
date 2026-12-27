@@ -726,7 +726,7 @@ type SeriesInfo = {series:SeriesItem;summary:SeriesSummary|null};
 type SeriesUpdate = LocalRequest & {series:string;revision:number};
 type SeriesAck = {series:SeriesItem};
 type SeriesPart = {offset:number;data:string;next:number|null;sha256:string};
-type PreviewKind = "csv"|"jsonl"|"trainer"|"lightning";
+type PreviewKind = "csv"|"jsonl"|"trainer"|"lightning"|"event-catalog"|"tensorboard";
 type PreviewPart = "output"|"provenance";
 type PreviewBytes = {size:number;sha256:string};
 type PreviewInput = PreviewBytes & {
@@ -753,9 +753,23 @@ type LightningPreview = ConvertedPreview & {
     columns:{column:number;split:SeriesSplit;metric:Exclude<SeriesMetric,"epoch">}[]};
   ignored:{records:number;columns:number;cells:number;zero_lr:number};merged:number;duplicates:number;
 };
-type FilePreview = TrainerPreview|LightningPreview|(PreviewSummary & {
+type TensorboardSource = PreviewBytes & {records:number;tags:number};
+type EventTag = {tag:number;sha256:string};
+type EventCatalog = {
+  format:"tensorboard-catalog-1";source:TensorboardSource;digest:string;
+  tags:(EventTag & {name:string|null;count:number;first:number;last:number})[];
+  ignored:{events:number;values:number};
+};
+type EventConversion = ConvertedPreview & {
+  format:"tensorboard-scalars-1";source:TensorboardSource;
+  mapping:{tags:(EventTag & {split:SeriesSplit;metric:SeriesMetric})[];omit_zero_lr:boolean};
+  ignored:{events:number;values:number;unmapped:number;zero_lr:number};
+  merged:number;duplicates:number;
+};
+type FilePreview = TrainerPreview|LightningPreview|EventConversion|(PreviewSummary & {
   format:"series-input-1";source:PreviewBytes & {type:"csv"|"jsonl";records:number};
 });
+type PreviewResponse = FilePreview|EventCatalog;
 type CohortMember = {id:string;segment:number;unit:number};
 type CohortDesign = {
   axis:"seed"|"fold";split:"val"|"test";metric:"accuracy"|"uar"|"f1"|"loss";step:number;
@@ -845,7 +859,7 @@ type ControllerMap = {
   "report-export":[{report:string},LocalReportExport];
   "series-list":[{before?:number;limit?:number},SeriesListing];
   "file-preview-start":[PreviewInput,{id:string;chunk:number;seconds:number}];
-  "file-preview-append":[{id:string;offset:number;data:string},{received:number;preview:FilePreview|null}];
+  "file-preview-append":[{id:string;offset:number;data:string},{received:number;preview:PreviewResponse|null}];
   "file-preview-read":[{id:string;digest:string;part:PreviewPart;offset:number},
     {part:PreviewPart;offset:number;data:string;next:number|null}];
   "file-preview-drop":[{id:string},{closed:true}];

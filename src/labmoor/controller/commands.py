@@ -41,8 +41,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     series_cli.register(sub)
     for name in (
         "capabilities",
-        "trainer-convert",
-        "lightning-convert",
+        *trainer_cli.CONVERTERS,
         "init",
         "start",
         "serve",
@@ -98,8 +97,8 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     ):
         op = sub.add_parser(name)
         op.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
-        if name in ("trainer-convert", "lightning-convert"):
-            trainer_cli.setup(op, lightning=name == "lightning-convert")
+        if name in trainer_cli.CONVERTERS:
+            trainer_cli.setup(op, name)
         if name in operations.WRITES and name != "stop":
             op.add_argument(
                 "--request",
@@ -255,7 +254,15 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
 
 def capabilities() -> Record:
     from ..agent import controller
-    from . import cohort, file_preview, lightning_csv, race_observer, race_rules, training
+    from . import (
+        cohort,
+        file_preview,
+        lightning_csv,
+        race_observer,
+        race_rules,
+        tensorboard_events,
+        training,
+    )
 
     return dict(
         api=API,
@@ -290,6 +297,7 @@ def capabilities() -> Record:
             race_observer.FORMAT,
             lightning_csv.FORMAT,
             file_preview.FEATURE,
+            tensorboard_events.FORMAT,
         ],
         remote=False,
         queue=operations.MAX_QUEUE,
@@ -304,8 +312,8 @@ def execute(args: argparse.Namespace) -> Record:
     name = args.operation
     if name == "capabilities":
         return dict(capabilities=capabilities())
-    if name in ("trainer-convert", "lightning-convert"):
-        return trainer_cli.run(args, lightning=name == "lightning-convert")
+    if name in trainer_cli.CONVERTERS:
+        return trainer_cli.run(args)
     if name == "verify-backup":
         from . import backup
 

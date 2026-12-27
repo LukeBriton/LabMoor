@@ -207,15 +207,15 @@ function pager(page,next) {
 }
 
 /** @param {SeriesListing} result @param {ControllerMode} mode @param {number} page
- * @param {number|null} next @param {boolean} align @param {boolean} cohort @param {boolean} preflight */
-function library(result,mode,page,next,align,cohort,preflight) {
+ * @param {number|null} next @param {boolean} align @param {boolean} cohort @param {boolean} preflight @param {boolean} events */
+function library(result,mode,page,next,align,cohort,preflight,events) {
   const room=result.budget;
   const full=room.count>=room.max_count || room.available<=0;
   return html`<div class="measure-intro">
     <section class="panel pad">
       <h2>导入本机指标</h2>
       ${preflight && html`<div class="preview-entry spread">
-        <p>可先检查标准文件，或转换 Trainer JSON 和 Lightning CSV。预检不占接收额度。</p>
+        <p>可先检查标准文件，或转换 ${events?"Trainer JSON、Lightning CSV 和 TensorBoard 标量":"Trainer JSON 和 Lightning CSV"}。预检不占接收额度。</p>
         ${link("filepreview","预检与转换","search","btn small")}</div>`}
       <p>只读取你选择的数值文件。与项目、训练任务和 Agent 授权分开保存，不会创建实验。</p>
       ${preflight && html`<p class="micro">下方直接接收标准 CSV（含 step、split）或 JSONL。登记后逐段检查，格式出错也保留登记和已收内容。</p>`}
@@ -349,8 +349,8 @@ function transferPanel(item,mode) {
 
 /** @param {string} id @param {ControllerMode} mode @param {number} page
  * @param {number|null} next @param {boolean} align @param {boolean} cohort */
-export function content(id,mode,page,next,align,cohort,preflight=false) {
-  if (!id && listing) return library(listing,mode,page,next,align,cohort,preflight);
+export function content(id,mode,page,next,align,cohort,preflight=false,events=false) {
+  if (!id && listing) return library(listing,mode,page,next,align,cohort,preflight,events);
   if (!info || info.series.id!==id) return html`<section class="panel pad">
     ${note(errors.UNKNOWN_SERIES,"bad")}${link("measurements","返回指标文件","back")}</section>`;
   const {series:item,summary}=info;
