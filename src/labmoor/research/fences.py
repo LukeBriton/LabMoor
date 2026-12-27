@@ -6,6 +6,7 @@ import sqlite3
 
 from ..execution import ledger
 from ..private import Record, decode, digest, require
+from . import audit_rows
 
 
 def index(db: sqlite3.Connection) -> None:
@@ -48,15 +49,7 @@ def state(db: sqlite3.Connection, run: str, entry: Record) -> None:
     counts = {"research-reserve": 0, "research-send-fence": 0, "research-cancel-intent": 0}
     latest = None
     resolved = 0
-    for owner, action, outcome in db.execute(
-        "SELECT actor,operation,outcome FROM audit WHERE subject=? AND operation IN ("
-        "'research-reserve','research-send-fence','research-cancel-intent','research-state',"
-        "'research-submit','research-submit-uncertain','research-status','research-status-uncertain',"
-        "'research-read','research-read-uncertain','research-cancel','research-cancel-uncertain',"
-        "'research-abandon-preparation','research-reconcile-refusal') "
-        "ORDER BY rowid",
-        (run,),
-    ):
+    for owner, action, outcome in audit_rows.history(db, run):
         require(owner == actor, "STATE_HISTORY", 5)
         if action == "research-state":
             latest = outcome
@@ -86,11 +79,9 @@ def state(db: sqlite3.Connection, run: str, entry: Record) -> None:
 
 
 def planned(db: sqlite3.Connection, key: str, checksum: str, actor: str) -> None:
+    evidence = audit_rows.original(db, key, "research-plan")
     require(
-        db.execute(
-            "SELECT actor,outcome FROM audit WHERE subject=? AND operation='research-plan'", (key,)
-        ).fetchall()
-        == [(actor, checksum)],
+        [(owner, outcome) for _, owner, outcome in evidence] == [(actor, checksum)],
         "PLAN_HISTORY",
         5,
     )

@@ -10,7 +10,7 @@ from ..inventory import Host
 from ..private import Problem, Record, decode, digest, require
 from ..snapshot import policy
 from . import absence_evidence as evidence
-from . import access, deployment, offline
+from . import access, audit_rows, deployment, offline
 from . import protocol as wire
 
 # The two codes are exclusive to admission.check before mkdir in this worker.submit.
@@ -77,16 +77,7 @@ def history(db: sqlite3.Connection, entry: Record, code: str, *, final: bool) ->
     prior = before(entry) if final else entry
     run = prior["submission"]["run"]
     first = HANDSHAKE if code == NOT_SENT else code
-    rows = list(
-        db.execute(
-            "SELECT actor,operation,outcome FROM audit WHERE subject=? AND operation IN "
-            "('research-submit-uncertain','research-status-uncertain','research-state',"
-            "'research-reconcile-refusal','research-submit','research-status','research-read',"
-            "'research-cancel','research-read-uncertain','research-cancel-uncertain') "
-            "ORDER BY rowid",
-            (run,),
-        )
-    )
+    rows = list(audit_rows.history(db, run, refusal=True))
     # The reservation predates the send fence, including its timestamp.
     reserved = dict(prior, phase="PREPARING", preflight=None, error=None)
     del reserved["release_at"]

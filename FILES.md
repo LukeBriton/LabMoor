@@ -273,6 +273,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P05/submit-refusal.md`
 - `docs/evidence/P05/training.md`
 - `docs/evidence/P06/accounting-invariants.md`
+- `docs/evidence/P06/audit-reads.md`
 - `docs/evidence/P06/coexistence-numbers.md`
 - `docs/evidence/P06/coexistence.md`
 - `docs/evidence/P06/dual-copy.md`
@@ -458,6 +459,7 @@ Project files, relative to the repository root.
 - `src/labmoor/research/access.py`
 - `src/labmoor/research/actions.py`
 - `src/labmoor/research/admission.py`
+- `src/labmoor/research/audit_rows.py`
 - `src/labmoor/research/backup.py`
 - `src/labmoor/research/backup_archive.py`
 - `src/labmoor/research/backup_settlement.py`
@@ -672,6 +674,7 @@ Project files, relative to the repository root.
 - `tests/test_research_access.py`
 - `tests/test_research_accounting_invariants.py`
 - `tests/test_research_actions.py`
+- `tests/test_research_audit_rows.py`
 - `tests/test_research_backup.py`
 - `tests/test_research_backup_settlement.py`
 - `tests/test_research_bindings.py`

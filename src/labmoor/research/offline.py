@@ -12,6 +12,7 @@ from pathlib import Path
 from ..execution import layout
 from ..private import Problem, local_file, require
 from ..snapshot import policy
+from . import audit_rows
 
 
 def optional(db: sqlite3.Connection, table: str, operation: str) -> bool:
@@ -39,7 +40,13 @@ def _reader(home: Path) -> Iterator[sqlite3.Connection]:
         for item in (path.parent.stat(), info):
             require(item.st_uid == os.getuid() and item.st_mode & 0o077 == 0, "UNSAFE_LEDGER", 3)
     try:
-        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None, timeout=2)
+        db = sqlite3.connect(
+            path.as_uri() + "?mode=ro",
+            uri=True,
+            isolation_level=None,
+            timeout=2,
+            factory=audit_rows.Reader,
+        )
         try:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA query_only=ON")

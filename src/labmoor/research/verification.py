@@ -11,6 +11,7 @@ from ..execution import codec, ledger
 from ..private import Problem, Record, decode, digest, encode, require
 from ..snapshot import policy
 from . import (
+    audit_rows,
     checkpoint_claim,
     deployment,
     evidence,
@@ -73,11 +74,7 @@ def approval(db: sqlite3.Connection, home: Path, entry: Record, item: Record) ->
     codec.timestamp(grant["expires"])
     codec.integer(grant["max_storage"], 1, storage_budget.MAX_GIB * storage_budget.GIB)
     # A grant can have other audit events, but exactly one original issuance.
-    issued = db.execute(
-        "SELECT at,actor,outcome FROM audit WHERE subject=? AND operation='research-authority' "
-        "LIMIT 2",
-        (stamp["grant"],),
-    ).fetchall()
+    issued = audit_rows.original(db, stamp["grant"], "research-authority")
     require(len(issued) == 1, "APPROVAL_MISMATCH")
     at, actor, checksum = issued[0]
     codec.timestamp(at)
