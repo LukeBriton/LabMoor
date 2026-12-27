@@ -410,7 +410,8 @@ export function resources(data,filters) {
   const total=data.resources.filter(r=>r.category==="environment").length;
   return html`<section class="resource-directory">
     <div class="section-heading"><div><h2>数据集、模型与环境</h2>
-      <span class="micro">${total} 个环境　${data.resources.length-total} 个目录　·　按节点区分同名资源</span></div>
+      <span class="micro">${total} 个环境　${data.resources.length-total} 个目录　·　按节点区分同名资源</span>
+      <p class="micro">每台节点可登记 ${data.compatibility.research.resource_directories_per_host} 个数据集或模型目录，每次实验合计最多引用 ${data.compatibility.research.references_per_experiment} 个。</p></div>
       ${link("projects","项目与源码","source")}</div>
     <div class="panel">
       <form id="asset-filter" class="asset-filter">

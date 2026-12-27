@@ -320,6 +320,8 @@ const errors = {
   MEASURE_RECEIPT_CONFLICT:"回执与实验台账不一致。请核对原始 Attempt。",
   CHECKPOINT_CHANGED:"检查点身份或原实验记录不匹配，请重读本机台账并核对封存回执。",
   LOCATION_CONFLICT:"本机位置记录与原提交不一致，已保留现有文件。请检查控制端的私有记录。",
+  RESOURCE_DIRECTORY_LIMIT:"每台节点的模型和数据集目录合计最多 64 项。请核对资源表。",
+  SURVEY_RESULT_LIMIT:"本次完整核验的目录证据超出回执上限。未采用部分结果，请复核登记范围。",
   SURVEY_REQUIRED:"需要核验环境和存储",
   STORAGE_UNAVAILABLE:"本次无法检查受管根目录，请确认路径权限后刷新节点。",
   ACL_UNKNOWN:"无法核实目录访问控制列表。",

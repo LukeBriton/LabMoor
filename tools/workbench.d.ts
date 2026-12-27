@@ -305,6 +305,7 @@ type Dashboard = {
     package:string; edition:"candidate"|"development"; controller:string; workbench:string;
     cli_schema:number; ledger_schema:number; automatic_migration:boolean; runners:string[];
     research:{protocol:number;capabilities:string[];max_seconds:MaybeNumber;source_bytes:number;
+      resource_directories_per_host:number;references_per_experiment:number;
       max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
       gpu_jobs_per_host:null;gpu_jobs_total:null;
       storage_policy:"storage-budget-v1";default_storage_bytes:number;

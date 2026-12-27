@@ -72,7 +72,7 @@ async function launch({uri,origin}) {
     if (url===origin+"/v1/action") {
       const {action,args}=req.postDataJSON();
       if (!["index","detail","drafts","snapshot","review","approve","replan","withdraw",
-        "argument-review","matrix-preview","matrix-view","matrix-save"].includes(action)) { errors++; return route.abort(); }
+        "check-settings","argument-review","matrix-preview","matrix-view","matrix-save"].includes(action)) { errors++; return route.abort(); }
       calls.push({action,args});
       if (intercept && intercept.action===action) {
         const fault=intercept;
@@ -111,7 +111,7 @@ async function screen(key,focus) {
     await page.screenshot({path:join(folder,"research-matrix-"+key+".png"),animations:"disabled"});
   }
   const overflow=await page.evaluate(()=>[document.documentElement,
-    ...document.querySelectorAll(".research-matrix,.argument-row,.argument-panel,.matrix-line,.matrix-row,.matrix-base,.dialog-body,.page-heading")]
+    ...document.querySelectorAll(".reference-picker,.resource-picks,.research-matrix,.argument-row,.argument-panel,.matrix-line,.matrix-row,.matrix-base,.dialog-body,.page-heading")]
       .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1)
       .map(el=>[el.tagName,el.clientWidth,el.scrollWidth]));
   if (overflow.length) console.error("Overflow at %s · %j",key,overflow);
@@ -179,6 +179,59 @@ async function invalid(name,string,code="INVALID_MATRIX") {
   assert.equal(await rows().count(),0);
   assert.equal(await find('[data-action="matrix-save"]').count(),0);
 }
+async function verifyLargeDirectoryForm() {
+  step("64 registered directories, 8 experiment inputs and hidden selections");
+  await find('.nav-item[href="#new"]').click();
+  await ready("#reference-filter");
+  const all=find(".resource-picks select"),fields=find(".resource-picks select:visible");
+  const group=find(".reference-picker"),filter=find("#reference-filter"),only=find("#reference-selected");
+  const choose=i=>find('.resource-picks select[name="resource.Weights'+String(i).padStart(2,"0")+'"]');
+  assert.equal(await all.count(),64);
+  assert.equal(await fields.count(),64);
+  assert(!(await group.textContent()).includes("/fixture/"));
+  await choose(0).selectOption("dataset");
+  await filter.fill("wEiGhTs63");
+  await filter.press("Enter");
+  assert.equal(await fields.count(),1);
+  await choose(63).selectOption("model");
+  assert((await find("#reference-count").innerText()).includes("已选 2 / 8"));
+  assert((await find("#reference-count").innerText()).includes("1 个已选项未显示"));
+  await button("inspect-form").click();
+  await ready("#input-check h3");
+  assert.deepEqual(last("check-settings").settings.references,
+    [{kind:"dataset",name:"Weights00"},{kind:"model",name:"Weights63"}]);
+  await filter.fill("no-such-resource");
+  assert(await find("#no-reference-match").isVisible());
+  assert(await find("#input-check").isVisible());
+  await filter.fill("");
+  await only.check();
+  assert.equal(await fields.count(),2);
+  await screen("resources",group);
+  await page.setViewportSize(phone);
+  await screen("phone-resources",group);
+  await page.setViewportSize(desktop);
+  await only.uncheck();
+  for (let i=1;i<=7;i++) await choose(i).selectOption("model");
+  assert((await find("#reference-count").innerText()).includes("请减少 1 项"));
+  await filter.fill("Weights63");
+  await button("inspect-form").click();
+  await ready("#input-check [data-value=references]");
+  assert.equal(last("check-settings").settings.references.length,9);
+  await find("#input-check [data-value=references]").click();
+  await idle();
+  assert(await filter.evaluate(e=>document.activeElement===e));
+  await filter.fill("");
+  await choose(7).selectOption("");
+  assert((await find("#reference-count").innerText()).includes("已选 8 / 8"));
+  await button("inspect-form").click();
+  await ready("#input-check h3");
+  assert.equal(last("check-settings").settings.references.length,8);
+  assert((await find("#input-check h3").innerText()).includes("核对通过"));
+  assert.equal(count("approve"),0);
+  for (let i of [0,1,2,3,4,5,6,63]) await choose(i).selectOption("");
+  assert((await find("#reference-count").innerText()).includes("已选 0 / 8"));
+}
+
 let digest;
 async function seedReview({parent,snapshot,confirm,argv}) {
   step("offline draft, file review and matrix form");
@@ -444,6 +497,7 @@ try {
     args:["--disable-background-networking","--disable-component-update"]});
   console.log("Chromium %s",browser.version());
   page=await launch(data);
+  await verifyLargeDirectoryForm();
   await seedReview(data);
   await savedChain(data);
   await foldRecovery(data);

@@ -50,6 +50,7 @@ from . import (
     selection,
     source_review,
     storage_budget,
+    survey,
     sync_tasks,
     templates,
     variants,
@@ -318,6 +319,11 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
                 type=Path,
                 required=name in ("configure", "register"),
                 help="private local TOML",
+            )
+        if name == "configure":
+            sub.description = (
+                f"Register up to {survey.RESOURCE_LIMIT} dataset and model directories per host. "
+                f"Each experiment can reference {workspace.REFERENCE_LIMIT} in total."
             )
         if name in ("configure", "register"):
             mode = sub.add_mutually_exclusive_group()

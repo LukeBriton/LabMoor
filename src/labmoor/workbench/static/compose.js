@@ -44,6 +44,7 @@ function inputs(data,s,base) {
     n.registration?.environments.map(e=>e.name) || []))).filter(key=>!envs.includes(key));
   const offline=data.nodes.flatMap(n=>n.registration?.resources || []);
   const resources=Array.from(new Set([...known,...offline,...s.references.map(r=>r.name)]));
+  const capacity=data.compatibility.research;
   const project=data.projects.find(p=>p.name===s.project);
   const allowed=project?.files || [];
   const locked=base?.mode==="frozen";
@@ -109,7 +110,17 @@ function inputs(data,s,base) {
     </div>
     <label class="check"><input type="checkbox" name="libraries" ${s.libraries?"checked":""}>
       将该前缀的 lib 加入动态库搜索路径</label>
-    ${resources.length ? html`<div class="resource-picks">
+    ${resources.length ? html`<div class="reference-picker">
+      <div class="spread"><strong>数据集与模型</strong>
+        <span class="micro" id="reference-count" role="status" data-limit="${capacity.references_per_experiment}"></span></div>
+      ${resources.length>capacity.references_per_experiment && html`<div class="file-tools">
+        <label class="search">${icon("search",16)}
+          <input id="reference-filter" type="search" aria-label="筛选远端输入" maxlength="48"
+            placeholder="按资源别名筛选" autocomplete="off" spellcheck="false"></label>
+        <label class="check"><input type="checkbox" id="reference-selected">只看已选</label>
+      </div>
+      <p class="micro">筛选不改变选择。每台可登记 ${capacity.resource_directories_per_host} 个目录，同名输入在不同节点分别核验。</p>`}
+      <div class="resource-picks" role="group" aria-label="远端输入目录">
       ${resources.map(name=>{
         const selected=s.references.find(r=>r.name===name)?.kind || "";
         return html`<label><span>${icon("source",15)} ${name}
@@ -122,6 +133,8 @@ function inputs(data,s,base) {
               unavailable(selected,[],selected==="model"?"模型":"数据集",paused)}
           </select></label>`;
       })}
+      </div>
+      <p class="micro" id="no-reference-match" hidden>没有匹配项，请尝试其他别名或取消「只看已选」。</p>
     </div>`:note(paused?"当前没有可核实的远端输入。暂停节点的资源已隐藏。":
        "还没有登记远端资源。可以使用只依赖源码快照的项目。")}
     <p class="micro form-foot">引用既有目录，按 LABMOOR_DATASET_ 或 LABMOOR_MODEL_ 加大写别名注入。训练代码须遵守只读约定。</p>
@@ -307,6 +320,33 @@ export function compose(data,settings,plan,base) {
     <aside id="preview" class="panel pad preview" aria-live="polite">${preview(data,plan)}</aside></div>`;
 }
 
+/** @param {HTMLFormElement} form */
+export function referenceSelection(form) {
+  const count=form.querySelector("#reference-count");
+  const empty=form.querySelector("#no-reference-match");
+  if (!(count instanceof HTMLElement) || !(empty instanceof HTMLElement)) return;
+  const field=form.querySelector("#reference-filter");
+  const query=field instanceof HTMLInputElement?field.value.trim().toLowerCase():"";
+  const only=form.querySelector("#reference-selected:checked")!==null;
+  const items=form.querySelectorAll('select[name^="resource."]');
+  let active=0,visible=0,hidden=0;
+  for (const item of items) {
+    if (!(item instanceof HTMLSelectElement)) continue;
+    const selected=item.value!=="";
+    const show=(!only || selected) && item.name.slice(9).toLowerCase().includes(query);
+    if (selected) active++;
+    if (show) visible++;
+    else if (selected) hidden++;
+    const row=item.closest("label");
+    if (row) row.hidden=!show;
+  }
+  const limit=Number(count.dataset.limit);
+  count.textContent=`已选 ${active} / ${limit} · 显示 ${visible} / ${items.length}`+
+    (hidden?` · 另有 ${hidden} 个已选项未显示`:"")+(active>limit?` · 请减少 ${active-limit} 项`:"");
+  count.classList.toggle("danger-text",active>limit);
+  empty.hidden=visible>0;
+}
+
 /** Only the checked files belong to the draft. Filtering is a view change.
  * @param {HTMLFormElement} form @param {boolean} [choose] */
 export function fileSelection(form,choose) {
@@ -363,7 +403,7 @@ export function readForm(form,validate=false,offline=false) {
   if (validate && !offline && form.querySelector("[data-paused]:checked")) throw new LocalError("PAUSED_SELECTION");
   if (validate && !input.has("hosts")) throw new LocalError("NO_CANDIDATES");
   if (validate && [...form.querySelectorAll("[data-missing]:checked")].some(
-    e=>e.matches("[name=files]") || !e.closest("[hidden]"))) {
+    e=>e.matches("[name=files]") || e.closest(".resource-picks") || !e.closest("[hidden]"))) {
     throw new LocalError("MISSING_BINDING");
   }
   /** @param {string} k */
@@ -458,7 +498,7 @@ export function goToField(form,field) {
   const details=target.closest("details");
   if (details) details.open=true;
   const hidden=target.closest("[hidden]");
-  const focus=hidden?form.querySelector("#file-filter"):target;
+  const focus=hidden?form.querySelector(field==="references"?"#reference-filter":"#file-filter"):target;
   if (focus instanceof HTMLElement) {
     focus.focus({preventScroll:true});
     focus.scrollIntoView({block:"center"});

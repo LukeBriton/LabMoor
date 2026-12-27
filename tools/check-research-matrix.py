@@ -223,9 +223,56 @@ class Case:
         )
         assert report["plans"] == dict(total=total, linked=0, closed=closed, open=total - closed)
 
+    def directories(self) -> None:
+        """Verify old-reader refusal, full replacement and rollback on a disposable profile."""
+        import tomllib
+
+        from labmoor.research import configuration, workspace
+
+        host = "internalworker"
+        original = workspace.host_profile(self.home, host)
+
+        def export(*, single: bool = False) -> tuple[Path, Record]:
+            item = self.call("config-copy", "--host", host, single=single)["configuration"]
+            path = self.home / item["file"]
+            raw = path.read_bytes()
+            assert hashlib.sha256(raw).hexdigest() == item["sha256"]
+            return path, tomllib.loads(raw.decode())
+
+        path, data = export(single=True)
+        before = dict(data["resources"])
+        assert before == original["target"]["resources"]
+        data["resources"].update({f"Weights{i:02d}": f"/fixture/模型/v{i}" for i in range(1, 65)})
+        args = ["--host", host, "--file", str(path)]
+        path.write_bytes(configuration.render("host", data))
+        self.call("configure", *args, status=3, error="RESOURCE_DIRECTORY_LIMIT")
+        assert workspace.host_profile(self.home, host) == original
+        data["resources"].pop("Weights64")
+        path.write_bytes(configuration.render("host", data))
+        stage = self.call("configure", *args, "--stage")["registration"]
+        assert stage["resources"] == 64 and stage["changes"]["resources"]["added"] == 63
+        assert workspace.host_profile(self.home, host) == original
+        saved = self.call("configure", *args, "--confirm", stage["confirm"])["registration"]
+        assert saved["saved"] and saved["resources"] == 64
+        if self.single != self.current:
+            self.call("config-copy", "--host", host, single=True, status=3, error="INVALID_SCOPE")
+        path, expanded = export()
+        assert expanded["resources"] == data["resources"]
+        self.call("configure", *args, status=3, error="CONFIG_STALE")
+        expanded["resources"] = before
+        path.write_bytes(configuration.render("host", expanded))
+        args[-1] = str(path)
+        preview = self.call("configure", *args)["registration"]
+        assert preview["changes"]["resources"]["removed"] == 63
+        restored = self.call("configure", *args, "--confirm", preview["confirm"])["registration"]
+        assert restored["saved"] and restored["resources"] == 1
+        assert workspace.host_profile(self.home, host) == original
+        assert export(single=True)[1]["resources"] == before
+
     def exercise(self) -> Record:
         self.call("init")
         parent = baseline(self.home, self.source)
+        self.directories()
         base = ["--plan", parent["id"], "--confirm", parent["confirm"]]
         args = [
             *base,
@@ -310,6 +357,9 @@ class Case:
         self.damage(rows[-1]["draft"], lookup, save)
         return dict(
             calls=self.calls,
+            registered=64,
+            oversized_refused=True,
+            legacy_after_rollback=self.single != self.current,
             drafts=len(rows),
             largest=wide["count"],
             replanned=2,

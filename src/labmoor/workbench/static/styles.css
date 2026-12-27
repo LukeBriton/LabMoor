@@ -604,6 +604,11 @@ input:disabled { cursor: not-allowed; }
 .fault p { margin: 0 0 12px; }
 .fault .micro { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .fault .actions { gap: 16px; }
+.reference-picker { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-top: 15px; }
+.reference-picker p.micro, .reference-picker .file-tools { margin: 0; }
+.reference-picker .resource-picks { max-height: min(380px,52vh); overflow-y: auto; }
+.reference-picker .resource-picks label > span { overflow-wrap: anywhere; min-width: 0; }
+.reference-picker #reference-count.danger-text { color: var(--red); }
 .resource-picks label, .host-picks > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; padding: 6px 0; }
 .resource-picks label:first-child, .host-picks > div:first-child { padding-top: 0; }
 .resource-picks label:last-child, .host-picks > div:last-child { padding-bottom: 0; }

@@ -15,7 +15,7 @@ def exercise(folder: Path) -> None:
     from transfer_view_fixture import signal, wait_for
 
     from labmoor import transport
-    from labmoor.research import drafts, matrix, records
+    from labmoor.research import drafts, matrix, records, workspace
 
     sample = (
         b"import argparse\np = argparse.ArgumentParser()\n"
@@ -32,6 +32,11 @@ def exercise(folder: Path) -> None:
         patch.object(transport, "_run", side_effect=peer.receive),
     ):
         peer.setup()
+        peer.profile["resources"] = {f"Weights{i:02d}": f"/fixture/model/v{i}" for i in range(64)}
+        workspace.associate(
+            peer.home, peer.host.id, peer.profile, install=peer.plan["target"]["folder"]
+        )
+        peer.update()
         initial = list(peer.commands)
         argv = ["--lr", "1e-3", "--seed", "0", "--fold", "2", "--epochs", "100", "中文 <b>"]
         (folder / "项目" / "run.py").write_bytes(sample)

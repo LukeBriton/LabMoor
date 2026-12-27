@@ -4,7 +4,7 @@ import {agent,mailbox,shareOptions} from "./agent.js";
 import {
   button, byId, explain, html, icon, link, mount, short, stamp, status, toggleZone, zone
 } from "./common.js";
-import {checkedInputs,compose,fileSelection,goToField,initial,preview,readForm} from "./compose.js";
+import {checkedInputs,compose,fileSelection,goToField,initial,preview,readForm,referenceSelection} from "./compose.js";
 import {dashboard,nodes,projects,diagnostics,edition} from "./dashboard.js";
 import {batch,checkObject,library,matchesReview,objectReport,sameBatch,scope,resources,resourceRows} from "./library.js";
 import {
@@ -193,6 +193,7 @@ function render() {
   const form=document.getElementById("experiment");
   if (form instanceof HTMLFormElement) {
     fileSelection(form);
+    referenceSelection(form);
     paintCheck();
   }
   const log=document.getElementById("log-text");
@@ -1377,6 +1378,10 @@ document.addEventListener("input",event=>{
   if (control.form?.id==="report-series-form") saved.editSeries(control.form,control.name);
   if (control.form?.id==="experiment") {
     if (control.id==="file-filter") { fileSelection(control.form); return; }
+    if (control.id==="reference-filter" || control.id==="reference-selected") {
+      referenceSelection(control.form); return;
+    }
+    if (control.name.startsWith("resource.")) referenceSelection(control.form);
     invalidate();
     if (control.name==="gpu_count") {
       const gpu=control.value!=="0";
@@ -1505,7 +1510,7 @@ window.addEventListener("hashchange",()=>{
 });
 
 document.addEventListener("keydown",event=>{
-  if (event.target instanceof HTMLInputElement && event.target.id==="file-filter" &&
+  if (event.target instanceof HTMLInputElement && ["file-filter","reference-filter"].includes(event.target.id) &&
       event.key==="Enter" && !event.isComposing) {
     event.preventDefault();
     return;
