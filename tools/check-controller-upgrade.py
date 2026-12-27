@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev24 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev25 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -41,6 +41,7 @@ DEV21_PIN = "62415d2444381fa679697d9ebbd9378d949308a8e4ce0d8714eaa8b8d603006a"
 DEV22_PIN = "e7346f1c605a338754417905bd4837f8989ab57c26466d0c5e8774bfb281c517"
 DEV23_PIN = "449b90899fed321afe5dc7fd7e48b4acbbd04c07cee408d245bf7a9d708b5998"
 DEV24_PIN = "cf592dbcf045003c39b2d7df1d0fe1cba3fbdc816e47e010d0945cf15205c65a"
+DEV25_PIN = "a4d1604978e69a85d2c0039dda04e61effb8cde67fb42742d7c726ec89af24eb"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -60,6 +61,7 @@ PINS = {
     22: DEV22_PIN,
     23: DEV23_PIN,
     24: DEV24_PIN,
+    25: DEV25_PIN,
 }
 SCHEMAS = {
     7: 8001,
@@ -1593,7 +1595,7 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev24-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev25-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
