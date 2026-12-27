@@ -952,8 +952,6 @@ def route(home: Path, args: argparse.Namespace) -> Record:
     if op == "object-health":
         from . import object_health
 
-        codec.uuid(args.run)
-        codec.sha(args.key)
         return dict(health=object_health.inspect(home, args.run, args.key))
     if op in ("download-check", "download-finalize"):
         return object_transfer.local(home, args.run, args.key, finish=op == "download-finalize")

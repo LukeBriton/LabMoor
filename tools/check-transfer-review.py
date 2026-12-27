@@ -479,6 +479,7 @@ class Case:
         self.call(
             "object-health", "--key", self.keys["stdout"], error="OBJECT_UNAVAILABLE", status=3
         )
+        self.call("object-health", "--key", "bad", error="INVALID_REQUEST", status=2)
         self.call("object-health", "--key", "f" * 64, error="UNKNOWN_OBJECT", status=3)
         self.call("files", "--project-scope", "0" * 64, error="PROJECT_CHANGED", status=3)
 
@@ -525,6 +526,11 @@ class Case:
             else:
                 raise AssertionError
         self.analysis(wire.CHUNK, 17, warning="GENERATION_CHANGED")
+        checked = self.page("log")["items"]
+        assert {row["name"] for row in checked} == {"stdout", "stderr"}
+        assert all(
+            row["analysis"]["verified"] and row["analysis"]["warning"] is None for row in checked
+        )
         self.batch([])
         assert artifact.read_bytes() == self.peer.data[METRICS]
         self.supply([METRICS], 17)

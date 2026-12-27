@@ -196,7 +196,7 @@ def objects(cat: Catalog, entry: Record, tasks: dict[str, Record] | None) -> lis
                 remaining=remaining,
                 verified=saved_copy,
                 next_bytes=min(remaining, wire.CHUNK) if remaining is not None else None,
-                warning=warning,
+                warning=None if saved_copy else warning,
             )
         transfer = intent.get("download") or {}
         stored = transfer.get("offset", 0)
