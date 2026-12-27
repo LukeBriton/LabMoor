@@ -23,7 +23,7 @@ Selecting a suggested batch does not start a connection.
 [Prepare an experiment matrix](docs/45-research-matrix.md) from a frozen draft. Review one
 parameter across seeds or folds. Each resulting draft needs its own placement and approval.
 
-The [dev27 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev28 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. On your own computer, opt in to remember your browser.
 Use `controller --home ROOT revisit` for the same running service. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
@@ -61,7 +61,7 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev27。用[分轮搜索](docs/41-bounded-racing.md)
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev28。用[分轮搜索](docs/41-bounded-racing.md)
 预先核对总预算，再让控制器逐轮选出候选。可授权助手[只观察这一次搜索](docs/43-race-observation.md)的判据和曲线。
 从 8010 或更早版本升级至 8011 需要停机备份和全新恢复目录。
 在受信的个人电脑上选「记住此浏览器」，关窗后可用启动器或 `controller --home ROOT revisit` 返回运行中的服务。
