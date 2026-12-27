@@ -268,7 +268,8 @@ def _execute(a: argparse.Namespace) -> tuple[Record, int]:
     if a.action == "workbench":
         from .workbench import server
 
-        server.run(a.home, a.port, not a.no_open)
+        if server.run(a.home, a.port, not a.no_open) is True:
+            return dict(revisited=True), 0
         return dict(closed=True), 0
     if a.action == "research":
         return research.execute(a)
