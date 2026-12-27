@@ -53,6 +53,7 @@ Project files, relative to the repository root.
 - `docs/37-trainer-history.md`
 - `docs/38-plan-watch.md`
 - `docs/39-research-recovery.md`
+- `docs/40-measurement-cohorts.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -128,6 +129,8 @@ Project files, relative to the repository root.
 - `docs/adr/0073-reproducible-builds.md`
 - `docs/adr/0074-plan-watch.md`
 - `docs/adr/0075-research-recovery.md`
+- `docs/adr/0076-measurement-cohorts.md`
+- `docs/adr/0079-browser-return.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -413,6 +416,8 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/audit.py`
 - `src/labmoor/controller/backup.py`
 - `src/labmoor/controller/client.py`
+- `src/labmoor/controller/cohort.py`
+- `src/labmoor/controller/cohort_view.py`
 - `src/labmoor/controller/commands.py`
 - `src/labmoor/controller/continuation.py`
 - `src/labmoor/controller/desktop.py`
@@ -610,7 +615,9 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/alignment.js`
 - `src/labmoor/workbench/static/api.js`
 - `src/labmoor/workbench/static/app.js`
+- `src/labmoor/workbench/static/browser.js`
 - `src/labmoor/workbench/static/charts.js`
+- `src/labmoor/workbench/static/cohort.js`
 - `src/labmoor/workbench/static/common.js`
 - `src/labmoor/workbench/static/compare.js`
 - `src/labmoor/workbench/static/compose.js`
@@ -629,6 +636,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/paired.js`
 - `src/labmoor/workbench/static/planner.js`
 - `src/labmoor/workbench/static/recovery.js`
+- `src/labmoor/workbench/static/returnkey.js`
 - `src/labmoor/workbench/static/screening.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
@@ -636,6 +644,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/transfer.js`
 - `src/labmoor/workbench/static/watch.js`
 - `tests/browser_fixture.py`
+- `tests/browser_return_fixture.py`
 - `tests/installed_peer.py`
 - `tests/test_agent_briefs.py`
 - `tests/test_agent_controller.py`
@@ -663,6 +672,9 @@ Project files, relative to the repository root.
 - `tests/test_controller_analysis.py`
 - `tests/test_controller_backup.py`
 - `tests/test_controller_bound_launcher.py`
+- `tests/test_controller_cohort.py`
+- `tests/test_controller_cohort_cli.py`
+- `tests/test_controller_cohort_view.py`
 - `tests/test_controller_compatibility.py`
 - `tests/test_controller_continuation.py`
 - `tests/test_controller_decisions.py`
@@ -816,6 +828,7 @@ Project files, relative to the repository root.
 - `tests/test_snapshot_linux.py`
 - `tests/test_transport_evidence.py`
 - `tests/test_winroutes.py`
+- `tests/test_workbench_browser_return.py`
 - `tests/test_workbench_http.py`
 - `tests/test_workbench_linux.py`
 - `tests/test_workbench_observations.py`
@@ -825,8 +838,11 @@ Project files, relative to the repository root.
 - `tools/candidate-start.html`
 - `tools/check-alignment.mjs`
 - `tools/check-alignment.py`
+- `tools/check-browser-return.mjs`
 - `tools/check-codex.py`
 - `tools/check-coexistence.py`
+- `tools/check-cohort.mjs`
+- `tools/check-cohort.py`
 - `tools/check-controller-desktop.py`
 - `tools/check-controller-mcp.py`
 - `tools/check-controller-mixed.mjs`
