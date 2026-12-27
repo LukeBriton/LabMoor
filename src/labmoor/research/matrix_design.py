@@ -62,6 +62,15 @@ def member(key: str, index: int) -> str:
     return str(UUID(hex=digest(["research-matrix-member-1", key, index])[:32]))
 
 
+def _local(plan: Record) -> bool:
+    return (
+        type(plan.get("draft_version")) is int
+        and plan["ready"] is False
+        and plan["contract"] is None
+        and provenance.local(plan)
+    )
+
+
 def link(plan: Record) -> Record:
     """Only a validated link, never the raw spec, belongs in a general plan view."""
     data = plan.get("matrix")
@@ -77,7 +86,7 @@ def link(plan: Record) -> Record:
         and type(count) is int
         and 1 <= index <= count == len(request["values"]) * len(request["units"])
         and member(key, index) == plan["id"]
-        and provenance.local(plan)
+        and _local(plan)
         and "previous_plan" not in plan,
         "MATRIX_HISTORY",
         5,
@@ -92,7 +101,7 @@ def checked_parent(parent: Record, request: Record) -> None:
         3,
     )
     require(
-        provenance.local(parent) and parent["settings"]["gpu_uuid"] is None,
+        _local(parent) and parent["settings"]["gpu_uuid"] is None,
         "MATRIX_DRAFT_REQUIRED",
         3,
     )
