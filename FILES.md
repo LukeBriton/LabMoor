@@ -51,6 +51,7 @@ Project files, relative to the repository root.
 - `docs/35-grid-templates.md`
 - `docs/36-report-screening.md`
 - `docs/37-trainer-history.md`
+- `docs/38-plan-watch.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -124,6 +125,7 @@ Project files, relative to the repository root.
 - `docs/adr/0071-report-screening.md`
 - `docs/adr/0072-trainer-history.md`
 - `docs/adr/0073-reproducible-builds.md`
+- `docs/adr/0074-plan-watch.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -394,6 +396,7 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/study_tools.py`
 - `src/labmoor/agent/tools.py`
 - `src/labmoor/agent/trial.py`
+- `src/labmoor/agent/watch.py`
 - `src/labmoor/capabilities.py`
 - `src/labmoor/cli.py`
 - `src/labmoor/commands.py`
@@ -420,6 +423,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/operations.py`
 - `src/labmoor/controller/paired.py`
 - `src/labmoor/controller/permits.py`
+- `src/labmoor/controller/plan_watch.py`
 - `src/labmoor/controller/records.py`
 - `src/labmoor/controller/reports.py`
 - `src/labmoor/controller/review_history.py`
@@ -623,6 +627,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/templates.js`
 - `src/labmoor/workbench/static/training.js`
 - `src/labmoor/workbench/static/transfer.js`
+- `src/labmoor/workbench/static/watch.js`
 - `tests/browser_fixture.py`
 - `tests/installed_peer.py`
 - `tests/test_agent_briefs.py`
@@ -631,6 +636,7 @@ Project files, relative to the repository root.
 - `tests/test_agent_controller_service.py`
 - `tests/test_agent_live.py`
 - `tests/test_agent_operations.py`
+- `tests/test_agent_plan_watch.py`
 - `tests/test_agent_processes.py`
 - `tests/test_agent_project_scope.py`
 - `tests/test_agent_report_access.py`
@@ -655,12 +661,14 @@ Project files, relative to the repository root.
 - `tests/test_controller_decisions.py`
 - `tests/test_controller_desktop.py`
 - `tests/test_controller_diagnostics.py`
+- `tests/test_controller_disposable.py`
 - `tests/test_controller_executor.py`
 - `tests/test_controller_grid_templates.py`
 - `tests/test_controller_lifecycle.py`
 - `tests/test_controller_maintenance.py`
 - `tests/test_controller_paired.py`
 - `tests/test_controller_permits.py`
+- `tests/test_controller_plan_watch.py`
 - `tests/test_controller_publication.py`
 - `tests/test_controller_report_grants.py`
 - `tests/test_controller_reports.py`
@@ -675,6 +683,9 @@ Project files, relative to the repository root.
 - `tests/test_controller_trainer_history.py`
 - `tests/test_controller_training.py`
 - `tests/test_controller_upgrade_history.py`
+- `tests/test_controller_watch_store.py`
+- `tests/test_controller_watch_store_history.py`
+- `tests/test_controller_watch_store_integrity.py`
 - `tests/test_dispatch.py`
 - `tests/test_environments.py`
 - `tests/test_execution.py`
@@ -691,6 +702,7 @@ Project files, relative to the repository root.
 - `tests/test_managed.py`
 - `tests/test_manifest.py`
 - `tests/test_observer.py`
+- `tests/test_offline_manual.py`
 - `tests/test_placement.py`
 - `tests/test_process_context.py`
 - `tests/test_production.py`
@@ -809,7 +821,9 @@ Project files, relative to the repository root.
 - `tools/check-controller-upgrade.py`
 - `tools/check-grid-templates.mjs`
 - `tools/check-local-transfer.py`
+- `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
+- `tools/check-plan-watch.mjs`
 - `tools/check-report-mcp.py`
 - `tools/check-report-share.mjs`
 - `tools/check-review-mcp.py`
@@ -821,12 +835,15 @@ Project files, relative to the repository root.
 - `tools/check-tensorboard.py`
 - `tools/check-trainer-history.py`
 - `tools/check-ui.mjs`
+- `tools/check-watch-mcp.py`
 - `tools/controller-browser.mjs`
+- `tools/controller-releases.mjs`
 - `tools/install-local.py`
 - `tools/measure-controller.py`
 - `tools/measure-legacy-ledger.py`
 - `tools/measure-series.py`
 - `tools/measurements-browser.mjs`
+- `tools/offline-manual.py`
 - `tools/workbench-browser.mjs`
 - `tools/workbench.d.ts`
 - `tsconfig.json`
