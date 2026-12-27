@@ -117,6 +117,7 @@ class Local:
         self.mode = None
         self.events = []
         self.raw = b"hello\n"
+        self.measured_memory = 8192
         self.pending = False
         self.environment = None
         self.device = None
@@ -177,6 +178,15 @@ class Local:
         body = msg.get("body")
         if op == "hello":
             answer = worker.hello(self.plan["target"], self.proof, self.node)
+            if self.plan["version"] in (
+                "research-3.1",
+                "research-3.2",
+                "research-3.3",
+                "research-3.4",
+            ):
+                answer["limits"].update(stream=64 * 1024**2, artifact=16 * 1024**2)
+            if self.plan["version"] == "research-3.4" and wire.VERSION != "research-3.4":
+                answer.update(version="research-3.4", capabilities=wire.CAPABILITIES[:10])
             if self.plan["version"] in ("research-3.1", "research-3.2"):
                 answer.update(
                     version=self.plan["version"],
@@ -192,7 +202,7 @@ class Local:
                 if self.plan["version"] == "research-3.2":
                     answer["capabilities"].append("cpu-capacity")
             if self.plan["version"] == "research-3.3" and wire.VERSION != "research-3.3":
-                answer.update(version=wire.SHARING, capabilities=wire.CAPABILITIES[:-1])
+                answer.update(version=wire.SHARING, capabilities=wire.CAPABILITIES[:9])
             if self.mode == "incompatible":
                 answer["version"] = "p03.1"
         elif op == "preflight":
@@ -200,7 +210,7 @@ class Local:
                 contract=wire.h("contract", body["contract"]),
                 observed=dict(
                     cpu=4,
-                    memory_mib=8192,
+                    memory_mib=self.measured_memory,
                     environment=self.environment,
                     gpu=self.device,
                     references=[],
@@ -225,7 +235,7 @@ class Local:
                             executable=[2, 3],
                             capacity=dict(
                                 cpu=4,
-                                memory_mib=8192,
+                                memory_mib=self.measured_memory,
                                 gpu=self.device,
                                 environment=self.environment,
                                 references=[],

@@ -181,7 +181,9 @@ class Catalog:
 
         identity = data["gpu_uuid"]
         if isinstance(identity, list):
-            require(len(identity) == 2, "INVALID_DEVICE")
+            from .protocol import GPU_MAX
+
+            require(2 <= len(identity) <= GPU_MAX, "INVALID_DEVICE")
             identity = [identify(key) for key in identity]
         elif identity is not None:
             identity = identify(identity)

@@ -15,7 +15,8 @@ from . import protocol as wire
 
 # The two codes are exclusive to admission.check before mkdir in this worker.submit.
 # Never infer the same ordering for an unreviewed Runner with the same version label.
-RUNNER = "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc"
+RUNNER = "a5f0e38501b208e043401ff5330692183b25a9291f16ddb524d31c70e20e6255"
+DUAL_RUNNER = "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc"
 CODES = frozenset({"RUNNER_VRAM_LOW", "RUNNER_GPU_BUSY"})
 LEGACY = "submit-refusal-v1"
 FORMAT = "submit-refusal-v2"
@@ -196,8 +197,8 @@ def prove(
     item = deployment.load(db, plan["deployment"])
     require(
         item["state"] == "VERIFIED"
-        and item["version"] == "research-3.4"
-        and item["target"]["runner"] == RUNNER
+        and (item["version"], item["target"]["runner"])
+        in (("research-3.4", DUAL_RUNNER), ("research-3.5", RUNNER))
         and deployment.supported(item)
         and item["bootstrap"] == digest(deployment.command())
         and db.execute(

@@ -18,7 +18,7 @@ def audited(db: sqlite3.Connection, cat: Catalog, host: str) -> tuple[Record, st
     """A registration is local evidence independent of live SSH trust."""
     profile = workspace.stored(cat.home, "hosts", host)
     codec.fields(profile, "target binding install")
-    survey.validate(profile["target"])
+    survey.validate(profile["target"], extended=True)
     row = db.execute(
         "SELECT at,actor,outcome FROM audit WHERE subject=? AND operation='research-hosts' "
         "ORDER BY rowid DESC LIMIT 1",

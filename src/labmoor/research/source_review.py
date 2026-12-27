@@ -20,7 +20,7 @@ def files(cat: Catalog, plan: Record) -> dict[str, Record] | None:
         return None
     require(wire.manifest(manifest) == plan["snapshot"], "SOURCE_MISMATCH", 5)
     settings = plan["settings"]
-    inputs = workspace.job(settings, manifest)
+    inputs = workspace.job(settings, manifest, archived=True)
     if contract:
         require(
             inputs == contract["inputs"] and contract["snapshot"] == plan["snapshot"],

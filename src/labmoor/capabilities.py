@@ -24,8 +24,6 @@ from .research import (
     report_library,
     report_series,
     storage_budget,
-    survey,
-    workspace,
 )
 from .snapshot import policy
 
@@ -64,8 +62,11 @@ def catalog() -> Record:
     )
 
 
-def local() -> Record:
+def local(home: Path | None = None) -> Record:
     """The controller and the served browser bundle ship in the same package."""
+    from . import operator_limits
+
+    caps = operator_limits.current(home) if home is not None else operator_limits.defaults()
     return dict(
         package=__version__,
         edition=edition(),
@@ -83,12 +84,15 @@ def local() -> Record:
             desktop="research-maintenance-1",
             background="research-workbench-1",
             argument_review=argument_review.FORMAT,
-            resource_directories_per_host=survey.RESOURCE_LIMIT,
-            references_per_experiment=workspace.REFERENCE_LIMIT,
+            resource_directories_per_host=caps["resources"],
+            references_per_experiment=caps["references"],
+            limits=caps,
+            memory_by_runner=dict(deployment.MEMORY_LIMITS),
+            max_memory_mib=protocol.MEMORY_MAX,
             capabilities=list(protocol.CAPABILITIES),
             cpu_by_runner=dict(deployment.CPU_LIMITS),
             max_cpu=protocol.CPU_MAX,
-            gpu_per_run=2,
+            gpu_per_run=protocol.GPU_MAX,
             gpu_by_runner=dict(deployment.GPU_LIMITS),
             gpu_jobs_per_host=None,
             gpu_jobs_total=None,
@@ -144,7 +148,7 @@ def snapshot(home: Path) -> Record:
 
 def describe(home: Path | None = None) -> Record:
     return dict(
-        **local(),
+        **local(home),
         mcp=catalog(),
         network=False,
         ledger=snapshot(home) if home is not None else None,

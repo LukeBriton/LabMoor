@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from .. import __version__
+from .. import __version__, operator_limits
 from ..execution import codec
 from ..private import Problem, Record, digest, local_file, require
 from . import API, SCHEMA, TARGET, backup, client, identity, lifecycle, records, store
@@ -113,7 +113,8 @@ class Center:
                 wheel_sha256=self._wheel,
                 service=state["service"],
                 mode=state["mode"],
-                capacity=self._root.capacity,
+                capacity=operator_limits.current(self.home, cpu=True)["workers"]
+                or self._root.capacity,
                 counts=counts,
                 actions=actions,
                 ticket=self._issue("control", None, state),

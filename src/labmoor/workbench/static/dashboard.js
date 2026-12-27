@@ -272,11 +272,14 @@ export function diagnostics(data) {
       <summary>本机支持的协议与传输上限</summary>
       <dl class="facts">
         ${pairRow("Runner",c.runners.join(" · "))}
-        ${pairRow("研究协议","v"+research.protocol+" · 单进程 CPU、单卡或同机双卡")}
+        ${pairRow("研究协议","v"+research.protocol+" · 单进程 CPU 或同机最多 "+research.gpu_per_run+" 张卡")}
+        ${pairRow("当前主存上限",mib(research.limits.memory_mib))}
+        ${pairRow("GPU 利用率上限",research.limits.gpu_utilization+"% · 已核实共享 "+research.limits.shared_utilization+"%")}
+        ${pairRow("每台目录与环境",research.limits.resources+" 个模型与数据集目录 · "+research.limits.environments+" 个环境")}
         ${pairRow("单次运行",research.max_seconds===null?"research-3.3 默认不限时，可指定秒数":research.max_seconds+" 秒以内")}
         ${pairRow("源码快照",bytes(research.source_bytes))}
-        ${pairRow("单路日志",bytes(research.log_stream_bytes)+" · 每轮 "+bytes(research.read_bytes))}
-        ${pairRow("普通产物合计",bytes(research.artifact_bytes))}
+        ${pairRow("单路日志",mib(research.limits.log_mib)+" · 每轮 "+bytes(research.read_bytes))}
+        ${pairRow("普通产物合计",mib(research.limits.artifact_mib))}
         ${pairRow("单个大文件",research.object_protocol+" · "+bytes(research.object_bytes))}
         ${pairRow("每次审批",research.ranges_per_review+" 段以内 · 每段 "+bytes(research.range_bytes))}
       </dl>

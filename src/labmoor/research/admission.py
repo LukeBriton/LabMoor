@@ -82,8 +82,7 @@ def device(gpu: Record, cards: list[Record], usage: list[Record]) -> Record:
         3,
     )
     require(
-        type(item["utilization"]) is int
-        and 0 <= item["utilization"] <= protocol.utilization_limit(shared="shared" in gpu),
+        type(item["utilization"]) is int and 0 <= item["utilization"] <= protocol.card_limit(gpu),
         "GPU_BUSY",
         3,
     )

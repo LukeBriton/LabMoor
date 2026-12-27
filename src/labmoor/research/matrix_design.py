@@ -114,7 +114,7 @@ def checked_parent(parent: Record, request: Record) -> None:
     manifest = parent["waiting_manifest"]
     require(
         wire.manifest(manifest) == parent["snapshot"]
-        and planning.input_identity(settings, workspace.job(settings, manifest))
+        and planning.input_identity(settings, workspace.job(settings, manifest, archived=True))
         == parent["input_identity"],
         "MATRIX_HISTORY",
         5,
@@ -141,7 +141,7 @@ def rows(parent: Record, request: Record) -> list[Record]:
             argv[request["position"] - 1] = value
             argv[request["unit_position"] - 1] = unit
             settings = dict(parent["settings"], argv=argv)
-            inputs = workspace.job(settings, parent["waiting_manifest"])
+            inputs = workspace.job(settings, parent["waiting_manifest"], archived=True)
             index = len(result) + 1
             result.append(
                 dict(

@@ -430,7 +430,7 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
             upgrade.add_argument(
                 "--upgrade-runner",
                 action="store_true",
-                help="review a separate research-3.4 deployment for an idle 3.1, 3.2 or 3.3 node",
+                help="review a separate research-3.5 deployment for an idle 3.1–3.4 node",
             )
         if name in (
             "status",
@@ -754,10 +754,11 @@ def install(
             )
             if upgrade_runner:
                 review["change"] += (
-                    f" GPU admission allows up to {wire.GPU_UTIL_MAX}% utilization, or"
+                    f" GPU admission defaults to {wire.GPU_UTIL_MAX}% utilization, or"
                     f" {wire.SHARED_GPU_UTIL_MAX}% with verified local VRAM reservations."
-                    " Budget for peak VRAM and headroom. Sharing can cause OOM."
-                    " Zero seconds means no runtime deadline. Two GPUs require a single-process"
+                    " Local policy may allow up to 100%. Budget peak VRAM."
+                    " Sharing can cause OOM."
+                    " Zero seconds means no runtime deadline. GPUs require a single-process"
                     " multi-GPU entry point. Use a compatible controller."
                 )
         operation.confirm(json.dumps(review, indent=2), "install " + scope[:12])

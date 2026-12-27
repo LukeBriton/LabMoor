@@ -78,6 +78,7 @@ def draft(
     *,
     lineage: Record | None = None,
     template: Record | None = None,
+    draft_limit: int = 64,
 ) -> Record:
     fields(args, "project seeds rates epochs", "priority after")
     project = project_info(db, scope, args["project"])
@@ -105,7 +106,7 @@ def draft(
         count = db.execute(
             "SELECT count(*) FROM requests WHERE actor=? AND action='draft'", (scope.actor,)
         ).fetchone()[0]
-        require(count < 64, "DRAFT_LIMIT", 3)
+        require(count < draft_limit, "DRAFT_LIMIT", 3)
     key = new_id()
     body: Record = dict(
         id=key,
@@ -286,6 +287,7 @@ def delegate(db: DB, service: Store, args: Record, action: str) -> Record:
         )
         project = project_info(db, Scope(), args["project"])["id"]
         seconds = number(args["seconds"], 60, 86400)
+        require(seconds <= service.limits["grant_seconds"], "GRANT_TIME_LIMIT", 3)
         permits.check_index(db, adding=True)
         if role == "watch":
             from . import plan_watch
@@ -419,7 +421,7 @@ def write(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Re
     if action == "register":
         return register(db, args)
     if action == "draft":
-        return draft(db, scope, args)
+        return draft(db, scope, args, draft_limit=service.limits["grant_drafts"])
     if action == "approve":
         return approve(db, scope, args)
     if action == "enqueue":

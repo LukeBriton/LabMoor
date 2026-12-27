@@ -318,6 +318,13 @@ def apply(
     )
     if inputs["cpu"] > deployment.CPU_LIMITS[install["version"]]:
         row["blocked"].append("RUNNER_CPU_LIMIT")
+    if inputs["memory_mib"] > deployment.MEMORY_LIMITS[install["version"]]:
+        row["blocked"].append("RUNNER_MEMORY_LIMIT")
+    if install["version"] in deployment.FROZEN:
+        if inputs["log_bytes"] > wire.LEGACY_STREAM:
+            row["blocked"].append("RUNNER_LOG_LIMIT")
+        if inputs["artifact_bytes"] > wire.LEGACY_ARTIFACT:
+            row["blocked"].append("RUNNER_ARTIFACT_LIMIT")
     maximum = deployment.TIME_LIMITS[install["version"]]
     if maximum is not None and not 1 <= inputs["seconds"] <= maximum:
         row["blocked"].append("RUNNER_TIME_LIMIT")

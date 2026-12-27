@@ -18,7 +18,6 @@ from . import (
     operations,
     permits,
     race_history,
-    racing,
     records,
     reports,
     review_history,
@@ -122,8 +121,8 @@ def snapshot(db: DB, service: Store, scope: records.Scope, args: Record) -> Reco
         sqlite=sqlite3.sqlite_version,
         queue=dict(
             **race_history.counts(db),
-            race_limit=racing.MAX_ACTIVE,
-            capacity=service.root.capacity,
+            race_limit=service.limits["race_active"],
+            capacity=service.workers,
             pending=pending,
             limit=operations.MAX_QUEUE,
             running=tasks["RUNNING"] + tasks["CANCEL_REQUESTED"],

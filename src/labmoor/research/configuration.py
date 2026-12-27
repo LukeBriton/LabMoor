@@ -38,7 +38,7 @@ def changes(current: Record, data: Record, host: bool) -> Record:
     )
 
 
-def checked_counts(data: Record | None, host: bool) -> Record | None:
+def checked_counts(data: Record | None, host: bool, *, extended: bool = False) -> Record | None:
     if data is None:
         return None
     codec.fields(data, " ".join(GROUPS) if host else "files root")
@@ -48,7 +48,7 @@ def checked_counts(data: Record | None, host: bool) -> Record | None:
         counts = data[group]
         codec.fields(counts, "added removed changed")
         for n in counts.values():
-            codec.integer(n, 0, survey.capacity(group) if host else 256)
+            codec.integer(n, 0, survey.capacity(group, extended=extended) if host else 256)
     return data
 
 
@@ -124,7 +124,11 @@ def copy(home: Path, *, host: str | None, project: str | None, run: str | None) 
                 plan, _ = records.load(db, run)
             settings = plan["settings"]
             spec = plan["contract"]["inputs"]
-            require(workspace.job(settings, spec["manifest"]) == spec, "LEDGER_CONFLICT", 5)
+            require(
+                workspace.job(settings, spec["manifest"], archived=True) == spec,
+                "LEDGER_CONFLICT",
+                5,
+            )
             data = {
                 key: settings[key]
                 for key in (*workspace.defaults("", [], "", []), *workspace.CONTEXT)

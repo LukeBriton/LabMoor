@@ -1385,8 +1385,10 @@ document.addEventListener("input",event=>{
     invalidate();
     if (control.name==="gpu_count") {
       const gpu=control.value!=="0";
-      byId("gpu-binding-1").hidden=control.value!=="2";
-      byId("dual-policy").hidden=control.value!=="2";
+      control.form.querySelectorAll('[id^="gpu-binding-"]').forEach((row,i)=>{
+        if (row instanceof HTMLElement) row.hidden=i>=Number(control.value);
+      });
+      byId("dual-policy").hidden=Number(control.value)<2;
       byId("gpu-fields").hidden=!gpu;
       byId("gpu-policy").hidden=!gpu;
       if (gpu) {

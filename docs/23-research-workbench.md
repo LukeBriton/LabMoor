@@ -1,5 +1,9 @@
 # 研究工作台 · 从本地项目到同机双卡训练
 
+dev34 支持[调整资源上限](54-resource-directories.md#调整资源上限)。主存上限默认 64 GiB，
+单作业可选 0–8 卡。超过 8 GiB、双卡以上或放宽 GPU 利用率需要 research-3.5。
+既有 Runner 继续执行原有边界。
+
 LabMoor 的 `research` 命令和工作台共用原控制端的库存、SQLite 台账和审批逻辑。
 运行面向受信任的单进程 Python 程序。先在本机准备，明确选择项目文件和已有环境，
 查看放置依据，再逐次核准远端操作。关闭终端不会取消已在远端启动的作业。
@@ -199,7 +203,7 @@ Invoke-LabMoor hosts import-ssh --file $InputFile --alias worker --id worker --m
 |---|---|
 | `root` | 已批准、可写、已存在的 Linux 节点本地物理根，不能用符号链接根 |
 | `environments.training` | `training` 是可换的中性别名。`prefix` 指已有前缀，`python` 如 `python3.11`，默认 `cooperative=false` |
-| `resources` | 数据或模型目录必须在核准根内。每个别名绑定一个既有目录，不递归下载。dev33 每台可[登记 64 个目录](54-resource-directories.md)，每次实验合计最多引用 8 项 |
+| `resources` | 数据或模型目录必须在核准根内。每个别名绑定一个既有目录，不递归下载。dev33 每台可[登记 64 个目录](54-resource-directories.md)，默认每次实验合计最多引用 8 项 |
 | `aliases` | 仅在核实后，逐项填写实际需要的绝对符号链接与物理目标。路径不得逃出既定范围 |
 | `catalog` | 可选的有限元数据检查。没有明确需要则留空 |
 
@@ -388,7 +392,7 @@ def report(record: dict) -> None:
 
 dev6 配合 research-3.3 或 3.4 可以在同一节点上并行运行多项实验，也可按显存预算共用
 同一张物理卡。控制器没有固定的 GPU 作业总数或每主机作业数上限。每项均独立审核，
-主机内存声明为 64–8192 MiB。3.4 支持[同机双卡](#同机双卡训练)，多进程 DDP 未开放。
+3.1–3.4 主机内存声明为 64–8192 MiB。3.4 支持[同机双卡](#同机双卡训练)，多进程 DDP 未开放。
 
 普通新任务默认 `seconds = 0`，表示没有运行截止时间。要在到期时请求停止，填写
 正整数秒数，可超过 7200 秒。例如 `seconds = 86400` 表示一天。旧模板、示例及

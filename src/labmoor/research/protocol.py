@@ -15,8 +15,13 @@ from ..snapshot import policy
 from . import physical
 
 SHARING = "research-3.3"
-VERSION = "research-3.4"
-BUDGET_RUNNERS = (SHARING, VERSION)
+DUAL = "research-3.4"
+VERSION = "research-3.5"
+BUDGET_RUNNERS = (SHARING, DUAL, VERSION)
+LEGACY_MEMORY = 8192
+MEMORY_MAX = 1024**2
+GPU_MAX = 8
+REFERENCE_MAX = 32
 CPU_MAX = 2**20
 SECONDS_MAX = 2**53 - 1  # Largest exact integer shared with the browser and MCP.
 LEGACY_SECONDS = 7200
@@ -27,15 +32,17 @@ SHARED_GPU_UTIL_MAX = 100
 OPS = ("hello", "preflight", "submit", "status", "read", "cancel")
 CAPABILITIES = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
 CAPABILITIES.extend(["cpu-capacity", "available-vram", "shared-vram", "optional-deadline"])
-CAPABILITIES.append("dual-gpu")
+CAPABILITIES.extend(["dual-gpu", "adjustable-resources"])
 CONTROL = 65536
 REQUEST = 12 * 1024**2
 RESPONSE = 3 * 1024**2
 SOURCE = 8 * 1024**2
 PER_FILE = 2 * 1024**2
 CHUNK = 512 * 1024
-STREAM = 64 * 1024**2
-ARTIFACT = 16 * 1024**2
+LEGACY_STREAM = 64 * 1024**2
+LEGACY_ARTIFACT = 16 * 1024**2
+STREAM = 256 * 1024**2
+ARTIFACT = 64 * 1024**2
 GPU = re.compile(r"gpu-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SHORT = re.compile(r"[a-zA-Z][a-zA-Z0-9_]{0,47}")
 CODE = re.compile(r"[A-Z][A-Z0-9_]{1,47}")
@@ -205,20 +212,25 @@ def utilization_limit(*, legacy: bool = False, shared: bool = False) -> int:
     return SHARED_GPU_UTIL_MAX if shared else GPU_UTIL_MAX
 
 
+def card_limit(card: Record, *, legacy: bool = False) -> int:
+    default = utilization_limit(legacy=legacy, shared="shared" in card)
+    return int(card.get("utilization_max", default))
+
+
 def cards(value: Any) -> list[Record]:
-    """Normalize CPU, single-card and ordered dual-card wire shapes without guessing."""
+    """Normalize CPU, single-card and ordered multi-card wire shapes without guessing."""
     if value is None:
         return []
     if type(value) is list:
-        check(len(value) == 2 and all(type(card) is dict for card in value))
+        check(2 <= len(value) <= GPU_MAX and all(type(card) is dict for card in value))
         return list(value)
     check(type(value) is dict)
     return [value]
 
 
 def devices(items: list[Record]) -> Record | list[Record] | None:
-    check(len(items) <= 2)
-    return items if len(items) == 2 else (items[0] if items else None)
+    check(len(items) <= GPU_MAX)
+    return items if len(items) >= 2 else (items[0] if items else None)
 
 
 def device(gpu: Record | None) -> None:
@@ -226,6 +238,9 @@ def device(gpu: Record | None) -> None:
         return
     names = "uuid driver total_mib min_free_mib"
     shared = isinstance(gpu, dict) and "shared" in gpu
+    if isinstance(gpu, dict) and "utilization_max" in gpu:
+        names += " utilization_max"
+        integer(gpu["utilization_max"], 0, 100)
     fields(gpu, names + " shared" if shared else names)
     text(gpu["uuid"], GPU)
     check(
@@ -276,7 +291,7 @@ def inputs(spec: Record) -> None:
         check(not policy.SENSITIVE.search(name.rsplit(".", 1)[0].replace("checkpoint", "step")))
     check(len({name.casefold() for name in ckpt}) == len(ckpt))
     integer(spec["cpu"], 1, CPU_MAX)
-    integer(spec["memory_mib"], 64, 8192)
+    integer(spec["memory_mib"], 64, MEMORY_MAX)
     integer(spec["seconds"], 0, SECONDS_MAX)
     integer(spec["log_bytes"], 1, STREAM)
     integer(spec["artifact_bytes"], 1, ARTIFACT)
@@ -292,6 +307,11 @@ def contract(value: Record) -> None:
         sha(value[k])
     spec = value["inputs"]
     inputs(spec)
+    latest = value.get("runner") == VERSION
+    if not latest:
+        integer(spec["memory_mib"], 64, LEGACY_MEMORY)
+        integer(spec["log_bytes"], 1, LEGACY_STREAM)
+        integer(spec["artifact_bytes"], 1, LEGACY_ARTIFACT)
     if not current:
         integer(spec["seconds"], 1, LEGACY_SECONDS)
     check(value["snapshot"] == manifest(spec["manifest"]))
@@ -311,7 +331,7 @@ def contract(value: Record) -> None:
             physical.split(link["target"])
         sha(env["fingerprint"])
     refs = value["references"]
-    check(type(refs) is list and len(refs) <= 8)
+    check(type(refs) is list and len(refs) <= (REFERENCE_MAX if latest else 8))
     seen = set()
     for ref in refs:
         fields(ref, "kind name path identity")
@@ -326,11 +346,11 @@ def contract(value: Record) -> None:
     for card in selected:
         device(card)
         check(current or "shared" not in card)
-    if len(selected) == 2:
-        first, second = selected
-        check(value.get("runner") == VERSION)
-        check(first["uuid"] != second["uuid"])
-        check(first["min_free_mib"] == second["min_free_mib"])
+        check(latest or "utilization_max" not in card)
+    if len(selected) >= 2:
+        check(latest or (value.get("runner") == DUAL and len(selected) == 2))
+        check(len({c["uuid"] for c in selected}) == len(selected))
+        check(len({c["min_free_mib"] for c in selected}) == 1)
     require(
         env is not None or (value["gpu"] is None and not spec["imports"]), "ENVIRONMENT_REQUIRED", 3
     )

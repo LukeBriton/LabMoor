@@ -133,7 +133,7 @@ def inspect(home: Path, args: Record) -> Record:
         require(project_scope.associated(db, home, plan), "REVIEW_REQUIRED", 3)
         require(Catalog(home).settings(settings) is not None, "PRIVATE_INPUT", 3)
         manifest = plan["waiting_manifest"]
-        inputs = workspace.job(settings, manifest)
+        inputs = workspace.job(settings, manifest, archived=True)
         require(
             planning.input_identity(settings, inputs) == plan["input_identity"]
             and wire.manifest(manifest) == plan["snapshot"],

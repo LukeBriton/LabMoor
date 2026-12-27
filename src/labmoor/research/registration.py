@@ -37,7 +37,10 @@ def prepare(
         )
     if host is not None:
         target = controller.target(home, key)
-        survey.validate(config)
+        from .. import operator_limits
+
+        survey.validate(config, extended=True)
+        operator_limits.check_directories(home, config)
         require(
             not existing or existing["target"]["root"] == config["root"],
             "ROOT_CHANGE_REQUIRES_REVIEW",
@@ -176,7 +179,9 @@ def listing(db: sqlite3.Connection, cat: Catalog, at: str) -> list[Record]:
                 project=cat.title(name) if not is_host else None,
                 created=data["created"],
                 expires=data["expires"],
-                changes=configuration.checked_counts(data["preview"].get("changes"), is_host),
+                changes=configuration.checked_counts(
+                    data["preview"].get("changes"), is_host, extended=True
+                ),
                 **{k: data["preview"][k] for k in ("confirm", "replaces", *keys)},
             )
         )

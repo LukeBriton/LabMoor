@@ -36,7 +36,7 @@ def claim(service: Store) -> Record | None:
             if mode == "PAUSED":
                 return None
             before = db.total_changes
-            item = _take_ready(db)
+            item = _take_ready(db, service.limits["project_workers"])
             if item:
                 return item
             if db.total_changes == before:
@@ -55,12 +55,19 @@ def claim(service: Store) -> Record | None:
         return None
 
 
-def _take_ready(db: DB) -> Record | None:
+def _take_ready(db: DB, per_project: int = 16) -> Record | None:
     # A dependency must predate its dependent. Sweep in insertion order to propagate
     # failure through an arbitrarily deep chain even if no other work wakes the queue.
     rows = db.execute(
         "SELECT id,project,dependency,priority FROM tasks WHERE state='QUEUED' ORDER BY rowid"
     ).fetchall()
+    busy = {
+        row[0]
+        for row in db.execute(
+            "SELECT project FROM tasks WHERE state IN (?,?) GROUP BY project HAVING count(*)>=?",
+            (*scheduling.ACTIVE, per_project),
+        )
+    }
     ready = []
     waiting = []
     for row in rows:
@@ -75,7 +82,7 @@ def _take_ready(db: DB) -> Record | None:
                     waiting.append(row)
                 continue
         choice = scheduling.current(db, dict(row))
-        if not choice["held"]:
+        if not choice["held"] and row["project"] not in busy:
             ready.append(dict(row, priority=choice["priority"]))
     for row in scheduling.order(db, ready):
         item = task_info(db, Scope(), row["id"])
@@ -192,7 +199,7 @@ def consume(service: Store) -> None:
 def running(service: Store) -> Iterator[None]:
     threads: list[threading.Thread] = []
     try:
-        for index in range(service.root.capacity):
+        for index in range(service.workers):
             thread = threading.Thread(target=consume, args=(service,), name=f"local-cpu-{index}")
             thread.start()
             threads.append(thread)

@@ -58,6 +58,12 @@ class Center:
         )
         return _Review(token_hex(32), state, prior, _actions(state))
 
+    def limits_home(self) -> Path:
+        with self.lock:
+            self._pending = None
+            require(self._verify() == self._owner, "CONTROLLER_CHANGED", 3)
+            return self._owner.home
+
     def overview(self) -> Record:
         with self.lock:
             self._pending = None

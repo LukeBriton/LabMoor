@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
-from .. import state
+from .. import operator_limits, state
 from ..execution import codec, ledger
 from ..private import Record, decode, digest, encode, require
 from ..research import access, offline, planning, provenance, records, workspace
@@ -19,7 +19,7 @@ from ..snapshot import policy
 from . import briefs
 
 OPTIONS = ("--steps", "--epochs", "--width", "--lr", "--learning-rate", "--batch-size")
-MAX_TRIALS = 4
+MAX_TRIALS = 8
 STATUS_LIMIT = 4
 LIMIT = 65536
 OPEN = "study-open-v1"
@@ -76,6 +76,7 @@ def close(home: Path, key: str) -> Record:
 
 
 def setting(home: Path, file: Path, axis: int, values: list[str]) -> Record:
+    caps = operator_limits.current(home)
     source = workspace.from_toml(home, file)
     spec = workspace.defaults(source["project"], source["files"], source["entry"], source["hosts"])
     spec["seconds"] = 90  # Preserve the separately authorized, bounded study default.
@@ -88,7 +89,7 @@ def setting(home: Path, file: Path, axis: int, values: list[str]) -> Record:
         and axis < len(args)
         and args[axis - 1] in OPTIONS
         and sum(a.split("=")[0] == args[axis - 1] for a in args) == 1
-        and 1 <= len(values) <= MAX_TRIALS
+        and 1 <= len(values) <= caps["study_trials"]
         and len(set(values)) == len(values)
         and all(
             isinstance(x, str)
@@ -109,9 +110,9 @@ def setting(home: Path, file: Path, axis: int, values: list[str]) -> Record:
         and spec["outputs"] == ["metrics.json"]
         and not spec["libraries"]
         and type(spec["seconds"]) is int
-        and 1 <= spec["seconds"] <= 600
-        and spec["cpu"] <= 4
-        and spec["memory_mib"] <= 8192
+        and 1 <= spec["seconds"] <= caps["study_seconds"]
+        and spec["cpu"] <= caps["study_cpu"]
+        and spec["memory_mib"] <= caps["study_memory_mib"]
         and spec["log_bytes"] <= 4194304
         and spec["artifact_bytes"] <= 1048576,
         "STUDY_SCOPE",
@@ -125,6 +126,15 @@ def setting(home: Path, file: Path, axis: int, values: list[str]) -> Record:
 
 def create_plan(home: Path, db: sqlite3.Connection, data: Record, index: int) -> Record:
     codec.integer(index, 1, len(data["values"]))
+    limits = operator_limits.current(home)
+    require(
+        len(data["values"]) <= limits["study_trials"]
+        and all(
+            data["settings"][k] <= limits["study_" + k] for k in ("memory_mib", "seconds", "cpu")
+        ),
+        "STUDY_SCOPE",
+        3,
+    )
     spec = dict(data["settings"], argv=list(data["settings"]["argv"]))
     spec["argv"][data["axis"]] = data["values"][index - 1]
     selected, _ = provenance.select(home, spec, None)
@@ -191,6 +201,7 @@ def review(
         metric=metric,
     )
     with access.writer(home), records.transaction(home) as db:
+        require(minutes <= operator_limits.current(home)["study_minutes"], "STUDY_SCOPE", 3)
         plans = [create_plan(home, db, data, i + 1) for i in range(len(values))]
         from . import study_results
 

@@ -159,7 +159,7 @@ def invoke(home: Path, key: str, scope: Record, name: str, args: Record) -> Reco
         return create(home, key, scope, run, changes)
     original, frozen = source(home, scope, run)
     settings = resources(original, args.get("budget", {}))
-    inputs = workspace.job(settings, frozen["manifest"])
+    inputs = workspace.job(settings, frozen["manifest"], home=home)
     if name == "preview_placement":
         return preview(home, scope, settings, inputs, args)
     return dict(

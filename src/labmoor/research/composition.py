@@ -114,9 +114,18 @@ def inspect(home: Path, data: Record, baseline: Record | None = None) -> Record:
             snapshot=source["snapshot"], bytes=manifest["bytes"], files=len(manifest["files"])
         )
         try:
-            workspace.job(settings, manifest)
+            workspace.job(settings, manifest, home=home)
         except Problem as exc:
-            result["issues"].extend(problems(settings, manifest, exc.code))
+            if exc.code.startswith("LIMIT_") or exc.code == "INVALID_RESOURCES":
+                key = exc.code.removeprefix("LIMIT_").lower()
+                field = {
+                    "invalid_resources": "references",
+                    "log_mib": "log_bytes",
+                    "artifact_mib": "artifact_bytes",
+                }.get(key, key)
+                result["issues"].append(dict(field=field, code=exc.code))
+            else:
+                result["issues"].extend(problems(settings, manifest, exc.code))
         if not result["issues"]:
             result.update(valid=True, checked=signature(cat, settings, source, seal))
     except Problem as exc:

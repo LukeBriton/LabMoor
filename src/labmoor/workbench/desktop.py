@@ -291,6 +291,8 @@ class Window:
         ttk.Label(footer, style="Footer.TLabel", text="关闭本窗口不会停止后台服务。").pack(
             side="left"
         )
+        self._limits = ttk.Button(footer, text="资源上限…", command=self._settings)
+        self._limits.pack(side="right", padx=(10, 0))
         ttk.Label(footer, style="Footer.TLabel", text="F5 刷新    ·    Ctrl+W 关闭").pack(
             side="right"
         )
@@ -382,7 +384,20 @@ class Window:
         for key, value in values.items():
             self.text[key].set(value)
 
+    def _settings(self) -> None:
+        from ..limits_window import open_editor
+
+        if self.busy or not self._review:
+            return
+        self._confirming = True
+        try:
+            open_editor(self._center.limits_home(), parent=self.root)
+        finally:
+            self._confirming = False
+            self._command("refresh")
+
     def _enable(self) -> None:
+        self._limits.state(["!disabled"] if self._review and not self.busy else ["disabled"])
         for name, button in self.buttons.items():
             allowed = name == "refresh" or name in self._review.get("actions", ())
             button.state(["!disabled"] if allowed and not self.busy else ["disabled"])

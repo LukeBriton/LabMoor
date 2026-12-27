@@ -538,7 +538,7 @@ try {
   await page.getByText("本机控制端 · 开发版",{exact:true}).waitFor();
   await page.getByText("SQLite v1 · 不自动迁移",{exact:true}).waitFor();
   await page.getByText("本机支持的协议与传输上限",{exact:true}).click();
-  await page.getByText("p02.1 · p03.1 · research-3.1 · research-3.2 · research-3.3 · research-3.4",{exact:true}).waitFor();
+  await page.getByText("p02.1 · p03.1 · research-3.1 · research-3.2 · research-3.3 · research-3.4 · research-3.5",{exact:true}).waitFor();
   await page.getByText(/research-3.3 默认不限时/).waitFor();
   await page.getByText(/object-1 · 16/).waitFor();
   await page.locator(".facts dd").filter({hasText:/^[a-f0-9]{16}$/}).first().waitFor();
@@ -1172,7 +1172,7 @@ try {
   const cards=page.locator("#preview .candidate-device");
   assert.equal(await cards.count(),2);
   assert.match(await cards.first().innerText(),/24,000 MiB/);
-  assert.match(await cards.first().innerText(),/利用率高于 80%/);
+  assert.match(await cards.first().innerText(),/利用率高于本次允许的上限/);
   assert.match(await cards.nth(1).innerText(),/目标卡/);
   assert.match(await cards.nth(1).innerText(),/4,096 MiB/);
   await inspect(page,"gpu");

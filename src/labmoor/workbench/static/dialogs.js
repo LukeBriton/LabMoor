@@ -325,7 +325,7 @@ export function authorize(data,review) {
         settings.dataset_label && pairRow("数据集标签",settings.dataset_label),
         pairRow("放置",plan.placement && placement(data,plan.placement)),
         pairRow("申请资源",settings.cpu+" 核 · "+mib(settings.memory_mib)+" · "+runtimeLimit(settings.seconds)),
-        settings.gpu_count>0 && pairRow(settings.gpu_count===2?"每卡显存预算":"显存预算",mib(settings.min_free_mib)),
+        settings.gpu_count>0 && pairRow(settings.gpu_count>=2?"每卡显存预算":"显存预算",mib(settings.min_free_mib)),
         review.gpu_admissions?.map((card,i)=>pairRow("cuda:"+i+" · 尾号 "+card.suffix,
           "启动时利用率 ≤ "+card.max_utilization+"%"+(card.shared?" · 已预留 "+mib(card.shared.reserved_mib)+" / "+mib(card.shared.capacity_mib):""))),
         review.gpu_admission?.shared && pairRow("本控制器已预留",mib(review.gpu_admission.shared.reserved_mib)+" / "+mib(review.gpu_admission.shared.capacity_mib)),
@@ -347,9 +347,11 @@ export function authorize(data,review) {
       <pre class="code-block">${JSON.stringify(settings.argv,null,2)}</pre>
       ${review.manifest && manifest(review.manifest)}
       ${settings.seconds===0 && note("本次运行不限时。关闭工作台或提交许可到期都不会停止已启动的任务。","warn")}
-      ${review.gpu_admissions && note("请确认入口代码支持单进程双卡训练。两张卡可分别与其他进程共享，显存超出预算仍可能耗尽。","warn")}
+      ${review.gpu_admissions && note("请确认入口代码支持单进程多卡训练。显存和算力可能被其他任务占用。","warn")}
       ${review.gpu_admission && note((review.gpu_admission.shared?"将与本控制器的其他任务共用显卡。":"允许与其他进程共用显卡。")+
         "启动时利用率上限为 "+review.gpu_admission.max_utilization+"%。其他进程可能继续申请显存，超出预算仍可能耗尽显存。","warn")}
+      ${((review.gpu_admission?.max_utilization || 0)>80 || review.gpu_admissions?.some(c=>c.max_utilization>80)) &&
+        note("允许高负载共享。即使显存有富余，仍可能拖慢其他任务。启动前将再次核对每张卡的可用显存。","warn")}
       ${note("仅运行可信的单进程代码。资源和数据只读约定依赖协作，无法隔离同一用户下的其他进程。"+
         (plan?.cooperative?" 本次环境使用单独批准的协作信任。":""),"warn")}`}
     ${op==="cancel" && note("将向已核验的直接子进程请求终止。未完成的训练进度可能丢失。只有确认退出后才会解除资源预留。","warn")}

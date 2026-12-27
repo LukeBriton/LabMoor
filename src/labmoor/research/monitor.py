@@ -74,7 +74,7 @@ def admitted(cat: Catalog, plan: Record) -> Record | None:
             model=devices[0]["model"] if devices else None,
             total_mib=devices[0]["total_mib"] if devices else None,
         )
-        if len(devices) == 2:
+        if len(devices) > 1:
             result["devices"] = devices
         return result
     except _INVALID:
@@ -89,10 +89,13 @@ def screen(
     install: Record | None = None,
 ) -> list[Record]:
     result = []
+    from .. import operator_limits
+
+    caps = operator_limits.current(cat.home)
     reserved = {key.lower() for hold in holds or [] for key in hold["devices"]}
     for card in info.get("gpus") or []:
         occupied = card["uuid"].lower() in reserved if holds is not None else None
-        screened = planning.screen(card, install, holds or [])
+        screened = planning.screen(card, install, holds or [], caps=caps)
         shared = screened.get("shared")
         issues = screened["issues"]
         reserved_mib = None if occupied is None else 0

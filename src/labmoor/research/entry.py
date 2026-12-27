@@ -29,12 +29,12 @@ def version(value: object) -> str | None:
 def cuda(count: int = 1) -> dict[str, Any] | list[dict[str, Any]]:
     """Prove every selected CUDA context before opening the user's entry point."""
     expected = os.environ["CUDA_VISIBLE_DEVICES"].lower().split(",")
-    ensure(count in (1, 2) and len(expected) == len(set(expected)) == count)
+    ensure(type(count) is int and 1 <= count <= 8 and len(expected) == len(set(expected)) == count)
     torch = importlib.import_module("torch")
     ensure(torch.cuda.is_available() and torch.cuda.device_count() == count)
     proof = [kernel(torch, i, key, count) for i, key in enumerate(expected)]
     torch.cuda.set_device(0)
-    return proof if count == 2 else proof[0]
+    return proof if count >= 2 else proof[0]
 
 
 def kernel(torch: Any, index: int, expected: str, count: int) -> dict[str, Any]:

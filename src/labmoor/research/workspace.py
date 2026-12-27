@@ -57,7 +57,10 @@ def save(home: Path, kind: str, name: str, body: Record) -> str:
 def associate(home: Path, name: str, target: Record, *, install: str | None = None) -> str:
     host = controller.target(home, name)
     binding = access.endpoint(home, host)
-    survey.validate(target)
+    from .. import operator_limits
+
+    survey.validate(target, extended=True)
+    operator_limits.check_directories(home, target)
     if install is not None:
         with access.transaction(home) as db:
             candidate = deployment.load(db, install)
@@ -75,7 +78,7 @@ def associate(home: Path, name: str, target: Record, *, install: str | None = No
 def host_profile(home: Path, name: str) -> Record:
     profile = stored(home, "hosts", name)
     codec.fields(profile, "target binding install")
-    survey.validate(profile["target"])
+    survey.validate(profile["target"], extended=True)
     require(
         profile["binding"] == access.endpoint(home, controller.target(home, name)),
         "IDENTITY_INVALIDATED",
@@ -255,7 +258,9 @@ def author_fields(spec: Record) -> None:
         )
 
 
-def job(spec: Record, manifest: Record) -> Record:
+def job(
+    spec: Record, manifest: Record, *, home: Path | None = None, archived: bool = False
+) -> Record:
     require(settings_keys(spec), "INVALID_REQUEST")
     author_fields(spec)
     for key in ("project", "group"):
@@ -269,7 +274,7 @@ def job(spec: Record, manifest: Record) -> Record:
     )
     protected = spec["preferred_host"]
     require(protected is None or protected in hosts, "INVALID_HOSTS")
-    codec.integer(spec["gpu_count"], 0, 2)
+    codec.integer(spec["gpu_count"], 0, wire.GPU_MAX)
     codec.integer(spec["min_free_mib"], 0, 2**32)
     env = spec["environment"]
     require(
@@ -287,14 +292,16 @@ def job(spec: Record, manifest: Record) -> Record:
             if spec["gpu_count"] == 1:
                 wire.text(key, wire.GPU)
             else:
-                require(type(key) is list and len(key) == 2, "INVALID_DEVICE")
+                require(type(key) is list and len(key) == spec["gpu_count"], "INVALID_DEVICE")
                 for item in key:
                     wire.text(item, wire.GPU)
-                require(key[0] != key[1], "INVALID_DEVICE")
+                require(len(set(key)) == len(key), "INVALID_DEVICE")
     else:
         require(spec["gpu_uuid"] is None and not spec["min_free_mib"], "INVALID_DEVICE")
     require(
-        type(spec["references"]) is list and len(spec["references"]) <= REFERENCE_LIMIT,
+        type(spec["references"]) is list
+        and len(spec["references"])
+        <= (wire.REFERENCE_MAX if archived or home is not None else REFERENCE_LIMIT),
         "INVALID_RESOURCES",
     )
     for item in spec["references"]:
@@ -321,6 +328,10 @@ def job(spec: Record, manifest: Record) -> Record:
     }
     result["manifest"] = manifest
     wire.inputs(result)
+    if home is not None:
+        from .. import operator_limits
+
+        operator_limits.check_job(home, spec)
     return result
 
 

@@ -20,12 +20,16 @@ LEGACY_LIMIT = 4
 RESOURCE_LIMIT = 64
 
 
-def capacity(name: str) -> int:
+def capacity(name: str, *, extended: bool = False) -> int:
+    if extended and name in ("resources", "environments"):
+        from ..operator_limits import RESEARCH
+
+        return RESEARCH[name].maximum
     return RESOURCE_LIMIT if name == "resources" else LEGACY_LIMIT
 
 
 def _expanded(target: Record) -> bool:
-    return len(target["resources"]) > LEGACY_LIMIT
+    return any(len(target[k]) > LEGACY_LIMIT for k in ("resources", "environments"))
 
 
 def fixed(program: str) -> str:
@@ -43,14 +47,14 @@ def command(*, expanded: bool = False) -> str:
     return fixed(source + "\nsurvey_main()\n")
 
 
-def validate(target: Record) -> str:
+def validate(target: Record, *, extended: bool = False) -> str:
     codec.fields(target, "root environments resources aliases catalog")
     root = path(target["root"])
     for name in ("resources", "catalog", "aliases", "environments"):
         group = target[name]
         require(type(group) is dict, "INVALID_SCOPE", 3)
         require(
-            len(group) <= capacity(name),
+            len(group) <= capacity(name, extended=extended),
             "RESOURCE_DIRECTORY_LIMIT" if name == "resources" else "INVALID_SCOPE",
             3,
         )
@@ -141,7 +145,7 @@ def _verify(raw: bytes, request: Record) -> Record:
         3,
     )
     target = request["target"]
-    validate(target)
+    validate(target, extended=True)
     for key in ("resources", "environments", "catalog"):
         require(
             type(data[key]) is dict and set(data[key]) == set(target[key]), "INVALID_OBSERVATION", 5
@@ -183,7 +187,7 @@ def _verify(raw: bytes, request: Record) -> Record:
 
 
 def inspect(home: Path, host: Host, grant: str, target: Record) -> Record:
-    scope = validate(target)
+    scope = validate(target, extended=True)
     bound = access.endpoint(home, host)
     request = dict(account=host.user, target=target, nonce=codec.identifier())
     payload = encode(request)

@@ -21,6 +21,7 @@ LEGACY_SHA = "98aa2571ad5a9acc7db073c0e70048e92b193968f031f05d5cedbd4d8f346547"
 MULTICORE = "research-3.2"
 BOUNDED = (LEGACY, MULTICORE)
 FROZEN = {
+    wire.DUAL: "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc",
     wire.SHARING: "1e5b2924cc9cbe518a9c86bc1b2295fbd481d762bae535aa6499593da8a146cf",
     LEGACY: LEGACY_SHA,
     MULTICORE: "528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e",
@@ -29,13 +30,22 @@ CPU_LIMITS = {
     LEGACY: 2,
     MULTICORE: wire.CPU_MAX,
     wire.SHARING: wire.CPU_MAX,
+    wire.DUAL: wire.CPU_MAX,
     wire.VERSION: wire.CPU_MAX,
 }
-GPU_LIMITS = {version: 2 if version == wire.VERSION else 1 for version in CPU_LIMITS}
+GPU_LIMITS = {
+    **dict.fromkeys(BOUNDED + (wire.SHARING,), 1),
+    wire.DUAL: 2,
+    wire.VERSION: wire.GPU_MAX,
+}
+MEMORY_LIMITS = {
+    version: wire.LEGACY_MEMORY if version in FROZEN else wire.MEMORY_MAX for version in CPU_LIMITS
+}
 TIME_LIMITS = {
     LEGACY: wire.LEGACY_SECONDS,
     MULTICORE: wire.LEGACY_SECONDS,
     wire.SHARING: None,
+    wire.DUAL: None,
     wire.VERSION: None,
 }
 
@@ -60,6 +70,8 @@ def archive(version: str = wire.VERSION) -> bytes:
     require(version in CPU_LIMITS, "RUNNER_CHANGED", 3)
     root = Path(__file__).parent.parent
     child = root / "research" / ("frozen33/entry.py.txt" if version in FROZEN else "entry.py")
+    if version == wire.DUAL:
+        child = root / "research" / "frozen34/entry.py.txt"
     files = {
         "__main__.py": "from labmoor.research.supervision import main\nmain()\n",
         "labmoor/__init__.py": "",
@@ -71,7 +83,10 @@ def archive(version: str = wire.VERSION) -> bytes:
     for module in MODULES:
         path = root / (module + ".py")
         # Read the original sources as data. Never import a historical Runner locally.
-        if version in FROZEN and module in {
+        if version == wire.DUAL:
+            if module in {"research/protocol", "research/admission", "research/evidence"}:
+                path = path.parent / "frozen34" / (path.name + ".txt")
+        elif version in FROZEN and module in {
             "research/admission",
             "research/evidence",
             "research/protocol",
@@ -115,8 +130,11 @@ def supported(install: Record, current: str | None = None) -> bool:
 def hello(install: Record) -> Record:
     expected = worker.hello(install["target"], install["proof"], install["node"])
     version = install["version"]
-    if version == wire.SHARING:
-        expected.update(version=version, capabilities=wire.CAPABILITIES[:-1])
+    if version in FROZEN:
+        expected["limits"].update(stream=wire.LEGACY_STREAM, artifact=wire.LEGACY_ARTIFACT)
+    if version in (wire.SHARING, wire.DUAL):
+        end = -1 if version == wire.DUAL else -2
+        expected.update(version=version, capabilities=wire.CAPABILITIES[:end])
     if version in BOUNDED:
         features = ["direct-python", "prefix", "cuda-uuid", "indexed-output", "incremental-read"]
         if version == MULTICORE:
@@ -257,6 +275,7 @@ def association(plan: Record, item: Record) -> None:
     contract = plan["contract"]
     require(
         contract["inputs"]["cpu"] <= CPU_LIMITS.get(item["version"], 0)
+        and contract["inputs"]["memory_mib"] <= MEMORY_LIMITS[item["version"]]
         and contract.get("runner") == (None if item["version"] in BOUNDED else item["version"])
         and plan["placement"]["devices"] == [card["uuid"] for card in wire.cards(contract["gpu"])]
         and len(plan["placement"]["devices"]) <= GPU_LIMITS[item["version"]]

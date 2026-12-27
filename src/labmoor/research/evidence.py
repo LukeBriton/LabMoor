@@ -89,7 +89,7 @@ def admission(contract: Record, result: Record) -> None:
         integer(actual["free_mib"], card["min_free_mib"], card["total_mib"])
         legacy = contract.get("runner") not in wire.BUDGET_RUNNERS
         integer(actual["used_mib"], 0, wire.LEGACY_USED_MIB if legacy else card["total_mib"])
-        limit = wire.utilization_limit(legacy=legacy, shared="shared" in card)
+        limit = wire.card_limit(card, legacy=legacy)
         integer(actual["utilization"], 0, limit)
 
 

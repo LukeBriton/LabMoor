@@ -194,7 +194,11 @@ class Store:
     """One connection per service process, serialized for CLI, workbench and workers."""
 
     def __init__(self, root: Root, db: DB, instance: str) -> None:
+        from .. import operator_limits
+
         self.root = root
+        self.limits = operator_limits.current(root.home, cpu=True)
+        self.workers = self.limits["workers"] or root.capacity
         self.db = db
         self.instance = instance
         self.lock = threading.RLock()

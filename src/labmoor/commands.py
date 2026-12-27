@@ -37,6 +37,12 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
     research.register(commands)
+    limits = commands.add_parser("limits", help="Review or edit limits in this local control root")
+    limits.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", dest="edits")
+    limits.add_argument("--reset", action="store_true")
+    limits.add_argument("--confirm")
+    limits.add_argument("--edit", action="store_true", help="open the private desktop settings")
+    limits.add_argument("--json", action="store_true")
     agent = commands.add_parser("agent", help="local stdio MCP, explicit sharing required")
     agent.add_argument("--legacy", action="store_true", help="require MCP initialize handshake")
     source = agent.add_mutually_exclusive_group(required=True)
@@ -262,6 +268,10 @@ def inspection(
 
 
 def execute(a: argparse.Namespace) -> tuple[Record, int]:
+    if a.action == "limits":
+        from . import operator_limits
+
+        return dict(limits=operator_limits.execute(a.home, a.edits, a.reset, a.confirm, a.edit)), 0
     if getattr(a, "record_transport", False):
         require(
             a.host

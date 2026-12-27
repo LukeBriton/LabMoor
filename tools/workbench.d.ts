@@ -69,7 +69,7 @@ type NodeRow = {
     base_shortfall_bytes:ByteCount; breakdown:StorageBreakdown;
     gpu_held:boolean; gpu_total:number; gpu_limit:null;
     reservations:{run:string|null;match:"host"|"group"|"boot"|"legacy";cpu:number;memory_mib:number;gpu_count:number}[]}) | null;
-  runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
+  runner: { version: string; max_cpu:MaybeNumber; max_gpu:MaybeNumber; max_memory_mib:MaybeNumber; max_seconds:MaybeNumber; state: string; verified_at: string; sha256: string;
     cooperative: boolean } | null;
   measurement: {attempts:number; pending:number; limit:number; blocked:string|null} | null;
   retention: {at:string; state:"measured"|"legacy"|"failed"; error:string|null;
@@ -306,7 +306,7 @@ type Dashboard = {
     cli_schema:number; ledger_schema:number; automatic_migration:boolean; runners:string[];
     research:{protocol:number;capabilities:string[];max_seconds:MaybeNumber;source_bytes:number;
       resource_directories_per_host:number;references_per_experiment:number;
-      max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
+      limits:Record<string,number>;max_cpu:number;cpu_by_runner:Record<string,number>;gpu_per_run:number;
       gpu_jobs_per_host:null;gpu_jobs_total:null;
       storage_policy:"storage-budget-v1";default_storage_bytes:number;
       reconciliation:{read:string[];write:string[]};

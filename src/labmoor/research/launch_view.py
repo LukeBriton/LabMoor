@@ -87,7 +87,7 @@ def checks(contract: Record, entry: Record) -> list[Record]:
             memory_mib=facts["memory_mib"],
             gpu=devices[0] if len(devices) == 1 else None,
         )
-        if len(devices) == 2:
+        if len(devices) > 1:
             row["devices"] = devices
         rows.append(row)
 

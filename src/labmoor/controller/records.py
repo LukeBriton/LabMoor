@@ -499,7 +499,7 @@ def read(db: DB, service: Store, scope: Scope, action: str, args: Record) -> Rec
             controller=service.root.id,
             instance=service.instance,
             target=TARGET,
-            capacity=service.root.capacity,
+            capacity=service.workers,
             mode="STOPPING" if service.stopping.is_set() else store.mode(db),
             counts=counts,
             at=codec.now(),

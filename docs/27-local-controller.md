@@ -1,6 +1,8 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev33，controller/1，schema 8011。** 用内置分类实验验证审批、后台执行、
+在本机维护窗口打开[资源上限](54-resource-directories.md#调整资源上限)，停机后可调整并发、分轮搜索和 MCP 额度。
+
+**0.1.0.dev34，controller/1，schema 8011。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 还可以[筛选共同种子上的学习率并起草复验](36-report-screening.md)，
@@ -29,7 +31,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev33-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev34-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -57,7 +59,7 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev33-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev34-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open

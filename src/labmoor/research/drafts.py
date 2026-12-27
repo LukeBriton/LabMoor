@@ -34,7 +34,7 @@ def save(
             settings = cat.private_settings(data, db)
             candidates, _ = composition.registration(db, cat, settings)
         source, raw = provenance.select(home, settings, baseline)
-        inputs = workspace.job(settings, source["manifest"])
+        inputs = workspace.job(settings, source["manifest"], home=home)
         require(any(row["matches"] for row in candidates), "NO_REGISTERED_INPUTS", 3)
         ids = dict(planning.identifiers(), draft_version=1)
         with records.transaction(home) as db:

@@ -49,10 +49,10 @@ $plan = @('--home',$ctl,'research','study','--file','.\steps.local.toml',
 & $python -I -B -m labmoor @plan --confirm 'REVIEW_FROM_PRIVATE_PREVIEW'
 ```
 
-支持单机、1 至 4 个正数、`--steps`、`--epochs`、`--width`、`--lr`、
+默认支持单机、1 至 4 个正数、`--steps`、`--epochs`、`--width`、`--lr`、
 `--learning-rate` 或 `--batch-size` 单轴，不自动改源码。不支持 GPU、外部
 引用、附加库搜索路径或检查点。默认系统 Python，可指定已登记解释器。每项不超过
-4 核、8192 MiB、600 秒，须满足原预算。有效期 5 至 30 分钟，且须留出操作时间。
+默认 4 核、8192 MiB、600 秒，须满足原预算。dev34 可在[本机上限](54-resource-directories.md#调整资源上限)调整试验额度。有效期 5 至 30 分钟，且须留出操作时间。
 `launch_before` 通常更早，观测过期、更新或身份变化都须重新评估。审批不可续期。
 
 ## 私有 Codex 配置

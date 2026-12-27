@@ -163,6 +163,7 @@ def node(
                 version=install["version"],
                 max_cpu=deployment.CPU_LIMITS.get(install["version"]),
                 max_gpu=deployment.GPU_LIMITS.get(install["version"]),
+                max_memory_mib=deployment.MEMORY_LIMITS.get(install["version"]),
                 max_seconds=deployment.TIME_LIMITS.get(install["version"]),
                 state=install["state"],
                 verified_at=install["installed_at"],
@@ -285,7 +286,7 @@ def runtime(ready: Record) -> Record:
         checked=device(gpu["uuid"]) if gpu else None,
         result=gpu["integer_result"] if gpu else None,
     )
-    if len(cards) == 2:
+    if len(cards) > 1:
         result["devices"] = [
             dict(**device(c["uuid"]), total_mib=c["total_mib"], result=c["integer_result"])
             for c in cards
@@ -764,7 +765,7 @@ def index(home: Path, *, queue: Record | None = None, focus: str | None = None) 
         at=at,
         controller_version=__version__,
         controller_tag=compatibility.identity(home)[:16],
-        compatibility=capabilities.local(),
+        compatibility=capabilities.local(home),
         organization_available=notes is not None,
         fleet=monitor.totals(nodes),
         sync_available=tasks is not None,
@@ -808,7 +809,7 @@ def review(cat: Catalog, decision: Record) -> Record:
             cards = wire.cards(contract["gpu"])
             policies = [
                 dict(
-                    max_utilization=wire.utilization_limit(shared="shared" in card),
+                    max_utilization=wire.card_limit(card),
                     shared=card.get("shared"),
                 )
                 for card in cards

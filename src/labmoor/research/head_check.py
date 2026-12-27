@@ -62,7 +62,7 @@ def prepare(
         3,
     )
     profile = workspace.stored(home, "hosts", token(host))
-    survey.validate(profile["target"])
+    survey.validate(profile["target"], extended=True)
     require(token(environment) in profile["target"]["environments"], "UNKNOWN_ENVIRONMENT", 3)
     require(".." not in dest.parts and dest.name and str(dest).isprintable(), "INVALID_ROOT", 3)
     policy.tree(dest.parent)

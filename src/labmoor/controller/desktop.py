@@ -218,6 +218,8 @@ class Window:
 
         footer = ttk.Frame(root, padding=(22, 8))
         footer.pack(side="bottom", fill="x")
+        self._limits = ttk.Button(header, text="资源上限…", command=self._settings)
+        self._limits.pack(side="right", padx=10)
         self.progress = ttk.Progressbar(footer, mode="indeterminate", length=108)
         self.feedback = self._label(footer, "feedback", "", "Footer.TLabel")
         self.feedback.configure(wraplength=min(self._width - 170, 540))
@@ -459,7 +461,20 @@ class Window:
         if not self.busy:
             self._enable()
 
+    def _settings(self) -> None:
+        from ..limits_window import open_editor
+
+        if self.busy:
+            return
+        self._modal = True
+        try:
+            open_editor(self.center.home, parent=self.root)
+        finally:
+            self._modal = False
+            self._refresh()
+
     def _enable(self) -> None:
+        self._limits.state(["disabled"] if self.busy else ["!disabled"])
         for key in self.fields:
             self.entries[key].state(["disabled" if self.busy else "!disabled"])
         allowed = self._allowed | {"overview"}

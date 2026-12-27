@@ -87,7 +87,7 @@ def test_pair_approval_evidence_monitoring_release_and_reporting(peer, pins):
     assert [c["suffix"] for c in detail["runtime"]["devices"]] == [k[-8:] for k in selected]
     assert [len(row["devices"]) for row in detail["checks"]] == [2, 2]
     node = views.index(peer.home)["nodes"][0]
-    assert node["runner"]["max_gpu"] == 2
+    assert node["runner"]["max_gpu"] == 8
     assert len(monitor.admitted(cat, plan)["devices"]) == 2
     assert [card["reserved_mib"] for card in node["cards"]] == [4096, 4096]
     assert [card["available_mib"] for card in node["cards"]] == [3072, 2048]

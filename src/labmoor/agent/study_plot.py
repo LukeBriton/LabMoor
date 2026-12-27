@@ -8,7 +8,8 @@ from pathlib import Path
 from ..private import Record, require
 from ..snapshot import policy
 
-PALETTE = ("#08665f", "#bd4d13", "#5246ab", "#2a68a7")
+PALETTE = ("#08665f", "#bd4d13", "#5246ab", "#2a68a7", "#843b62", "#627308", "#92490e", "#435563")
+PATTERNS = ("none", "7 5", "3 4", "12 3", "6 3 1 3", "3 2 7 2", "1 3", "13 4 4 4")
 STYLE = """
 *{box-sizing:border-box}body{margin:0 auto;padding:clamp(12px,4vw,60px);max-width:1080px;
 background:#f3f6f5;color:#172f39;font:16px/1.55 system-ui,sans-serif;
@@ -61,8 +62,8 @@ def figure(series: list[Record], metric: str, title: str) -> str:
         # A shorter trace often overlaps the longer trace exactly.
         svg.append(
             f'<polyline points="{line}" fill="none" stroke="{color}" '
-            f'stroke-width="{6 - i}" stroke-linejoin="round" '
-            f'stroke-dasharray="{("none", "7 5", "3 4", "12 3")[i - 1]}"/>'
+            f'stroke-width="{max(1, 6 - i)}" stroke-linejoin="round" '
+            f'stroke-dasharray="{PATTERNS[i - 1]}"/>'
         )
         a, b = coords[-1]
         xlabel, ylabel = a - 5, b - 15

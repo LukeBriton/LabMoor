@@ -23,9 +23,12 @@ def _preview(db: DB, service: Store, args: Record) -> Record:
     fields(args, "project seeds rates epochs metric target")
     project = records.project_info(db, Scope(), args["project"])
     operations.check_source(db, project["source"])
-    return race_rules.preview(
+    preview = race_rules.preview(
         args, controller=service.root.id, source=project["source"], runtime=continuation.runtime()
     )
+    require(preview["max_trials"] <= service.limits["race_trials"], "SEARCH_TRIAL_LIMIT", 3)
+    require(preview["max_work"] <= service.limits["race_work"], "SEARCH_WORK_LIMIT", 3)
+    return preview
 
 
 def _detail(db: DB, service: Store, key: str) -> Record:
@@ -119,7 +122,11 @@ def _start(db: DB, service: Store, args: Record) -> str:
     preview = _preview(db, service, {k: v for k, v in args.items() if k != "reviewed"})
     require(args["reviewed"] == preview["digest"], "RACE_REVIEW_REQUIRED", 3)
     require(store.mode(db) != "DRAINING", "DRAINING", 3)
-    require(db.execute("SELECT count(*)" + _ACTIVE).fetchone()[0] < MAX_ACTIVE, "RACE_LIMIT", 3)
+    require(
+        db.execute("SELECT count(*)" + _ACTIVE).fetchone()[0] < service.limits["race_active"],
+        "RACE_LIMIT",
+        3,
+    )
     key, project = new_id(), args["project"]
     now = codec.now()
     expires = (datetime.fromisoformat(now) + timedelta(seconds=preview["seconds"])).isoformat(

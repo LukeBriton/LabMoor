@@ -58,7 +58,9 @@ class _Storage:
         return room is not None and all(room[k] == budget.get(k) for k in ("storage", "remaining"))
 
 
-def device_issues(card: Record, runner: str | None = None, *, shared: bool = False) -> list[str]:
+def device_issues(
+    card: Record, runner: str | None = None, *, shared: bool = False, threshold: int | None = None
+) -> list[str]:
     """Only screen observations. A clean sample has not passed live admission."""
     issues = []
     if not card.get("driver"):
@@ -76,7 +78,11 @@ def device_issues(card: Record, runner: str | None = None, *, shared: bool = Fal
     utilization = card.get("utilization")
     if type(utilization) is not int or not 0 <= utilization <= 100:
         issues.append("GPU_LOAD_UNKNOWN")
-    elif utilization > wire.utilization_limit(legacy=runner in deployment.BOUNDED, shared=shared):
+    elif utilization > (
+        wire.utilization_limit(legacy=runner in deployment.BOUNDED, shared=shared)
+        if threshold is None
+        else threshold
+    ):
         issue = "RUNNER_GPU_LIMIT" if runner in deployment.BOUNDED else "GPU_UTILIZATION"
         if issue not in issues:
             issues.append(issue)
@@ -113,12 +119,27 @@ def shared_budget(card: Record, install: Record | None, holds: list[Record]) -> 
     return dict(reserved_mib=reserved, capacity_mib=capacity)
 
 
-def screen(card: Record, install: Record | None, holds: list[Record]) -> Record:
+def screen(
+    card: Record, install: Record | None, holds: list[Record], *, caps: dict[str, int] | None = None
+) -> Record:
     budget = shared_budget(card, install, holds)
-    issues = device_issues(card, install["version"] if install else None, shared=budget is not None)
+    version = install["version"] if install else None
+    shared = budget is not None
+    original = wire.utilization_limit(legacy=version in deployment.BOUNDED, shared=shared)
+    threshold = (
+        original if caps is None else caps["shared_utilization" if shared else "gpu_utilization"]
+    )
+    issues = device_issues(
+        card, version, shared=shared, threshold=threshold if version == wire.VERSION else original
+    )
+    if version in deployment.FROZEN and threshold < original:
+        issues.append("RUNNER_UTILIZATION_LIMIT")
     free = card["free_mib"]
     result = dict(card, reported_free_mib=free, issues=issues)
     result.pop("shared", None)
+    result.pop("utilization_max", None)
+    if version == wire.VERSION and threshold != original:
+        result["utilization_max"] = threshold
     if budget:
         result["shared"] = budget
         if free is not None:
@@ -426,6 +447,9 @@ def evaluate(
     offline: bool = False,
 ) -> tuple[Record, dict[str, Record]]:
     holds: list[Record] = []
+    from .. import operator_limits
+
+    caps = operator_limits.current(home)
     past = [] if offline else limits.allocations(db, inputs, now, exclude, home=home, holds=holds)
     snapshot = _Storage(home, db)
     nodes = {}
@@ -460,7 +484,7 @@ def evaluate(
         node = nodes[name]
         shareable: frozenset[str] = frozenset()
         if request["gpu_count"] and node.get("gpus"):
-            cards = [screen(card, install, holds) for card in node["gpus"]]
+            cards = [screen(card, install, holds, caps=caps) for card in node["gpus"]]
             node["gpus"] = cards
             shareable = frozenset(c["uuid"].lower() for c in cards if "shared" in c)
         row = planner.candidate(
@@ -473,6 +497,8 @@ def evaluate(
         if install:
             if request["gpu_count"] > deployment.GPU_LIMITS[install["version"]]:
                 row["blocked"].append("RUNNER_GPU_COUNT")
+            if install["version"] in deployment.FROZEN and len(settings["references"]) > 8:
+                row["blocked"].append("RUNNER_REFERENCE_LIMIT")
             limits.apply(row, install, inputs, past, limit=node["storage_limit"])
         rows.append(row)
     # Verification compares every candidate byte in an actionable plan, even blocked
@@ -511,7 +537,7 @@ def build(
     now: str,
     exclude: str | None = None,
 ) -> Record:
-    inputs = workspace.job(settings, source["manifest"])
+    inputs = workspace.job(settings, source["manifest"], home=home)
     if workspace.CONTEXT.keys() & settings.keys():
         from .exposure import Catalog
 
@@ -557,6 +583,8 @@ def build(
         )
         if "shared" in card:
             gpu["shared"] = card["shared"]
+        if "utilization_max" in card:
+            gpu["utilization_max"] = card["utilization_max"]
         selected_cards.append(gpu)
     contract = dict(
         deployment=digest(install["target"]),

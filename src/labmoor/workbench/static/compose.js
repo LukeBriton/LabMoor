@@ -141,19 +141,26 @@ function inputs(data,s,base) {
   </section>`;
 }
 
+/** @param {number} i */
+function pinName(i) {
+  return i===0?"gpu_uuid":i===1?"gpu_second":"gpu_slot_"+i;
+}
+
 /** @param {Dashboard} data @param {Settings} s */
 function resources(data,s) {
+  const {limits,gpu_per_run}=data.compatibility.research;
   const selected=s.gpu_count>0;
   const pins=Array.isArray(s.gpu_uuid)?s.gpu_uuid:[s.gpu_uuid,null];
   const hosts=data.nodes.map(n=>n.key);
   const paused=data.nodes.some(n=>n.error==="IDENTITY_UNVERIFIED");
   const cards=data.nodes.flatMap(n=>n.cards.map(g=>g.key));
   return html`<section class="form-block">
-    ${heading("03","资源与候选节点","单进程 · 同机最多两张物理卡")}
+    ${heading("03","资源与候选节点","单进程 · 本机上限 "+limits.gpu_count+" 张物理卡")}
     <div class="fields">
       <label>计算设备<select name="gpu_count">
-        ${option("0","CPU",String(s.gpu_count))}${option("1","单卡 GPU / CUDA",String(s.gpu_count))}
-        ${option("2","双卡 GPU / CUDA",String(s.gpu_count))}
+        ${option("0","CPU",String(s.gpu_count))}
+        ${Array.from({length:gpu_per_run},(_,i)=>i+1).filter(k=>k<=limits.gpu_count || k===s.gpu_count).map(k=>
+          option(String(k),(k===1?"单卡":k===2?"双卡":k+" 卡")+" GPU / CUDA"+(k>limits.gpu_count?" · 超出上限":""),String(s.gpu_count)))}
       </select></label>
       <label>优先节点<select name="preferred_host">
         ${option("","按资源排序",s.preferred_host || "")}
@@ -164,22 +171,24 @@ function resources(data,s) {
       </select></label>
     </div>
     <div class="fields" id="gpu-fields" ${!selected?"hidden":""}>
-      ${[0,1].map(i=>html`<label id="gpu-binding-${i}" ${i===1 && s.gpu_count!==2?"hidden":""}>绑定物理显卡 · cuda:${i}
-        <select name="${i?"gpu_second":"gpu_uuid"}">
+      ${Array.from({length:gpu_per_run},(_,i)=>html`<label id="gpu-binding-${i}" ${i>=s.gpu_count?"hidden":""}>绑定物理显卡 · cuda:${i}
+        <select name="${pinName(i)}">
           ${option("","由控制端选择",pins[i] || "")}
           ${unavailable(pins[i],cards,"物理显卡",paused)}
           ${data.nodes.flatMap(n=>n.cards.map(g=>option(g.key,nodeName(data,n.key)+" / "+gpuName(g),pins[i] || "")))}
         </select></label>`)}
-      ${amount("每卡显存预算（含余量）","min_free_mib",s.min_free_mib || 4096,1,4294967296,"MiB")}
+      ${amount("每卡显存预算（含余量）","min_free_mib",s.min_free_mib || 4096,1,limits.min_free_mib,"MiB")}
     </div>
-    <p class="micro form-foot" id="dual-policy" ${s.gpu_count===2?"":"hidden"}>双卡需要 research-3.4 和能在单进程内使用两张卡的代码。可让控制端自动选择两张卡，或依次绑定同一节点的两张不同显卡。单卡脚本不会自动并行。</p>
+    <p class="micro form-foot" id="dual-policy" ${s.gpu_count>1?"":"hidden"}>双卡需要 research-3.4 或更新版本，三至八卡需要 research-3.5。可以全部自动选择，或按顺序绑定同一节点的不同显卡。单卡脚本不会自动并行。</p>
     <div class="fields triple">
-      ${amount("CPU 核数","cpu",s.cpu,1,data.compatibility.research.max_cpu,"核")}
-      ${amount("主机内存","memory_mib",s.memory_mib,64,8192,"MiB")}
-      ${amount("时限","seconds",s.seconds,0,Number.MAX_SAFE_INTEGER,"秒")}
+      ${amount("CPU 核数","cpu",s.cpu,1,limits.cpu,"核")}
+      ${amount("主机内存","memory_mib",s.memory_mib,64,limits.memory_mib,"MiB")}
+      ${amount("时限","seconds",s.seconds,limits.seconds?1:0,limits.seconds || Number.MAX_SAFE_INTEGER,"秒")}
     </div>
-    <p class="micro form-foot">时限填 0 表示不限时，填正整数会在到期时请求停止。不限时或超过 7,200 秒需要 research-3.3 或更新版本。</p>
-    <p class="micro form-foot" ${!selected?"hidden":""} id="gpu-policy">请按显存峰值加余量填写。research-3.3 及以上启动时要求利用率不超过 80%，与本控制器已确认运行的任务共用时可达 100%。超出预算仍可能耗尽显存。</p>
+    <p class="micro form-foot">主机内存上限 ${mib(limits.memory_mib)}，超过 8 GiB 需要 research-3.5。旧节点可保留草稿。
+      ${limits.seconds?"时限须在 1 至 "+limits.seconds+" 秒之间。":"时限填 0 表示不限时，填正整数会在到期时请求停止。"}不限时或超过 7,200 秒需要 research-3.3 或更新版本。
+      在本机「LabMoor 资源上限」调整后刷新页面。</p>
+    <p class="micro form-foot" ${!selected?"hidden":""} id="gpu-policy">请按显存峰值加余量填写。利用率上限为 ${limits.gpu_utilization}%，共用本控制器已核实预留时为 ${limits.shared_utilization}%。3.5 可调到 100%，旧节点仍受原限制。显存足够时也可能争用算力。</p>
     <fieldset><legend>候选节点</legend>
       <div class="host-picks">${data.nodes.map(n=>html`<div>
         <label class="check"><input type="checkbox" name="hosts" value="${n.key}"
@@ -191,7 +200,8 @@ function resources(data,s) {
           <span data-state="${n.key}">${status(n.state)}</span>
           <span class="micro">${n.cpu==null?"核数未知":n.cpu+" 逻辑核"} · ${n.cards.length?n.cards.length+" 张卡":"无显卡观测"}
             ${n.runner?.max_cpu && n.runner.max_cpu<data.compatibility.research.max_cpu?" · 每项最多 "+n.runner.max_cpu+" 核":""}
-            ${n.runner?.max_gpu===2?" · 可申请双卡":n.runner?.max_gpu===1?" · 仅单卡":""}
+            ${n.runner?.max_memory_mib?" · 单作业 "+mib(n.runner.max_memory_mib)+" 以内":""}
+            ${n.runner?.max_gpu && n.runner.max_gpu>2?" · 最多 "+n.runner.max_gpu+" 张卡":n.runner?.max_gpu===2?" · 可申请双卡":n.runner?.max_gpu===1?" · 仅单卡":""}
             ${n.runner?.max_seconds?" · 最多 "+n.runner.max_seconds+" 秒":""}</span>
           ${button("refresh","刷新","refresh","subtle small",n.key,!n.configured)}`}
       </div>`)}
@@ -203,7 +213,7 @@ function resources(data,s) {
         ${button("observe-set","刷新候选节点","refresh","small","candidates")}
         <span class="micro">单次最多 3 台。刷新后请重新预览。</span></div>`}
     </fieldset>
-    <p class="micro form-foot">预览会扣除本控制端的 CPU、内存和显卡预留。双卡按每卡预算分别核对。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
+    <p class="micro form-foot">预览会扣除本控制端的 CPU、内存和显卡预留。多卡按每卡预算分别核对。提交后锁定原节点与 Attempt，断网不会自动换机。</p>
   </section>
   <section class="form-block">
     ${heading("04","输出策略","每行一个文件名")}
@@ -214,8 +224,8 @@ function resources(data,s) {
         placeholder="best.pt">${s.checkpoints.join("\n")}</textarea></label>
     </div>
     <div class="fields">
-      ${amount("每路日志上限","log_bytes",s.log_bytes/1024,1/1024,65536,"KiB",1/1024)}
-      ${amount("结果合计上限","artifact_bytes",s.artifact_bytes/1024,1/1024,16384,"KiB",1/1024)}
+      ${amount("每路日志上限","log_bytes",s.log_bytes/1024,1/1024,limits.log_mib*1024,"KiB",1/1024)}
+      ${amount("结果合计上限","artifact_bytes",s.artifact_bytes/1024,1/1024,limits.artifact_mib*1024,"KiB",1/1024)}
     </div>
     <p class="micro form-foot">写入 LABMOOR_OUTPUT_DIR。两类各最多 8 个文件，检查点用 .pt、.pth、.ckpt 或 .safetensors。
       默认只建索引，封存后可单独批准分段取回。</p>
@@ -416,8 +426,8 @@ export function readForm(form,validate=false,offline=false) {
     }
   }
   const gpu_count=Number(value("gpu_count"));
-  const pins=[value("gpu_uuid"),value("gpu_second")];
-  if (validate && gpu_count===2 && pins.some(Boolean) && (!pins.every(Boolean) || pins[0]===pins[1])) {
+  const pins=Array.from({length:gpu_count},(_,i)=>value(pinName(i)));
+  if (validate && gpu_count>=2 && pins.some(Boolean) && (!pins.every(Boolean) || new Set(pins).size!==gpu_count)) {
     throw new LocalError("PAIR_REQUIRED");
   }
   return {
@@ -431,7 +441,7 @@ export function readForm(form,validate=false,offline=false) {
     environment:value("environment") || null,
     imports:value("imports").split(",").map(v=>v.trim()).filter(Boolean),
     libraries:input.has("libraries"), references, gpu_count,
-    gpu_uuid:gpu_count===2 ? (pins.some(Boolean)?pins:null) : (gpu_count ? pins[0] || null : null),
+    gpu_uuid:gpu_count>=2 ? (pins.some(Boolean)?pins:null) : (gpu_count ? pins[0] || null : null),
     min_free_mib:gpu_count ? Number(value("min_free_mib")) : 0,
     cpu:Number(value("cpu")), memory_mib:Number(value("memory_mib")), seconds:Number(value("seconds")),
     log_bytes:Number(value("log_bytes"))*1024, artifact_bytes:Number(value("artifact_bytes"))*1024,
@@ -459,7 +469,7 @@ const fieldHints={
   checkpoints:"请使用不重复的检查点文件名，不能带目录。支持 .pt、.pth、.ckpt 和 .safetensors。",
   environment:"请检查导入模块、环境与显卡设置是否兼容。",
   hosts:"优先节点也必须在所选的候选节点中。",
-  references:"请选择登记的数据和模型，合计不超过 8 项。"
+  references:"请选择登记的数据和模型，合计不能超过当前输入上限。"
 };
 
 /** @param {Dashboard} data @param {InputReview} review */
