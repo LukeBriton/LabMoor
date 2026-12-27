@@ -202,3 +202,86 @@ def test_importer_limits_for_emitted_rows_bytes_and_groups():
     both = history(*(encode(dict(step=i, loss=0, eval_loss=1)) for i in range(17)))
     with pytest.raises(Problem, match="SERIES_LIMIT"):
         trainer.convert(both, list(range(2, 18)))
+
+
+@pytest.mark.parametrize("zero", ["0", "0.0", "0e-8", "-0", "-0.000E+9", "0e-" + "9" * 61])
+def test_only_explicit_option_may_omit_exact_zero_rates(zero):
+    raw = history(
+        b'{"step":1,"loss":0,"learning_rate":' + zero.encode() + b"}",
+        b'{"step":1,"eval_loss":0,"eval_f1":0}',
+    )
+    with pytest.raises(Problem, match="SERIES_NUMBER"):
+        trainer.convert(raw, [])
+    preview, files = trainer.convert(raw, [], omit_zero_lr=True)
+    proof = json.loads(files[trainer.INDEX])
+    assert preview["mapping"]["omit_zero_lr"] is proof["mapping"]["omit_zero_lr"] is True
+    assert preview["ignored"]["zero_lr"] == proof["ignored"]["zero_lr"] == 1
+    assert preview["ignored"]["null_values"] == 0
+    assert [point["values"] for point in series_codec.parse(files[trainer.OUTPUT], "jsonl")] == [
+        {"loss": 0.0},
+        {"loss": 0.0, "f1": 0.0},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("bad", "code"),
+    [
+        ("-1", "SERIES_NUMBER"),
+        ("-5e-324", "SERIES_NUMBER"),
+        ("1e-400", "TRAINER_NUMBER"),
+        ("-1e-400", "TRAINER_NUMBER"),
+        ("0." + "0" * 63, "TRAINER_NUMBER"),
+        ('"0.0"', "TRAINER_NUMBER"),
+        ("false", "TRAINER_NUMBER"),
+        ("NaN", "TRAINER_NUMBER"),
+        ("1e999", "TRAINER_NUMBER"),
+        ('0,"learning_rate":0', "TRAINER_DUPLICATE"),
+    ],
+)
+def test_omission_never_masks_invalid_rates(bad, code):
+    raw = history(b'{"step":1,"loss":1,"learning_rate":' + bad.encode() + b"}")
+    with pytest.raises(Problem, match=f"^{code}$"):
+        trainer.convert(raw, [], omit_zero_lr=True)
+
+
+def test_zero_only_steps_preserve_other_splits_and_record_indices_across_restart():
+    raw = history(
+        b'{"step":7,"loss":0.1,"learning_rate":5e-324}',
+        b'{"step":8,"learning_rate":0,"eval_uar":0.9}',
+        b'{"step":9,"epoch":0.5,"learning_rate":0}',
+        b'{"step":0,"loss":0.4,"learning_rate":0,"eval_loss":0.7}',
+        b'{"step":1,"loss":0.3,"learning_rate":null}',
+    )
+    with pytest.raises(Problem, match="TRAINER_ORDER"):
+        trainer.convert(raw, [], omit_zero_lr=True)
+    with pytest.raises(Problem, match="TRAINER_RESTART"):
+        trainer.convert(raw, [3], omit_zero_lr=True)
+    review, files = trainer.convert(raw, [4], omit_zero_lr=True)
+    assert review["ignored"] == dict(
+        records=1, zero_lr=3, null_values=1, fractional_epochs=1, fields=0, top_level_fields=0
+    )
+    points = series_codec.parse(files[trainer.OUTPUT], "jsonl")
+    assert [(p["segment"], p["split"]) for p in points] == [
+        (0, "train"),
+        (0, "val"),
+        (1, "train"),
+        (1, "val"),
+        (1, "train"),
+    ]
+    assert points[0]["values"]["lr"] == 5e-324
+    assert all("lr" not in p["values"] for p in points[1:])
+    assert [row["record"] for row in json.loads(files[trainer.INDEX])["lines"]] == [1, 2, 4, 4, 5]
+
+
+def test_omission_cannot_produce_empty_jsonl_or_mask_invalid_other_metrics():
+    duplicate = b'{"step":1,"loss":0,"learning_rate":0}'
+    for raw, error in (
+        (history(b'{"step":1,"epoch":1.0,"learning_rate":0}'), "SERIES_EMPTY"),
+        (history(b'{"step":1,"eval_f1":13,"learning_rate":0}'), "SERIES_NUMBER"),
+        (history(b'{"step":1,"loss":-1,"learning_rate":0}'), "SERIES_NUMBER"),
+        (history(duplicate, duplicate), "SERIES_ORDER"),
+    ):
+        with pytest.raises(Problem, match=error):
+            trainer.convert(raw, [], omit_zero_lr=True)
+    with pytest.raises(Problem, match="INVALID_REQUEST"):
+        trainer.convert(history(SINGLE), [], omit_zero_lr=1)
