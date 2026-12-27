@@ -359,5 +359,7 @@ def abandon_unsent(home: Path, run: str) -> None:
     with access.writer(home), records.transaction(home) as db:
         _, entry = records.load(db, run)
         require(entry["phase"] == "PREPARING" and "release_at" not in entry, "RECONCILE_FIRST", 3)
+        # A surviving submit intent contradicts a partially rolled-back PREPARING row.
+        records.keys(db)
         entry.update(phase="NOT_SENT", error="PREPARATION_ABORTED")
         records.save(db, entry, "abandon-preparation")

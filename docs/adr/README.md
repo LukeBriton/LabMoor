@@ -78,3 +78,4 @@
 | [0072](0072-trainer-history.md) | proposed | 本机转换 Trainer 历史并保留行号和记录序号 |
 | [0073](0073-reproducible-builds.md) | proposed | 以提交时间规范源码包，复核成员和内容，复建离线 ZIP |
 | [0074](0074-plan-watch.md) | proposed | 已入队网格的目标核对与单指标限时观察，合成根 8009 |
+| [0075](0075-research-recovery.md) | proposed | 在原研究根离线重放发送记录、预留、观测与核销依据 |

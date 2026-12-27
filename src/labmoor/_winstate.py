@@ -6,6 +6,7 @@ import ipaddress
 import os
 import struct
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from .private import require
@@ -115,16 +116,21 @@ class Token:
     operator: str
 
 
+@cache
+def _identity_api() -> tuple[Any, Any]:
+    """Keep only the two system DLL wrappers. Every identity read opens its own handle."""
+    return library("advapi32.dll"), library("kernel32.dll")
+
+
 def sid_digest(address: int) -> str:
-    api = library("advapi32.dll")
+    api, _ = _identity_api()
     sid = ct.c_void_p(address)
     require(address and api.IsValidSid(sid), "INVALID_WINDOWS_SID", 3)
     return hashlib.sha256(ct.string_at(sid, api.GetLengthSid(sid))).hexdigest()
 
 
 def token_state() -> Token:
-    api = library("advapi32.dll")
-    kernel = library("kernel32.dll")
+    api, kernel = _identity_api()
     handle = ct.c_void_p()
     error = "TOKEN_STATE_UNAVAILABLE"
     # Only query our own process. No token duplication or impersonation.

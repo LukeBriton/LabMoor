@@ -7,7 +7,7 @@ Local-first, SSH-native experiment orchestration for researchers using shared GP
 
 ## Local CPU candidate · 本机后台候选
 
-The [dev18 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev19 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
@@ -32,14 +32,16 @@ Each value links back to its original row. Imported files stay private
 to the operator and are included in local backups.
 Use `App\Manage-LabMoor.cmd` on Windows with Tk to inspect the installation, stop the
 service, check an archive and rehearse a restore before creating a new controller.
-Keep the original installation and controller for ongoing research.
+Keep the original installation and controller for ongoing research. On an authorized research
+root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev18。工作台、CLI 和 MCP
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev19。工作台、CLI 和 MCP
 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
 拒绝草稿或撤回尚未消费的批准。还可以[保存参数模板](docs/35-grid-templates.md)，
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
 可从封存网格中[按共同种子筛选学习率](docs/36-report-screening.md)并用新种子起草复验。
 从已入队计划[核对目标与各档进度](docs/38-plan-watch.md)，按需只共享一个指标的曲线和结果。
+在原研究工作台[离线核对预留](docs/39-research-recovery.md)，追溯提交失联、取消请求和终态回执。
 已有训练日志可[离线转换 Trainer 历史](docs/37-trainer-history.md)，导入后按行找回原始记录。
 可以委托 Agent 读取项目并仅提交一份已批准的计划。若只想分享一份封存报告，
 可单独授权查看该报告的统计、曲线和配对差值。在历史报告内选择两种学习率，

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from ..execution import ledger
@@ -141,7 +142,7 @@ def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
         and sub["run"] == key == preview["run"]
         and sub["attempt"] == row[1] == preview["attempt"]
         and sub["plan"] == plan_digest(preview)
-        and sub["contract"] == preview["contract"]
+        and encode(sub["contract"]) == encode(preview["contract"])
         and entry["submission_digest"] == wire.submission(sub)
         and sub["approval"] == wire.h("approval", entry["approval"])
         and entry["approval"]["plan"] == sub["plan"]
@@ -157,7 +158,8 @@ def replay(db: sqlite3.Connection, key: str) -> tuple[Record, Record]:
     elif status is not None:
         facts = evidence.replay(sub, status["events"], preview["node"])
         require(
-            all(facts[k] == status[k] for k in facts)
+            # Python equality accepts True == 1 == 1.0. Storage and process evidence may not.
+            encode(facts) == encode({k: status[k] for k in facts})
             and (
                 phase == facts["phase"]
                 if facts["phase"] in evidence.TERMINAL
@@ -352,12 +354,12 @@ def storage_charge(preview: Record, entry: Record) -> tuple[int, int]:
 STATUS_AGE = 60
 
 
-def describe(preview: Record, entry: Record) -> Record:
+def describe(preview: Record, entry: Record, *, as_of: datetime | None = None) -> Record:
     status = entry["status"]
     from .. import state
 
     observed = status["observed_at"] if status else None
-    age = (state.now() - spec.timestamp(observed)).total_seconds() if observed else None
+    age = ((as_of or state.now()) - spec.timestamp(observed)).total_seconds() if observed else None
     fresh = age is not None and 0 <= age < STATUS_AGE and not entry["error"]
     return dict(
         run=preview["run"],

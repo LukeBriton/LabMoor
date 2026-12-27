@@ -449,10 +449,12 @@ function budget(data,n) {
         return html`<li><div>${run?html`
           ${link("detail/"+run.run,run.project+" · "+short(run.run,8),"flask")}
           ${registrationTag(data,run.project_scope)}${runState(run)}`:"旧队列或来源待核对"}
-          <span class="micro">${reasons[row.match]}</span></div>
+          <span class="micro">${reasons[row.match]}</span>
+          ${row.run && link("recovery/"+row.run,"核对预留")}</div>
           <span>${row.cpu} 核 · ${mib(row.memory_mib)} · GPU × ${row.gpu_count}</span></li>`;
       })}</ul>
-      <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。</p>
+      <p class="micro">节点别名可能共享同一笔预留。连接中断时，先从原实验核对状态。
+        ${link("recovery","全部研究预留")}</p>
     </details>`}
     <p class="micro">research-3.3 及以上允许多个任务按显存预算共用同一卡。初筛可用量取实测空闲与剩余预算中较小的值。</p>
     <div class="spread allowance"><label for="declarations">存储预算占用 ${budgetBytes(b.storage,b.limit)} / ${bytes(b.limit)}</label>
