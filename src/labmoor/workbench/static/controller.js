@@ -10,6 +10,7 @@ import * as watch from "./watch.js";
 import * as files from "./measurements.js";
 import * as align from "./alignment.js";
 import * as cohort from "./cohort.js";
+import * as racing from "./racing.js";
 import * as grids from "./grids.js";
 import {
   continueDraft, delegation, editor, grantReview, grantRole, permitReview, gridSummary, input, projectFilter, proposals,
@@ -24,7 +25,8 @@ import {
 
 const routes={
   home:["home","总览"],projects:["source","项目登记"],new:["plus","新建实验"],
-  plans:["flask","草稿与审批"],grids:["nodes","参数模板"],tasks:["list","任务中心"],compare:["compare","结果对比"],
+  plans:["flask","草稿与审批"],grids:["nodes","参数模板"],races:["search","分轮搜索"],
+  tasks:["list","任务中心"],compare:["compare","结果对比"],
   reports:["box","历史报告"],measurements:["chart","指标文件"],
   events:["log","事件记录"],agents:["shield","Agent 授权"],settings:["settings","服务与诊断"]
 };
@@ -40,6 +42,7 @@ let taskState="";
 let reviewState="";
 let planKey="";
 let watchKey="";
+let raceKey="";
 let gridKey="",gridVersion=0;
 let reportKey="", seriesKey="", archiveError="";
 let fileKey="";
@@ -79,24 +82,26 @@ let seed=null;
 
 const tracking=()=>followUntil>performance.now();
 const filePage=()=>page==="measurements" || page==="measurement" || page==="alignment" || page==="cohort";
-const trackable=()=>page==="tasks" || page==="task" || (page==="measurement" && files.awaiting());
+const racePage=()=>page==="races" || page==="race";
+const trackable=()=>page==="tasks" || page==="task" || (page==="race" && racing.active()) ||
+  (page==="measurement" && files.awaiting());
 const archival=()=>hasArchive(health);
 /** @param {LocalHealth} service */
-const hasFiles=service=>[8005,8006,8007,8008,8009].includes(service.schema ?? 0);
+const hasFiles=service=>[8005,8006,8007,8008,8009,8010].includes(service.schema ?? 0);
 /** @param {LocalHealth} service */
 const hasReviews=service=>Array.isArray(service.features) && service.features.includes("plan-review-1");
 /** @param {LocalHealth} service */
 const hasAlignment=service=>hasFiles(service) && Array.isArray(service.features) &&
   service.features.includes("local-alignment-1");
 const sinceDev10=()=>health.schema===8004 || hasFiles(health);
-const reportSharing=(service=health)=>[8006,8007,8008,8009].includes(service.schema ?? 0);
-const title=()=>page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
+const reportSharing=(service=health)=>[8006,8007,8008,8009,8010].includes(service.schema ?? 0);
+const title=()=>page==="race"?"搜索详情":page==="cohort"?"多组比较":page==="watch"?"计划观察":page==="grid"?"模板详情":page==="alignment"?"按步比较":page==="measurement"?"指标详情":
   page==="task"?"任务详情":page==="report"?(seriesKey?"报告曲线":"报告详情"):
   routes[/** @type {keyof typeof routes} */(page)][1];
 const visiblePoints=()=>page==="task"?trace?.points:page==="report"?series?.points:null;
 
 function menu() {
-  const current=filePage()?"measurements":page==="watch"?"plans":page==="grid"?"grids":
+  const current=filePage()?"measurements":racePage()?"races":page==="watch"?"plans":page==="grid"?"grids":
     page==="task"?"tasks":page==="report"?"reports":page;
   return html`<aside class="sidebar" id="sidebar">
     <a href="#home" class="brand"><img src="/mark.svg" alt="" width="33" height="33">
@@ -104,6 +109,7 @@ function menu() {
     <nav aria-label="主导航">
       ${Object.entries(routes).filter(([key])=>(key!=="reports" || archival()) &&
         (key!=="grids" || grids.supported(health)) &&
+        (key!=="races" || racing.supported(health)) &&
         (key!=="measurements" || hasFiles(health))).map(([key,[glyph,label]])=>html`
         ${key==="home" && html`<p>实验</p>`}${key==="events" && html`<p>控制器</p>`}
         <a href="#${key}" class="nav-item" aria-current="${current===key?"page":"false"}">
@@ -154,6 +160,8 @@ function content() {
   switch(page) {
     case "home":return overview(health,projects,tasks,plans,watch.supported(health));
     case "watch":return watch.content(projects,health);
+    case "races":return racing.list(projects,scope,health,cursors.length,next);
+    case "race":return racing.detail(projects,health);
     case "projects":return registrations(projects);
     case "new":return editor(projects,scope,seed);
     case "grids":return grids.list(projects,scope,cursors.length,next);
@@ -190,9 +198,14 @@ function content() {
 function headline() {
   if (trackable()) return html`<div class="actions">
     ${page==="task" && link("tasks","任务中心","back")}
+    ${page==="race" && link("races/"+scope,"搜索列表","back","btn small")}
     ${page==="measurement" && link("measurements","指标文件","back","btn small")}
     ${button("follow",tracking()?"停止跟踪":"跟踪 2 分钟",tracking()?"stop":"pulse","small")}
   </div>`;
+  if (page==="race") return link(scope?"races/"+scope:"races","搜索列表","back","btn small");
+  if ((page==="projects" || page==="plans") && projects.length && racing.supported(health))
+    return html`<div class="actions">${link("races","分轮搜索","search","btn small")}
+      ${link("new","新建实验","plus","btn primary small")}</div>`;
   if (page==="measurements" && cohort.supported(health)) return link("cohort","按种子或折号比较","compare","btn primary small");
   if (page==="measurement" || page==="cohort") return link("measurements","指标文件","back","btn small");
   if (page==="watch") return html`<div class="actions">
@@ -216,6 +229,7 @@ function headline() {
 /** @param {boolean} navigate */
 function render(navigate) {
   const helpOpen=!navigate && !!shell.querySelector("#queue-help[open]");
+  const sections=!navigate && page==="race"?[...shell.querySelectorAll(".race details[open][id]")].map(d=>d.id):[];
   // A pending progress read can finish just as the operator opens mobile navigation.
   const keepMenu=!navigate && document.body.classList.contains("menu-open");
   const active=document.activeElement;
@@ -250,6 +264,7 @@ function render(navigate) {
       ${content()}
     </main></div><div class="busy-line" aria-hidden="true"></div>`);
   if (helpOpen) shell.querySelector("#queue-help")?.setAttribute("open","");
+  for (const id of sections) document.getElementById(id)?.setAttribute("open","");
   const grid=document.getElementById("local-grid");
   if (grid instanceof HTMLFormElement) {
     if (page==="grid") grids.restore(grid);
@@ -313,12 +328,21 @@ function route() {
   if (raw==="main") return;
   const match=/^task\/([a-f0-9]{32})$/.exec(raw);
   const observation=/^watch\/([a-f0-9]{32})$/.exec(raw);
+  const race=/^race\/([a-f0-9]{32})$/.exec(raw);
+  const raceProject=/^races\/([a-f0-9]{32})$/.exec(raw);
   const saved=/^report\/([a-f0-9]{32})(?:\/([a-f0-9]{32}))?$/.exec(raw);
   const file=/^measurement\/([a-f0-9]{32})$/.exec(raw);
   const alignment=/^alignment\/([a-f0-9]{32})$/.exec(raw);
   const template=/^grid\/([a-f0-9]{32})\/([1-9]|[12][0-9]|3[0-2])$/.exec(raw);
   const nextPage=match?"task":observation?"watch":saved?"report":file?"measurement":alignment?"alignment":template?"grid":
-    raw==="cohort"?"cohort":Object.hasOwn(routes,raw)?raw:"home";
+    race?"race":raceProject?"races":raw==="cohort"?"cohort":Object.hasOwn(routes,raw)?raw:"home";
+  raceKey=race?.[1] ?? "";
+  if (nextPage==="races") {
+    const selected=page==="new"?shell.querySelector('#local-grid select[name="project"]'):null;
+    const key=raceProject?.[1] ?? (selected instanceof HTMLSelectElement?selected.value:scope);
+    if (scope!==key && projects.some(p=>p.id===key)) chooseScope(key);
+    cursors=[0];
+  }
   if (nextPage!==page || (file && fileKey!==file[1])) cursors=[0];
   fileKey=file?.[1] ?? alignment?.[1] ?? "";
   watchKey=observation?.[1] ?? "";
@@ -370,7 +394,9 @@ function checkedPlans(list,service,filtered=false) {
 /** @param {boolean} [navigate] */
 async function load(navigate=false) {
   if (page==="cohort") cohort.clear();
+  if (racePage()) racing.clear();
   if (navigate) route();
+  const fragment=location.hash;
   const info=await control("health",{});
   if (info.api!=="controller/1" || info.target!=="local-cpu" || info.role!=="operator" ||
       (health && (health.controller!==info.controller || health.instance!==info.instance))) {
@@ -382,12 +408,31 @@ async function load(navigate=false) {
   if (page==="cohort" && !cohort.supported(info)) page="measurements";
   if ((page==="grids" || page==="grid") && !grids.supported(info)) page="home";
   if (page==="watch" && !watch.supported(info)) page="home";
+  if (racePage() && !racing.supported(info)) page="home";
   const index=await control("projects",{});
   if (scope && !index.projects.some(p=>p.id===scope)) throw new LocalError("UNKNOWN_PROJECT");
   const cursor=cursors.at(-1) || 0;
   const filter=scope?{project:scope}:{};
   const query={...filter,...(cursor?{before:cursor}:{}),limit:rows};
   switch (page) {
+    case "races": {
+      const requested=/^#races\/([a-f0-9]{32})$/.exec(fragment)?.[1];
+      const project=requested?(index.projects.some(p=>p.id===requested)?requested:""):
+        (scope || (index.projects.length===1?index.projects[0].id:""));
+      const more=await racing.readList(index.projects,project,cursor);
+      if (location.hash!==fragment) return;
+      if (scope!==project) chooseScope(project);
+      next=more;
+      if (project && fragment==="#races") history.replaceState(null,"","#races/"+project);
+      break;
+    }
+    case "race": {
+      const project=await racing.readDetail(raceKey,index.projects);
+      if (location.hash!==fragment) return;
+      if (scope!==project) chooseScope(project);
+      if (!racing.active()) stopFollow();
+      break;
+    }
     case "watch":
       await watch.read(watchKey,index.projects);
       break;
@@ -501,6 +546,7 @@ const messages={
   ...files.errors,
   ...align.errors,
   ...cohort.errors,
+  ...racing.errors,
   ...grids.errors,
   ...watch.errors,
   REVIEW_CHANGED:"审阅版本已经变化。请核对最新决定和计划摘要。",
@@ -584,17 +630,19 @@ labmoor controller --home ROOT open</pre>
 async function showError(error) {
   const code=error instanceof LocalError?error.code:"LOCAL_ERROR";
   if (page==="cohort") cohort.clear();
+  if (racePage()) racing.clear();
   stopFollow();
   if (!health || ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","CONTROLLER_CHANGED"].includes(code)) {
     locked(code);
     return;
   }
-  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED"].includes(code);
+  const unknown=writing && ["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","GRANT_ROLLBACK_UNCONFIRMED","RACE_DAMAGED"].includes(code);
   if (["CONNECTION_LOST","LOCAL_ERROR","LOCAL_IO","METRICS_GAP","CHECKPOINT_CHANGED",
     "METRICS_CHANGED","INPUT_CHANGED","REPORT_CHANGED","SCHEDULE_CHANGED","SERIES_CHANGED",
     "COMPARISON_CHANGED","COMPARISON_REVIEW_REQUIRED","COHORT_CHANGED","REVIEW_DAMAGED","TEMPLATE_DAMAGED","WATCH_CHANGED",
     "GRANT_CHANGED","GRANT_DENIED","GRANT_WRITE_INCOMPLETE","GRANT_ROLLBACK_UNCONFIRMED"].includes(code) ||
-    (page==="watch" && ["WATCH_UNAVAILABLE","UNKNOWN_PLAN","UNKNOWN_TASK"].includes(code)) || stale) {
+    (page==="watch" && ["WATCH_UNAVAILABLE","UNKNOWN_PLAN","UNKNOWN_TASK"].includes(code)) ||
+    (racePage() && ["RACE_DAMAGED","UNKNOWN_RACE","RACE_REVIEW_REQUIRED","RACE_CLOSED"].includes(code)) || stale) {
     stale=true;
     const warning=byId("local-warning");
     for (const field of shell.querySelectorAll("main button, main input, main select")) {
@@ -602,7 +650,7 @@ async function showError(error) {
     }
     const status=page==="cohort"?"已清除预览和比较结果，请重新读取后核对。":"当前页面保留上次读取的内容，写入已停用。";
     mount(warning,html`${note(status+(messages[code] || explain(code))+" · "+code,"bad")}
-      ${unknown && note("本次写入结果待核对，请勿重复提交。","warn")}
+      ${unknown && note(racePage()?"搜索写入结果待核对，请先刷新原项目记录与事件，切勿重复提交。":"本次写入结果待核对，请勿重复提交。","warn")}
       ${button("reload","重新读取","refresh","small")}`);
     warning.scrollIntoView({block:"start"});
     return;
@@ -710,6 +758,8 @@ async function submit(form) {
     await align.find(form);
   } else if (form.id==="cohort-design" && page==="cohort" && cohort.supported(health)) {
     await cohort.preview(form);
+  } else if (form.id==="race-form" && page==="races" && racing.supported(health)) {
+    await racing.preview(form,projects,scope,health);
   } else if (form.id==="watch-target" && page==="watch" && watch.supported(health)) {
     watch.validate(form);
     await load();
@@ -1028,13 +1078,30 @@ async function act(action,value) {
     await align.act(action,value,flag=>{writing=flag;});
   } else if (action.startsWith("cohort-") && page==="cohort" && cohort.supported(health)) {
     await cohort.act(action,value,save);
+  } else if (action.startsWith("race-") && racePage() && racing.supported(health)) {
+    const fragment=location.hash;
+    if (action==="race-checked") {
+      if (await racing.acknowledge(scope) && location.hash===fragment) await load();
+    } else if (action==="race-plan" && page==="race" && racing.hasPlan(raceKey,value)) {
+      planKey=value;
+      reviewState="";
+      await go("plans");
+    } else if ((action==="race-start" && page==="races") || (action==="race-close" && page==="race")) {
+      const receipt=page==="races"?await racing.start(projects,scope,once):await racing.close(projects,raceKey,once);
+      if (!receipt) return;
+      written((action==="race-start"?"已批准分轮搜索 · ":"已停止后续分轮 · ")+short(receipt.id));
+      if (!deferred && location.hash===fragment) {
+        if (action==="race-start") await go("race/"+receipt.id);
+        else await load();
+      }
+    }
   } else if (action.startsWith("series-") && filePage() && hasFiles(health)) {
     await files.act(action,value,fileUI);
   } else if (action==="previous" || action==="next") {
     if (action==="next" && next!==null) cursors.push(next);
     if (action==="previous" && cursors.length>1) cursors.pop();
     await load();
-    const list=document.getElementById("grant-list");
+    const list=document.getElementById("grant-list") || document.getElementById("race-list");
     (list || document.getElementById("series-rows") || byId("main")).focus();
     if (list) list.scrollIntoView({block:"start"});
   } else if (action==="recent-events" || action==="first-events") {
@@ -1270,7 +1337,7 @@ document.addEventListener("click",event=>{
   }
   if (action==="zone" && !busy && !stale) {
     toggleZone();
-    if (filePage() || ["new","grid","projects","agents","watch"].includes(page) ||
+    if (filePage() || racePage() || ["new","grid","projects","agents","watch"].includes(page) ||
         (page==="report" && reportSharing() && !seriesKey)) {
       target.textContent=zone();
       for (const node of shell.querySelectorAll("time")) {
@@ -1299,6 +1366,7 @@ shell.addEventListener("input",event=>{
   }
   if (field.form?.id==="screen-form") screening.clear();
   if (page==="cohort" && !stale) cohort.edit(field);
+  if (page==="races" && !stale && field.form?.id==="race-form") racing.edit(field.form);
   if (page==="watch" && !stale && (field.form?.id==="watch-target" || field.form?.id==="watch-share")) {
     watch.edit(field.form);
   }
@@ -1307,6 +1375,18 @@ shell.addEventListener("input",event=>{
 
 shell.addEventListener("change",event=>{
   const field=event.target;
+  if (page==="races" && field instanceof HTMLSelectElement && field.id==="race-project") {
+    if (stale || writing) { field.value=scope;return; }
+    racing.clear();
+    chooseScope(field.value);
+    location.hash=scope?"races/"+scope:"races";
+    return;
+  }
+  if (page==="races" && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) &&
+      field.form?.id==="race-form") {
+    if (!stale) racing.edit(field.form);
+    return;
+  }
   if (page==="cohort" && (field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) {
     if (!stale) cohort.edit(field);
     return;
@@ -1353,6 +1433,7 @@ shell.addEventListener("change",event=>{
 window.addEventListener("hashchange",()=>{
   if (!connected) return;
   if (page==="cohort") cohort.clear();
+  if (racePage()) racing.clear();
   files.halt(true);
   stopFollow();
   if (modal.open) modal.close("close");
