@@ -449,7 +449,7 @@ type Series = {name: string; values: MetricValues[]; color: string; best?:number
 
 // controller/1 is an explicitly isolated, paired local-CPU service.
 type LocalProjectRole = "read"|"prepare"|"execute";
-type LocalRole = LocalProjectRole|"submit"|"report";
+type LocalRole = LocalProjectRole|"submit"|"report"|"watch";
 type LocalPermit = {plan:string;digest:string;approval:number;approved_until:string};
 type LocalReportScope = {report:string;sha256:string};
 type ControllerMode = "RUNNING"|"PAUSED"|"DRAINING"|"STOPPING";
@@ -465,7 +465,7 @@ type LocalHealth = {
   features?:string[];
   api:string; version:string; schema?:number; build:string; controller:string; instance:string; target:string;
   mode:ControllerMode; capacity:number; counts:Partial<Record<LocalTaskState,number>>;
-  at:string; role:"operator"|Exclude<LocalRole,"report">; project:string|null; expires:string|null;
+  at:string; role:"operator"|Exclude<LocalRole,"report"|"watch">; project:string|null; expires:string|null;
 };
 type LocalProject = {id:string;name:string;source:string;created:string};
 type LocalGrid = {project:string;seeds:number[];rates:number[];epochs:number;priority:number;after?:string};
@@ -516,15 +516,30 @@ type LocalTrace = {
   task:LocalTask;points:LocalPoint[];next:number|null;checkpoint:string|null;
   can_continue?:boolean;continuation_reason?:string|null;
 };
+type WatchScope = {plan:string;digest:string;metric:ScreenMetric;threshold:number};
+type WatchTrial = {
+  rate:number;seed:number;state:LocalTaskState;epoch:number;held:boolean;value:number|null;
+};
+type PlanWatch = {
+  format:"plan-watch-1";plan_digest:string;metric:ScreenMetric;threshold:number;
+  direction:"maximize"|"minimize";epochs:number;total:number;finished:number;succeeded:number;
+  held:number;completed_epochs:number;total_epochs:number;evidence:string;
+  verdict:"IN_PROGRESS"|"INCOMPLETE"|"UNVERIFIED"|"INSUFFICIENT_SEEDS"|"MET"|"MISSED";
+  next_step:"WAIT"|"REVIEW_HOLDS"|"CHECK_TRIALS"|"CHECK_RUNTIME"|"ADD_SEEDS"|"REVIEW_RESULTS"|"REVISIT_GRID";
+  groups:{rate:number;n:number;mean:number|null;stdev:number|null;reached:boolean|null}[];
+  trials:WatchTrial[];
+};
 type LocalGrant = {id:string;project:string;expires:string;revoked:TimeValue} & (
-  {role:LocalProjectRole;permit?:never;snapshot?:never} |
-  {role:"submit";permit:LocalPermit;snapshot?:never} |
-  {role:"report";snapshot:LocalReportScope;permit?:never}
+  {role:LocalProjectRole;permit?:never;snapshot?:never;watch?:never} |
+  {role:"submit";permit:LocalPermit;snapshot?:never;watch?:never} |
+  {role:"report";snapshot:LocalReportScope;permit?:never;watch?:never} |
+  {role:"watch";watch:WatchScope;permit?:never;snapshot?:never}
 );
 type LocalGrantRequest = LocalRequest & {project:string;seconds:number} & (
   {role:LocalProjectRole} |
   {role:"submit";plan:string;digest:string;approved_until:string;revision?:number} |
-  {role:"report";report:string;digest:string}
+  {role:"report";report:string;digest:string} |
+  ({role:"watch"} & WatchScope)
 );
 type LocalEvent = {
   seq:number;at:string;kind:string;project:string|null;task:string|null;state:string|null;actor:string|null;
@@ -672,7 +687,8 @@ type ControllerMap = {
   "review-close":[Required<LocalDecision> & {decision:ReviewDecision;reason:ReviewReason},{review:PlanReview}];
   approve:[LocalDecision,{plan:LocalPlan}];
   enqueue:[LocalDecision,{tasks:LocalTask[]}];
-  tasks:[LocalQuery & {state?:LocalTaskState;held?:true},LocalPage<LocalTask>];
+  tasks:[LocalQuery & {plan?:string;state?:LocalTaskState;held?:true},LocalPage<LocalTask>];
+  "plan-watch":[WatchScope,{watch:PlanWatch}];
   schedule:[LocalRequest & {task:string;revision:number;priority:number;held:boolean},{task:LocalTask}];
   task:[{task:string;after?:number;limit?:number},LocalTrace];
   cancel:[LocalRequest & {task:string},{task:LocalTask}];
