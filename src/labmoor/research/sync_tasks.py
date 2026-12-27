@@ -22,6 +22,7 @@ FILTERS = (
     "saved",
     "verified",
     "analysis",
+    "next",
     "issue",
     "checkpoint",
     "artifact",
@@ -326,6 +327,7 @@ def listing(
     project: str | None = None,
 ) -> Record:
     """Return bounded index facts only. Verified means recorded at last complete read."""
+    from . import sync_batch
     from .views import recovery_error
 
     require(mode in FILTERS, "INVALID_REQUEST")
@@ -387,12 +389,19 @@ def listing(
                 "PROJECT_CHANGED",
                 3,
             )
-    rows = [item for item in scoped if matches(item, mode)]
-    counts = {name: sum(matches(item, name) for item in scoped) for name in FILTERS}
-    limit = max(0, (len(rows) - 1) // PAGE)
+    batch, advice = sync_batch.recommend(scoped) if tasks is not None else ([], None)
+    rows = batch if mode == "next" else [item for item in scoped if matches(item, mode)]
+    counts = {
+        name: sum(matches(item, name) for item in scoped) for name in FILTERS if name != "next"
+    }
+    counts["next"] = len(batch)
+    # Never split a proposed set across pages or attach the summary to unrelated rows.
+    page_size = 3 if mode == "next" else PAGE
+    limit = max(0, (len(rows) - 1) // page_size)
     current = min(page, limit)
     return dict(
-        items=rows[current * PAGE : (current + 1) * PAGE],
+        items=rows[current * page_size : (current + 1) * page_size],
+        **({"recommendation": advice} if mode == "next" else {}),
         mode=mode,
         page=current,
         last=limit,
