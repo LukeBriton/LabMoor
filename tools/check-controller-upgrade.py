@@ -1,4 +1,4 @@
-"""Exercise installed dev7 through dev15 history against a checkout or wheel, entirely offline.
+"""Exercise installed dev7 through dev16 history against a checkout or wheel, entirely offline.
 
 Run with an isolated Python containing pip. Each invocation creates its own temporary
 applications and controllers. Wheel digests must have been reviewed independently.
@@ -32,6 +32,7 @@ DEV12_PIN = "8b34dbfe17c89590910bf90604988a527ac457ba8d0c77bd7e28005746d65983"
 DEV13_PIN = "7b2398603c508daebdc4bf6ada2772b9b832a167a218fed457aeefdcaaf6f8f0"
 DEV14_PIN = "3752d006446a3331b9222d558770b6de6ff7a44d927393aeb8f25c79a01a0b03"
 DEV15_PIN = "c9ea660577efdbc8ae76c0f47cb9c78c5971641db6d7bfb4737ea51b409f2cbb"
+DEV16_PIN = "5d62c329a1a9346471815c4837ba08c3616aec93d7d89ac229a3d2aac5e4fcc8"
 PINS = {
     7: OLD_PIN,
     8: DEV8_PIN,
@@ -42,6 +43,7 @@ PINS = {
     13: DEV13_PIN,
     14: DEV14_PIN,
     15: DEV15_PIN,
+    16: DEV16_PIN,
 }
 SCHEMAS = {
     7: 8001,
@@ -54,6 +56,7 @@ SCHEMAS = {
     14: 8006,
     15: 8007,
     16: 8008,
+    17: 8008,
 }
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
@@ -360,6 +363,7 @@ def migrate(
     compatible,
     fixtures=(),
     report_shares=0,
+    templates=0,
 ):
     """Check independent verification and both refusal directions without editing either root."""
     before, after = versions
@@ -379,7 +383,8 @@ def migrate(
     assert summary["counts"]["reports"] == int(before >= 8002)
     measurement_counts(summary["counts"], before, fixtures, restoring=False)
     if before >= 8008:
-        assert summary["counts"]["templates"] == 1 and summary["counts"]["template_versions"] == 2
+        assert summary["counts"]["templates"] == templates
+        assert summary["counts"]["template_versions"] == 2 * templates
     else:
         assert "templates" not in summary["counts"] and "template_versions" not in summary["counts"]
     with archive.open("rb") as stream:
@@ -737,7 +742,55 @@ def check_center(program, home, live, *, foreign):
     assert cli(program, home, *head) == before
 
 
-def handoff(previous, current, home, build, history, fixtures, grants, replay, pending):
+def screen_history(current, home, evidence, *, old_cli=None):
+    """Only the new writer can screen the historical five-epoch continuation."""
+    summary = evidence["summary"]
+    args = [
+        "report-screen",
+        "--json",
+        "--report",
+        summary["id"],
+        "--epochs",
+        5,
+        "--metric",
+        "val_loss",
+        "--top",
+        1,
+    ]
+    head = ["events", "--latest", "--limit", 1]
+    before = cli(current, home, *head)
+    if old_cli is not None:
+        cli(old_cli, home, *args, refused={"INVALID_ARGUMENTS"})
+        cli(current, home, *args, refused={"UNSUPPORTED_OPERATION"})
+    else:
+        result = cli(current, home, *args)["screen"]
+        assert result["format"] == "report-screening-1"
+        assert result["report_sha256"] == summary["sha256"]
+        assert result["input_sha256"] == summary["input_sha256"]
+        assert result["blocker"] == "SCREEN_GROUPS" and result["proposal"] is None
+        (group,) = result["groups"]
+        (cell,) = group["values"]
+        assert cell["task"] == evidence["saved"]["tasks"][0]["id"]
+        assert cell["reason"] == "CONTINUATION" and cell["value"] is None
+    assert cli(current, home, *head) == before
+
+
+def handoff(
+    previous,
+    current,
+    home,
+    earlier,
+    later,
+    history,
+    fixtures,
+    grants,
+    replay,
+    pending,
+    *,
+    plans,
+    grids,
+    evidence,
+):
     """Back up before a stopped handoff. A direct switch retains live decisions."""
     archive = home.parent / "原版备份.lmb"
     before = fingerprints(home)
@@ -746,16 +799,29 @@ def handoff(previous, current, home, build, history, fixtures, grants, replay, p
         pin = hashlib.file_digest(stream, "sha256").hexdigest()
     assert cli(current, home, "verify-backup", "--file", archive, "--sha256", pin) == summary
     assert fingerprints(home) == before
-    with online(current, home):
-        live = cli(current, home, "health")
-        assert live["build"] == build and live["mode"] == "PAUSED"
-        assert live["queue"]["held"] == 1 and live["counts"]["BLOCKED"] == 0
-        stale_entry(previous, home, stop=live["schema"] >= 8006)
-        check_center(current, home, live, foreign=False)
-        unchanged(current, home, history, live["schema"])
-        assert cli(current, home, *replay)["task"] == pending
-        assert cli(current, home, "grants")["grants"] == grants[::-1]
-        series_budget(current, home, fixtures, 0)
+    writers = [(current, later)]
+    if earlier["schema"] >= 8008:
+        writers.append((previous, earlier))
+    for program, capabilities in writers:
+        with online(program, home):
+            live = cli(program, home, "health")
+            assert live["build"] == capabilities["build"] and live["mode"] == "PAUSED"
+            assert live["queue"]["held"] == 1 and live["counts"]["BLOCKED"] == 0
+            if program is current:
+                stale_entry(previous, home, stop=live["schema"] >= 8006)
+            check_center(program, home, live, foreign=False)
+            unchanged(program, home, history, live["schema"])
+            assert cli(program, home, *replay)["task"] == pending
+            assert cli(program, home, "grants")["grants"] == grants[::-1]
+            series_budget(program, home, fixtures, 0)
+            if earlier["schema"] >= 8008:
+                assert ("report-screening-1" in live["features"]) == (program is current)
+                screen_history(
+                    current, home, evidence, old_cli=previous if program is previous else None
+                )
+                assert cli(program, home, "plans") == plans
+                assert cli(program, home, "task", "--task", pending["id"])["task"] == pending
+                restored_grids(program, home, grids)
 
 
 def first_measurement(program, home):
@@ -868,7 +934,7 @@ def restored_reviews(program, home, expected):
         cli(program, home, "approve", *key, "--digest", proof["digest"], refused={error})
 
 
-def grid_items(program, home, reviews):
+def grid_items(program, home, reviews, name):
     """Use an old parameter version while pinning the latest history observed."""
 
     def keep(view, *args, refused=None):
@@ -888,7 +954,8 @@ def grid_items(program, home, reviews):
         return result.get("template")
 
     assert keep(reviews[0], "--name", "基准 & 变体", refused={"INVALID_NAME"}) is None
-    first = keep(reviews[0], "--name", "基准 变体")
+    first = keep(reviews[0], "--name", name)
+    assert first["name"] == name
     key = ["--template", first["id"]]
     latest = keep(reviews[1], *key, "--head", first["digest"])
     assert latest["previous"] == first["digest"]
@@ -909,14 +976,26 @@ def grid_items(program, home, reviews):
     return history, plan
 
 
-def restored_grids(program, home, history, plan):
-    assert cli(program, home, "templates")["items"] == history[:1]
-    assert cli(program, home, "templates", "--template", history[0]["id"])["items"] == history
-    query = ["--plan", plan["id"]]
-    (item,) = cli(program, home, "plans", *query)["items"]
-    assert item["template"] == plan["template"] and item["digest"] == plan["digest"]
-    assert item["review"]["status"] == "DRAFT"
-    cli(program, home, "enqueue", *query, "--digest", plan["digest"], refused={"APPROVAL_REQUIRED"})
+def restored_grids(program, home, grids):
+    latest = [history[0] for history, _ in reversed(grids)]
+    assert cli(program, home, "templates")["items"] == latest
+    assert len({row["name"] for row in latest}) == len(latest)
+    for history, plan in grids:
+        rows = cli(program, home, "templates", "--template", history[0]["id"])["items"]
+        assert rows == history
+        query = ["--plan", plan["id"]]
+        (item,) = cli(program, home, "plans", *query)["items"]
+        assert item["template"] == plan["template"] and item["digest"] == plan["digest"]
+        assert item["review"]["status"] == "DRAFT"
+        cli(
+            program,
+            home,
+            "enqueue",
+            *query,
+            "--digest",
+            plan["digest"],
+            refused={"APPROVAL_REQUIRED"},
+        )
 
 
 def checked_archive(path):
@@ -991,7 +1070,7 @@ def rollback(
     with online(current, target):
         assert cli(current, target, "health")["mode"] == "PAUSED"
         assert project not in {item["id"] for item in cli(current, target, "projects")["projects"]}
-        restored_grids(current, target, *grids)
+        restored_grids(current, target, grids)
         blocked(current, target, pending)
     assert cli(current, target, "status")["service"] == "STOPPED"
     assert fingerprints(old) == retained and fingerprints(copy) == other
@@ -1051,11 +1130,16 @@ def check(base, args, release, wheel, successor):
         assert "grid-templates-1" in after["operator_features"]
         if old_version >= 8007:
             assert before["mcp"] == after["mcp"]
+    if successor >= 17:
+        assert "report-screening-1" in after["operator_features"]
+        assert "report-screening-1" not in before.get("operator_features", [])
     if has_reports:
         assert before["source"] == after["source"]
     print("Recording decisions on installed", before["version"], flush=True)
     evidence = None
     prior_reviews = []
+    grids = []
+    prior_plans = None
     prior_choices = []
     fixtures = []
     predecessor_prefix = None
@@ -1096,6 +1180,11 @@ def check(base, args, release, wheel, successor):
             original_grants.append(share_frozen(previous, old, evidence["summary"]))
         if old_version >= 8007:
             prior_reviews = review_items(previous, old, key)
+        if old_version >= 8008:
+            grids.append(grid_items(previous, old, prior_reviews, "历史参数模板"))
+            prior_plans = cli(previous, old, "plans")
+            assert prior_plans["next"] is None
+            assert sum(p["review"]["status"] == "APPROVED" for p in prior_plans["items"]) == 2
         if compatible:
             live = cli(previous, old, "health")
             assert live["build"] == before["build"]
@@ -1107,12 +1196,16 @@ def check(base, args, release, wheel, successor):
             previous,
             current,
             old,
-            after["build"],
+            before,
+            after,
             history,
             fixtures,
             original_grants,
             old_replay,
             pending,
+            plans=prior_plans,
+            grids=grids,
+            evidence=evidence,
         )
     prior_history = history.copy()
     original = fingerprints(old)
@@ -1129,6 +1222,7 @@ def check(base, args, release, wheel, successor):
         report_shares=int(old_version >= 8006),
         compatible=compatible,
         fixtures=fixtures,
+        templates=len(grids),
     )
     if args.candidate_wheel:
         current = install(
@@ -1164,6 +1258,8 @@ def check(base, args, release, wheel, successor):
         cli(current, target, "enqueue", *consumed, refused={"ALREADY_CONSUMED"})
         if has_reports:
             report(current, target, child, evidence)
+            if successor >= 17:
+                screen_history(current, target, evidence)
             cli(current, target, "enqueue", *held, refused={"APPROVAL_REQUIRED"})
         else:
             rechecked = task(current, target, done["id"])
@@ -1227,8 +1323,8 @@ def check(base, args, release, wheel, successor):
         if version >= 8007:
             pending_reviews = review_items(current, target, fresh)
         if version >= 8008:
-            assert cli(current, target, "templates")["items"] == []
-            grids = grid_items(current, target, pending_reviews)
+            restored_grids(current, target, grids)
+            grids.append(grid_items(current, target, pending_reviews, "恢复后参数模板"))
     if version >= 8003:
         print("Checking second recovery, schedule history and exact report files", flush=True)
         copy = base / "再次恢复"
@@ -1245,6 +1341,7 @@ def check(base, args, release, wheel, successor):
             report_shares=int(version >= 8006),
             compatible=compatible,
             fixtures=fixtures,
+            templates=len(grids),
         )
         assert second["source_controller_tag"] == restored["controller_tag"]
         if compatible:
@@ -1253,6 +1350,12 @@ def check(base, args, release, wheel, successor):
                 old_live = cli(previous, copy, "health")
                 assert old_live["build"] == before["build"] and old_live["mode"] == "PAUSED"
                 unchanged(previous, copy, history, version)
+                if old_version >= 8008:
+                    restored_grids(previous, copy, grids)
+                    restored_reviews(previous, copy, [*prior_reviews, *pending_reviews])
+                    blocked(previous, copy, pending)
+                    blocked(previous, copy, waiting)
+                    assert schedule_events(previous, copy) == choices
                 records = cli(previous, copy, "series-list")["items"]
                 assert [item["state"] for item in records] == [
                     "CANCELLED",
@@ -1278,7 +1381,7 @@ def check(base, args, release, wheel, successor):
             if version >= 8007:
                 restored_reviews(current, copy, [*prior_reviews, *pending_reviews])
             if version >= 8008:
-                restored_grids(current, copy, *grids)
+                restored_grids(current, copy, grids)
             if version >= 8005:
                 restored_measurements(current, copy, fixtures)
             assert cli(current, copy, "resume")["mode"] == "RUNNING"
@@ -1341,7 +1444,9 @@ def check(base, args, release, wheel, successor):
     if version >= 8007:
         print("Review requests, declined drafts and withdrawn approvals preserved with no dispatch")
     if version >= 8008:
-        print("Verified both template versions and a pinned, unapproved variant after recovery")
+        print(
+            "Templates with two versions and pinned unapproved variants after recovery", len(grids)
+        )
     if successor >= 14:
         print("Compared two recovered sources at exact steps and exported all 512 union rows")
     if predecessor_prefix:
@@ -1360,13 +1465,13 @@ def main():
     sources = [(release, getattr(args, f"dev{release}_wheel")) for release in PINS]
     selected = [(release, wheel) for release, wheel in sources if wheel]
     if not selected:
-        parser.error("select at least one source from --dev7-wheel through --dev15-wheel")
+        parser.error("select at least one source from --dev7-wheel through --dev16-wheel")
     if (args.candidate_wheel is None) != (args.candidate_sha256 is None):
         parser.error("use --candidate-wheel with --candidate-sha256")
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 16)
+    successor = pinned.get(args.candidate_sha256, 17)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated
