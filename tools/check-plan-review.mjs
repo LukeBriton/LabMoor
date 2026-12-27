@@ -1,5 +1,5 @@
 /** Review, close and consume individual plans against a disposable controller and real Chromium.
- * node tools/check-plan-review.mjs --source [--expiry]
+ * node tools/check-plan-review.mjs --source [--expiry] [--dev15]
  * LABMOOR_TEST_PYTHON=/absolute/candidate/python node tools/check-plan-review.mjs --require-wheel
  */
 import {strict as assert} from "node:assert";
@@ -11,9 +11,11 @@ import {pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
 const source=process.argv[2]==="--source";
-const expiry=process.argv[3]==="--expiry";
-assert(process.argv.length===(expiry?4:3) && (source || process.argv[2]==="--require-wheel"));
-const schema=8007;
+const options=process.argv.slice(3);
+const expiry=options.includes("--expiry");
+const older=options.includes("--dev15");
+assert(options.length===Number(expiry)+Number(older) && (source || process.argv[2]==="--require-wheel"));
+const schema=older?8007:8008;
 const root=resolve("src");
 const python=process.env.LABMOOR_TEST_PYTHON || (source?
   resolve(process.platform==="win32"?".venv/p00q-dev/Scripts/python.exe":".venv/bin/python"):"");

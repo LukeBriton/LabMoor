@@ -1,7 +1,7 @@
 /** One disposable controller, browser operator and independent stdio clients.
  * node tools/check-controller-mixed.mjs --source [--expiry]
  * LABMOOR_TEST_PYTHON=/installed/python node tools/check-controller-mixed.mjs --require-wheel
- * Add --dev9 through --dev14 for older releases.
+ * Add --dev9 through --dev15 for older releases.
  */
 import {strict as assert} from "node:assert";
 import {spawn,spawnSync} from "node:child_process";
@@ -15,10 +15,10 @@ import {fileURLToPath,pathToFileURL} from "node:url";
 import {chromium} from "playwright-core";
 
 const options=process.argv.slice(2);
-const older=options.filter(x=>["--dev9","--dev10","--dev11","--dev12","--dev13","--dev14"].includes(x));
+const older=options.filter(x=>["--dev9","--dev10","--dev11","--dev12","--dev13","--dev14","--dev15"].includes(x));
 assert(older.length<=1);
 const dev9=older[0]==="--dev9";
-const schema=dev9?8003:older[0]==="--dev10"?8004:older[0]==="--dev11" || older[0]==="--dev12"?8005:older.length?8006:8007;
+const schema=dev9?8003:older[0]==="--dev10"?8004:older[0]==="--dev11" || older[0]==="--dev12"?8005:older[0]==="--dev15"?8007:older.length?8006:8008;
 const source=options.includes("--source"),expiry=options.includes("--expiry");
 const wheel=options.includes("--require-wheel");
 if (source===wheel || options.some(x=>!["--source","--require-wheel","--expiry",...older].includes(x))) {
