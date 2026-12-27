@@ -56,6 +56,7 @@ Project files, relative to the repository root.
 - `docs/40-measurement-cohorts.md`
 - `docs/41-bounded-racing.md`
 - `docs/42-transfer-review.md`
+- `docs/43-race-observation.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -135,6 +136,7 @@ Project files, relative to the repository root.
 - `docs/adr/0077-bounded-racing.md`
 - `docs/adr/0078-transfer-review.md`
 - `docs/adr/0079-browser-return.md`
+- `docs/adr/0080-race-observer.md`
 - `docs/adr/0081-revisit.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
@@ -402,6 +404,7 @@ Project files, relative to the repository root.
 - `src/labmoor/agent/prepare.py`
 - `src/labmoor/agent/proposals.py`
 - `src/labmoor/agent/queries.py`
+- `src/labmoor/agent/race_observer.py`
 - `src/labmoor/agent/receipts.py`
 - `src/labmoor/agent/sharing.py`
 - `src/labmoor/agent/stdio.py`
@@ -443,6 +446,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/permits.py`
 - `src/labmoor/controller/plan_watch.py`
 - `src/labmoor/controller/race_history.py`
+- `src/labmoor/controller/race_observer.py`
 - `src/labmoor/controller/race_rules.py`
 - `src/labmoor/controller/racing.py`
 - `src/labmoor/controller/records.py`
@@ -703,7 +707,9 @@ Project files, relative to the repository root.
 - `tests/test_controller_permits.py`
 - `tests/test_controller_plan_watch.py`
 - `tests/test_controller_publication.py`
+- `tests/test_controller_race_agent.py`
 - `tests/test_controller_race_history.py`
+- `tests/test_controller_race_observer.py`
 - `tests/test_controller_race_rules.py`
 - `tests/test_controller_racing.py`
 - `tests/test_controller_report_grants.py`
@@ -875,6 +881,8 @@ Project files, relative to the repository root.
 - `tools/check-manual.mjs`
 - `tools/check-plan-review.mjs`
 - `tools/check-plan-watch.mjs`
+- `tools/check-race-mcp.py`
+- `tools/check-race-observer.mjs`
 - `tools/check-race-switch.py`
 - `tools/check-racing.mjs`
 - `tools/check-racing.py`
