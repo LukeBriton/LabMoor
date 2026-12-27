@@ -80,6 +80,7 @@ SCHEMAS = {
     24: 8011,
     25: 8011,
     26: 8011,
+    27: 8011,
 }
 SOURCE = (
     "import sys;sys.path.insert(0,sys.argv.pop(1));from labmoor.cli import main;sys.exit(main())"
@@ -1178,6 +1179,15 @@ def check(base, args, release, wheel, successor):
     if successor >= 17:
         assert "report-screening-1" in after["operator_features"]
         assert ("report-screening-1" in before.get("operator_features", [])) == (release >= 17)
+    for since, feature in (
+        (22, "browser-revisit-1"),
+        (24, "metrics-preview-1"),
+        (24, "lightning-csv-1"),
+        (26, "tensorboard-scalars-1"),
+        (27, "local-selection-1"),
+    ):
+        assert (feature in after["operator_features"]) == (successor >= since)
+        assert (feature in before.get("operator_features", [])) == (release >= since)
     if successor >= 20:
         assert "local-cohort-1" in after["operator_features"]
         assert ("local-cohort-1" in before.get("operator_features", [])) == (release >= 20)
@@ -1587,7 +1597,7 @@ def main():
     if args.candidate_wheel and not re.fullmatch("[0-9a-f]{64}", args.candidate_sha256):
         parser.error("expected a lowercase SHA-256 for --candidate-sha256")
     pinned = {pin: release for release, pin in PINS.items()}
-    successor = pinned.get(args.candidate_sha256, 26)
+    successor = pinned.get(args.candidate_sha256, 27)
     if any(release >= successor for release, _ in selected):
         parser.error("choose a successor newer than every selected source")
     assert sys.flags.isolated

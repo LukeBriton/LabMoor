@@ -1,3 +1,3 @@
 """LabMoor initialization scaffold."""
 
-__version__ = "0.1.0.dev26"
+__version__ = "0.1.0.dev27"

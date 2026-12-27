@@ -16,12 +16,82 @@ KIT = BUILD["offline_kit"]
 
 def chapters(template):
     links = re.findall('href="([^"]+)"', template)
-    numbers = range(27, 47)
+    numbers = range(27, 48)
     assert set(links) == {f"Manual.html#chapter-{i}" for i in numbers}
     assert len(links) == len(numbers)
     guides = [next((TOOLS.parent / "docs").glob(f"{n}-*.md")).name for n in numbers]
     assert BUILD["OFFLINE_GUIDES"] == tuple("docs/" + name for name in guides)
     return guides
+
+
+def test_candidate_requires_validation_selection_checks_and_guide():
+    required = {
+        "docs/47-validation-selection.md",
+        "tools/check-selection.py",
+        "tools/check-selection.mjs",
+        "src/labmoor/workbench/static/selection.js",
+        "src/labmoor/controller/selection.py",
+        "tests/test_controller_selection.py",
+        "tests/test_controller_selection_view.py",
+        "tools/check-alignment.py",
+        "tools/check-controller-series.py",
+    }
+    manifest = (TOOLS.parent / "MANIFEST.in").read_text("utf-8").splitlines()
+    assert all(manifest.count("include " + path) == 1 for path in required)
+    assert required <= BUILD["REQUIRED_SDIST"]
+    assert all((TOOLS.parent / path).is_file() for path in required)
+
+
+def test_selection_guide_uses_validation_only_and_readable_exact_rows():
+    import ast
+    import json
+    import math
+
+    from labmoor.controller import cohort_view, selection, series, series_codec
+    from labmoor.private import digest
+
+    guide = (TOOLS.parent / "docs/47-validation-selection.md").read_text("utf-8")
+    # Only parse the literal data. No execution of instructions from a guide.
+    (cases,) = re.findall(r"^trials = (\[.*?\n\])$", guide, re.M | re.S)
+    rows = ast.literal_eval(cases)
+    (example,) = re.findall(r"```json\n(.*?)```", guide, re.S)
+    plan = json.loads(example)
+    members = [m for g in plan["groups"] for m in g["members"]]
+    snapshots = {}
+    for member, (label, losses, scores) in zip(members, rows, strict=True):
+        assert member["unit"] == int(label[1:])
+        assert member["segment"] == 0
+        lines = ["step,split,loss,f1"]
+        for step, loss, score in zip(plan["steps"], losses, scores, strict=True):
+            lines.extend([f"{step},val,{loss},", f"{step},test,,{score}"])
+        data = ("\n".join(lines) + "\n").encode("ascii")
+        points = series_codec.parse(data, "csv")
+        summary = series_codec.summarize(points)
+        item = dict(
+            id=member["id"],
+            label=label,
+            format="csv",
+            size=len(data),
+            rows=len(points),
+            state="READY",
+            sha256=hashlib.sha256(data).hexdigest(),
+        )
+        item["receipt"] = series.receipt(item, summary)
+        snapshots[item["id"]] = (item, data, summary)
+    sources, selected = [], {}
+    for key, snapshot in snapshots.items():
+        source, runs = cohort_view._candidates(snapshot, plan, 0)
+        sources.append(source)
+        selected[key] = runs
+
+    preview = dict(format=selection.FORMAT, design=plan, units=[17, 29], sources=sources)
+    preview["digest"] = digest(preview)
+    result = selection.compute(preview, selected)
+    assert [cell["chosen"] for cell in result["cells"]] == [5, 5, 0, 10]
+    assert [cell["tied"] for cell in result["cells"]] == [1, 2, 1, 1]
+    assert [g["mean"] for g in result["groups"]] == [0.625, 0.875]
+    assert result["groups"][1]["delta_mean"] == 0.25
+    assert math.isclose(result["groups"][1]["delta_stdev"], 0.17678, abs_tol=0.000005)
 
 
 def test_candidate_requires_tensorboard_guide_writer_checks_and_preview():
@@ -335,6 +405,7 @@ def test_offline_links_preserve_examples_and_never_point_outside_kit():
             "43-race-observation.md",
             "45-research-matrix.md",
             "46-tensorboard-scalars.md",
+            "47-validation-selection.md",
         ):
             assert flat == doc.decode("utf-8")
         if name == "44-file-preview.md":

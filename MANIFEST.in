@@ -56,6 +56,13 @@ include docs/43-race-observation.md
 include docs/44-file-preview.md
 include docs/45-research-matrix.md
 include docs/46-tensorboard-scalars.md
+include docs/47-validation-selection.md
+include tools/check-selection.py
+include tools/check-selection.mjs
+include src/labmoor/workbench/static/selection.js
+include src/labmoor/controller/selection.py
+include tests/test_controller_selection.py
+include tests/test_controller_selection_view.py
 include tools/check-event-import.py
 include tools/check-pytorch-events.py
 include tools/check-tensorboard.mjs
