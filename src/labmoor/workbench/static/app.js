@@ -433,7 +433,7 @@ function locked(code) {
     <img src="/mark.svg" width="40" height="40" alt="">
     <h1>LabMoor</h1><p role="alert">${code==="SESSION_REQUIRED"?"当前页签没有有效会话。":explain(code)}</p>
     ${returnHelp()}
-    <p>原终端有重新打开提示时，请等待当前操作结束，输入 <kbd>R</kbd> 并回车。
+    <p>原终端有提示时，输入 <kbd>O</kbd> 并回车返回已记住的浏览器。要重新配对，等当前操作结束后输入 <kbd>R</kbd> 并回车。
       若服务已关闭，请把 PRIVATE_CONTROLLER 替换为原控制端根，重新启动工作台。</p>
     <code>labmoor --home PRIVATE_CONTROLLER workbench</code>
     <p class="micro">请在 3 分钟内打开新配对页。远端实验仍按原时限运行。未确认的操作请先核对原 Run，勿重复提交。</p>

@@ -22,7 +22,7 @@ from ..private import Problem, Record, decode, encode, local_file, require
 from ..research import access
 from ..research.exposure import code
 from ..snapshot import policy
-from .console import Reopen
+from .console import ConsoleRequest, Reopen
 from .pairing import Session
 from .service import Authorizer, Service
 
@@ -187,7 +187,10 @@ class Server(ThreadingHTTPServer):
     def service_actions(self) -> None:
         self.session.expire()
         self.app.reader.expire()
-        if self.terminal is not None and self.terminal.requested():
+        request = self.terminal.requested() if self.terminal is not None else ConsoleRequest.NONE
+        if request == ConsoleRequest.OPEN:
+            open_return(self)
+        elif request == ConsoleRequest.REPAIR:
             try:
                 self.reopen()
             except Problem as exc:
@@ -420,6 +423,20 @@ def serving(home: Path, port: int = 0, *, authorize: Authorizer | None = None) -
             server.app.reader.close()
 
 
+def open_return(server: Server) -> None:
+    """Return through the original browser without issuing a new pairing file."""
+    if server.app.authorize is not None or not server.session.remembered():
+        print("No remembered browser. Use R + Enter to pair again.", file=sys.stderr, flush=True)
+        return
+    url = server.origin + "/"
+    try:
+        if server.auto_open and webbrowser.open(url, new=2, autoraise=True):
+            return
+    except (OSError, webbrowser.Error):
+        pass
+    print("Open in the remembered browser:", url, file=sys.stderr, flush=True)
+
+
 def open_page(server: Server) -> None:
     page = server.session.launcher
     try:
@@ -442,6 +459,7 @@ def run(home: Path, port: int, auto_open: bool) -> None:
         print("LabMoor", server.origin, "· Ctrl+C to close", file=sys.stderr, flush=True)
         if server.terminal.enabled:
             print(
+                "O + Enter to return in a remembered browser. "
                 "R + Enter to open a new tab and revoke the previous session.",
                 file=sys.stderr,
                 flush=True,
