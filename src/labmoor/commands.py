@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 from typing import TypeVar
 
@@ -43,9 +44,26 @@ def register(commands: argparse._SubParsersAction[Parser]) -> None:
     source.add_argument("--live", help="short-lived grant returned by research share")
     source.add_argument("--study", help="isolated preapproved CPU study returned by research study")
     workbench = commands.add_parser("workbench", help="open the authenticated loopback workbench")
-    workbench.add_argument("--port", type=int, default=0, help="loopback port, default ephemeral")
+    workbench.add_argument("--port", type=int, help="foreground port, default ephemeral")
     workbench.add_argument("--no-open", action="store_true", help="open the private page manually")
     workbench.set_defaults(json=False)
+    background = workbench.add_subparsers(dest="operation", title="optional background actions")
+    for name, description in (
+        ("start", "start a background workbench or report the existing instance"),
+        ("status", "check the background instance without starting it"),
+        ("revisit", "return to a remembered browser without replacing the pairing"),
+        ("pair", "revoke existing browser sessions and pair again"),
+        ("stop", "stop the background workbench without cancelling jobs"),
+    ):
+        op = background.add_parser(name, help=description)
+        op.add_argument("--json", action="store_true", help="emit a machine-readable summary")
+        op.set_defaults(instance=None, manual=0)
+        if name in ("start", "revisit", "pair"):
+            op.add_argument(
+                "--no-open", action="count", dest="manual", help="do not open a browser"
+            )
+        if name in ("revisit", "pair", "stop"):
+            op.add_argument("--instance", action="append", help="require this exact instance ID")
     environments.register(commands)
     scheduling.register(commands)
     execution.register(commands)
@@ -266,9 +284,21 @@ def execute(a: argparse.Namespace) -> tuple[Record, int]:
 
 def _execute(a: argparse.Namespace) -> tuple[Record, int]:
     if a.action == "workbench":
+        if a.operation:
+            require(a.port is None and not a.no_open and a.manual <= 1, "INVALID_ARGUMENTS")
+            if a.instance is not None:
+                require(
+                    len(a.instance) == 1 and re.fullmatch("[a-f0-9]{32}", a.instance[0]),
+                    "INVALID_ARGUMENTS",
+                )
+            from .workbench import managed
+
+            instance = a.instance[0] if a.instance else None
+            return managed.run(a.home, a.operation, browser=not a.manual, instance=instance), 0
+
         from .workbench import server
 
-        if server.run(a.home, a.port, not a.no_open) is True:
+        if server.run(a.home, a.port or 0, not a.no_open) is True:
             return dict(revisited=True), 0
         return dict(closed=True), 0
     if a.action == "research":

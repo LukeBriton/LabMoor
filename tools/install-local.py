@@ -28,6 +28,13 @@ test "$#" = 0 || exit 2
 here=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd -P)
 exec "$here/bin/python" -I -B -X utf8 "$here/workbench.py"
 """
+BACKGROUND = {
+    "--background": "start",
+    "--status": "status",
+    "--revisit": "revisit",
+    "--pair": "pair",
+    "--stop": "stop",
+}
 ENTRY = '''"""Local-only workbench entry. No shell interpolation of controller paths."""
 
 import json
@@ -35,13 +42,28 @@ import sys
 from pathlib import Path
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--no-open"], ["--check"], ["--status"], ["--stop"]):
-        raise SystemExit("Only --check, --no-open, --status or --stop is supported here.")
+    args = sys.argv[1:]
+    actions = BACKGROUND_ACTIONS
+    action = actions.get(args[0]) if args else None
+    if action:
+        if args[1:] and not (action in ("start", "revisit", "pair") and args[1:] == ["--no-open"]):
+            raise SystemExit("Only --background, --revisit and --pair accept one --no-open.")
+    elif args not in ([], ["--no-open"], ["--check"], ["--status"], ["--stop"]):
+        options = list(actions) or ["--status", "--stop"]
+        raise SystemExit("Only --check, --no-open, " + ", ".join(options) + " are supported.")
     try:
         from labmoor import installation
         from labmoor.private import Problem
         pin = "PIN_SHA"
         try:
+            if action:
+                if not hasattr(installation, "background"):
+                    raise SystemExit("This installation has no background workbench.")
+                result = installation.background(
+                    Path(__file__).parent, pin, action, browser="--no-open" not in args
+                )
+                print(json.dumps(result, sort_keys=True))
+                raise SystemExit(0)
             root, report = installation.check(Path(__file__).parent, pin)
         except Problem as exc:
             if exc.code == "CONTROLLER_BUSY" and not sys.argv[1:]:
@@ -263,7 +285,13 @@ def bind(
     windows = os.name == "nt"
     launcher = app / ("Open-LabMoor.cmd" if windows else "Open-LabMoor")
     body = (WINDOWS.replace("\n", "\r\n") if windows else POSIX).encode("ascii")
-    template = MANAGED_ENTRY if managed else ENTRY
+    # Bind only research launchers to the new verbs. The older CPU entry keeps
+    # its own status/stop route and never forwards arguments to the research CLI.
+    template = (
+        MANAGED_ENTRY
+        if managed
+        else ENTRY.replace("BACKGROUND_ACTIONS", repr({} if local_cpu else BACKGROUND))
+    )
     link = dict(
         format="local-cpu-2" if managed else ("local-cpu-1" if local_cpu else "local-2"),
         home=str(home),

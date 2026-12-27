@@ -169,17 +169,31 @@ def audit(app: Path, pin: str) -> tuple[Path, Record, Record, Record | None]:
     return home, report, link, None
 
 
-def revisit(app: Path, pin: str) -> None:
-    """Return to a busy research installation without authorizing any new startup."""
-    from .workbench import revisit as foreground
-
+def _research(app: Path, pin: str) -> tuple[Path, str]:
+    """Verify the installation and ledger identity without taking a live server's lock."""
     app = local_file(app).absolute()
     link = binding(app, pin)
     require(link["format"] == "local-2", "CONTROLLER_BUSY", 3)
     package(app, link["wheel"], link["sha256"])
     home = Path(link["home"])
     require(compatibility.identity(home) == link["controller"], "CONTROLLER_CHANGED", 3)
-    foreground.revisit(home, expected=link["controller"])
+    return home, link["controller"]
+
+
+def revisit(app: Path, pin: str) -> None:
+    """Return to a busy research installation without authorizing any new startup."""
+    home, controller = _research(app, pin)
+    from .workbench import managed
+
+    managed.return_to_running(home, expected=controller)
+
+
+def background(app: Path, pin: str, action: str, *, browser: bool) -> Record:
+    """Run one explicit action against the original bound research controller."""
+    home, controller = _research(app, pin)
+    from .workbench import managed
+
+    return managed.run(home, action, browser=browser, expected=controller)
 
 
 def check(app: Path, pin: str) -> tuple[Path, Record]:
