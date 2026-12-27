@@ -47,7 +47,10 @@ class Scope:
 
 def scope(home: Path, expected: str | None = None) -> Scope:
     root = local_file(home).absolute()
-    controller = compatibility.identity(root)
+    try:
+        controller = compatibility.identity(root)
+    except FileNotFoundError:
+        raise Problem("CONTROLLER_MISSING", 3) from None
     require(expected is None or controller == expected, "CONTROLLER_CHANGED", 3)
     build = identity.build()
     return Scope(root, controller, build, digest([API, str(root), controller, build]))
@@ -124,7 +127,7 @@ def endpoint(owner: Scope) -> Endpoint | None:
             bytes.fromhex(body["key"]),
             before,
         )
-    except Problem:
+    except (Problem, ValueError, OverflowError):
         raise Problem(CHANGED, 3) from None
 
 
@@ -254,6 +257,8 @@ def exchange(address: Endpoint, action: str) -> Record:
         connection.close()
     try:
         return _reply(address, packet, data)
+    except (ValueError, OverflowError, RecursionError) as exc:
+        raise Problem(INVALID, 4) from exc
     except Problem as exc:
         if exc.status == 5 or exc.code == INVALID:
             raise Problem(INVALID, 4) from exc

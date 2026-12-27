@@ -277,6 +277,17 @@ def test_reply_is_for_one_request_and_cannot_choose_location(root):
     assert page.read_bytes() == b"unrecognised"
 
 
+def test_missing_root_is_never_created(tmp_path):
+    home = tmp_path.resolve() / "missing"
+    with pytest.raises(Problem, match="CONTROLLER_MISSING") as refused:
+        channel.scope(home)
+    assert refused.value.status == 3 and not home.exists()
+    home.mkdir()
+    with pytest.raises(Problem, match="CONTROLLER_MISSING"):
+        channel.scope(home)
+    assert not list(home.iterdir())
+
+
 def test_incompatible_or_incomplete_root_never_binds(root):
     owner = channel.scope(root)
     with pytest.raises(Problem, match="CONTROLLER_CHANGED"):
