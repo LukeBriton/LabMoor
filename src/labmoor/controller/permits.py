@@ -12,7 +12,8 @@ from .store import DB
 
 CURSOR_END = 2**53 - 1
 MAX_GRANTS = 512
-WatchCache = dict[str, int]
+# (project, plan, digest) -> last queued event in one transaction's snapshot.
+WatchCache = dict[tuple[str, str, str], int]
 
 
 def check_index(db: DB, *, adding: bool = False) -> None:
@@ -36,6 +37,8 @@ def _proof(db: DB, kind: str, key: str, project: str, evidence: str) -> int:
     prior = db.execute("SELECT stamp FROM events WHERE seq=?", (event["seq"] - 1,)).fetchone()
     require(
         prior
+        and type(prior[0]) is str
+        and type(event["at"]) is str
         and event["actor"] == OPERATOR
         and event["project"] == project
         and event["task"] is None
@@ -72,6 +75,12 @@ def decision(db: DB, plan: Record) -> int:
 def describe(db: DB, raw: Record, *, version: int = SCHEMA) -> Record:
     """Interpret bindings before checking the receipt for the complete logical scope."""
     data = {k: raw[k] for k in ("id", "project", "role", "expires", "revoked")}
+    require(
+        all(type(data[k]) is str for k in ("id", "project", "role", "expires"))
+        and (data["revoked"] is None or type(data["revoked"]) is str),
+        "GRANT_DENIED",
+        3,
+    )
     row = db.execute(
         "SELECT plan,digest,approved_until,approval FROM grant_plans WHERE grant_id=?",
         (data["id"],),
@@ -134,10 +143,10 @@ def _watch_origin(db: DB, project: str, watch: Record, cache: WatchCache | None)
     """A grant can refer only to a complete grid that already existed at issuance."""
     from . import plan_watch
 
-    stamp = digest([project, watch])
-    if cache is not None and stamp in cache:
-        return cache[stamp]
     try:
+        key = (project, plan_watch.selection(watch), watch["digest"])
+        if cache is not None and key in cache:
+            return cache[key]
         plan_watch.validate(db, project, watch)
     except Problem as exc:
         raise Problem("GRANT_DENIED", 3) from exc
@@ -148,7 +157,7 @@ def _watch_origin(db: DB, project: str, watch: Record, cache: WatchCache | None)
     ).fetchone()[0]
     require(type(last) is int, "GRANT_DENIED", 3)
     if cache is not None:
-        cache[stamp] = last
+        cache[key] = last
     return int(last)
 
 
@@ -156,8 +165,11 @@ def _watch_seconds(db: DB, data: Record) -> int:
     at = db.execute(
         "SELECT at FROM events WHERE kind='GRANT' AND subject=?", (data["id"],)
     ).fetchone()[0]
-    codec.timestamp(at)
-    codec.timestamp(data["expires"])
+    try:
+        codec.timestamp(at)
+        codec.timestamp(data["expires"])
+    except Problem as exc:
+        raise Problem("GRANT_DENIED", 3) from exc
     duration = datetime.fromisoformat(data["expires"]) - datetime.fromisoformat(at)
     seconds = int(duration.total_seconds())
     require(60 <= seconds <= 86400, "GRANT_DENIED", 3)
