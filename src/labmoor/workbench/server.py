@@ -88,6 +88,7 @@ FILES = {
             "watch",
             "measurements",
             "filepreview",
+            "eventpreview",
             "alignment",
             "cohort",
             "racing",

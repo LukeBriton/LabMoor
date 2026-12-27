@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from ..private import Problem, Record, digest, require
 from ..snapshot.policy import hash_bytes
-from . import lightning_csv, series, series_codec, trainer_history
+from . import lightning_csv, series, series_codec, tensorboard_events, trainer_history
 from .identity import fields, identifier, new_id, number
 
 FEATURE = "metrics-preview-1"
@@ -24,6 +24,8 @@ _LIMITS = {
     "jsonl": series_codec.MAX_BYTES,
     "trainer": trainer_history.MAX_SOURCE,
     "lightning": lightning_csv.MAX_SOURCE,
+    "event-catalog": tensorboard_events.MAX_SOURCE,
+    "tensorboard": tensorboard_events.MAX_SOURCE,
 }
 
 
@@ -47,6 +49,12 @@ class _Pending:
         if self.kind == "trainer":
             result, self.files = trainer_history.convert(
                 raw, self.starts, omit_zero_lr=self.omit_zero_lr
+            )
+        elif self.kind == "event-catalog":
+            result = tensorboard_events.catalog(raw)
+        elif self.kind == "tensorboard":
+            result, self.files = tensorboard_events.convert(
+                raw, self.starts, mappings=self.mappings, omit_zero_lr=self.omit_zero_lr
             )
         elif self.kind == "lightning":
             result, self.files = lightning_csv.convert(
@@ -104,13 +112,13 @@ def _begin(args: Record, now: float) -> _Pending:
     )
     if mappings is not None:
         require(
-            kind == "lightning"
+            kind in ("lightning", "tensorboard")
             and type(mappings) is list
             and 0 < len(mappings) <= lightning_csv.MAX_COLUMNS
             and all(type(v) is str and 0 < len(v) <= 32 for v in mappings),
             "INVALID_REQUEST",
         )
-    if kind in ("csv", "jsonl"):
+    if kind in ("csv", "jsonl", "event-catalog"):
         require(not starts and not omit, "INVALID_REQUEST")
     return _Pending(
         now + SECONDS, kind, size, sha, list(starts), list(mappings) if mappings else None, omit

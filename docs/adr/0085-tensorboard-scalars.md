@@ -30,6 +30,7 @@
   不输出原始路径、源主机、插件内容或未筛选文本。目录不代表数值已适合导入。
 - 去掉 `--catalog` 得到预览。默认识别 train、val、test 与 loss、accuracy、acc、
   f1、uar、lr、epoch、samples、elapsed_s 的有限组合，以及明确拆分的 LabMoor 步号轴。
+  步号轴上的 `split_validation` 和 `split_valid` 对应验证集，`split_eval` 需显式指定。
   `--map N:val:loss` 可重复，完全替代默认映射，不同来源不能争用同一拆分的同一指标。
   同一步的互补记录合并，重复相同值保留全部出处，不同值拒绝。每个片段内按拆分
   独立检查步号。`--restart-at N` 显式从第 N 个 TFRecord 帧开始新片段，首帧头算 1。
