@@ -5,9 +5,19 @@
 Local-first, SSH-native experiment orchestration for researchers using shared GPU servers.
 面向共享 GPU 服务器的本地优先、低权限、断线容错科研实验编排工具。
 
+## Returning to the workbench · 返回工作台
+
+In dev20 both workbenches offer **记住此浏览器** on private devices. Return in the same
+browser profile while the original service is running. Individual sessions last up to
+eight hours. Explicit re-pairing and service restarts revoke the remembered browser.
+
+一次性配对页限 3 分钟，默认会话最长 8 小时。在个人电脑上点侧栏下方的「记住此浏览器」，
+关闭所有浏览器窗口后仍可通过原网址返回，短会话按需更新。查看[桌面启动与撤销](docs/27-local-controller.md#关闭浏览器后直接返回)
+或[研究工作台终端快捷键](docs/23-research-workbench.md#打开工作台)。共享设备请保持默认。
+
 ## Local CPU candidate · 本机后台候选
 
-The [dev19 guide](docs/27-local-controller.md) covers a separately installed, persistent
+The [dev20 guide](docs/27-local-controller.md) covers a separately installed, persistent
 CPU controller. Launch the paired workbench, review a synthetic experiment grid and
 inspect its metrics after reconnecting. The CLI and [scoped MCP clients](docs/28-controller-mcp.md)
 use the same queue. Agents can [request review](docs/34-plan-review.md) of their own drafts.
@@ -28,6 +38,8 @@ A reviewed checkpoint can start an independent run. Keep an
 into a fresh, paused controller. Training is limited to the built-in classifier and has no remote dispatch.
 Operators can also [import local CSV or JSONL metrics](docs/32-local-measurements.md),
 resume interrupted transfers and [compare two curves at matching steps](docs/33-measurement-comparison.md).
+[Compare groups at one step](docs/40-measurement-cohorts.md) across matched seeds or folds.
+Review missing observations and replay the exported evidence against the original files.
 Each value links back to its original row. Imported files stay private
 to the operator and are included in local backups.
 Use `App\Manage-LabMoor.cmd` on Windows with Tk to inspect the installation, stop the
@@ -35,7 +47,7 @@ service, check an archive and rehearse a restore before creating a new controlle
 Keep the original installation and controller for ongoing research. On an authorized research
 root, [review held attempts offline](docs/39-research-recovery.md) before taking any recovery action.
 
-在独立目录按[启动指南](docs/27-local-controller.md)试用 dev19。工作台、CLI 和 MCP
+在独立目录按[启动指南](docs/27-local-controller.md)试用 dev20。工作台、CLI 和 MCP
 共用持久任务与审批。受托方可[送审自己的草稿](docs/34-plan-review.md)，操作员可筛选待审计划、
 拒绝草稿或撤回尚未消费的批准。还可以[保存参数模板](docs/35-grid-templates.md)，
 从任一历史版本创建独立草稿，在批准前核对变更。支持逐项暂缓和调整优先级，已领取任务由独立 Python 进程计算。
@@ -43,6 +55,7 @@ root, [review held attempts offline](docs/39-research-recovery.md) before taking
 从已入队计划[核对目标与各档进度](docs/38-plan-watch.md)，按需只共享一个指标的曲线和结果。
 在原研究工作台[离线核对预留](docs/39-research-recovery.md)，追溯提交失联、取消请求和终态回执。
 已有训练日志可[离线转换 Trainer 历史](docs/37-trainer-history.md)，导入后按行找回原始记录。
+可按[共同种子或折号比较多组结果](docs/40-measurement-cohorts.md)，核对缺项、差值和每行来源，下载证据后独立复算。
 可以委托 Agent 读取项目并仅提交一份已批准的计划。若只想分享一份封存报告，
 可单独授权查看该报告的统计、曲线和配对差值。在历史报告内选择两种学习率，
 核对同一种子下的差值及缺失原因。可复核[多种子分类实验](docs/29-local-experiment.md)的逐轮曲线、

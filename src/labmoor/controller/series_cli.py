@@ -6,11 +6,12 @@ import argparse
 import base64
 import binascii
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import TypeVar
 
-from ..private import Problem, Record, digest, local_file, require
+from ..private import Problem, Record, decode, digest, encode, local_file, require
 from ..snapshot import policy
 from . import client, identity, series, series_codec
 
@@ -18,6 +19,8 @@ Parser = TypeVar("Parser", bound=argparse.ArgumentParser)
 CHUNK = series.CHUNK
 MIN_PART = series.MIN_CHUNK
 MAX_PARTS = (series_codec.MAX_BYTES + MIN_PART - 1) // MIN_PART
+MAX_DESIGN = 32 * 1024
+MAX_COMPARISON = 128 * 1024
 CONTROL = {"series-pause": "PAUSED", "series-resume": "RECEIVING", "series-cancel": "CANCELLED"}
 READ = {
     "series-list": ("before", "limit"),
@@ -28,6 +31,13 @@ READ = {
 
 
 def register(commands: argparse._SubParsersAction[Parser]) -> None:
+    group = commands.add_parser("series-cohort", help="compare matched seeds or folds at one step")
+    group.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+    source = group.add_mutually_exclusive_group(required=True)
+    source.add_argument("--design", type=Path, help="private local UTF-8 JSON design")
+    source.add_argument("--verify", type=Path, help="replay a complete GUI or CLI evidence file")
+    group.add_argument("--reviewed", help="preview digest after checking assignments and sources")
+
     compare = commands.add_parser("series-compare", help="review two measurements at exact steps")
     compare.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     for side in ("baseline", "candidate"):
@@ -288,8 +298,75 @@ def _export(home: Path, args: argparse.Namespace) -> Record:
     return dict(size=len(data), sha256=item["sha256"], verified=True)
 
 
+def _verify_cohort(home: Path, raw: bytes) -> Record:
+    """Compare a private download to an independent replay from this controller's sources."""
+    from . import cohort
+
+    changed = "COHORT_CHANGED"
+    try:
+        packet = decode(raw, changed)
+        if "ok" in packet:
+            require(packet.pop("ok") is True, changed, 3)
+        require(set(packet) == {"preview", "result"}, changed, 3)
+        preview, result = packet["preview"], packet["result"]
+        require(type(preview) is dict and type(result) is dict, changed, 3)
+        design = preview["design"]
+        ids = cohort.design(design)
+        reviewed = preview["digest"]
+        evidence = result["evidence"]
+        require(
+            preview["format"] == cohort.FORMAT
+            and reviewed == digest({k: v for k, v in preview.items() if k != "digest"})
+            and evidence
+            == digest(
+                dict(preview=preview, result={k: v for k, v in result.items() if k != "evidence"})
+            ),
+            changed,
+            3,
+        )
+        expected = encode(packet)
+    except (Problem, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        raise Problem(changed, 3) from None
+    # A self-consistent file alone cannot establish a source, choice or outcome.
+    actual = client.call(home, "series-cohort", dict(design=design, reviewed=reviewed))
+    require(encode(actual) == expected and type(result.get("common")) is list, changed, 3)
+    return dict(
+        verified=True,
+        digest=reviewed,
+        evidence=evidence,
+        sources=len(ids),
+        common=len(result["common"]),
+    )
+
+
+def _cohort(home: Path, args: argparse.Namespace) -> Record:
+    from . import cohort
+
+    # Never forward file paths, undeclared fields or unrelated JSON to a running service.
+    if args.verify is not None:
+        require(args.reviewed is None, "INVALID_REQUEST")
+        path = _path(home, args.verify, output=False)
+        require(policy.plain(path).st_size <= MAX_COMPARISON, "FILE_LIMIT")
+        return _verify_cohort(home, policy.stable(path, MAX_COMPARISON))
+    path = _path(home, args.design, output=False)
+    require(policy.plain(path).st_size <= MAX_DESIGN, "FILE_LIMIT")
+    raw = policy.stable(path, MAX_DESIGN)
+    try:
+        design = decode(raw, "INVALID_REQUEST")
+    except Problem:
+        raise Problem("INVALID_REQUEST") from None
+    cohort.design(design)
+    query: Record = dict(design=design)
+    if args.reviewed is not None:
+        require(re.fullmatch("[0-9a-f]{64}", args.reviewed), "INVALID_REQUEST")
+        query["reviewed"] = args.reviewed
+    return client.call(home, "series-cohort", query)
+
+
 def execute(home: Path, args: argparse.Namespace) -> Record:
     name = args.operation
+    if name == "series-cohort":
+        return _cohort(home, args)
     if name == "series-compare":
         from . import alignment_view
 

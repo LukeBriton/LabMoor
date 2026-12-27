@@ -113,7 +113,7 @@ export async function read(run,action="",value="") {
     if (validPage(result,query)) snapshot=result;
     else error="RECOVERY_RESPONSE";
   } catch (err) {
-    if (err instanceof LocalError && ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED"].includes(err.code))
+    if (err instanceof LocalError && ["SESSION_REQUIRED","PAIRING_DENIED","PAIRING_EXPIRED","BROWSER_CHANGED","BROWSER_STORAGE"].includes(err.code))
       throw err;
     error=err instanceof LocalError?err.code:"RECOVERY_RESPONSE";
   }

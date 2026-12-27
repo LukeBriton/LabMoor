@@ -1,12 +1,13 @@
 # LabMoor · 本机后台候选
 
-**0.1.0.dev19，controller/1，schema 8009。** 用内置分类实验验证审批、后台执行、
+**0.1.0.dev20，controller/1，schema 8009。** 用内置分类实验验证审批、后台执行、
 断线重连和结果比较。可另行申请[检查点续算](29-local-experiment.md)，
 [保存与核验历史报告](31-controller-reports.md)，也能[离线恢复旧版](30-controller-backup.md)。
 还可以[筛选共同种子上的学习率并起草复验](36-report-screening.md)，
 [离线转换 Trainer 历史](37-trainer-history.md)，或[按计划核对目标和进度](38-plan-watch.md)。
 训练限内置合成数据和本机 CPU。可以另行[导入已有数值文件](32-local-measurements.md)，
-[比较两次训练并逐行核对来源](33-measurement-comparison.md)。与已有 SSH 研究模式独立。
+[比较两次训练并逐行核对来源](33-measurement-comparison.md)，
+或[按共同种子或折号比较多组训练](40-measurement-cohorts.md)。与已有 SSH 研究模式独立。
 生产研究继续使用原安装、原控制根和原许可。[离线预留核对](39-research-recovery.md)仅适用已有的研究工作台。
 
 ## 快速试用
@@ -17,7 +18,7 @@
 venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立交付的 SHA-256 核对
 压缩包，解压到**新的空目录**。双击 `Install-LabMoor.cmd`，会在同一目录下建立独立的
 `App` 和 `Controller`。安装成功后双击 `App\Open-LabMoor.cmd`。
-若浏览器没有自动打开，从该目录用 PowerShell 执行下方的 `--no-open` 命令。
+若浏览器没有自动打开，已记住的浏览器可打开原网址。需要新配对时用下方的 `--no-open` 命令。
 不要在原安装上解压，不要分享安装后的目录、启动文件或控制根。
 
 命令行安装可自选路径。以下命令在已解压的目录运行，使用与交付清单独立核对过的摘要。
@@ -26,7 +27,7 @@ venv 和带 `--python` 支持的 pip。离线包不含解释器。根据独立�
 ```powershell
 $App = Join-Path $PWD 'App'
 $Root = Join-Path $PWD 'Controller'
-$Wheel = (Get-Item .\labmoor-0.1.0.dev19-py3-none-any.whl).FullName
+$Wheel = (Get-Item .\labmoor-0.1.0.dev20-py3-none-any.whl).FullName
 $Sha = (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash.ToLowerInvariant()
 py -3 -I -B .\install-local.py --wheel $Wheel --sha256 $Sha --app $App --home $Root --local-cpu --initialize
 ```
@@ -54,11 +55,28 @@ Linux 和 WSL 请用非 root 账号、Linux 本地文件系统，私有权限目
 Python 3.11+。在解压目录中核对摘要后安装。不要使用网络共享或将凭据放入包内。
 
 ```sh
-python3 -I -B install-local.py --wheel labmoor-0.1.0.dev19-py3-none-any.whl \
+python3 -I -B install-local.py --wheel labmoor-0.1.0.dev20-py3-none-any.whl \
   --sha256 "$REVIEWED_SHA256" --app "$PWD/App" --home "$PWD/Controller" --local-cpu --initialize
 App/bin/python -I -B App/workbench.py --check
 App/bin/python -I -B App/workbench.py --no-open
 ```
+
+## 关闭浏览器后直接返回
+
+首次配对页只可用一次，3 分钟内打开。默认只在当前标签保留短会话，最长 8 小时。
+在受信的个人电脑上，可从工作台侧栏下方选「记住此浏览器」，核对风险并确认。
+此浏览器配置的使用者都可以你的身份查看数据和批准操作，**共享设备请保持默认**。
+
+- 原服务运行期间，双击启动器或在维护窗口选择「打开工作台」，也可以用同一浏览器
+  配置直接打开收藏的工作台网址。收藏配对后的网址，不要收藏一次性文件。关掉所有窗口
+  再开也可返回，短会话到期后会在下次访问时自动更新。操作审批、MCP 期限和队列照常。
+- 点「已记住浏览器」可查看剩余时间。选「取消记住」后其他页面立即失效，当前页保留
+  本段短会话。清除站点数据或关闭无痕窗口可能丢失设置。本机服务重启后需首次配对。
+- 换了浏览器或需要撤销旧授权时，在维护窗口点击「重新配对」。也可用 `--no-open`
+  或 `labmoor controller --home ROOT open`。这三种方式会使先前的访问失效。
+  重新打开后先核对任务记录。服务不会因为页面重新连接而重放未确认的操作。
+- 已有研究工作台需保持原前台终端运行。输入 `O` 回车返回，`R` 回车主动重新配对。
+  本机合成控制器和已有研究根不能互换。
 
 ## 从桌面维护服务
 

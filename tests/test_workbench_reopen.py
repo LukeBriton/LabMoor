@@ -39,7 +39,39 @@ def test_literal_reopen_parser_and_redirected_input():
         assert not control.enabled and not control.requested() and stream.tell() == 0
     for invalid in ("", " R", "rr", "yes", "r ", "r\x00", "\x00R", "r" * 5000):
         assert not any(control.line(char) for char in invalid + "\r\n")
-    assert sum(control.line(char) for char in "R\r\nr\n") == 2
+    for key, intent in (("R", console.ConsoleRequest.REPAIR), ("O", console.ConsoleRequest.OPEN)):
+        for char in (key, key.lower()):
+            assert not control.line(char)
+            assert control.line("\r") is intent
+            assert not control.line("\n")
+    assert not any(control.line(char) for char in "or\nRO\n O\nO \n")
+
+
+def test_return_on_foreground_terminal_has_no_implicit_pairing_or_mutation(peer, capsys):
+    with server.serving(peer.home) as app:
+        current = app.session
+        original = app.app
+        app.auto_open = True
+        with patch.object(server.webbrowser, "open", return_value=True) as launch:
+            server.open_return(app)
+            assert app.session is current and current.launcher.is_file()
+            assert "No remembered browser" in capsys.readouterr().err
+            launch.assert_not_called()
+            bearer = "Bearer " + current.pair(code(app))
+            current.browser(dict(op="remember"), bearer)
+            with patch.object(
+                console.Reopen, "requested", return_value=console.ConsoleRequest.OPEN
+            ):
+                app.terminal = console.Reopen()
+                app.service_actions()
+            launch.assert_called_once_with(app.origin + "/", new=2, autoraise=True)
+            app.auto_open = False
+            server.open_return(app)
+            assert launch.call_count == 1
+            output = capsys.readouterr().err
+            assert app.origin + "/" in output and "pair=" not in output and bearer not in output
+        assert app.session is current and app.app is original and not current.launcher.exists()
+        current.verify(bearer)
 
 
 def test_revoke_pending_pair_file_and_only_print_relative_name(peer, capsys):

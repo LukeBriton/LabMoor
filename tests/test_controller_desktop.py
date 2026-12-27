@@ -100,7 +100,7 @@ def test_real_initial_status_read_only_and_operator_declines(window, bound, monk
     assert len(window.tabs.tabs()) == 3
     assert window.root.bind("<F5>") and window.root.bind("<Control-w>")
     assert window.buttons["start"].bind("<Return>")
-    for key in ("restore", "recover", "open", "pause", "resume", "stop", "export"):
+    for key in ("restore", "recover", "open", "pair", "pause", "resume", "stop", "export"):
         assert window.buttons[key].instate(["disabled"])
     before = bound.db.read_bytes()
     prompts = []

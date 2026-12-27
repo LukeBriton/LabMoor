@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 render: Callable[[list[Path], list[Path]], bytes] = runpy.run_path(
     str(ROOT / "tools" / "offline-manual.py")
 )["render"]
-GUIDES = [next((ROOT / "docs").glob(f"{n}-*.md")) for n in range(27, 40)]
+GUIDES = [next((ROOT / "docs").glob(f"{n}-*.md")) for n in range(27, 41)]
 SAMPLES = [
     ROOT / "examples" / name
     for name in (
@@ -73,10 +73,10 @@ def test_real_chapters_cross_references_samples_and_exact_code() -> None:
     text = render(GUIDES, SAMPLES).decode()
     page = Inventory(text)
     page.verify(text, SAMPLES)
-    assert page.tags.count("article") == 13
+    assert page.tags.count("article") == 14
     assert page.tags.count("table") >= 15
     assert page.tags.count("blockquote") >= 1
-    assert {f"chapter-{i}" for i in range(27, 40)} <= set(page.ids)
+    assert {f"chapter-{i}" for i in range(27, 41)} <= set(page.ids)
     assert 'href="#chapter-27-独立-cli">独立 CLI</a>' in text
     assert 'href="#chapter-31-命令行复核">报告命令行示例</a>' in text
     assert 'href="trainer.synthetic.json" download>合成文件</a>' in text

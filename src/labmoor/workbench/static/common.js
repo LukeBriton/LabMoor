@@ -242,6 +242,8 @@ export function percent(value) {
 
 /** @type {Record<string,string>} */
 const errors = {
+  BROWSER_CHANGED:"记住此浏览器的授权已失效。请从原启动入口重新配对。",
+  BROWSER_STORAGE:"此浏览器无法使用已保存的访问设置。请从原启动入口重新配对。",
   PAIRING_DENIED:"此启动页已使用或配对值无效。请从本机终端重新配对。",
   SESSION_REQUIRED:"当前页签没有有效会话。请从本机终端重新配对。",
   PAIRING_EXPIRED:"启动页已过期。请在三分钟内打开新的配对页。",

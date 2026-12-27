@@ -172,7 +172,7 @@ def read_item(name):
     return dict(name=name, offset=0, identity=None, prior=policy.hash_bytes(b""))
 
 
-def _multicore_result(worker, sub, source):
+def _short_result(worker, sub, source):
     """Synchronize this short fixture with publication, then require a single real status."""
     path = worker.root / worker.target["folder"] / sub["attempt"] / "receipt.json"
     with patch.object(worker, "rpc", wraps=worker.rpc) as calls:
@@ -190,10 +190,10 @@ def _multicore_result(worker, sub, source):
             if kind == "exited":
                 break
             if kind == "rejected":
-                pytest.fail("multicore fixture rejected before exit")
+                pytest.fail("short fixture rejected before exit")
             time.sleep(0.01)
         else:
-            pytest.fail("timed out waiting for multicore exit receipt")
+            pytest.fail("timed out waiting for short fixture exit receipt")
         final = worker.rpc("status", dict(ref=wire.reference(sub)))
     assert [call.args[0] for call in calls.call_args_list] == ["submit", "status"]
     assert final["events"][:1] == accepted["events"] and final["events"][-1]["kind"] == "exited"
@@ -229,7 +229,7 @@ def test_multicore_worker_contract(tmp_path, version):
         return
     result = worker.rpc("preflight", dict(contract=sub["contract"]))
     evidence.admission(sub["contract"], result["observed"])
-    terminal = _multicore_result(worker, sub, source)
+    terminal = _short_result(worker, sub, source)
     assert terminal["execution"] == "SUCCEEDED" and terminal["code"] == 0
 
 
@@ -323,8 +323,7 @@ print('a'*10000)
     with pytest.raises(Problem, match="INPUT_CHANGED"):
         worker.submit(sub, source + b"#")
     assert not (tmp_path / worker.target["folder"] / sub["attempt"]).exists()
-    worker.submit(sub, source)
-    term = worker.until(sub, evidence.TERMINAL)
+    term = _short_result(worker, sub, source)
     assert term["execution"] == "SUCCEEDED"
     assert term["files"][0]["bytes"] == 65 and term["files"][0]["truncated"]
     assert all(r["error"] == "UNSAFE" for r in term["files"][2:])
@@ -351,8 +350,7 @@ def test_bulk_and_log_resume(tmp_path):
     worker.install()
     source = b"import sys;sys.stdout.buffer.write(b'X'*680000)\n#" + b"a" * 1200000
     sub = make_sub(worker.target, source)
-    worker.submit(sub, source)
-    term = worker.until(sub, evidence.TERMINAL)
+    term = _short_result(worker, sub, source)
     assert term["execution"] == "SUCCEEDED"
     ref = wire.reference(sub)
     first = worker.rpc("read", dict(ref=ref, reads=[read_item("stdout")]))["chunks"][0]

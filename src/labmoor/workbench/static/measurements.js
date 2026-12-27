@@ -206,14 +206,15 @@ function pager(page,next) {
 }
 
 /** @param {SeriesListing} result @param {ControllerMode} mode @param {number} page
- * @param {number|null} next @param {boolean} align */
-function library(result,mode,page,next,align) {
+ * @param {number|null} next @param {boolean} align @param {boolean} cohort */
+function library(result,mode,page,next,align,cohort) {
   const room=result.budget;
   const full=room.count>=room.max_count || room.available<=0;
   return html`<div class="measure-intro">
     <section class="panel pad">
       <h2>导入本机指标</h2>
       <p>只读取你选择的数值文件。与项目、训练任务和 Agent 授权分开保存，不会创建实验。</p>
+      ${cohort && html`<p class="micro">多次训练已分开记录时，可从已就绪的文件中分组，按共同种子或交叉验证折号核对同一步的指标。</p>`}
       ${mode==="DRAINING" && note("正在排空，暂不接收新文件或新数据。","warn")}
       ${full && note("本机接收额度已满，请先核对已接收与预留记录。","warn")}
       ${form(null,full || mode==="DRAINING")}
@@ -342,9 +343,9 @@ function transferPanel(item,mode) {
 }
 
 /** @param {string} id @param {ControllerMode} mode @param {number} page
- * @param {number|null} next @param {boolean} align */
-export function content(id,mode,page,next,align) {
-  if (!id && listing) return library(listing,mode,page,next,align);
+ * @param {number|null} next @param {boolean} align @param {boolean} cohort */
+export function content(id,mode,page,next,align,cohort) {
+  if (!id && listing) return library(listing,mode,page,next,align,cohort);
   if (!info || info.series.id!==id) return html`<section class="panel pad">
     ${note(errors.UNKNOWN_SERIES,"bad")}${link("measurements","返回指标文件","back")}</section>`;
   const {series:item,summary}=info;
@@ -352,7 +353,10 @@ export function content(id,mode,page,next,align) {
     <header class="spread"><div>
       <div class="inline"><h2>${item.label}</h2>${state(item)}</div>
       <p class="micro">${item.format.toUpperCase()} · 操作员提供的文件 · 未关联训练任务</p>
-    </div>${item.state==="READY" && button("series-download","下载原文件","down","small",item.id)}</header>
+    </div>${item.state==="READY" && html`<div class="actions">
+      ${cohort && link("cohort","多组比较","compare","btn small")}
+      ${button("series-download","下载原文件","down","small",item.id)}
+    </div>`}</header>
     <div id="series-progress" aria-live="polite">${progress(item)}</div>
     <details class="measure-proof"><summary>文件来源与核验摘要</summary>
       <dl class="facts">
