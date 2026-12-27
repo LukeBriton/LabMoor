@@ -26,6 +26,7 @@ RUNNERS = (
     (122095, "528bf4659fd535300448768fc42a57aae10ec27924888f54fe6ba5cc351ded7e"),
     (123737, "1e5b2924cc9cbe518a9c86bc1b2295fbd481d762bae535aa6499593da8a146cf"),
     (125403, "405fe7cd8fe79c846361fc0926c6fd5393b44a0c73846ed5dfdebf0defa986fc"),
+    (126246, "a5f0e38501b208e043401ff5330692183b25a9291f16ddb524d31c70e20e6255"),
     (9030, "1f4eeb58bdb26811675efb91c22948cea2e259d8c680a15905fce434ac201f1b"),
 )
 
@@ -37,6 +38,7 @@ def frozen() -> None:
         deployment.archive(deployment.LEGACY),
         deployment.archive(deployment.MULTICORE),
         deployment.archive(wire.SHARING),
+        deployment.archive(wire.DUAL),
         deployment.archive(),
         deployment.command().encode(),
     )
