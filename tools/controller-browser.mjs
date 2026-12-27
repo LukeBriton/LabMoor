@@ -1107,7 +1107,9 @@ async function run() {
   assert(await page.locator("[data-action=inspect-plan]").isDisabled());
   await act(page,"reload");
   await ready(page);
-  assert.equal(await page.locator(".local-plans [title=SUCCEEDED]").count(),1);
+  const consumed=schema>=8007?"[data-review-status=CONSUMED]":"[title=SUCCEEDED]";
+  assert.equal(await page.locator(".local-plans "+consumed).count(),1);
+  if (schema>=8007) assert.equal(await page.locator(".local-plans "+consumed).innerText(),"已入队");
   await navigate(page,"tasks","任务中心");
   assert.equal(await page.locator("[data-job]").count(),12);
   assert.equal(await page.locator('[data-job] .local-condition [title="WAITING"]').count(),12);
