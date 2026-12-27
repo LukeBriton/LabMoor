@@ -60,6 +60,7 @@ Project files, relative to the repository root.
 - `docs/44-file-preview.md`
 - `docs/45-research-matrix.md`
 - `docs/46-tensorboard-scalars.md`
+- `docs/47-validation-selection.md`
 - `docs/adr/0001-local-first.md`
 - `docs/adr/0002-stack.md`
 - `docs/adr/0003-runner-transport.md`
@@ -145,6 +146,7 @@ Project files, relative to the repository root.
 - `docs/adr/0083-file-preview.md`
 - `docs/adr/0084-research-matrix.md`
 - `docs/adr/0085-tensorboard-scalars.md`
+- `docs/adr/0086-validation-selection.md`
 - `docs/adr/README.md`
 - `docs/adr/template.md`
 - `docs/evidence/P00/README.md`
@@ -361,6 +363,7 @@ Project files, relative to the repository root.
 - `docs/evidence/P09/dev23.md`
 - `docs/evidence/P09/dev24.md`
 - `docs/evidence/P09/dev25.md`
+- `docs/evidence/P09/dev26.md`
 - `docs/evidence/P09/dev7.md`
 - `docs/evidence/P09/dev8.md`
 - `docs/evidence/P09/dev9.md`
@@ -470,6 +473,7 @@ Project files, relative to the repository root.
 - `src/labmoor/controller/scheduling.py`
 - `src/labmoor/controller/schema.py`
 - `src/labmoor/controller/screening.py`
+- `src/labmoor/controller/selection.py`
 - `src/labmoor/controller/series.py`
 - `src/labmoor/controller/series_cli.py`
 - `src/labmoor/controller/series_codec.py`
@@ -678,6 +682,7 @@ Project files, relative to the repository root.
 - `src/labmoor/workbench/static/recovery.js`
 - `src/labmoor/workbench/static/returnkey.js`
 - `src/labmoor/workbench/static/screening.js`
+- `src/labmoor/workbench/static/selection.js`
 - `src/labmoor/workbench/static/styles.css`
 - `src/labmoor/workbench/static/templates.js`
 - `src/labmoor/workbench/static/training.js`
@@ -744,6 +749,8 @@ Project files, relative to the repository root.
 - `tests/test_controller_revisit.py`
 - `tests/test_controller_scheduling.py`
 - `tests/test_controller_screening.py`
+- `tests/test_controller_selection.py`
+- `tests/test_controller_selection_view.py`
 - `tests/test_controller_series.py`
 - `tests/test_controller_series_cli.py`
 - `tests/test_controller_series_codec.py`
@@ -932,6 +939,8 @@ Project files, relative to the repository root.
 - `tools/check-review-mcp.py`
 - `tools/check-routes.py`
 - `tools/check-screening.mjs`
+- `tools/check-selection.mjs`
+- `tools/check-selection.py`
 - `tools/check-stale-holds.mjs`
 - `tools/check-storage-numbers.mjs`
 - `tools/check-template-mcp.py`

@@ -163,6 +163,18 @@ UTC、来源身份、排除项、各类计数以及快照字节数和摘要。�
 
 ## 本地回归
 
+### dev28 候选
+
+dev27 构建提交 `8d45e0e`，wheel SHA-256 为
+`7cbebd201169a338f445696e346dbd865885d63f24d89ef4109a506a995bb169`。用带 pip 的本机隔离解释器，
+将 `$PreviousWheel` 指向该文件，`$Wheel` 和 `$Sha` 指向独立核对的 dev28 文件及其摘要。
+
+```powershell
+& $TestPython -I -B tools/check-controller-upgrade.py --dev27-wheel $PreviousWheel --candidate-wheel $Wheel --candidate-sha256 $Sha
+```
+
+保留 dev27 的选步证据、原搜索状态和报告。研究 v1 的历史报告只读回查不改动旧根。核对独立恢复和同结构回退。
+
 ### dev27 候选
 
 dev26 构建提交 `ad2568e`，wheel SHA-256 为
