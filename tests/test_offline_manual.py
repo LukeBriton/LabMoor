@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 render: Callable[[list[Path], list[Path]], bytes] = runpy.run_path(
     str(ROOT / "tools" / "offline-manual.py")
 )["render"]
-CHAPTERS = range(27, 43)
+CHAPTERS = range(27, 44)
 GUIDES = [next((ROOT / "docs").glob(f"{n}-*.md")) for n in CHAPTERS]
 SAMPLES = [
     ROOT / "examples" / name
@@ -80,6 +80,9 @@ def test_real_chapters_cross_references_samples_and_exact_code() -> None:
     assert {f"chapter-{i}" for i in CHAPTERS} <= set(page.ids)
     assert "chapter-41-命令行复核" in page.ids
     assert "chapter-42-离线核对一个对象" in page.ids
+    assert "chapter-43-核对搜索引用" in page.ids
+    assert 'href="#chapter-41-在工作台运行">分轮搜索示例</a>' in text
+    assert 'href="#chapter-28-操作员配置">本机 MCP 配置</a>' in text
     assert 'href="#chapter-36">共同种子筛选与复验</a>' in text
     assert 'href="#chapter-30">停机备份和新根恢复流程</a>' in text
     assert 'href="#chapter-27-独立-cli">独立 CLI</a>' in text
