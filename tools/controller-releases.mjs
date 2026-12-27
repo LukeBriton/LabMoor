@@ -7,6 +7,22 @@ export const previous=Object.freeze({
 });
 export const current=8011;
 
+export function controllerArgs(args) {
+  const releases=[],restores=[],entries=[];
+  for (const arg of args) {
+    if (arg.startsWith("--restore-") && Object.hasOwn(previous,arg.slice(10))) {
+      restores.push(arg.slice(10));
+    } else if (arg.startsWith("--") && Object.hasOwn(previous,arg.slice(2))) {
+      releases.push(arg.slice(2));
+    } else {
+      assert(arg==="--source" || (arg && !arg.startsWith("-")),"Unknown check argument");
+      entries.push(arg);
+    }
+  }
+  assert(releases.length<=1 && restores.length<=1 && entries.length<=1,"Duplicate check argument");
+  return {releases,restores,entryArg:entries[0]};
+}
+
 export function browserOptions(minimum,{allowExpiry=false}={}) {
   const args=process.argv.slice(2);
   const source=args.includes("--source");
