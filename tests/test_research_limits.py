@@ -73,7 +73,14 @@ def candidate(host, group):
 @pytest.mark.parametrize("reason", ["boot", "endpoint", "name", "storage"])
 def test_candidate_budget_applied_before_ranking(reason):
     requested = dict(gpu_count=1)
-    inputs = dict(manifest=dict(bytes=1000), log_bytes=512, artifact_bytes=1024, seconds=900, cpu=4)
+    inputs = dict(
+        manifest=dict(bytes=1000),
+        log_bytes=512,
+        artifact_bytes=1024,
+        seconds=900,
+        cpu=4,
+        memory_mib=1024,
+    )
     first = candidate("first", "group-a")
     second = candidate("second", "group-b")
     previous = limits.Allocation(
@@ -100,7 +107,12 @@ def test_two_unrelated_gpu_jobs_do_not_change_approval():
         limits.Allocation(str(k), codec.identifier(), None, 20, active_gpu=True) for k in range(2)
     ]
     inputs = dict(
-        manifest=dict(bytes=1000), log_bytes=1024, artifact_bytes=1024, seconds=901, cpu=1
+        manifest=dict(bytes=1000),
+        log_bytes=1024,
+        artifact_bytes=1024,
+        seconds=901,
+        cpu=1,
+        memory_mib=1024,
     )
     install = dict(node=dict(boot=codec.identifier()), version=wire.VERSION)
     before, after = candidate("free", "unused"), candidate("free", "unused")

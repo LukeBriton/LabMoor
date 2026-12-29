@@ -338,7 +338,8 @@ def test_retirement_requires_the_restore_event(service):
 
 def test_active_limit_is_historical_even_when_all_searches_are_later_closed(service):
     key = project(service)
-    with patch.object(racing, "MAX_ACTIVE", 5):
+    # Bypass admission only to create a history that exceeds the immutable replay bound.
+    with patch.dict(service.limits, race_active=5):
         active = [start(service, key)[1] for _ in range(5)]
     for item in active:
         write(service, "race-close", race=item["id"], revision=item["revision"])

@@ -14,7 +14,7 @@ from test_research_control import authorize
 from test_research_reading import advance, start
 from test_research_worker import linux, local_boot, make_sub
 
-from labmoor import transport
+from labmoor import operator_limits, transport
 from labmoor.private import Problem, decode, write
 from labmoor.research import (
     access,
@@ -157,6 +157,11 @@ def test_full_source_and_reopened_result_collection(tmp_path):
             artifact_bytes=wire.ARTIFACT,
             log_bytes=2 * wire.CHUNK,
         )
+        with pytest.raises(Problem, match="LIMIT_ARTIFACT_MIB"):
+            control.prepare(home, job)
+        edits = dict(artifact_mib=wire.ARTIFACT // operator_limits.MIB)
+        review = operator_limits.review(home, edits)
+        assert operator_limits.review(home, edits, confirm=review["confirm"])["saved"]
         plan = control.prepare(home, job)
         assert plan["ready"]
         confirm = records.plan_digest(plan)

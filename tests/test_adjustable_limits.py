@@ -7,7 +7,7 @@ import pytest
 from test_agent_study import declaration
 from test_controller_decisions import project, queue, write
 from test_controller_decisions import root as root
-from test_controller_racing import consent
+from test_controller_racing import consent, detail, launch
 from test_research_control import Local, capacity
 from test_research_control import peer as peer
 from test_research_directory_capacity import profile
@@ -271,6 +271,23 @@ def test_cpu_project_workers_and_search_budget(root):
 
     with pytest.raises(Problem, match="ACTIVE_DRAFT_GRANT"):
         change(root.home, grant_drafts=1)
+
+
+def test_reduced_search_limit_only_blocks_new_admissions(root):
+    with store.authority(root) as service:
+        key = project(service)
+        active = [launch(service, key) for _ in range(2)]
+    change(root.home, race_active=1)
+    with store.authority(root) as service:
+        for item in active:
+            assert detail(service, item)["state"] == "ACTIVE"
+            before = service.db.total_changes
+            with pytest.raises(Problem, match="RACE_LIMIT"):
+                launch(service, key)
+            assert service.db.total_changes == before
+            write(service, "race-close", race=item["id"], revision=item["revision"])
+        assert launch(service, key)["state"] == "ACTIVE"
+        store.verify(service.db)
 
 
 def test_study_respects_changed_ceiling(peer):

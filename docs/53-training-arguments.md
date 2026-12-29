@@ -12,6 +12,7 @@
 
 ```python
 import argparse
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--lr", type=float, required=True)
 parser.add_argument("--seed", type=int)
@@ -22,9 +23,9 @@ parser.add_argument("--fold", type=int)
 
 | 选项 | 声明行 | 选项位置 | 值位置 | 选择后的效果 |
 |---|---|---|---|---|
-| `--lr` | 3 | 1 | 2 | 把参数值位置设为 2 |
-| `--seed` | 4 | 3 | 4 | 把重复轴设为种子，重复值位置设为 4 |
-| `--fold` | 5 | 5 | 6 | 把重复轴设为折号，重复值位置设为 6 |
+| `--lr` | 4 | 1 | 2 | 把参数值位置设为 2 |
+| `--seed` | 5 | 3 | 4 | 把重复轴设为种子，重复值位置设为 4 |
+| `--fold` | 6 | 5 | 6 | 把重复轴设为折号，重复值位置设为 6 |
 
 点「选作参数」及「选作种子」后，可分别输入 `0.01`、`0.001` 和 `17`、`29`、`43`，
 每个值占一行。确认折号仍为 1。改成「选作折号」时，**重复值列表原样保留**，

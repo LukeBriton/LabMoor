@@ -97,7 +97,7 @@ def test_git_selected_dirty_and_ignored(project):
         ("cpu", True),
         ("cpu", 0),
         ("cpu", 2**20 + 1),
-        ("memory_mib", 9100),
+        ("memory_mib", wire.MEMORY_MAX + 1),
         ("seconds", -1),
         ("seconds", False),
         ("seconds", 2**53),
